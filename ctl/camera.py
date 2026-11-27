@@ -20,12 +20,13 @@ Two streams: the camera's light sub-stream for the widget, and its main stream f
 
 from __future__ import annotations
 
+import ipaddress
 import re
 import socket
 import threading
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from typing import Any
 from urllib.parse import quote
 
@@ -233,6 +234,8 @@ def save(values: dict[str, Any], store: SecretStore | None = None) -> dict[str, 
         **paths,
         "saved_at": time.time(),
     }
+    if current.get("mac") and current.get("host") == host:
+        record["mac"] = current["mac"]
     store.put(SCOPE, NAME, record)
     return public(store)
 
@@ -286,6 +289,119 @@ def reset_streams() -> None:
         pass
 
 
+# --- Following the camera when the router gives it a new address ------------------------
+#
+# Home routers hand out addresses for a while and may give a device a different one when it
+# reconnects. The camera's hardware (MAC) address never changes, so Mu3Lab learns it the first
+# time the camera answers and, when the saved address goes quiet, looks for that hardware
+# address on the home network. This runs only when someone opens the camera, never on a timer.
+
+MAC = re.compile(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$")
+SWEEP_LIMIT = 4096  # the biggest home network searched (a /20)
+SWEEP_WAIT = 2.0
+
+
+def _answers_at(host: str, port: int) -> bool:
+    try:
+        socket.create_connection((host, port), timeout=4).close()
+    except OSError:
+        return False
+    return True
+
+
+def _neighbours() -> dict[str, str]:
+    """This server's address table for the local network: address → hardware address."""
+    table: dict[str, str] = {}
+    try:
+        with open("/proc/net/arp", encoding="ascii") as handle:
+            next(handle, None)
+            for line in handle:
+                fields = line.split()
+                # Flags 0x0 is an address that did not answer; its hardware address is all zeros.
+                if len(fields) >= 4 and fields[2] != "0x0" and MAC.match(fields[3].lower()):
+                    table[fields[0]] = fields[3].lower()
+    except OSError:
+        pass
+    return table
+
+
+def _home_network(host: str) -> ipaddress.IPv4Network | None:
+    """The directly attached network the camera's last address belongs to (none when it is routed)."""
+    try:
+        address = ipaddress.IPv4Address(host)
+    except ValueError:
+        return None
+    try:
+        with open("/proc/net/route", encoding="ascii") as handle:
+            next(handle, None)
+            for line in handle:
+                fields = line.split()
+                if len(fields) < 8 or fields[2] != "00000000":  # directly attached only, no gateway
+                    continue
+                destination = ipaddress.IPv4Address(socket.ntohl(int(fields[1], 16)))
+                mask = ipaddress.IPv4Address(socket.ntohl(int(fields[7], 16)))
+                if int(mask) == 0:
+                    continue
+                network = ipaddress.IPv4Network(f"{destination}/{mask}", strict=False)
+                if address in network and network.num_addresses <= SWEEP_LIMIT:
+                    return network
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def _find(mac: str, last_host: str) -> str:
+    """The camera's current address on the home network, found by its hardware address."""
+    for address, hardware in _neighbours().items():
+        if hardware == mac and address != last_host:
+            return address
+    network = _home_network(last_host)
+    if network is None:
+        return ""
+    # A tiny packet to every address makes this server ask the network who has it; the answers
+    # fill the address table, which is then read again. Nothing is sent to the camera's login.
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        probe.setblocking(False)
+        for neighbour in network.hosts():
+            with suppress(OSError):
+                probe.sendto(b"", (str(neighbour), 9))
+    time.sleep(SWEEP_WAIT)
+    for address, hardware in _neighbours().items():
+        if hardware == mac and ipaddress.IPv4Address(address) in network:
+            return address
+    return ""
+
+
+def follow(jobs: JobStore | None = None, store: SecretStore | None = None) -> None:
+    """Learn the camera's hardware address while it answers; find it again after it moves."""
+    store = store or SecretStore()
+    record = saved(store)
+    if not record:
+        return
+    host, port = record["host"], int(record.get("port", DEFAULTS["port"]))
+    if _answers_at(host, port):
+        mac = _neighbours().get(host, "")
+        if mac and mac != record.get("mac"):
+            store.put(SCOPE, NAME, {**record, "mac": mac})
+        return
+    mac = str(record.get("mac") or "")
+    if not MAC.match(mac):
+        return
+    found = _find(mac, host)
+    if not found or not _answers_at(found, port):
+        return
+    store.put(SCOPE, NAME, {**record, "host": found, "moved_at": time.time()})
+    reset_streams()
+    if jobs is not None:
+        with suppress(ValueError, KeyError):
+            jobs.record_audit(
+                actor=ACTOR,
+                event="camera.moved",
+                detail=f"The {record.get('name') or DEFAULTS['name']} camera moved from {host} to {found}; "
+                "Mu3Lab found it by its hardware address and saved the new one.",
+            )
+
+
 def problem(store: SecretStore | None = None) -> str:
     """Why the camera cannot send video, found from this server; empty when its video port answers."""
     record = saved(store)
@@ -308,6 +424,7 @@ def problem(store: SecretStore | None = None) -> str:
 def snapshot(jobs: JobStore, quality: str = "sd") -> bytes:
     """One picture from the camera, to check the settings work."""
     wake(jobs)
+    follow(jobs)
     ensure_streams()
     try:
         response = httpx.get(
