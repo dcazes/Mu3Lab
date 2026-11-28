@@ -7,18 +7,9 @@ import { errorText, relativeTime } from '../../../lib/format';
 import { CHAT_QUESTION } from '../../../lib/chatQuestion';
 import { navigate } from '../../../lib/router';
 import { useApi } from '../../../lib/useApi';
+import { useWidgetSetting } from './cards';
 import { FitList, useBox } from './size';
 import type { WidgetProps } from './widgets';
-
-const storeKey = (id: string) => `mu3lab.ask.${id}`;
-
-const remembered = (id: string) => {
-  try {
-    return window.localStorage.getItem(storeKey(id)) ?? '';
-  } catch {
-    return '';
-  }
-};
 
 /** Opens a chat app with the question typed in (see ``prompt_url``). */
 const withQuestion = (url: string, question: string) =>
@@ -34,19 +25,12 @@ const withQuestion = (url: string, question: string) =>
 export function AskWidget({ widget }: WidgetProps) {
   const { width, height } = useBox();
   const measured = width > 0;
-  const [chosen, setChosen] = useState(() => remembered(widget.id));
+  // Which chat app the conversation goes on in, kept with the widget (every device).
+  const [chosen, choose] = useWidgetSetting(widget, 'chat', '');
   const { data: chats } = useApi<AskChats>(`/api/v1/home/ask/chats?app=${encodeURIComponent(chosen)}`, {
     interval: 60_000,
   });
   const appName = chats?.app_name || 'Chat';
-  const choose = (id: string) => {
-    setChosen(id);
-    try {
-      window.localStorage.setItem(storeKey(widget.id), id);
-    } catch {
-      /* Private browsing: the switch still works until the page reloads. */
-    }
-  };
   const [question, setQuestion] = useState('');
   const [asked, setAsked] = useState('');
   const [answer, setAnswer] = useState('');

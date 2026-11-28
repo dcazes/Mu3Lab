@@ -427,6 +427,67 @@
         "title": "AppSizesResponseAppsValue",
         "type": "object"
       },
+      "Appearance": {
+        "description": "How Mu3Lab looks for the signed-in person, on every device (ctl/appearance.py).",
+        "properties": {
+          "accent": {
+            "default": "",
+            "maxLength": 7,
+            "title": "Accent",
+            "type": "string"
+          },
+          "density": {
+            "default": "theme",
+            "enum": [
+              "theme",
+              "compact",
+              "comfortable",
+              "spacious"
+            ],
+            "title": "Density",
+            "type": "string"
+          },
+          "mode": {
+            "default": "system",
+            "enum": [
+              "system",
+              "light",
+              "dark"
+            ],
+            "title": "Mode",
+            "type": "string"
+          },
+          "roundness": {
+            "default": "theme",
+            "enum": [
+              "theme",
+              "sharp",
+              "soft",
+              "round"
+            ],
+            "title": "Roundness",
+            "type": "string"
+          },
+          "text": {
+            "default": "default",
+            "enum": [
+              "small",
+              "default",
+              "large"
+            ],
+            "title": "Text",
+            "type": "string"
+          },
+          "theme": {
+            "default": "mu3lab",
+            "maxLength": 24,
+            "title": "Theme",
+            "type": "string"
+          }
+        },
+        "title": "Appearance",
+        "type": "object"
+      },
       "AskChat": {
         "properties": {
           "title": {
@@ -2858,12 +2919,30 @@
             "title": "Customized",
             "type": "boolean"
           },
+          "household": {
+            "default": false,
+            "title": "Household",
+            "type": "boolean"
+          },
           "kinds": {
             "items": {
               "$ref": "#/components/schemas/HomeWidgetKind"
             },
             "title": "Kinds",
             "type": "array"
+          },
+          "look": {
+            "$ref": "#/components/schemas/HomeBoardLook",
+            "default": {
+              "album": "",
+              "background": "theme",
+              "blur": 0,
+              "dim": 20,
+              "gradient": "aurora",
+              "picture": "",
+              "see_through": 0,
+              "tile": "theme"
+            }
           },
           "ok": {
             "default": true,
@@ -2911,12 +2990,130 @@
         "title": "HomeBoard",
         "type": "object"
       },
+      "HomeBoardData": {
+        "description": "Every widget's data on one board, by widget id, read together (each still kept for its own time).",
+        "properties": {
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "widgets": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/HomeWidgetData"
+            },
+            "default": {},
+            "title": "Widgets",
+            "type": "object"
+          }
+        },
+        "title": "HomeBoardData",
+        "type": "object"
+      },
+      "HomeBoardLook": {
+        "description": "What a board shows behind its widgets, and how the widgets sit on it (ctl/home_board.py ``look_of``).",
+        "properties": {
+          "album": {
+            "default": "",
+            "title": "Album",
+            "type": "string"
+          },
+          "background": {
+            "default": "theme",
+            "enum": [
+              "theme",
+              "none",
+              "gradient",
+              "picture",
+              "immich"
+            ],
+            "title": "Background",
+            "type": "string"
+          },
+          "blur": {
+            "default": 0,
+            "maximum": 24.0,
+            "minimum": 0.0,
+            "title": "Blur",
+            "type": "integer"
+          },
+          "dim": {
+            "default": 20,
+            "maximum": 80.0,
+            "minimum": 0.0,
+            "title": "Dim",
+            "type": "integer"
+          },
+          "gradient": {
+            "default": "aurora",
+            "title": "Gradient",
+            "type": "string"
+          },
+          "picture": {
+            "default": "",
+            "title": "Picture",
+            "type": "string"
+          },
+          "see_through": {
+            "default": 0,
+            "maximum": 70.0,
+            "minimum": 0.0,
+            "title": "See Through",
+            "type": "integer"
+          },
+          "tile": {
+            "default": "theme",
+            "enum": [
+              "theme",
+              "filled",
+              "outlined",
+              "frosted"
+            ],
+            "title": "Tile",
+            "type": "string"
+          }
+        },
+        "title": "HomeBoardLook",
+        "type": "object"
+      },
+      "HomeBoardPicture": {
+        "properties": {
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "picture": {
+            "title": "Picture",
+            "type": "string"
+          }
+        },
+        "required": [
+          "picture"
+        ],
+        "title": "HomeBoardPicture",
+        "type": "object"
+      },
       "HomeBoardRequest": {
         "properties": {
           "columns": {
             "default": 12,
             "title": "Columns",
             "type": "integer"
+          },
+          "look": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/JsonValue"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Look"
           },
           "placement": {
             "default": "free",
@@ -2948,6 +3145,20 @@
           "widgets"
         ],
         "title": "HomeBoardRequest",
+        "type": "object"
+      },
+      "HomeBoardShown": {
+        "properties": {
+          "tab": {
+            "maxLength": 40,
+            "title": "Tab",
+            "type": "string"
+          }
+        },
+        "required": [
+          "tab"
+        ],
+        "title": "HomeBoardShown",
         "type": "object"
       },
       "HomeBoardTab": {
@@ -3222,6 +3433,16 @@
             "title": "Ok",
             "type": "boolean"
           },
+          "own": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HomeWidgetOwn"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "saved": {
             "default": false,
             "title": "Saved",
@@ -3267,6 +3488,138 @@
           "app_name"
         ],
         "title": "HomeWidgetData",
+        "type": "object"
+      },
+      "HomeWidgetField": {
+        "description": "One setting a widget takes (ctl/widget_fields.py): the dashboard draws its settings from these.",
+        "properties": {
+          "default": {
+            "$ref": "#/components/schemas/JsonValue"
+          },
+          "hint": {
+            "default": "",
+            "title": "Hint",
+            "type": "string"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "label": {
+            "default": "",
+            "title": "Label",
+            "type": "string"
+          },
+          "max_items": {
+            "default": 0,
+            "title": "Max Items",
+            "type": "integer"
+          },
+          "max_length": {
+            "default": 40,
+            "title": "Max Length",
+            "type": "integer"
+          },
+          "options": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/HomeWidgetFieldOption"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "pattern": {
+            "default": "",
+            "title": "Pattern",
+            "type": "string"
+          },
+          "placeholder": {
+            "default": "",
+            "title": "Placeholder",
+            "type": "string"
+          },
+          "resets": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Resets",
+            "type": "array"
+          },
+          "type": {
+            "enum": [
+              "choice",
+              "switch",
+              "text",
+              "list",
+              "place",
+              "zones",
+              "links",
+              "unit"
+            ],
+            "title": "Type",
+            "type": "string"
+          },
+          "upper": {
+            "default": false,
+            "title": "Upper",
+            "type": "boolean"
+          },
+          "url": {
+            "default": false,
+            "title": "Url",
+            "type": "boolean"
+          },
+          "when": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HomeWidgetFieldWhen"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "type"
+        ],
+        "title": "HomeWidgetField",
+        "type": "object"
+      },
+      "HomeWidgetFieldOption": {
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/components/schemas/JsonValue"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "HomeWidgetFieldOption",
+        "type": "object"
+      },
+      "HomeWidgetFieldWhen": {
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "value": {
+            "$ref": "#/components/schemas/JsonValue"
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "title": "HomeWidgetFieldWhen",
         "type": "object"
       },
       "HomeWidgetItem": {
@@ -3402,6 +3755,14 @@
             ],
             "title": "Description"
           },
+          "fields": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/HomeWidgetField"
+            },
+            "title": "Fields",
+            "type": "array"
+          },
           "h": {
             "title": "H",
             "type": "integer"
@@ -3459,6 +3820,11 @@
             ],
             "title": "Personal"
           },
+          "reads": {
+            "default": false,
+            "title": "Reads",
+            "type": "boolean"
+          },
           "refresh_seconds": {
             "anyOf": [
               {
@@ -3501,6 +3867,53 @@
           "h"
         ],
         "title": "HomeWidgetKind",
+        "type": "object"
+      },
+      "HomeWidgetOwn": {
+        "description": "Mu3Lab's own widgets' data, one of these set: what each one draws.",
+        "properties": {
+          "feeds": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FeedsResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "movers": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MoversResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stocks": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StocksResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "weather": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WeatherResponse"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "HomeWidgetOwn",
         "type": "object"
       },
       "HomeWidgetStat": {
@@ -8168,6 +8581,14 @@
           "services": {
             "$ref": "#/components/schemas/ServicesResponse"
           },
+          "storage_attention": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/StorageAttention"
+            },
+            "title": "Storage Attention",
+            "type": "array"
+          },
           "system": {
             "$ref": "#/components/schemas/SystemResponse"
           }
@@ -8358,6 +8779,340 @@
           "quotes"
         ],
         "title": "StocksResponse",
+        "type": "object"
+      },
+      "StorageAccess": {
+        "description": "Who sees a folder: everyone's level, and people who differ from it.",
+        "properties": {
+          "everyone": {
+            "enum": [
+              "none",
+              "view",
+              "edit"
+            ],
+            "title": "Everyone",
+            "type": "string"
+          },
+          "people": {
+            "additionalProperties": {
+              "enum": [
+                "none",
+                "view",
+                "edit"
+              ],
+              "type": "string"
+            },
+            "title": "People",
+            "type": "object"
+          }
+        },
+        "required": [
+          "everyone"
+        ],
+        "title": "StorageAccess",
+        "type": "object"
+      },
+      "StorageAccessRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "everyone": {
+            "enum": [
+              "none",
+              "view",
+              "edit"
+            ],
+            "title": "Everyone",
+            "type": "string"
+          },
+          "people": {
+            "additionalProperties": {
+              "enum": [
+                "none",
+                "view",
+                "edit"
+              ],
+              "type": "string"
+            },
+            "maxProperties": 500,
+            "title": "People",
+            "type": "object"
+          }
+        },
+        "required": [
+          "everyone"
+        ],
+        "title": "StorageAccessRequest",
+        "type": "object"
+      },
+      "StorageAttention": {
+        "description": "One storage problem Home shows administrators: a new drive, or a drive in use that is missing.",
+        "properties": {
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "message"
+        ],
+        "title": "StorageAttention",
+        "type": "object"
+      },
+      "StorageDrive": {
+        "description": "A drive Settings > Storage can share folders from (Windows-formatted drives are left out).",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "free_bytes": {
+            "title": "Free Bytes",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "mount": {
+            "title": "Mount",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "new": {
+            "title": "New",
+            "type": "boolean"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "problem": {
+            "title": "Problem",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "problem",
+              "missing"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "detail",
+          "mount",
+          "path",
+          "size_bytes",
+          "free_bytes",
+          "state",
+          "problem",
+          "new"
+        ],
+        "title": "StorageDrive",
+        "type": "object"
+      },
+      "StorageFolder": {
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/StorageAccess"
+          },
+          "drive": {
+            "title": "Drive",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "folder",
+              "media",
+              "backups"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "max_level": {
+            "enum": [
+              "view",
+              "edit"
+            ],
+            "title": "Max Level",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "ok",
+              "missing"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "drive",
+          "path",
+          "state",
+          "max_level",
+          "access"
+        ],
+        "title": "StorageFolder",
+        "type": "object"
+      },
+      "StorageFolderRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "drive": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Drive",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "drive",
+          "name"
+        ],
+        "title": "StorageFolderRequest",
+        "type": "object"
+      },
+      "StoragePerson": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "admin",
+              "member",
+              ""
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "name",
+          "role"
+        ],
+        "title": "StoragePerson",
+        "type": "object"
+      },
+      "StoragePersonRequest": {
+        "additionalProperties": false,
+        "description": "One person's level for several folders (Settings > People).",
+        "properties": {
+          "folders": {
+            "additionalProperties": {
+              "enum": [
+                "none",
+                "view",
+                "edit"
+              ],
+              "type": "string"
+            },
+            "maxProperties": 500,
+            "title": "Folders",
+            "type": "object"
+          }
+        },
+        "required": [
+          "folders"
+        ],
+        "title": "StoragePersonRequest",
+        "type": "object"
+      },
+      "StorageStatus": {
+        "description": "Settings > Storage: drives, shared folders and who sees each in Nextcloud.",
+        "properties": {
+          "drives": {
+            "items": {
+              "$ref": "#/components/schemas/StorageDrive"
+            },
+            "title": "Drives",
+            "type": "array"
+          },
+          "files_app": {
+            "title": "Files App",
+            "type": "boolean"
+          },
+          "folders": {
+            "items": {
+              "$ref": "#/components/schemas/StorageFolder"
+            },
+            "title": "Folders",
+            "type": "array"
+          },
+          "job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Job"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/StoragePerson"
+            },
+            "title": "People",
+            "type": "array"
+          }
+        },
+        "required": [
+          "ok",
+          "drives",
+          "folders",
+          "people",
+          "files_app"
+        ],
+        "title": "StorageStatus",
         "type": "object"
       },
       "SystemConfig": {
@@ -15016,7 +15771,7 @@
     },
     "/api/v1/home/board": {
       "delete": {
-        "description": "Back to the starter set (that board only, when the person keeps several).",
+        "description": "Back to the household board, or the starter set when there is none (that board only, when the\nperson keeps several).",
         "operationId": "reset_board_api_v1_home_board_delete",
         "parameters": [
           {
@@ -15315,6 +16070,597 @@
           }
         },
         "summary": "Save Board",
+        "tags": [
+          "home"
+        ]
+      }
+    },
+    "/api/v1/home/board/data": {
+      "get": {
+        "description": "Every widget's data on one of the person's boards, read at once. Each widget's data is still\nkept for its own time (an app widget's ``refresh_seconds``), so asking often costs little.",
+        "operationId": "board_data_api_v1_home_board_data_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "tab",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 40,
+              "title": "Tab",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeBoardData"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Board Data",
+        "tags": [
+          "home"
+        ]
+      }
+    },
+    "/api/v1/home/board/household": {
+      "delete": {
+        "operationId": "stop_household_api_v1_home_board_household_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Stop Household",
+        "tags": [
+          "home"
+        ]
+      },
+      "post": {
+        "description": "Share one of this administrator's boards with the household: new people start from it, and\nanyone can go back to it. Only its layout and settings are shared; each person's widgets still\nshow only what that person may see.",
+        "operationId": "share_household_api_v1_home_board_household_post",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "tab",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 40,
+              "title": "Tab",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Share Household",
+        "tags": [
+          "home"
+        ]
+      }
+    },
+    "/api/v1/home/board/pictures": {
+      "post": {
+        "description": "A picture for behind a board (the dashboard makes it small first): JPEG, PNG or WebP.",
+        "operationId": "upload_picture_api_v1_home_board_pictures_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeBoardPicture"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Upload Picture",
+        "tags": [
+          "home"
+        ]
+      }
+    },
+    "/api/v1/home/board/pictures/{picture}": {
+      "get": {
+        "operationId": "board_picture_api_v1_home_board_pictures__picture__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "picture",
+            "required": true,
+            "schema": {
+              "title": "Picture",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "image/*": {}
+            },
+            "description": "A picture behind one of the person's boards."
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Board Picture",
+        "tags": [
+          "home"
+        ]
+      }
+    },
+    "/api/v1/home/board/shown": {
+      "put": {
+        "description": "The board the person has open: Home opens on it next time, on any device.",
+        "operationId": "show_board_api_v1_home_board_shown_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HomeBoardShown"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeBoardShown"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Show Board",
         "tags": [
           "home"
         ]
@@ -15981,228 +17327,6 @@
         ]
       }
     },
-    "/api/v1/home/feeds": {
-      "get": {
-        "description": "The newest items of each news feed asked for; a feed that cannot be read says why.",
-        "operationId": "read_feeds_api_v1_home_feeds_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "url",
-            "required": false,
-            "schema": {
-              "default": [],
-              "items": {
-                "type": "string"
-              },
-              "maxItems": 8,
-              "title": "Url",
-              "type": "array"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FeedsResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Content"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "Read Feeds",
-        "tags": [
-          "home"
-        ]
-      }
-    },
-    "/api/v1/home/movers": {
-      "get": {
-        "description": "The day's top movers on Yahoo Finance (gainers, losers, most traded), or the person's own tickers.",
-        "operationId": "read_movers_api_v1_home_movers_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "list",
-            "required": false,
-            "schema": {
-              "default": "gainers",
-              "title": "List",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "symbols",
-            "required": false,
-            "schema": {
-              "default": "",
-              "title": "Symbols",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MoversResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Content"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "Read Movers",
-        "tags": [
-          "home"
-        ]
-      }
-    },
     "/api/v1/home/places": {
       "get": {
         "operationId": "search_places_api_v1_home_places_get",
@@ -16603,119 +17727,6 @@
         ]
       }
     },
-    "/api/v1/home/stocks": {
-      "get": {
-        "operationId": "read_stocks_api_v1_home_stocks_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "symbols",
-            "required": false,
-            "schema": {
-              "default": "",
-              "title": "Symbols",
-              "type": "string"
-            }
-          },
-          {
-            "in": "query",
-            "name": "range",
-            "required": false,
-            "schema": {
-              "default": "1d",
-              "title": "Range",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/StocksResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Content"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "Read Stocks",
-        "tags": [
-          "home"
-        ]
-      }
-    },
     "/api/v1/home/thermostat": {
       "get": {
         "operationId": "read_thermostat_api_v1_home_thermostat_get",
@@ -16907,131 +17918,6 @@
         ]
       }
     },
-    "/api/v1/home/weather": {
-      "get": {
-        "operationId": "read_weather_api_v1_home_weather_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "latitude",
-            "required": true,
-            "schema": {
-              "maximum": 90,
-              "minimum": -90,
-              "title": "Latitude",
-              "type": "number"
-            }
-          },
-          {
-            "in": "query",
-            "name": "longitude",
-            "required": true,
-            "schema": {
-              "maximum": 180,
-              "minimum": -180,
-              "title": "Longitude",
-              "type": "number"
-            }
-          },
-          {
-            "in": "query",
-            "name": "units",
-            "required": false,
-            "schema": {
-              "default": "celsius",
-              "title": "Units",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/WeatherResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "403": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description": "Forbidden"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description": "Unprocessable Content"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "summary": "Read Weather",
-        "tags": [
-          "home"
-        ]
-      }
-    },
     "/api/v1/home/widgets/{kind}/action": {
       "post": {
         "description": "A ticked box in an app widget (a habit done, a chore finished), or a view's change (a note\nsaved): the app records it, as the person.",
@@ -17147,7 +18033,7 @@
     },
     "/api/v1/home/widgets/{kind}/data": {
       "get": {
-        "description": "An app widget's figures for the person's board; ``fresh`` asks the app again (Refresh).\n``settings``: that widget's own settings as JSON (which document a notes widget shows).",
+        "description": "One widget's data, for a widget being set up (the board's own come from ``/board/data``);\n``fresh`` asks again (Refresh). ``settings``: that widget's own settings as JSON.",
         "operationId": "widget_data_api_v1_home_widgets__kind__data_get",
         "parameters": [
           {
@@ -19114,6 +20000,197 @@
         "summary": "Queue Action",
         "tags": [
           "mcp"
+        ]
+      }
+    },
+    "/api/v1/me/appearance": {
+      "get": {
+        "operationId": "get_appearance_api_v1_me_appearance_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Appearance"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Get Appearance",
+        "tags": [
+          "identity"
+        ]
+      },
+      "put": {
+        "description": "Saved with the person, so every device they sign in on looks the same.",
+        "operationId": "put_appearance_api_v1_me_appearance_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Appearance"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Appearance"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Put Appearance",
+        "tags": [
+          "identity"
         ]
       }
     },
@@ -24476,6 +25553,514 @@
         "summary": "Restart Mu3Lab",
         "tags": [
           "system"
+        ]
+      }
+    },
+    "/api/v1/system/storage": {
+      "get": {
+        "operationId": "storage_status_api_v1_system_storage_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Storage Status",
+        "tags": [
+          "storage"
+        ]
+      }
+    },
+    "/api/v1/system/storage/drives/seen": {
+      "post": {
+        "description": "The Storage page was opened: drives found until now are no longer announced on Home.",
+        "operationId": "drives_seen_api_v1_system_storage_drives_seen_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Drives Seen",
+        "tags": [
+          "storage"
+        ]
+      }
+    },
+    "/api/v1/system/storage/folders": {
+      "post": {
+        "operationId": "create_folder_api_v1_system_storage_folders_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StorageFolderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Create Folder",
+        "tags": [
+          "storage"
+        ]
+      }
+    },
+    "/api/v1/system/storage/folders/{item_id}": {
+      "put": {
+        "operationId": "set_folder_access_api_v1_system_storage_folders__item_id__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "item_id",
+            "required": true,
+            "schema": {
+              "title": "Item Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StorageAccessRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Set Folder Access",
+        "tags": [
+          "storage"
+        ]
+      }
+    },
+    "/api/v1/system/storage/people/{username}": {
+      "put": {
+        "operationId": "set_person_access_api_v1_system_storage_people__username__put",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "username",
+            "required": true,
+            "schema": {
+              "title": "Username",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoragePersonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Set Person Access",
+        "tags": [
+          "storage"
         ]
       }
     },

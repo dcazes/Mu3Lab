@@ -1,112 +1,177 @@
 import { Card, PageHeader } from '../../components/Layout';
-import {
-  type SectionStyle,
-  type SectionWidth,
-  type ThemePreference,
-  useSectionStyle,
-  useSectionWidth,
-  useTheme,
-} from '../../lib/theme';
+import { type Appearance, useAppearance } from '../../lib/theme';
+import { ACCENTS, THEMES } from '../../lib/themes';
 
-const THEMES: { value: ThemePreference; label: string }[] = [
-  { value: 'system', label: 'Match system' },
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' },
+const MODES: [Appearance['mode'], string][] = [
+  ['system', 'Match device'],
+  ['light', 'Light'],
+  ['dark', 'Dark'],
+];
+const ROUNDNESS: [Appearance['roundness'], string][] = [
+  ['theme', 'Theme'],
+  ['sharp', 'Sharp'],
+  ['soft', 'Soft'],
+  ['round', 'Round'],
+];
+const DENSITY: [Appearance['density'], string][] = [
+  ['theme', 'Theme'],
+  ['compact', 'Compact'],
+  ['comfortable', 'Comfortable'],
+  ['spacious', 'Spacious'],
+];
+const TEXT: [Appearance['text'], string][] = [
+  ['small', 'Small'],
+  ['default', 'Default'],
+  ['large', 'Large'],
 ];
 
-const SECTIONS: { value: SectionStyle; label: string; hint: string }[] = [
-  { value: 'framed', label: 'Framed', hint: 'Each section of apps sits in its own frame.' },
-  { value: 'open', label: 'Open', hint: 'Sections sit on the page with only their heading between them.' },
-];
+function Choices<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: [T, string][];
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div className="segmented" role="radiogroup" aria-label={label}>
+      {options.map(([option, text]) => (
+        <button
+          key={option}
+          type="button"
+          role="radio"
+          aria-checked={value === option}
+          onClick={() => onChange(option)}
+        >
+          {text}
+        </button>
+      ))}
+    </div>
+  );
+}
 
-const WIDTHS: { value: SectionWidth; label: string; hint: string }[] = [
-  { value: 'full', label: 'Full rows', hint: 'Every section is as wide as the page, so they line up.' },
-  { value: 'compact', label: 'Compact', hint: 'Sections with a few apps share a row, so more fit on screen.' },
-];
-
-/** Settings > Appearance: how Mu3Lab looks on this device. Each person and device chooses for itself. */
+/**
+ * Settings > Appearance: how Mu3Lab looks for you, on every device you sign in on (or only this one).
+ * A named theme sets the colour, corners, spacing and the Home board's backdrop together; anything
+ * changed below is kept on top of it. Each Home board can still choose its own backdrop (Edit, Look).
+ */
 export function AppearanceSettings() {
-  const { preference, setPreference } = useTheme();
-  const { style, setStyle } = useSectionStyle();
-  const { width, setWidth } = useSectionWidth();
+  const { appearance, resolved, deviceOnly, setAppearance, setDeviceOnly } = useAppearance();
   return (
     <>
       <PageHeader
         title="Appearance"
-        description="How Mu3Lab looks on this device. Other people and devices keep their own choice."
+        description="How Mu3Lab looks for you. It follows you to every device you sign in on, unless this one keeps its own."
       />
-      <Card title="Theme" description="Light, dark, or follow this device's setting.">
-        <div className="segmented" role="radiogroup" aria-label="Theme">
-          {THEMES.map(({ value, label }) => (
+      <Card title="Theme" description="Colour, corners, spacing and the Home board's backdrop, chosen together.">
+        <div className="theme-choices" role="radiogroup" aria-label="Theme">
+          {THEMES.map((theme) => (
             <button
-              key={value}
+              key={theme.id}
               type="button"
               role="radio"
-              aria-checked={preference === value}
-              onClick={() => setPreference(value)}
+              aria-checked={resolved.theme.id === theme.id}
+              className="theme-choice"
+              // A new theme brings its own colour, corners and spacing; text size stays.
+              onClick={() => setAppearance({ theme: theme.id, accent: '', roundness: 'theme', density: 'theme' })}
             >
-              {label}
+              <span
+                className={`theme-sample${theme.backdrop ? ` is-${theme.backdrop}` : ''}`}
+                data-tile={theme.tile}
+                style={{ '--sample-accent': theme.accent } as React.CSSProperties}
+                aria-hidden
+              >
+                <i />
+                <i />
+                <b />
+              </span>
+              <strong>{theme.name}</strong>
+              <small>{theme.description}</small>
             </button>
           ))}
         </div>
       </Card>
-      <Card title="App sections" description="How the Apps page draws its categories and stacks.">
-        <div className="appearance-choices" role="radiogroup" aria-label="App sections">
-          {SECTIONS.map(({ value, label, hint }) => (
+      <Card title="Light or dark">
+        <Choices
+          label="Light or dark"
+          value={appearance.mode}
+          options={MODES}
+          onChange={(mode) => setAppearance({ mode })}
+        />
+      </Card>
+      <Card title="Accent colour" description="Buttons, links and what is selected. Text on it is kept readable.">
+        <div className="accent-choices" role="radiogroup" aria-label="Accent colour">
+          <button
+            type="button"
+            role="radio"
+            aria-checked={!appearance.accent}
+            className="accent-choice is-theme"
+            title={`The theme's (${resolved.theme.name})`}
+            style={{ background: resolved.theme.accent }}
+            onClick={() => setAppearance({ accent: '' })}
+          >
+            <span className="sr-only">The theme's colour</span>
+          </button>
+          {ACCENTS.map((accent) => (
             <button
-              key={value}
+              key={accent}
               type="button"
               role="radio"
-              aria-checked={style === value}
-              className="appearance-choice"
-              onClick={() => setStyle(value)}
-            >
-              <span className={`appearance-sample is-${value}`} aria-hidden>
-                {[3, 2].map((tiles, group) => (
-                  <span key={group} className="appearance-sample-group">
-                    <i />
-                    <span>
-                      {Array.from({ length: tiles }, (_, index) => (
-                        <b key={index} />
-                      ))}
-                    </span>
-                  </span>
-                ))}
-              </span>
-              <strong>{label}</strong>
-              <small>{hint}</small>
-            </button>
+              aria-checked={appearance.accent === accent}
+              aria-label={accent}
+              className="accent-choice"
+              style={{ background: accent }}
+              onClick={() => setAppearance({ accent })}
+            />
           ))}
+          <label className="accent-custom" title="Any colour">
+            <input
+              type="color"
+              aria-label="Any colour"
+              value={resolved.accent}
+              onChange={(event) => setAppearance({ accent: event.target.value })}
+            />
+          </label>
         </div>
       </Card>
-      <Card title="Section layout" description="How wide the Apps page draws each category.">
-        <div className="appearance-choices" role="radiogroup" aria-label="Section layout">
-          {WIDTHS.map(({ value, label, hint }) => (
-            <button
-              key={value}
-              type="button"
-              role="radio"
-              aria-checked={width === value}
-              className="appearance-choice"
-              onClick={() => setWidth(value)}
-            >
-              <span className={`appearance-sample is-${style} is-${value}`} aria-hidden>
-                {[3, 1].map((tiles, group) => (
-                  <span key={group} className="appearance-sample-group">
-                    <i />
-                    <span>
-                      {Array.from({ length: tiles }, (_, index) => (
-                        <b key={index} />
-                      ))}
-                    </span>
-                  </span>
-                ))}
-              </span>
-              <strong>{label}</strong>
-              <small>{hint}</small>
-            </button>
-          ))}
-        </div>
+      <Card title="Corners">
+        <Choices
+          label="Corners"
+          value={appearance.roundness}
+          options={ROUNDNESS}
+          onChange={(roundness) => setAppearance({ roundness })}
+        />
+      </Card>
+      <Card title="Spacing" description="How close together the Home board's widgets sit.">
+        <Choices
+          label="Spacing"
+          value={appearance.density}
+          options={DENSITY}
+          onChange={(density) => setAppearance({ density })}
+        />
+      </Card>
+      <Card title="Text size">
+        <Choices
+          label="Text size"
+          value={appearance.text}
+          options={TEXT}
+          onChange={(text) => setAppearance({ text })}
+        />
+      </Card>
+      <Card>
+        <label className="board-panel-switch">
+          <input type="checkbox" checked={deviceOnly} onChange={(event) => setDeviceOnly(event.target.checked)} />
+          <span>
+            Only on this device
+            <small>
+              On: changes here apply to this device alone, and your other devices keep your usual look. Off: this device
+              goes back to your usual look.
+            </small>
+          </span>
+        </label>
       </Card>
     </>
   );

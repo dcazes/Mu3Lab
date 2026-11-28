@@ -1,9 +1,8 @@
-import { Plus, X } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
-import type { Mover, MoversResponse } from '../../../api';
+import { Plus } from 'lucide-react';
+import type { Mover } from '../../../api';
 import { Button } from '../../../components/Button';
-import { useApi } from '../../../lib/useApi';
-import type { SettingsProps, WidgetProps } from './widgets';
+import { useOwnData } from './boardData';
+import type { WidgetProps } from './widgets';
 
 type List = 'gainers' | 'losers' | 'active' | 'mine';
 
@@ -19,9 +18,6 @@ const LISTS: [List, string][] = [
   ['active', 'Most traded'],
   ['mine', 'My tickers'],
 ];
-const SYMBOL = /^[A-Za-z0-9.^=-]{1,15}$/;
-// Yahoo's lists move through the day; the server keeps them five minutes.
-const EVERY = 5 * 60_000;
 
 function price(value: number | null | undefined, currency: string) {
   if (value == null) return '';
@@ -49,10 +45,7 @@ function Quote({ mover }: { mover: Mover }) {
 export function MoversWidget({ widget, onConfigure }: WidgetProps) {
   const { list = 'gainers', symbols = [], still = false } = widget.settings as MoversSettings;
   const mine = list === 'mine';
-  const query = mine ? `list=mine&symbols=${encodeURIComponent(symbols.join(','))}` : `list=${list}`;
-  const { data, error } = useApi<MoversResponse>(mine && !symbols.length ? null : `/api/v1/home/movers?${query}`, {
-    interval: EVERY,
-  });
+  const { data, error } = useOwnData(widget, 'movers', 300, !mine || symbols.length > 0);
   if (mine && !symbols.length)
     return (
       <div className="widget-empty">
@@ -83,85 +76,5 @@ export function MoversWidget({ widget, onConfigure }: WidgetProps) {
           ))}
       </ul>
     </div>
-  );
-}
-
-export function MoversSettings({ widget, onChange }: SettingsProps) {
-  const settings = widget.settings as MoversSettings;
-  const list = settings.list ?? 'gainers';
-  const symbols = settings.symbols ?? [];
-  const [value, setValue] = useState('');
-  const term = value.trim().toUpperCase();
-  const valid = SYMBOL.test(term) && !symbols.includes(term) && symbols.length < 24;
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (!valid) return;
-    onChange({ ...settings, symbols: [...symbols, term] });
-    setValue('');
-  };
-  return (
-    <>
-      <label className="widget-setting">
-        <span className="widget-setting-label">Shows</span>
-        <select
-          className="widget-input"
-          value={list}
-          onChange={(event) => onChange({ ...settings, list: event.target.value })}
-        >
-          {LISTS.map(([id, name]) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-        </select>
-        <p className="muted widget-setting-hint">
-          Gainers, losers and most traded are Yahoo Finance’s US lists for today.
-        </p>
-      </label>
-      {list === 'mine' && (
-        <div className="widget-setting">
-          <span className="widget-setting-label">Tickers</span>
-          {symbols.length > 0 && (
-            <ul className="chip-list">
-              {symbols.map((symbol) => (
-                <li key={symbol}>
-                  {symbol}
-                  <button
-                    type="button"
-                    aria-label={`Remove ${symbol}`}
-                    onClick={() => onChange({ ...settings, symbols: symbols.filter((item) => item !== symbol) })}
-                  >
-                    <X />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
-          <form className="inline-form" onSubmit={submit}>
-            <input
-              className="widget-input"
-              aria-label="Ticker symbol"
-              placeholder="AAPL, VFV.TO, BTC-USD"
-              value={value}
-              onChange={(event) => setValue(event.target.value)}
-            />
-            <Button type="submit" variant="secondary" size="sm" icon={Plus} disabled={!valid}>
-              Add
-            </Button>
-          </form>
-        </div>
-      )}
-      <label className="board-panel-switch">
-        <input
-          type="checkbox"
-          checked={settings.still === true}
-          onChange={(event) => onChange({ ...settings, still: event.target.checked })}
-        />
-        <span>
-          Keep it still
-          <small>Show the list without running it along. A device set to reduce motion always does.</small>
-        </span>
-      </label>
-    </>
   );
 }

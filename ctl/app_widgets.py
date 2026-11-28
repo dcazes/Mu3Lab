@@ -342,6 +342,8 @@ def figures(data: Any) -> dict[str, Any]:
         "empty": _text(data.get("empty"), 120),
         "note": _text(data.get("note"), 200),
         "view": _view(data.get("view")),
+        # Mu3Lab's own widgets: their data under the widget's name (``HomeWidgetOwn``).
+        "own": _view(data.get("own")),
     }
 
 
@@ -487,6 +489,55 @@ def read(
     return result
 
 
+OWN = "mu3lab"
+
+
+def read_own(
+    kind: str,
+    reader: Any,
+    *,
+    refresh_seconds: int,
+    settings: dict[str, Any] | None = None,
+    paths: RuntimePaths | None = None,
+) -> dict[str, Any]:
+    """One of Mu3Lab's own widgets (weather, stocks, news), read the way an app's is: kept while fresh,
+    a setup state for what the person has still to choose, and the last answer shown when a service fails.
+    Its data is the same for everyone with the same settings."""
+    reply: dict[str, Any] = {"app_id": OWN, "app_name": "Mu3Lab", "updated_at": 0.0}
+    chosen = dict(settings or {})
+    owner = "all"
+    if chosen:
+        owner += "#" + hashlib.sha256(json.dumps(chosen, sort_keys=True).encode()).hexdigest()[:16]
+    key = (kind, owner)
+    now = time.time()
+    with _lock:
+        hit = _cache.get(key)
+        if hit and now < hit[1]:
+            return hit[2]
+    try:
+        own = reader(chosen)
+        result = reply | {"state": "ok", "detail": "", "updated_at": now} | figures({"own": own})
+        keep = max(5.0, refresh_seconds * 0.8)
+        _remember(key, result, paths)
+    except NeedsSetup as exc:
+        result = reply | figures({}) | {"state": "setup", "detail": str(exc), "updated_at": now}
+        keep = ERROR_SECONDS
+    except WidgetError as exc:
+        result = _with_saved(
+            reply | figures({}) | {"state": "error", "detail": str(exc), "updated_at": now}, key, paths
+        )
+        keep = ERROR_SECONDS
+    except Exception:  # a bug of Mu3Lab's own: logged, never shown with its details
+        LOG.exception("Home widget %s failed", kind)
+        result = _with_saved(
+            reply | figures({}) | {"state": "error", "detail": "Mu3Lab could not read this."}, key, paths
+        )
+        keep = ERROR_SECONDS
+    with _lock:
+        _cache[key] = (now, now + keep, result)
+    return result
+
+
 def _key(widget: Offered, *, is_admin: bool, uid: str, settings: dict[str, Any] | None = None) -> tuple[str, str]:
     # Personal figures are each person's; the rest are the same for every administrator, or everyone.
     owner = uid if widget.spec.personal else "admin" if is_admin else "member"
@@ -504,7 +555,7 @@ def _saved_name(key: tuple[str, str]) -> str:
 # written on every refresh; and what was last read back, so a stopped app's widget is not a database read.
 _written: dict[tuple[str, str], tuple[str, float]] = {}
 _saved: dict[tuple[str, str], dict[str, Any]] = {}
-FIELDS = ("stats", "items", "items_title", "empty", "note", "view")
+FIELDS = ("stats", "items", "items_title", "empty", "note", "view", "own")
 
 
 def _remember(key: tuple[str, str], result: dict[str, Any], paths: RuntimePaths | None) -> None:

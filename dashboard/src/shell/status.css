@@ -29,7 +29,7 @@
 }
 
 .status-screen h1 {
-  font-size: 20px;
+  font-size: var(--text-2xl);
   font-weight: 600;
 }
 

@@ -725,9 +725,111 @@ export interface paths {
     post?: never;
     /**
      * Reset Board
-     * @description Back to the starter set (that board only, when the person keeps several).
+     * @description Back to the household board, or the starter set when there is none (that board only, when the
+     *     person keeps several).
      */
     delete: operations['reset_board_api_v1_home_board_delete'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/home/board/data': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Board Data
+     * @description Every widget's data on one of the person's boards, read at once. Each widget's data is still
+     *     kept for its own time (an app widget's ``refresh_seconds``), so asking often costs little.
+     */
+    get: operations['board_data_api_v1_home_board_data_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/home/board/household': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Share Household
+     * @description Share one of this administrator's boards with the household: new people start from it, and
+     *     anyone can go back to it. Only its layout and settings are shared; each person's widgets still
+     *     show only what that person may see.
+     */
+    post: operations['share_household_api_v1_home_board_household_post'];
+    /** Stop Household */
+    delete: operations['stop_household_api_v1_home_board_household_delete'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/home/board/pictures': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Upload Picture
+     * @description A picture for behind a board (the dashboard makes it small first): JPEG, PNG or WebP.
+     */
+    post: operations['upload_picture_api_v1_home_board_pictures_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/home/board/pictures/{picture}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Board Picture */
+    get: operations['board_picture_api_v1_home_board_pictures__picture__get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/home/board/shown': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Show Board
+     * @description The board the person has open: Home opens on it next time, on any device.
+     */
+    put: operations['show_board_api_v1_home_board_shown_put'];
+    post?: never;
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -794,46 +896,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  '/api/v1/home/feeds': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /**
-     * Read Feeds
-     * @description The newest items of each news feed asked for; a feed that cannot be read says why.
-     */
-    get: operations['read_feeds_api_v1_home_feeds_get'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/home/movers': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /**
-     * Read Movers
-     * @description The day's top movers on Yahoo Finance (gainers, losers, most traded), or the person's own tickers.
-     */
-    get: operations['read_movers_api_v1_home_movers_get'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   '/api/v1/home/places': {
     parameters: {
       query?: never;
@@ -895,23 +957,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  '/api/v1/home/stocks': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Read Stocks */
-    get: operations['read_stocks_api_v1_home_stocks_get'];
-    put?: never;
-    post?: never;
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   '/api/v1/home/thermostat': {
     parameters: {
       query?: never;
@@ -927,23 +972,6 @@ export interface paths {
      * @description Everyone sees the thermostat; administrators change it.
      */
     post: operations['change_thermostat_api_v1_home_thermostat_post'];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/home/weather': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    /** Read Weather */
-    get: operations['read_weather_api_v1_home_weather_get'];
-    put?: never;
-    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -980,8 +1008,8 @@ export interface paths {
     };
     /**
      * Widget Data
-     * @description An app widget's figures for the person's board; ``fresh`` asks the app again (Refresh).
-     *     ``settings``: that widget's own settings as JSON (which document a notes widget shows).
+     * @description One widget's data, for a widget being set up (the board's own come from ``/board/data``);
+     *     ``fresh`` asks again (Refresh). ``settings``: that widget's own settings as JSON.
      */
     get: operations['widget_data_api_v1_home_widgets__kind__data_get'];
     put?: never;
@@ -1288,6 +1316,27 @@ export interface paths {
     put?: never;
     /** Queue Action */
     post: operations['queue_action_api_v1_mcp_servers__server_id___action__post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/me/appearance': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get Appearance */
+    get: operations['get_appearance_api_v1_me_appearance_get'];
+    /**
+     * Put Appearance
+     * @description Saved with the person, so every device they sign in on looks the same.
+     */
+    put: operations['put_appearance_api_v1_me_appearance_put'];
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -2150,6 +2199,94 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/system/storage': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Storage Status */
+    get: operations['storage_status_api_v1_system_storage_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/system/storage/drives/seen': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Drives Seen
+     * @description The Storage page was opened: drives found until now are no longer announced on Home.
+     */
+    post: operations['drives_seen_api_v1_system_storage_drives_seen_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/system/storage/folders': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Create Folder */
+    post: operations['create_folder_api_v1_system_storage_folders_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/system/storage/folders/{item_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Set Folder Access */
+    put: operations['set_folder_access_api_v1_system_storage_folders__item_id__put'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/system/storage/people/{username}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Set Person Access */
+    put: operations['set_person_access_api_v1_system_storage_people__username__put'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/system/update': {
     parameters: {
       query?: never;
@@ -2432,6 +2569,46 @@ export interface components {
       needed_disk_bytes: number;
       /** Updated At */
       updated_at: string;
+    };
+    /**
+     * Appearance
+     * @description How Mu3Lab looks for the signed-in person, on every device (ctl/appearance.py).
+     */
+    Appearance: {
+      /**
+       * Accent
+       * @default
+       */
+      accent?: string;
+      /**
+       * Density
+       * @default theme
+       * @enum {string}
+       */
+      density?: 'theme' | 'compact' | 'comfortable' | 'spacious';
+      /**
+       * Mode
+       * @default system
+       * @enum {string}
+       */
+      mode?: 'system' | 'light' | 'dark';
+      /**
+       * Roundness
+       * @default theme
+       * @enum {string}
+       */
+      roundness?: 'theme' | 'sharp' | 'soft' | 'round';
+      /**
+       * Text
+       * @default default
+       * @enum {string}
+       */
+      text?: 'small' | 'default' | 'large';
+      /**
+       * Theme
+       * @default mu3lab
+       */
+      theme?: string;
     };
     /** AskChat */
     AskChat: {
@@ -3389,8 +3566,26 @@ export interface components {
       columns: number;
       /** Customized */
       customized: boolean;
+      /**
+       * Household
+       * @default false
+       */
+      household?: boolean;
       /** Kinds */
       kinds: components['schemas']['HomeWidgetKind'][];
+      /**
+       * @default {
+       *       "album": "",
+       *       "background": "theme",
+       *       "blur": 0,
+       *       "dim": 20,
+       *       "gradient": "aurora",
+       *       "picture": "",
+       *       "see_through": 0,
+       *       "tile": "theme"
+       *     }
+       */
+      look?: components['schemas']['HomeBoardLook'];
       /**
        * Ok
        * @default true
@@ -3414,6 +3609,82 @@ export interface components {
       /** Widgets */
       widgets: components['schemas']['HomeWidget'][];
     };
+    /**
+     * HomeBoardData
+     * @description Every widget's data on one board, by widget id, read together (each still kept for its own time).
+     */
+    HomeBoardData: {
+      /**
+       * Ok
+       * @default true
+       */
+      ok?: boolean;
+      /**
+       * Widgets
+       * @default {}
+       */
+      widgets?: {
+        [key: string]: components['schemas']['HomeWidgetData'];
+      };
+    };
+    /**
+     * HomeBoardLook
+     * @description What a board shows behind its widgets, and how the widgets sit on it (ctl/home_board.py ``look_of``).
+     */
+    HomeBoardLook: {
+      /**
+       * Album
+       * @default
+       */
+      album?: string;
+      /**
+       * Background
+       * @default theme
+       * @enum {string}
+       */
+      background?: 'theme' | 'none' | 'gradient' | 'picture' | 'immich';
+      /**
+       * Blur
+       * @default 0
+       */
+      blur?: number;
+      /**
+       * Dim
+       * @default 20
+       */
+      dim?: number;
+      /**
+       * Gradient
+       * @default aurora
+       */
+      gradient?: string;
+      /**
+       * Picture
+       * @default
+       */
+      picture?: string;
+      /**
+       * See Through
+       * @default 0
+       */
+      see_through?: number;
+      /**
+       * Tile
+       * @default theme
+       * @enum {string}
+       */
+      tile?: 'theme' | 'filled' | 'outlined' | 'frosted';
+    };
+    /** HomeBoardPicture */
+    HomeBoardPicture: {
+      /**
+       * Ok
+       * @default true
+       */
+      ok?: boolean;
+      /** Picture */
+      picture: string;
+    };
     /** HomeBoardRequest */
     HomeBoardRequest: {
       /**
@@ -3421,6 +3692,10 @@ export interface components {
        * @default 12
        */
       columns?: number;
+      /** Look */
+      look?: {
+        [key: string]: components['schemas']['JsonValue'];
+      } | null;
       /**
        * Placement
        * @default free
@@ -3436,6 +3711,11 @@ export interface components {
       widgets: {
         [key: string]: components['schemas']['JsonValue'];
       }[];
+    };
+    /** HomeBoardShown */
+    HomeBoardShown: {
+      /** Tab */
+      tab: string;
     };
     /** HomeBoardTab */
     HomeBoardTab: {
@@ -3601,6 +3881,7 @@ export interface components {
        * @default true
        */
       ok?: boolean;
+      own?: components['schemas']['HomeWidgetOwn'] | null;
       /**
        * Saved
        * @default false
@@ -3628,6 +3909,83 @@ export interface components {
       view?: {
         [key: string]: components['schemas']['JsonValue'];
       };
+    };
+    /**
+     * HomeWidgetField
+     * @description One setting a widget takes (ctl/widget_fields.py): the dashboard draws its settings from these.
+     */
+    HomeWidgetField: {
+      default?: components['schemas']['JsonValue'];
+      /**
+       * Hint
+       * @default
+       */
+      hint?: string;
+      /** Key */
+      key: string;
+      /**
+       * Label
+       * @default
+       */
+      label?: string;
+      /**
+       * Max Items
+       * @default 0
+       */
+      max_items?: number;
+      /**
+       * Max Length
+       * @default 40
+       */
+      max_length?: number;
+      /**
+       * Options
+       * @default []
+       */
+      options?: components['schemas']['HomeWidgetFieldOption'][];
+      /**
+       * Pattern
+       * @default
+       */
+      pattern?: string;
+      /**
+       * Placeholder
+       * @default
+       */
+      placeholder?: string;
+      /**
+       * Resets
+       * @default []
+       */
+      resets?: string[];
+      /**
+       * Type
+       * @enum {string}
+       */
+      type: 'choice' | 'switch' | 'text' | 'list' | 'place' | 'zones' | 'links' | 'unit';
+      /**
+       * Upper
+       * @default false
+       */
+      upper?: boolean;
+      /**
+       * Url
+       * @default false
+       */
+      url?: boolean;
+      when?: components['schemas']['HomeWidgetFieldWhen'] | null;
+    };
+    /** HomeWidgetFieldOption */
+    HomeWidgetFieldOption: {
+      /** Label */
+      label: string;
+      value: components['schemas']['JsonValue'];
+    };
+    /** HomeWidgetFieldWhen */
+    HomeWidgetFieldWhen: {
+      /** Key */
+      key: string;
+      value: components['schemas']['JsonValue'];
     };
     /** HomeWidgetItem */
     HomeWidgetItem: {
@@ -3687,6 +4045,11 @@ export interface components {
       app_name?: string | null;
       /** Description */
       description?: string | null;
+      /**
+       * Fields
+       * @default []
+       */
+      fields?: components['schemas']['HomeWidgetField'][];
       /** H */
       h: number;
       /** Key Help */
@@ -3705,6 +4068,11 @@ export interface components {
       min_w: number;
       /** Personal */
       personal?: boolean | null;
+      /**
+       * Reads
+       * @default false
+       */
+      reads?: boolean;
       /** Refresh Seconds */
       refresh_seconds?: number | null;
       /** Title */
@@ -3716,6 +4084,16 @@ export interface components {
       view?: string;
       /** W */
       w: number;
+    };
+    /**
+     * HomeWidgetOwn
+     * @description Mu3Lab's own widgets' data, one of these set: what each one draws.
+     */
+    HomeWidgetOwn: {
+      feeds?: components['schemas']['FeedsResponse'] | null;
+      movers?: components['schemas']['MoversResponse'] | null;
+      stocks?: components['schemas']['StocksResponse'] | null;
+      weather?: components['schemas']['WeatherResponse'] | null;
     };
     /** HomeWidgetStat */
     HomeWidgetStat: {
@@ -5271,6 +5649,11 @@ export interface components {
       model_runner?: string;
       provisioning: components['schemas']['ProvisioningResponse'];
       services: components['schemas']['ServicesResponse'];
+      /**
+       * Storage Attention
+       * @default []
+       */
+      storage_attention?: components['schemas']['StorageAttention'][];
       system: components['schemas']['SystemResponse'];
     };
     /** SpeechModelChoice */
@@ -5341,6 +5724,145 @@ export interface components {
       ok?: boolean;
       /** Quotes */
       quotes: components['schemas']['StockQuote'][];
+    };
+    /**
+     * StorageAccess
+     * @description Who sees a folder: everyone's level, and people who differ from it.
+     */
+    StorageAccess: {
+      /**
+       * Everyone
+       * @enum {string}
+       */
+      everyone: 'none' | 'view' | 'edit';
+      /** People */
+      people?: {
+        [key: string]: 'none' | 'view' | 'edit';
+      };
+    };
+    /** StorageAccessRequest */
+    StorageAccessRequest: {
+      /**
+       * Everyone
+       * @enum {string}
+       */
+      everyone: 'none' | 'view' | 'edit';
+      /** People */
+      people?: {
+        [key: string]: 'none' | 'view' | 'edit';
+      };
+    };
+    /**
+     * StorageAttention
+     * @description One storage problem Home shows administrators: a new drive, or a drive in use that is missing.
+     */
+    StorageAttention: {
+      /** Key */
+      key: string;
+      /** Message */
+      message: string;
+    };
+    /**
+     * StorageDrive
+     * @description A drive Settings > Storage can share folders from (Windows-formatted drives are left out).
+     */
+    StorageDrive: {
+      /** Detail */
+      detail: string;
+      /** Free Bytes */
+      free_bytes: number;
+      /** Id */
+      id: string;
+      /** Mount */
+      mount: string;
+      /** Name */
+      name: string;
+      /** New */
+      new: boolean;
+      /** Path */
+      path: string;
+      /** Problem */
+      problem: string;
+      /** Size Bytes */
+      size_bytes: number;
+      /**
+       * State
+       * @enum {string}
+       */
+      state: 'ok' | 'problem' | 'missing';
+    };
+    /** StorageFolder */
+    StorageFolder: {
+      access: components['schemas']['StorageAccess'];
+      /** Drive */
+      drive: string;
+      /** Id */
+      id: string;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: 'folder' | 'media' | 'backups';
+      /**
+       * Max Level
+       * @enum {string}
+       */
+      max_level: 'view' | 'edit';
+      /** Name */
+      name: string;
+      /** Path */
+      path: string;
+      /**
+       * State
+       * @enum {string}
+       */
+      state: 'ok' | 'missing';
+    };
+    /** StorageFolderRequest */
+    StorageFolderRequest: {
+      /** Drive */
+      drive: string;
+      /** Name */
+      name: string;
+    };
+    /** StoragePerson */
+    StoragePerson: {
+      /** Name */
+      name: string;
+      /**
+       * Role
+       * @enum {string}
+       */
+      role: 'admin' | 'member' | '';
+      /** Username */
+      username: string;
+    };
+    /**
+     * StoragePersonRequest
+     * @description One person's level for several folders (Settings > People).
+     */
+    StoragePersonRequest: {
+      /** Folders */
+      folders: {
+        [key: string]: 'none' | 'view' | 'edit';
+      };
+    };
+    /**
+     * StorageStatus
+     * @description Settings > Storage: drives, shared folders and who sees each in Nextcloud.
+     */
+    StorageStatus: {
+      /** Drives */
+      drives: components['schemas']['StorageDrive'][];
+      /** Files App */
+      files_app: boolean;
+      /** Folders */
+      folders: components['schemas']['StorageFolder'][];
+      job?: components['schemas']['Job'] | null;
+      /** Ok */
+      ok: boolean;
+      /** People */
+      people: components['schemas']['StoragePerson'][];
     };
     /** SystemConfig */
     SystemConfig: {
@@ -10319,6 +10841,514 @@ export interface operations {
       };
     };
   };
+  board_data_api_v1_home_board_data_get: {
+    parameters: {
+      query?: {
+        tab?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HomeBoardData'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  share_household_api_v1_home_board_household_post: {
+    parameters: {
+      query?: {
+        tab?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HomeBoard'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  stop_household_api_v1_home_board_household_delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HomeBoard'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  upload_picture_api_v1_home_board_pictures_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HomeBoardPicture'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  board_picture_api_v1_home_board_pictures__picture__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        picture: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description A picture behind one of the person's boards. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'image/*': unknown;
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  show_board_api_v1_home_board_shown_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['HomeBoardShown'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HomeBoardShown'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
   save_board_tabs_api_v1_home_board_tabs_put: {
     parameters: {
       query?: never;
@@ -10912,177 +11942,6 @@ export interface operations {
       };
     };
   };
-  read_feeds_api_v1_home_feeds_get: {
-    parameters: {
-      query?: {
-        url?: string[];
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Successful Response */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['FeedsResponse'];
-        };
-      };
-      /** @description Bad Request */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-      /** @description Unauthorized */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-      /** @description Forbidden */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-      /** @description Conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-      /** @description Unprocessable Content */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-      /** @description Internal Server Error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-      /** @description Service Unavailable */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-    };
-  };
-  read_movers_api_v1_home_movers_get: {
-    parameters: {
-      query?: {
-        list?: string;
-        symbols?: string;
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Successful Response */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['MoversResponse'];
-        };
-      };
-      /** @description Bad Request */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-      /** @description Unauthorized */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-      /** @description Forbidden */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-      /** @description Conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-      /** @description Unprocessable Content */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-      /** @description Internal Server Error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-      /** @description Service Unavailable */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-    };
-  };
   search_places_api_v1_home_places_get: {
     parameters: {
       query?: {
@@ -11423,92 +12282,6 @@ export interface operations {
       };
     };
   };
-  read_stocks_api_v1_home_stocks_get: {
-    parameters: {
-      query?: {
-        symbols?: string;
-        range?: string;
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Successful Response */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['StocksResponse'];
-        };
-      };
-      /** @description Bad Request */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-      /** @description Unauthorized */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-      /** @description Forbidden */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-      /** @description Conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-      /** @description Unprocessable Content */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-      /** @description Internal Server Error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-      /** @description Service Unavailable */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-    };
-  };
   read_thermostat_api_v1_home_thermostat_get: {
     parameters: {
       query?: never;
@@ -11612,93 +12385,6 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ThermostatStatus'];
-        };
-      };
-      /** @description Bad Request */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-      /** @description Unauthorized */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-      /** @description Forbidden */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-      /** @description Conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-      /** @description Unprocessable Content */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-      /** @description Internal Server Error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-      /** @description Service Unavailable */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-    };
-  };
-  read_weather_api_v1_home_weather_get: {
-    parameters: {
-      query: {
-        latitude: number;
-        longitude: number;
-        units?: string;
-      };
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody?: never;
-    responses: {
-      /** @description Successful Response */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['WeatherResponse'];
         };
       };
       /** @description Bad Request */
@@ -13412,6 +14098,176 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['JobResponse'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  get_appearance_api_v1_me_appearance_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Appearance'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  put_appearance_api_v1_me_appearance_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['Appearance'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Appearance'];
         };
       };
       /** @description Bad Request */
@@ -18000,6 +18856,437 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['OkResponse'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  storage_status_api_v1_system_storage_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StorageStatus'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  drives_seen_api_v1_system_storage_drives_seen_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['OkResponse'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  create_folder_api_v1_system_storage_folders_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StorageFolderRequest'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StorageStatus'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  set_folder_access_api_v1_system_storage_folders__item_id__put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        item_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StorageAccessRequest'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StorageStatus'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  set_person_access_api_v1_system_storage_people__username__put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        username: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StoragePersonRequest'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StorageStatus'];
         };
       };
       /** @description Bad Request */

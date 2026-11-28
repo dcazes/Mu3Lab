@@ -7,7 +7,7 @@ import { AppStacks } from './features/apps/AppStacks';
 import { CalendarPage } from './features/calendar/CalendarPage';
 import { HomePage } from './features/home/HomePage';
 import { IntegrationsSettings } from './features/settings/IntegrationsSettings';
-import { SecuritySettings } from './features/settings/SecuritySettings';
+import { BackupsSettings } from './features/settings/BackupsSettings';
 import { SystemSettings } from './features/settings/SystemSettings';
 import { resolvePath } from './lib/router';
 import { dashboardData, identity, readyUi, renderWithDashboard, service, stubFetch } from './test/fixtures';
@@ -820,7 +820,7 @@ describe('Settings', () => {
   it('shows backups without temporary credential handoffs', () => {
     stubFetch(() => undefined);
     const kopia = service('kopia-ui', 'Kopia backups', 'optional', { group: 'infrastructure' });
-    renderWithDashboard(<SecuritySettings />, dashboardData([kopia]));
+    renderWithDashboard(<BackupsSettings />, dashboardData([kopia]));
     // Who is signed in is in the user menu, not repeated here while protection is verified.
     expect(screen.queryByText('Your access')).not.toBeInTheDocument();
     expect(screen.queryByText('Sign-in protection is not verified')).not.toBeInTheDocument();
@@ -834,7 +834,7 @@ describe('Settings', () => {
       installed: false,
       display_state: 'not_installed',
     });
-    renderWithDashboard(<SecuritySettings />, dashboardData([kopia]));
+    renderWithDashboard(<BackupsSettings />, dashboardData([kopia]));
     // One folded card: the reason and the way to install it; the schedule waits inside.
     const toggle = screen.getByRole('button', { name: /Backups are off: Kopia backups isn’t installed/ });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');

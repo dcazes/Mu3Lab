@@ -2,6 +2,7 @@ import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { HomeWidgetData, HomeWidgetKind } from '../../../api';
 import { useApi } from '../../../lib/useApi';
+import { useWidgetData } from './boardData';
 import { dataPath, refreshWidget, Unavailable } from './AppWidget';
 import { useBox } from './size';
 import type { SettingsProps, WidgetProps } from './widgets';
@@ -59,9 +60,7 @@ export function SlideshowWidget({ widget, kind, onConfigure }: WidgetProps & { k
   const settings = widget.settings as SlideshowSettings;
   const { height } = useBox();
   const tiny = height > 0 && height < 110;
-  const { data, error, reload } = useApi<HomeWidgetData>(`${dataPath(widget.kind)}?settings=${queryOf(settings)}`, {
-    interval: (kind?.refresh_seconds ?? 900) * 1000,
-  });
+  const { data, error, reload } = useWidgetData(widget, kind?.refresh_seconds ?? 900);
   const slides = ((data?.view ?? {}) as SlideshowView).slides ?? [];
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(true);

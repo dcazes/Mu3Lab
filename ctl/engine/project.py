@@ -244,6 +244,11 @@ def lookup_for(app: App, facts: Facts, env: dict[str, str]) -> template.Lookup:
             return (home.ip if name == "home_ip" else home.network) if home else None
         if name == "connector_networks":
             return facts.connector_networks or None
+        if name == "nextcloud_storage_volumes":
+            # Asked only by Nextcloud's drives file: the drives Settings > Storage shares (ctl/storage.py).
+            from ctl import storage
+
+            return json.dumps(storage.nextcloud_volumes(facts.paths))
         if name.startswith("route_url:"):
             return facts.route_url(app, name.split(":", 1)[1]) or None
         if name.startswith("app:"):

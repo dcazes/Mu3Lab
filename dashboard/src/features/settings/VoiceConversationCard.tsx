@@ -41,7 +41,7 @@ const RESPONSIVENESS: { id: Responsiveness; label: string; hint: string }[] = [
 export function VoiceConversationCard({ api, readOnly = false }: { api: ApiState<VoicePage>; readOnly?: boolean }) {
   const { data, error, reload } = api;
   const { pending, run } = useAction();
-  const title = 'Conversation';
+  const title = 'Listening';
   const description =
     'When the voice assistant decides you have finished, whether you can talk over it, and what it says while it thinks.';
   if (!data)

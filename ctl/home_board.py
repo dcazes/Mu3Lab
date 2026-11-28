@@ -4,23 +4,26 @@ The board is a grid as wide as the page, with as many columns as the person choo
 and rows of a fixed height; it grows downward. Each widget sits at column ``x``, row ``y`` and takes ``w``
 columns and ``h`` rows, so it can be moved and sized freely; gaps are allowed. A phone shows the same
 widgets in one column, top-left first. Each person edits only their own board; anyone who has not
-changed theirs sees ``STARTER``.
+changed theirs sees the household board an administrator shared (``household``), else ``STARTER``.
 
 A group (kind ``group``) is a titled card holding other widgets on a small grid of its own: its
 ``children`` sit at columns and rows counted from the group's top-left, as many columns across as the
 group is wide, and the group is one row (its title) taller than what it holds. Groups do not nest.
 
 A person can keep several boards as tabs (``tabs``): each tab is a whole board with its own columns,
-placement and widgets. Someone who never changed theirs has one tab, "Home", showing ``STARTER``; a
-board saved before tabs existed reads as that one tab.
+placement, widgets and look (``look_of``: what is behind the widgets, and how they sit on it). Someone
+who never changed theirs has one tab, "Home"; a board saved before tabs existed reads as that one tab.
+Home opens on the tab the person had open last (``show``), on any device.
 
 Any widget can carry its own ``title`` (shown in place of its kind's name) and ``hide_title`` (no title
 bar outside edit mode). A group keeps its title in its settings, with ``collapsed`` (only its title bar
 shows, and the widgets below it move up while it stays collapsed).
 
-Each kind's size limits are set on a 12-column grid and scaled to the person's columns. Widget settings
-stay small and are checked here, so a board read back is always one the dashboard can draw. Widgets
-only an administrator may use are dropped from anyone else's board.
+Each kind's size limits are set on a 12-column grid and scaled to the person's columns. Each kind
+declares its settings once (``Kind.fields``, ctl/widget_fields.py): they are checked here, so a board
+read back is always one the dashboard can draw, and the dashboard draws the settings from the same
+list. Kinds with data of Mu3Lab's own (``Kind.read``) are read like an app's widget. Widgets only an
+administrator may use are dropped from anyone else's board.
 """
 
 from __future__ import annotations
@@ -28,16 +31,20 @@ from __future__ import annotations
 import math
 import re
 import secrets
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from ctl import app_widgets
+from ctl import app_widgets, home_widgets
 from ctl.store import records
+from ctl.widget_fields import Field, check, describe
 
 SCOPE = "home_board"
 # Kinds' sizes are written for this many columns; a board with other columns scales them.
 BASE_COLUMNS = 12
-COLUMN_CHOICES = (4, 6, 8, 12, 16, 24)
+# Big tiles, standard, or fine placement. A board saved with another count (4, 8 or 16 before
+# 2026-11-27) is scaled to the nearest of these when it is read (``columns_of``, ``_rescaled``).
+COLUMN_CHOICES = (6, 12, 24)
 # How widgets sit, chosen by each person: where they are put (gaps allowed), or packed to the top.
 PLACEMENTS = ("free", "gravity")
 COLUMNS = BASE_COLUMNS
@@ -47,24 +54,48 @@ LEGACY_ROW = 2
 # Only guards against a nonsense position; a board has no limit on how many widgets it holds.
 MAX_ROW = 10_000
 MAX_SYMBOLS = 12
-# The weather widget's forecast length, and how far back the stocks widget compares (Yahoo ranges).
-FORECAST_DAYS = (3, 5, 7, 10, 14)
-STOCK_RANGES = ("1d", "5d", "1mo", "6mo", "ytd", "1y", "5y")
-# What an app's widget shows: its figures and its list, or only one of them.
-APP_SHOWS = ("both", "figures", "list")
-SYMBOL = re.compile(r"^[A-Za-z0-9.^=\-]{1,15}$")
-MAX_CLOCKS = 6
-MAX_LINKS = 40
-MAX_FEEDS = 8
-# What the conversion widget converts; currency rates come from the European Central Bank.
-CONVERT_KINDS = ("length", "weight", "temperature", "volume", "cooking", "speed", "area", "data", "currency")
-UNIT = re.compile(r"^[A-Za-z0-9_ ]{1,16}$")
-# Yahoo Finance's lists of the day's movers, or the person's own tickers.
-MOVER_LISTS = ("gainers", "losers", "active", "mine")
+SYMBOL = r"^[A-Z0-9.^=\-]{1,15}$"
 WIDGET_ID = re.compile(r"^[a-z0-9-]{1,40}$")
 MAX_TABS = 12
 MAX_TAB_NAME = 30
 FIRST_TAB = "home"
+# The household board: arranged by an administrator, where new people start and anyone can return to.
+HOUSEHOLD = "household"
+
+FORECAST_DAYS = (3, 5, 7, 10, 14)
+STOCK_RANGES = (
+    ("1d", "Today"),
+    ("5d", "5 days"),
+    ("1mo", "1 month"),
+    ("6mo", "6 months"),
+    ("ytd", "This year"),
+    ("1y", "1 year"),
+    ("5y", "5 years"),
+)
+CONVERT_KINDS = (
+    ("length", "Length"),
+    ("weight", "Weight"),
+    ("temperature", "Temperature"),
+    ("volume", "Volume"),
+    ("cooking", "Cooking"),
+    ("speed", "Speed"),
+    ("area", "Area"),
+    ("data", "Data"),
+    ("currency", "Currency"),
+)
+MOVER_LISTS = (("gainers", "Top gainers"), ("losers", "Top losers"), ("active", "Most traded"), ("mine", "My tickers"))
+# What an app's widget shows: its figures and its list, or only one of them.
+APP_SHOWS = (("both", "Both"), ("figures", "Figures"), ("list", "List"))
+GROUP_COLOURS = (
+    ("", "None"),
+    ("blue", "Blue"),
+    ("green", "Green"),
+    ("amber", "Amber"),
+    ("red", "Red"),
+    ("violet", "Violet"),
+    ("teal", "Teal"),
+    ("pink", "Pink"),
+)
 
 
 @dataclass(frozen=True)
@@ -74,27 +105,200 @@ class Kind:
     largest: tuple[int, int]
     start: tuple[int, int]
     admin_only: bool = False
+    # Its settings, declared once (ctl/widget_fields.py): checked here, drawn by the dashboard.
+    fields: tuple[Field, ...] = ()
+    # Mu3Lab's own data for it, read through the same path as an app widget's (cached, last figures
+    # kept, the same states): given its checked settings, returns what ``HomeWidgetOwn`` holds.
+    read: Callable[[dict[str, Any]], dict[str, Any]] | None = None
+    refresh_seconds: int = 300
 
+
+TICKERS = Field(
+    "symbols",
+    "list",
+    "Tickers",
+    hint="Yahoo Finance symbols: add the exchange for stocks outside the US (.TO for Toronto, .L for London). "
+    "Prices may be delayed.",
+    max_items=MAX_SYMBOLS,
+    pattern=SYMBOL,
+    upper=True,
+    placeholder="AAPL, VFV.TO, BTC-USD",
+)
 
 KINDS: dict[str, Kind] = {
     "apps": Kind((2, 2), (12, 8), (6, 2)),
-    "weather": Kind((2, 2), (12, 8), (6, 2)),
-    "calendar": Kind((2, 2), (12, 14), (6, 4)),
-    "stocks": Kind((2, 2), (12, 10), (6, 2)),
-    "ask": Kind((3, 2), (12, 14), (6, 4)),
-    "search": Kind((3, 2), (12, 14), (6, 4)),
+    "weather": Kind(
+        (2, 2),
+        (12, 8),
+        (6, 2),
+        fields=(
+            Field("place", "place", "Place"),
+            Field("units", "choice", "Units", options=(("celsius", "°C"), ("fahrenheit", "°F"))),
+            Field(
+                "days",
+                "choice",
+                "Days",
+                hint="At most this many; a small widget shows the days that fit.",
+                options=tuple((days, str(days)) for days in FORECAST_DAYS),
+                default=7,
+            ),
+        ),
+        read=home_widgets.weather_view,
+        refresh_seconds=600,
+    ),
+    "calendar": Kind(
+        (2, 2),
+        (12, 14),
+        (6, 4),
+        fields=(
+            Field(
+                "view",
+                "choice",
+                "Opens on",
+                hint="By size: a wide, short widget opens on the week, a square or tall one on the month. "
+                "A small widget shows your next events instead.",
+                options=(("auto", "By size"), ("month", "Month"), ("week", "Week")),
+            ),
+            Field("week_start", "choice", "Weeks start on", options=(("sunday", "Sunday"), ("monday", "Monday"))),
+        ),
+    ),
+    "stocks": Kind(
+        (2, 2),
+        (12, 10),
+        (6, 2),
+        fields=(
+            Field(
+                "range",
+                "choice",
+                "Compare with",
+                hint="The change and the line cover this stretch.",
+                options=STOCK_RANGES,
+            ),
+            TICKERS,
+        ),
+        read=home_widgets.stocks_view,
+        refresh_seconds=60,
+    ),
+    "ask": Kind((3, 2), (12, 14), (6, 4), fields=(Field("chat", "text", hidden=True, max_length=40),)),
+    "search": Kind(
+        (3, 2), (12, 14), (6, 4), fields=(Field("mode", "choice", hidden=True, options=(("web", ""), ("fetch", ""))),)
+    ),
     "thermostat": Kind((2, 2), (6, 6), (3, 2)),
     "camera": Kind((3, 2), (12, 12), (6, 4), admin_only=True),
-    "group": Kind((2, 2), (12, 60), (6, 3)),
-    "clock": Kind((2, 1), (12, 6), (3, 2)),
-    "bookmarks": Kind((2, 1), (12, 10), (4, 2)),
-    "convert": Kind((2, 2), (12, 6), (4, 3)),
-    "rss": Kind((2, 2), (12, 14), (4, 4)),
+    "group": Kind(
+        (2, 2),
+        (12, 60),
+        (6, 3),
+        fields=(
+            Field("title", "text", "Title", default="Group", placeholder="Group"),
+            Field("colour", "choice", "Colour", hint="A tint for the group's card.", options=GROUP_COLOURS),
+            Field("collapsed", "switch", hidden=True),
+        ),
+    ),
+    "clock": Kind(
+        (2, 1),
+        (12, 6),
+        (3, 2),
+        fields=(
+            Field("local", "switch", "This device's time first", default=True),
+            Field("zones", "zones", "Other places"),
+            Field("hours", "choice", "Hours", options=(("auto", "As this device"), ("12", "12 h"), ("24", "24 h"))),
+            Field("seconds", "switch", "Seconds"),
+            Field("date", "switch", "Today's date", default=True),
+        ),
+    ),
+    "bookmarks": Kind(
+        (2, 1),
+        (12, 10),
+        (4, 2),
+        fields=(
+            Field("layout", "choice", "Show as", options=(("tiles", "Tiles"), ("list", "List"))),
+            Field("links", "links", "Links"),
+        ),
+    ),
+    "convert": Kind(
+        (2, 2),
+        (12, 6),
+        (4, 3),
+        fields=(
+            Field(
+                "kind",
+                "choice",
+                "Opens on",
+                hint="You can switch what it converts right in the widget too; this is where it starts.",
+                options=CONVERT_KINDS,
+                resets=("from", "to"),
+            ),
+            Field("from", "unit", "From"),
+            Field("to", "unit", "To"),
+        ),
+    ),
+    "rss": Kind(
+        (2, 2),
+        (12, 14),
+        (4, 4),
+        fields=(
+            Field(
+                "feeds",
+                "list",
+                "Feeds",
+                hint="Most news sites and blogs have one, often ending in /feed or /rss. Mu3Lab reads them, so only "
+                "public addresses work.",
+                max_items=8,
+                url=True,
+                placeholder="Feed address (RSS or Atom)",
+            ),
+            Field("summaries", "switch", "Short summaries", hint="Under each title, when the widget is tall enough."),
+        ),
+        read=home_widgets.feeds_view,
+        refresh_seconds=900,
+    ),
     "resources": Kind((2, 2), (12, 6), (4, 2)),
-    "movers": Kind((2, 1), (12, 4), (12, 1)),
+    "movers": Kind(
+        (2, 1),
+        (12, 4),
+        (12, 1),
+        fields=(
+            Field(
+                "list",
+                "choice",
+                "Shows",
+                hint="Gainers, losers and most traded are Yahoo Finance's US lists for today.",
+                options=MOVER_LISTS,
+            ),
+            Field(
+                "symbols",
+                "list",
+                "Tickers",
+                max_items=MAX_SYMBOLS * 2,
+                pattern=SYMBOL,
+                upper=True,
+                placeholder="AAPL, VFV.TO, BTC-USD",
+                when=("list", "mine"),
+            ),
+            Field(
+                "still",
+                "switch",
+                "Keep it still",
+                hint="Show the list without running it along. A device set to reduce motion always does.",
+            ),
+        ),
+        read=home_widgets.movers_view,
+        refresh_seconds=300,
+    ),
 }
 GROUP = "group"
 MAX_TITLE = 40
+# An app's figures widget: which half it shows.
+APP_FIELDS = (
+    Field(
+        "show",
+        "choice",
+        "Show",
+        hint="The headline figures, the list under them, or both. A widget with only one of them always shows it.",
+        options=APP_SHOWS,
+    ),
+)
 
 # Weather and Apps across the top, then Ask (room for an answer) beside the week's events.
 STARTER: list[dict[str, Any]] = [
@@ -125,118 +329,21 @@ class BoardError(ValueError):
     """A board the dashboard sent that cannot be saved; the message is for the person."""
 
 
-def _place(value: Any) -> dict[str, Any] | None:
-    if not isinstance(value, dict):
-        return None
-    try:
-        latitude, longitude = float(value["latitude"]), float(value["longitude"])
-    except (KeyError, TypeError, ValueError):
-        return None
-    if not (-90 <= latitude <= 90 and -180 <= longitude <= 180):
-        return None
-    name = str(value.get("name") or "").strip()[:80]
-    return {"name": name or f"{latitude:.2f}, {longitude:.2f}", "latitude": latitude, "longitude": longitude}
+def fields_of(kind: str) -> tuple[Field, ...]:
+    """A kind's declared settings: Mu3Lab's own, or an app's figures widget's."""
+    if kind in KINDS:
+        return KINDS[kind].fields
+    widget = app_widgets.find(kind, is_admin=True)
+    return APP_FIELDS if widget is not None and widget.spec.view == "figures" else ()
 
 
 def settings(kind: str, value: Any) -> dict[str, Any]:
-    """Only the settings each kind understands, each checked; anything else is dropped."""
+    """Only the settings each kind understands, each checked; anything else is dropped. An app's widget
+    drawn its own way (a note, a slideshow) checks its own (``<widget>_settings``)."""
     given = value if isinstance(value, dict) else {}
-    if kind == "weather":
-        days = _number(given.get("days"), 7)
-        chosen: dict[str, Any] = {
-            "units": "fahrenheit" if given.get("units") == "fahrenheit" else "celsius",
-            "days": days if days in FORECAST_DAYS else 7,
-        }
-        if place := _place(given.get("place")):
-            chosen["place"] = place
-        return chosen
-    if kind == "stocks":
-        symbols: list[str] = []
-        for item in given.get("symbols") or []:
-            symbol = str(item).strip().upper()
-            if SYMBOL.match(symbol) and symbol not in symbols:
-                symbols.append(symbol)
-        span = given.get("range")
-        return {"symbols": symbols[:MAX_SYMBOLS], "range": span if span in STOCK_RANGES else STOCK_RANGES[0]}
-    if kind == GROUP:
-        title = " ".join(str(given.get("title") or "").split())[:MAX_TITLE]
-        return {"title": title or "Group", "collapsed": given.get("collapsed") is True}
-    if kind == "calendar":
-        # auto: a wide, short widget opens on the week, a square or tall one on the month.
-        view = given.get("view")
-        week_start = given.get("week_start")
-        return {
-            "view": view if view in ("auto", "month", "week") else "auto",
-            "week_start": week_start if week_start in ("sunday", "monday") else "sunday",
-        }
-    if kind == "clock":
-        return _clock(given)
-    if kind == "bookmarks":
-        return _bookmarks(given)
-    if kind == "convert":
-        what = given.get("kind")
-        chosen = {"kind": what if what in CONVERT_KINDS else CONVERT_KINDS[0]}
-        for key in ("from", "to"):
-            unit = str(given.get(key) or "")
-            if UNIT.match(unit):
-                chosen[key] = unit
-        return chosen
-    if kind == "rss":
-        feeds: list[str] = []
-        for item in given.get("feeds") or []:
-            url = str(item or "").strip()
-            if url.lower().startswith(("http://", "https://")) and len(url) <= 500 and url not in feeds:
-                feeds.append(url)
-        return {"feeds": feeds[:MAX_FEEDS], "summaries": given.get("summaries") is True}
-    if kind == "movers":
-        which = given.get("list")
-        tickers = [str(item).strip().upper() for item in given.get("symbols") or []]
-        return {
-            "list": which if which in MOVER_LISTS else MOVER_LISTS[0],
-            "symbols": [symbol for symbol in dict.fromkeys(tickers) if SYMBOL.match(symbol)][: MAX_SYMBOLS * 2],
-            "still": given.get("still") is True,
-        }
-    if app_widgets.SEPARATOR in kind:
-        show = given.get("show")
-        return {"show": show if show in APP_SHOWS else APP_SHOWS[0]} | app_widgets.own_settings(kind, given)
-    return {}
-
-
-def _clock(given: dict[str, Any]) -> dict[str, Any]:
-    """Clocks: the device's own time first unless left out, then up to ``MAX_CLOCKS`` places."""
-    from zoneinfo import available_timezones
-
-    known = available_timezones()
-    zones: list[dict[str, str]] = []
-    for item in given.get("zones") or []:
-        if not isinstance(item, dict):
-            continue
-        zone = str(item.get("zone") or "")
-        if zone in known and all(found["zone"] != zone for found in zones):
-            label = " ".join(str(item.get("label") or "").split())[:30]
-            zones.append({"zone": zone, "label": label})
-    hours = given.get("hours")
-    return {
-        "zones": zones[:MAX_CLOCKS],
-        "local": given.get("local") is not False,
-        "hours": hours if hours in ("auto", "12", "24") else "auto",
-        "seconds": given.get("seconds") is True,
-        "date": given.get("date") is not False,
-    }
-
-
-def _bookmarks(given: dict[str, Any]) -> dict[str, Any]:
-    links: list[dict[str, str]] = []
-    for item in given.get("links") or []:
-        if not isinstance(item, dict):
-            continue
-        url = str(item.get("url") or "").strip()
-        if not url.lower().startswith(("http://", "https://")) or len(url) > 2000:
-            continue
-        label = " ".join(str(item.get("label") or "").split())[:40]
-        links.append({"url": url, "label": label})
-    layout = given.get("layout")
-    return {"links": links[:MAX_LINKS], "layout": layout if layout in ("tiles", "list") else "tiles"}
+    if app_widgets.SEPARATOR in kind and kind not in KINDS:
+        return check(fields_of(kind), given) | app_widgets.own_settings(kind, given)
+    return check(fields_of(kind), given)
 
 
 def _number(value: Any, default: int) -> int:
@@ -334,8 +441,33 @@ def _settle(board: list[dict[str, Any]], columns: int) -> None:
 
 
 def columns_of(value: Any) -> int:
+    """The column choice nearest to ``value``: a board saved with 4 or 8 columns reads as 6, one with 16 as 12."""
     number = _number(value, BASE_COLUMNS)
-    return number if number in COLUMN_CHOICES else BASE_COLUMNS
+    if number in COLUMN_CHOICES:
+        return number
+    if number <= 0:
+        return BASE_COLUMNS
+    return min(COLUMN_CHOICES, key=lambda choice: (abs(choice - number), -choice))
+
+
+def _rescaled(widgets: Any, was: int, now: int) -> Any:
+    """Widgets laid out for ``was`` columns, keeping their place and share of the width on ``now``."""
+    if was == now or not isinstance(widgets, list):
+        return widgets
+    ratio = now / was
+
+    def fit(value: Any) -> Any:
+        if not isinstance(value, dict):
+            return value
+        moved = dict(value)
+        for key in ("x", "w"):
+            if key in moved:
+                moved[key] = max(0 if key == "x" else 1, round(_number(moved[key], 0) * ratio))
+        if isinstance(moved.get("children"), list):
+            moved["children"] = [fit(child) for child in moved["children"]]
+        return moved
+
+    return [fit(value) for value in widgets]
 
 
 def clean(widgets: Any, *, is_admin: bool, columns: int = BASE_COLUMNS) -> list[dict[str, Any]]:
@@ -391,25 +523,74 @@ def placement_of(value: Any) -> str:
     return value if value in PLACEMENTS else PLACEMENTS[0]
 
 
+# How a board looks behind its widgets (each tab its own): the theme's backdrop, a gradient, a picture
+# the person uploaded, or a photo from an Immich album; how blurred and dimmed it is; and how the
+# widgets sit on it.
+BACKGROUNDS = ("theme", "none", "gradient", "picture", "immich")
+GRADIENTS = ("aurora", "dusk", "ocean", "forest", "ember", "slate", "dawn", "night")
+TILES = ("theme", "filled", "outlined", "frosted")
+PICTURE_ID = re.compile(r"^[0-9a-f]{16,64}\.(jpg|png|webp)$")
+ALBUM_ID = re.compile(r"^[A-Za-z0-9-]{1,80}$")
+LOOK: dict[str, Any] = {
+    "background": "theme",
+    "gradient": "aurora",
+    "picture": "",
+    "album": "",
+    "blur": 0,
+    "dim": 20,
+    "see_through": 0,
+    "tile": "theme",
+}
+
+
+def _between(value: Any, low: int, high: int, default: int) -> int:
+    return min(max(_number(value, default), low), high)
+
+
+def look_of(value: Any) -> dict[str, Any]:
+    """A board's look, each part checked; anything not understood is the default."""
+    given = value if isinstance(value, dict) else {}
+    background = given.get("background")
+    picture = str(given.get("picture") or "")
+    album = str(given.get("album") or "")
+    return {
+        "background": background if background in BACKGROUNDS else LOOK["background"],
+        "gradient": given.get("gradient") if given.get("gradient") in GRADIENTS else LOOK["gradient"],
+        "picture": picture if PICTURE_ID.match(picture) else "",
+        "album": album if ALBUM_ID.match(album) else "",
+        "blur": _between(given.get("blur"), 0, 24, LOOK["blur"]),
+        "dim": _between(given.get("dim"), 0, 80, LOOK["dim"]),
+        "see_through": _between(given.get("see_through"), 0, 70, LOOK["see_through"]),
+        "tile": given.get("tile") if given.get("tile") in TILES else LOOK["tile"],
+    }
+
+
 @dataclass(frozen=True)
 class Board:
     widgets: list[dict[str, Any]]
     columns: int
     placement: str
-    # False until the person changes their board: they see the starter set.
+    # False until the person changes their board: they see the household board (or the starter set).
     customized: bool
     # Which tab this is, and every tab's id and name in the person's order.
     tab: str = FIRST_TAB
     tabs: tuple[dict[str, str], ...] = ({"id": FIRST_TAB, "name": "Home"},)
+    look: dict[str, Any] | None = None
+    # Whether an administrator has shared a household board (to start from, or go back to).
+    household: bool = False
 
 
 def _tab_name(value: Any, fallback: str = "Board") -> str:
     return " ".join(str(value or "").split())[:MAX_TAB_NAME] or fallback
 
 
+def _record(uid: str) -> dict[str, Any]:
+    return records.get(SCOPE, uid) if uid else {}
+
+
 def _saved_tabs(uid: str) -> list[dict[str, Any]]:
     """The person's tabs as stored; a board saved before tabs is its first and only tab."""
-    saved = records.get(SCOPE, uid) if uid else {}
+    saved = _record(uid)
     if isinstance(saved.get("tabs"), list):
         tabs = []
         for value in saved["tabs"]:
@@ -431,8 +612,10 @@ def _saved_tabs(uid: str) -> list[dict[str, Any]]:
     return []
 
 
-def _store(uid: str, tabs: list[dict[str, Any]]) -> None:
-    records.put(SCOPE, uid, {"tabs": tabs})
+def _store(uid: str, tabs: list[dict[str, Any]], shown: str | None = None) -> None:
+    saved = _record(uid)
+    keep = saved.get("shown") if shown is None else shown
+    records.put(SCOPE, uid, {"tabs": tabs} | ({"shown": keep} if keep else {}))
 
 
 def _pick(tabs: list[dict[str, Any]], tab: str) -> dict[str, Any] | None:
@@ -443,19 +626,88 @@ def _names(tabs: list[dict[str, Any]]) -> tuple[dict[str, str], ...]:
     return tuple({"id": str(item["id"]), "name": _tab_name(item.get("name"), "Home")} for item in tabs)
 
 
-def load(uid: str, *, is_admin: bool, tab: str = "") -> Board:
-    """One of the person's boards (``tab``, else the first): its widgets, columns and placement, the
-    names of all their tabs, and whether they changed anything from the starter set."""
+def _shape(tab: dict[str, Any], *, is_admin: bool) -> tuple[list[dict[str, Any]], int]:
+    """A stored tab's widgets, checked, on its column choice (scaled when it was saved with another)."""
+    saved = _number(tab.get("columns"), BASE_COLUMNS)
+    columns = columns_of(saved)
+    widgets = _rescaled(tab.get("widgets") or [], saved, columns) if saved > 0 else tab.get("widgets") or []
+    return clean(widgets, is_admin=is_admin, columns=columns), columns
+
+
+# --- The household board ---------------------------------------------------------------
+
+
+def household() -> dict[str, Any] | None:
+    """The board an administrator shared for the household, as stored (None when there is none)."""
+    saved = records.get(SCOPE, HOUSEHOLD)
+    return saved if isinstance(saved.get("widgets"), list) else None
+
+
+def share_household(uid: str, tab: str = "") -> None:
+    """Make one of this administrator's boards the household board: its widgets, columns and look."""
     tabs = _saved_tabs(uid)
     chosen = _pick(tabs, tab)
     if chosen is None:
-        return Board(clean(STARTER, is_admin=is_admin), BASE_COLUMNS, PLACEMENTS[0], False)
-    columns = columns_of(chosen.get("columns"))
+        widgets, columns, placement, look = [dict(item) for item in STARTER], BASE_COLUMNS, PLACEMENTS[0], {}
+    else:
+        widgets, columns = _shape(chosen, is_admin=True)
+        placement, look = placement_of(chosen.get("placement")), look_of(chosen.get("look"))
+    records.put(SCOPE, HOUSEHOLD, {"widgets": widgets, "columns": columns, "placement": placement, "look": look})
+
+
+def stop_household() -> None:
+    records.delete(SCOPE, HOUSEHOLD)
+
+
+def _start() -> dict[str, Any]:
+    """Where a board starts: the household board when there is one, else the starter set."""
+    shared = household()
+    if shared is None:
+        return {"widgets": [dict(item) for item in STARTER], "columns": BASE_COLUMNS, "placement": PLACEMENTS[0]}
+    return {
+        "widgets": shared["widgets"],
+        "columns": columns_of(shared.get("columns")),
+        "placement": placement_of(shared.get("placement")),
+        "look": look_of(shared.get("look")),
+    }
+
+
+def load(uid: str, *, is_admin: bool, tab: str = "") -> Board:
+    """One of the person's boards (``tab``, else the one they had open last, else the first): its
+    widgets, columns, placement and look, the names of all their tabs, and whether they changed
+    anything from where they started."""
+    tabs = _saved_tabs(uid)
+    shared = household() is not None
+    chosen = _pick(tabs, tab or str(_record(uid).get("shown") or ""))
+    if chosen is None:
+        start = _start()
+        columns = start["columns"]
+        return Board(
+            clean(start["widgets"], is_admin=is_admin, columns=columns),
+            columns,
+            start["placement"],
+            False,
+            look=look_of(start.get("look")),
+            household=shared,
+        )
     try:
-        board = clean(chosen.get("widgets") or [], is_admin=is_admin, columns=columns)
+        board, columns = _shape(chosen, is_admin=is_admin)
     except BoardError:
-        board = clean(STARTER, is_admin=is_admin) if chosen is tabs[0] else []
-    return Board(board, columns, placement_of(chosen.get("placement")), True, str(chosen["id"]), _names(tabs))
+        board, columns = (clean(STARTER, is_admin=is_admin) if chosen is tabs[0] else []), BASE_COLUMNS
+    return Board(
+        board,
+        columns,
+        placement_of(chosen.get("placement")),
+        True,
+        str(chosen["id"]),
+        _names(tabs),
+        look_of(chosen.get("look")),
+        shared,
+    )
+
+
+def _first_tabs() -> list[dict[str, Any]]:
+    return [{"id": FIRST_TAB, "name": "Home"} | _start()]
 
 
 def save(
@@ -466,30 +718,40 @@ def save(
     columns: Any = BASE_COLUMNS,
     placement: Any = PLACEMENTS[0],
     tab: str = "",
+    look: Any = None,
 ) -> list[dict[str, Any]]:
-    """Save one tab's board (``tab``, else the first); the other tabs stay as they are."""
+    """Save one tab's board (``tab``, else the first); the other tabs stay as they are. ``look`` left
+    out keeps the tab's look."""
     chosen = columns_of(columns)
     board = clean(widgets, is_admin=is_admin, columns=chosen)
-    tabs = _saved_tabs(uid) or [{"id": FIRST_TAB, "name": "Home"}]
+    tabs = _saved_tabs(uid) or _first_tabs()
     target = _pick(tabs, tab)
     if target is None or (tab and target["id"] != tab):
         raise BoardError("That board was removed. Reload the page.")
     target.update({"columns": chosen, "placement": placement_of(placement), "widgets": board})
+    if look is not None:
+        target["look"] = look_of(look)
     _store(uid, tabs)
     return board
 
 
+def show(uid: str, tab: str) -> None:
+    """Remember the board the person has open, so Home opens there next time, on any device."""
+    tabs = _saved_tabs(uid)
+    if any(item["id"] == tab for item in tabs) and _record(uid).get("shown") != tab:
+        _store(uid, tabs, shown=tab)
+
+
 def reset(uid: str, tab: str = "") -> None:
-    """Back to the starter set: the whole record when there is one tab, else only that tab's widgets."""
+    """Back to where boards start (the household board, else the starter set): the whole record when
+    there is one tab, else only that tab's widgets."""
     tabs = _saved_tabs(uid)
     if len(tabs) <= 1:
         records.delete(SCOPE, uid)
         return
     target = _pick(tabs, tab)
     if target is not None:
-        target.update(
-            {"columns": BASE_COLUMNS, "placement": PLACEMENTS[0], "widgets": [dict(item) for item in STARTER]}
-        )
+        target.update(_start())
         _store(uid, tabs)
 
 
@@ -500,11 +762,7 @@ def save_tabs(uid: str, wanted: Any) -> tuple[dict[str, str], ...]:
         raise BoardError("Keep at least one board.")
     if len(wanted) > MAX_TABS:
         raise BoardError(f"Keep at most {MAX_TABS} boards.")
-    tabs = _saved_tabs(uid)
-    if not tabs:
-        tabs = [
-            {"id": FIRST_TAB, "name": "Home", "columns": BASE_COLUMNS, "placement": PLACEMENTS[0], "widgets": STARTER}
-        ]
+    tabs = _saved_tabs(uid) or _first_tabs()
     known = {item["id"]: item for item in tabs}
     result: list[dict[str, Any]] = []
     for value in wanted:
@@ -533,6 +791,8 @@ def kinds(*, is_admin: bool) -> list[dict[str, Any]]:
     def entry(name: str, kind: Kind) -> dict[str, Any]:
         return {
             "kind": name,
+            "fields": describe(kind.fields),
+            "reads": kind.read is not None,
             "min_w": kind.smallest[0],
             "min_h": kind.smallest[1],
             "max_w": kind.largest[0],
@@ -547,6 +807,8 @@ def kinds(*, is_admin: bool) -> list[dict[str, Any]]:
         found.append(
             entry(widget.kind, Kind(spec.smallest, spec.largest, spec.start, admin_only=widget.admin_only))
             | {
+                "fields": describe(fields_of(widget.kind)),
+                "reads": True,
                 "title": spec.title,
                 "description": spec.description,
                 "app_id": widget.app.id,

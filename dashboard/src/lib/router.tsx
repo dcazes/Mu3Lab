@@ -4,12 +4,14 @@ const REDIRECTS: Record<string, string> = {
   '/connections': '/settings/ai',
   '/connections/providers': '/settings/ai',
   '/connections/mcp': '/settings/integrations',
-  '/security': '/settings/security',
-  '/security/identity': '/settings/security',
-  '/security/backups': '/settings/security',
+  '/security': '/settings/backups',
+  '/security/identity': '/settings/sign-in',
+  '/security/backups': '/settings/backups',
+  // Security & backups became Backups (2026-11-27); its audit log is on Activity.
+  '/settings/security': '/settings/backups',
   '/system': '/settings/system',
   '/system/diagnostics': '/settings/system',
-  '/settings': '/settings/ai',
+  '/settings': '/settings/appearance',
 };
 
 function subscribe(onChange: () => void) {

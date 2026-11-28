@@ -126,8 +126,43 @@ class HomeWidget(ApiModel):
     children: list[HomeWidget] = []
 
 
+class HomeWidgetFieldOption(ApiModel):
+    value: JsonValue
+    label: str
+
+
+class HomeWidgetFieldWhen(ApiModel):
+    key: str
+    value: JsonValue
+
+
+class HomeWidgetField(ApiModel):
+    """One setting a widget takes (ctl/widget_fields.py): the dashboard draws its settings from these."""
+
+    key: str
+    type: Literal["choice", "switch", "text", "list", "place", "zones", "links", "unit"]
+    label: str = ""
+    hint: str = ""
+    placeholder: str = ""
+    default: JsonValue = None
+    options: list[HomeWidgetFieldOption] = []
+    max_items: int = 0
+    max_length: int = 40
+    pattern: str = ""
+    upper: bool = False
+    url: bool = False
+    # Shown only while another setting has this value.
+    when: HomeWidgetFieldWhen | None = None
+    # Changing this setting clears these, so their defaults follow it.
+    resets: list[str] = []
+
+
 class HomeWidgetKind(ApiModel):
     kind: str
+    # Its settings, as the dashboard draws them.
+    fields: list[HomeWidgetField] = []
+    # Its data comes from the board's data (``/home/board/data``), app widgets and Mu3Lab's own alike.
+    reads: bool = False
     min_w: int
     min_h: int
     max_w: int
@@ -210,6 +245,15 @@ class HomeWidgetData(ApiModel):
     note: str = ""
     # A view's own data (manifest ``view``): a note's text, a slideshow's photos.
     view: dict[str, JsonValue] = {}
+    # Mu3Lab's own widgets' data (``app_id`` "mu3lab"), under the widget's name.
+    own: HomeWidgetOwn | None = None
+
+
+class HomeBoardData(ApiModel):
+    """Every widget's data on one board, by widget id, read together (each still kept for its own time)."""
+
+    ok: bool = True
+    widgets: dict[str, HomeWidgetData] = {}
 
 
 class HomeBoardTab(ApiModel):
@@ -218,8 +262,25 @@ class HomeBoardTab(ApiModel):
     name: str = Field(max_length=60)
 
 
+class HomeBoardLook(ApiModel):
+    """What a board shows behind its widgets, and how the widgets sit on it (ctl/home_board.py ``look_of``)."""
+
+    background: Literal["theme", "none", "gradient", "picture", "immich"] = "theme"
+    gradient: str = "aurora"
+    # An uploaded picture (``/home/board/pictures``), or an Immich album to take a photo from.
+    picture: str = ""
+    album: str = ""
+    blur: int = Field(default=0, ge=0, le=24)
+    dim: int = Field(default=20, ge=0, le=80)
+    see_through: int = Field(default=0, ge=0, le=70)
+    tile: Literal["theme", "filled", "outlined", "frosted"] = "theme"
+
+
 class HomeBoard(ApiModel):
     ok: bool = True
+    look: HomeBoardLook = HomeBoardLook()
+    # An administrator shared a household board: where new people start, and anyone can go back to.
+    household: bool = False
     widgets: list[HomeWidget]
     # False until the person changes their board: they see the starter set.
     customized: bool
@@ -237,10 +298,21 @@ class HomeBoard(ApiModel):
 
 class HomeBoardRequest(ApiModel):
     widgets: list[dict[str, JsonValue]]
+    # Left out: the board keeps its look.
+    look: dict[str, JsonValue] | None = None
     columns: int = 12
     placement: Literal["free", "gravity"] = "free"
     # The board (tab) saved; empty = the first.
     tab: str = Field(default="", max_length=40)
+
+
+class HomeBoardShown(ApiModel):
+    tab: str = Field(max_length=40)
+
+
+class HomeBoardPicture(ApiModel):
+    ok: bool = True
+    picture: str
 
 
 class HomeBoardTabsRequest(ApiModel):
@@ -343,6 +415,15 @@ class Feed(ApiModel):
 class FeedsResponse(ApiModel):
     ok: bool = True
     feeds: list[Feed]
+
+
+class HomeWidgetOwn(ApiModel):
+    """Mu3Lab's own widgets' data, one of these set: what each one draws."""
+
+    weather: WeatherResponse | None = None
+    stocks: StocksResponse | None = None
+    movers: MoversResponse | None = None
+    feeds: FeedsResponse | None = None
 
 
 class ThermostatStatus(ApiModel):
@@ -1243,6 +1324,71 @@ class BackupLocation(ApiModel):
     move: Job | None = None
 
 
+StorageLevel = Literal["none", "view", "edit"]
+
+
+class StorageDrive(ApiModel):
+    """A drive Settings > Storage can share folders from (Windows-formatted drives are left out)."""
+
+    id: str
+    name: str
+    detail: str
+    mount: str
+    # Where its shared folders are: the drive's top, or Mu3Lab's own folder on the main drive.
+    path: str
+    size_bytes: int
+    free_bytes: int
+    state: Literal["ok", "problem", "missing"]
+    problem: str
+    # Found since an administrator last looked at the Storage page.
+    new: bool
+
+
+class StorageAccess(ApiModel):
+    """Who sees a folder: everyone's level, and people who differ from it."""
+
+    everyone: StorageLevel
+    people: dict[str, StorageLevel] = Field(default_factory=dict)
+
+
+class StorageFolder(ApiModel):
+    id: str
+    kind: Literal["folder", "media", "backups"]
+    name: str
+    drive: str
+    path: str
+    state: Literal["ok", "missing"]
+    # The backups can only be viewed.
+    max_level: Literal["view", "edit"]
+    access: StorageAccess
+
+
+class StoragePerson(ApiModel):
+    username: str
+    name: str
+    role: Literal["admin", "member", ""]
+
+
+class StorageStatus(ApiModel):
+    """Settings > Storage: drives, shared folders and who sees each in Nextcloud."""
+
+    ok: bool
+    drives: list[StorageDrive]
+    folders: list[StorageFolder]
+    people: list[StoragePerson]
+    # The files app (Nextcloud) is installed: folders show in people's files there.
+    files_app: bool
+    # The latest change being applied (or the last one, if it failed).
+    job: Job | None = None
+
+
+class StorageAttention(ApiModel):
+    """One storage problem Home shows administrators: a new drive, or a drive in use that is missing."""
+
+    key: str
+    message: str
+
+
 class BackupStarted(ApiModel):
     """Kopia's backup service was asked to back up now; progress shows on the app."""
 
@@ -1863,6 +2009,22 @@ class RequestModel(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
+class StorageAccessRequest(RequestModel):
+    everyone: StorageLevel
+    people: dict[str, StorageLevel] = Field(default_factory=dict, max_length=500)
+
+
+class StorageFolderRequest(RequestModel):
+    drive: str = Field(min_length=1, max_length=512)
+    name: str = Field(min_length=1, max_length=120)
+
+
+class StoragePersonRequest(RequestModel):
+    """One person's level for several folders (Settings > People)."""
+
+    folders: dict[str, StorageLevel] = Field(max_length=500)
+
+
 class BackupScheduleRequest(RequestModel):
     frequency: BackupFrequency
     weekday: int = Field(ge=0, le=6)
@@ -2004,6 +2166,18 @@ class ChecklistRequest(RequestModel):
     items: dict[Literal["devices", "extension", "chat", "hidden"], bool] = Field(default_factory=dict)
 
 
+class Appearance(ApiModel):
+    """How Mu3Lab looks for the signed-in person, on every device (ctl/appearance.py)."""
+
+    mode: Literal["system", "light", "dark"] = "system"
+    theme: str = Field(default="mu3lab", max_length=24)
+    # "" uses the theme's own accent colour.
+    accent: str = Field(default="", max_length=7)
+    roundness: Literal["theme", "sharp", "soft", "round"] = "theme"
+    density: Literal["theme", "compact", "comfortable", "spacious"] = "theme"
+    text: Literal["small", "default", "large"] = "default"
+
+
 class ChecklistResponse(ApiModel):
     ok: bool
     items: dict[str, bool]
@@ -2027,6 +2201,8 @@ class SnapshotResponse(ApiModel):
     provisioning: ProvisioningResponse
     audit: AuditResponse
     backup_attention: list[BackupAttention] = []
+    # Administrators only: a new drive found, or a shared drive missing (ctl/storage.py).
+    storage_attention: list[StorageAttention] = []
     # The app that runs local models now (Settings, AI): Ollama.
     model_runner: str = ""
     # Home warnings this person dismissed (ctl/dismissals.py), on every device.

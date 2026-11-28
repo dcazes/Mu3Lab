@@ -40,6 +40,7 @@ from ctl import (
     resource_locks,
     resource_usage,
     self_update,
+    storage,
 )
 from ctl.chat_ops import sync_agents
 from ctl.control_state import ControlState
@@ -199,6 +200,8 @@ def _dispatch(store: JobStore, job: dict, worker_id: str) -> None:
         disk_cleanup.execute_claimed(store, job, worker_id, ROOT)
     elif job.get("service_id") == backup_location.SERVICE_ID:
         backup_location.execute_claimed(store, job, worker_id, ROOT)
+    elif job.get("service_id") == storage.SERVICE_ID:
+        storage.execute_claimed(store, job, worker_id, ROOT)
     elif job.get("service_id") == local_models.SERVICE_ID:
         local_models.execute_claimed(store, job, worker_id, ROOT)
     elif str(job.get("service_id") or "").startswith("mcp:"):
@@ -515,6 +518,13 @@ def run() -> int:
                     log.info(f"Mu3Lab removed old history: {removed}")
             except Exception as exc:
                 log.warning(f"Mu3Lab history clean-up deferred: {exc}")
+        if upkeep and not store.active_jobs() and event_due("storage"):
+            try:
+                # Shared folders (ctl/storage.py): drives that came or went, people new to Nextcloud,
+                # files Kopia wrote since, and Nextcloud's folders after it (re)started.
+                storage.reconcile(ROOT, log.info, store=store)
+            except Exception as exc:
+                log.warning(f"Mu3Lab shared folders upkeep deferred safely: {exc}")
         if upkeep and event_due("mcp"):
             try:
                 from ctl.mcp_ops import reconcile_lifecycle

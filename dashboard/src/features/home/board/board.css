@@ -60,7 +60,7 @@
 }
 
 .board-grid.grid-stack {
-  margin: -8px;
+  margin: calc(var(--board-gap) / -2);
 }
 
 /* gridstack gives every cell a scroll bar for content taller than the cell (and its rule outranks a
@@ -95,7 +95,7 @@ html:has(.board.is-editing) {
 
 .widget-group .widget-head h3 {
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--text-sm);
   letter-spacing: 0;
   text-transform: none;
 }
@@ -106,7 +106,7 @@ html:has(.board.is-editing) {
   height: 60px;
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   text-align: center;
 }
 
@@ -130,7 +130,7 @@ html:has(.board.is-editing) {
 .board-stack-group-head h3 {
   flex: 1;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
 }
 
@@ -138,12 +138,12 @@ html:has(.board.is-editing) {
 .board-stack {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--board-gap);
 }
 
 .board-stack-note {
   margin-top: 12px;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .widget {
@@ -152,7 +152,7 @@ html:has(.board.is-editing) {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  padding: 12px 14px 14px;
+  padding: calc(var(--widget-pad) - 2px) var(--widget-pad) var(--widget-pad);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
   background: var(--surface);
@@ -260,7 +260,7 @@ html:has(.board.is-editing) {
 .board-editbar .segmented button {
   height: 26px;
   padding: 0 12px;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .board-editbar-history {
@@ -291,7 +291,7 @@ html:has(.board.is-editing) {
   align-items: flex-start;
   gap: 10px;
   margin: 12px 0 4px;
-  font-size: 13px;
+  font-size: var(--text-sm);
   cursor: pointer;
 }
 
@@ -320,7 +320,7 @@ html:has(.board.is-editing) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
   letter-spacing: 0.01em;
   text-transform: uppercase;
@@ -385,7 +385,7 @@ html:has(.board.is-editing) {
   display: flex;
   align-items: center;
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 
@@ -473,7 +473,7 @@ html:has(.board.is-editing) {
 
 .widget-error {
   color: var(--red-text);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .widget-link {
@@ -485,7 +485,7 @@ html:has(.board.is-editing) {
   background: none;
   color: var(--accent-text);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   cursor: pointer;
 }
@@ -530,14 +530,14 @@ html:has(.board.is-editing) {
 
 .board-panel-head h3 {
   flex: 1;
-  font-size: 15px;
+  font-size: var(--text-lg);
   font-weight: 600;
 }
 
 /* The Add list: groups that fold, names one line each, the chosen one opening on its preview. */
 .board-kinds-hint {
   margin: -4px 0 4px;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .board-kinds-groups {
@@ -557,7 +557,7 @@ html:has(.board.is-editing) {
   background: none;
   color: var(--text-2);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0.04em;
   text-align: left;
@@ -580,7 +580,7 @@ html:has(.board.is-editing) {
 
 .board-kinds-head small {
   color: var(--text-3);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 
@@ -655,7 +655,7 @@ li[data-added] .board-kind-row {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  font-size: 13.5px;
+  font-size: var(--text-md);
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -664,7 +664,7 @@ li[data-added] .board-kind-row {
 .board-kind-name small {
   margin-left: 6px;
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 400;
 }
 
@@ -674,7 +674,7 @@ li[data-added] .board-kind-row {
   border-radius: 999px;
   background: var(--accent-soft);
   color: var(--accent-text);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 500;
 }
 
@@ -688,7 +688,7 @@ li[data-added] .board-kind-row {
 
 .board-kind-detail p {
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 1.4;
 }
 
@@ -749,7 +749,7 @@ body > li[data-kind] .board-kind-detail {
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 13.5px;
+  font-size: var(--text-md);
 }
 
 .board-panel-finish {
@@ -776,7 +776,7 @@ body > li[data-kind] .board-kind-detail {
 }
 
 .widget-setting-label {
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: var(--text-2);
 }
@@ -795,7 +795,7 @@ body > li[data-kind] .board-kind-detail {
 }
 
 .widget-setting-hint {
-  font-size: 12px;
+  font-size: var(--text-xs);
   line-height: 1.4;
 }
 
@@ -848,7 +848,7 @@ body > li[data-kind] .board-kind-detail {
 .place-results small {
   display: block;
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .chip-list {
@@ -866,7 +866,7 @@ body > li[data-kind] .board-kind-detail {
   border-radius: 999px;
   background: var(--surface-2);
   font-family: var(--mono);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .chip-list button {
@@ -951,7 +951,7 @@ body > li[data-kind] .board-kind-detail {
 
 .weather-temp {
   flex: none;
-  font-size: 30px;
+  font-size: var(--text-4xl);
   font-weight: 600;
   line-height: 1;
   letter-spacing: -0.02em;
@@ -970,12 +970,12 @@ body > li[data-kind] .board-kind-detail {
 
 .weather-label {
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .weather-more {
   margin-top: 2px;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .weather.is-big .weather-icon {
@@ -984,11 +984,11 @@ body > li[data-kind] .board-kind-detail {
 }
 
 .weather.is-big .weather-temp {
-  font-size: 46px;
+  font-size: calc(46px * var(--text-scale));
 }
 
 .weather.is-big .weather-label {
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 
 .weather-row {
@@ -1027,7 +1027,7 @@ body > li[data-kind] .board-kind-detail {
   gap: 2px;
   min-width: 0;
   overflow: hidden;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--text-2);
 }
 
@@ -1053,7 +1053,7 @@ body > li[data-kind] .board-kind-detail {
   flex: 1 0 28px;
   max-height: 44px;
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .weather-bar {
@@ -1065,7 +1065,7 @@ body > li[data-kind] .board-kind-detail {
   .weather-list li {
     grid-template-columns: 64px 18px 46px minmax(0, 1fr) 64px;
     gap: 14px;
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
 
   .weather-bar {
@@ -1105,7 +1105,7 @@ body > li[data-kind] .board-kind-detail {
   align-items: center;
   gap: 1px;
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1150,7 +1150,7 @@ body > li[data-kind] .board-kind-detail {
 .cal-title {
   min-width: 0;
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1171,7 +1171,7 @@ body > li[data-kind] .board-kind-detail {
   background: none;
   color: var(--text-2);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--text-xs);
   cursor: pointer;
 }
 
@@ -1195,7 +1195,7 @@ body > li[data-kind] .board-kind-detail {
 
 .cal-views button {
   padding: 2px 8px;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 /* A small calendar: today's date, then the next events (CalendarWidget's Agenda). */
@@ -1212,13 +1212,13 @@ body > li[data-kind] .board-kind-detail {
   gap: 8px;
   min-width: 0;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--text-sm);
   white-space: nowrap;
 }
 
 .cal-agenda-date strong {
   color: var(--accent-text);
-  font-size: 26px;
+  font-size: var(--text-3xl);
   font-weight: 600;
   line-height: 1;
   letter-spacing: -0.02em;
@@ -1250,7 +1250,7 @@ body > li[data-kind] .board-kind-detail {
 }
 
 .cal-agenda.is-side .cal-agenda-date strong {
-  font-size: 30px;
+  font-size: var(--text-4xl);
 }
 
 .cal-agenda.is-side .cal-agenda-date small {
@@ -1273,7 +1273,7 @@ body > li[data-kind] .board-kind-detail {
 }
 
 .cal-agenda.is-short .cal-agenda-date strong {
-  font-size: 18px;
+  font-size: var(--text-xl);
 }
 
 .cal-agenda-list li {
@@ -1283,7 +1283,7 @@ body > li[data-kind] .board-kind-detail {
   min-height: 22px;
   padding: 2px 0 2px 8px;
   border-left: 2px solid var(--accent);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .cal-agenda-list li + li {
@@ -1305,11 +1305,11 @@ body > li[data-kind] .board-kind-detail {
 }
 
 .cal-agenda-empty {
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .cal-problem {
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 /* FullCalendar fills what the bar leaves; its own height="100%" sizes the month rows to fit. */
@@ -1323,8 +1323,8 @@ body > li[data-kind] .board-kind-detail {
   --fc-today-bg-color: transparent;
   --fc-event-bg-color: var(--accent);
   --fc-event-border-color: var(--accent);
-  --fc-small-font-size: 11px;
-  font-size: 12px;
+  --fc-small-font-size: var(--text-2xs);
+  font-size: var(--text-xs);
 }
 
 .cal-body .fc-theme-standard .fc-scrollgrid,
@@ -1341,7 +1341,7 @@ body > li[data-kind] .board-kind-detail {
 .cal-body .fc .fc-col-header-cell-cushion {
   padding: 3px 2px;
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 500;
 }
 
@@ -1367,7 +1367,7 @@ body > li[data-kind] .board-kind-detail {
   padding: 2px 4px;
   line-height: 1.2;
   color: var(--text-2);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-variant-numeric: tabular-nums;
 }
 
@@ -1384,7 +1384,7 @@ body > li[data-kind] .board-kind-detail {
 
 .cal-body .fc .fc-daygrid-event {
   margin-top: 1px;
-  font-size: 11px;
+  font-size: var(--text-2xs);
 }
 
 .cal-body .fc .fc-daygrid-dot-event {
@@ -1399,7 +1399,7 @@ body > li[data-kind] .board-kind-detail {
 
 .cal-body .fc .fc-daygrid-more-link {
   padding: 0 2px;
-  font-size: 11px;
+  font-size: var(--text-2xs);
 }
 
 .cal-body .fc .fc-daygrid-dot-event .fc-event-title {
@@ -1501,12 +1501,12 @@ body > li[data-kind] .board-kind-detail {
 }
 
 .apps-widget-summary strong {
-  font-size: 18px;
+  font-size: var(--text-xl);
   font-weight: 600;
 }
 
 .apps-widget-flag {
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 
@@ -1554,7 +1554,7 @@ body > li[data-kind] .board-kind-detail {
   display: block;
   max-width: 100%;
   overflow: hidden;
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1572,7 +1572,7 @@ body > li[data-kind] .board-kind-detail {
   align-items: center;
   gap: 10px;
   min-height: 26px;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 /* Narrow: ticker, line, change (no price); the line takes what the other two leave. */
@@ -1670,7 +1670,7 @@ body > li[data-kind] .board-kind-detail {
   padding: 8px 10px;
   border-radius: var(--radius-sm);
   background: var(--surface-2);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .ask-question {
@@ -1705,7 +1705,7 @@ body > li[data-kind] .board-kind-detail {
   padding: 5px 0;
   border-bottom: 1px solid var(--border);
   color: var(--text);
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-decoration: none;
 }
 
@@ -1725,7 +1725,7 @@ body > li[data-kind] .board-kind-detail {
 .ask-recent-list small {
   flex: none;
   color: var(--text-3);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 
 .ask-apps {
@@ -1735,7 +1735,7 @@ body > li[data-kind] .board-kind-detail {
 
 .ask-apps button {
   padding: 2px 10px;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .ask-apps-select {
@@ -1747,13 +1747,13 @@ body > li[data-kind] .board-kind-detail {
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--text);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .ask-hint {
   margin: auto 0;
   color: var(--text-3);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 1.45;
   text-align: center;
 }
@@ -1773,13 +1773,13 @@ body > li[data-kind] .board-kind-detail {
 
 .search-modes button {
   padding: 2px 10px;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .search-found {
   flex: 1;
   min-height: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .search-answer {
@@ -1823,7 +1823,7 @@ body > li[data-kind] .board-kind-detail {
 .search-results small,
 .search-page small {
   color: var(--text-3);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 
 .search-results p {
@@ -1866,7 +1866,7 @@ body > li[data-kind] .board-kind-detail {
 }
 
 .thermostat-temp {
-  font-size: 30px;
+  font-size: var(--text-4xl);
   font-weight: 600;
   line-height: 1;
   letter-spacing: -0.02em;
@@ -1877,7 +1877,7 @@ body > li[data-kind] .board-kind-detail {
   align-items: center;
   gap: 5px;
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   white-space: nowrap;
 }
 
@@ -1906,7 +1906,7 @@ body > li[data-kind] .board-kind-detail {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .setpoint-label {
@@ -1916,7 +1916,7 @@ body > li[data-kind] .board-kind-detail {
 
 .setpoint strong {
   min-width: 30px;
-  font-size: 15px;
+  font-size: var(--text-lg);
   text-align: center;
 }
 
@@ -1958,7 +1958,7 @@ body > li[data-kind] .board-kind-detail {
 .thermostat .thermostat-modes button {
   height: 24px;
   padding: 0 6px;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 /* Short: one line. The modes join it on the right once it is wide enough. */
@@ -1973,7 +1973,7 @@ body > li[data-kind] .board-kind-detail {
 }
 
 .thermostat.is-short .thermostat-temp {
-  font-size: 26px;
+  font-size: var(--text-3xl);
 }
 
 /* Short, with the modes on a line of their own under the reading and the set point. */
@@ -2005,7 +2005,7 @@ body > li[data-kind] .board-kind-detail {
 
 .thermostat.is-tight .setpoint strong {
   min-width: 26px;
-  font-size: 14px;
+  font-size: var(--text-md);
 }
 
 .thermostat.is-tight .thermostat-modes button {
@@ -2045,11 +2045,11 @@ body > li[data-kind] .board-kind-detail {
 }
 
 .thermostat.is-tall .thermostat-temp {
-  font-size: 48px;
+  font-size: calc(48px * var(--text-scale));
 }
 
 .thermostat.is-tall .thermostat-state {
-  font-size: 13.5px;
+  font-size: var(--text-md);
 }
 
 .thermostat.is-tall .setpoints {
@@ -2060,7 +2060,7 @@ body > li[data-kind] .board-kind-detail {
 }
 
 .thermostat.is-tall .setpoint strong {
-  font-size: 18px;
+  font-size: var(--text-xl);
 }
 
 .thermostat.is-tall .setpoint button {
@@ -2081,11 +2081,11 @@ body > li[data-kind] .board-kind-detail {
 }
 
 .thermostat.is-huge .thermostat-temp {
-  font-size: 68px;
+  font-size: calc(68px * var(--text-scale));
 }
 
 .thermostat.is-huge .setpoint strong {
-  font-size: 22px;
+  font-size: var(--text-2xl);
 }
 
 /* ---------- Camera ---------- */
@@ -2161,15 +2161,6 @@ body > li[data-kind] .board-kind-detail {
 
 .camera-bar.is-overlay .widget-link {
   color: #fff;
-}
-
-/* Edit mode: how many columns the board has. */
-.board-columns {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  color: var(--text-2);
 }
 
 /* ---------- App widgets (AppWidget.tsx): figures, a list, and plain-language states ---------- */
@@ -2254,7 +2245,7 @@ body > li[data-kind] .board-kind-detail {
 
 .appw-stat b {
   color: var(--text);
-  font-size: 17px;
+  font-size: var(--text-xl);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 1.2;
@@ -2262,23 +2253,23 @@ body > li[data-kind] .board-kind-detail {
 
 .appw-stat i {
   color: var(--text-3);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   font-style: normal;
 }
 
 @container widget (min-height: 200px) {
   .appw.is-figures .appw-stat b {
-    font-size: 24px;
+    font-size: var(--text-2xl);
   }
 
   .appw.is-figures .appw-stat i {
-    font-size: 12.5px;
+    font-size: var(--text-sm);
   }
 }
 
 @container widget (min-height: 320px) {
   .appw.is-figures .appw-stat b {
-    font-size: 30px;
+    font-size: var(--text-4xl);
   }
 }
 
@@ -2306,7 +2297,7 @@ body > li[data-kind] .board-kind-detail {
   flex: none;
   margin-bottom: 4px;
   color: var(--text-3);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -2359,19 +2350,19 @@ a.appw-item:hover {
 }
 
 .appw-item-text strong {
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 
 .appw-item-text small {
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .appw-meta {
   flex: none;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: var(--text-xs);
   white-space: nowrap;
 }
 
@@ -2432,14 +2423,14 @@ a.appw-item:hover {
 
 .appw-empty {
   color: var(--text-3);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .appw-note {
   flex: none;
   overflow: hidden;
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -2453,7 +2444,7 @@ a.appw-item:hover {
   border-radius: var(--radius-sm);
   background: var(--amber-soft);
   color: var(--amber-text);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .appw-stale svg {
@@ -2474,13 +2465,13 @@ a.appw-item:hover {
   border-radius: var(--radius-sm);
   background: var(--surface-2);
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .appw-saved.is-tiny {
   gap: 4px;
   padding: 1px 2px 1px 8px;
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 
 .appw-saved.is-tiny svg {
@@ -2556,7 +2547,7 @@ a.appw-item:hover {
   height: 100%;
   padding: 8px;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-align: center;
 }
 
@@ -2577,7 +2568,7 @@ a.appw-item:hover {
   justify-content: space-between;
   gap: 12px;
   padding: 0;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   text-align: left;
 }
 
@@ -2683,7 +2674,7 @@ a.appw-item:hover {
 }
 
 .board-key-help {
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 1.4;
 }
 
@@ -2770,7 +2761,7 @@ a.appw-item:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 
@@ -2832,7 +2823,7 @@ a.appw-item:hover {
 
 .widget-group-count {
   flex: none;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 /* Renamed in its title bar: a field as wide as the name, so the rest of the bar still moves the group. */
@@ -2847,7 +2838,7 @@ a.appw-item:hover {
   background: transparent;
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 600;
   field-sizing: content;
   cursor: text;
@@ -2897,7 +2888,7 @@ a.appw-item:hover {
   background: transparent;
   color: var(--text-2);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
@@ -2969,7 +2960,7 @@ a.appw-item:hover {
 }
 
 .clock-time {
-  font-size: 26px;
+  font-size: var(--text-3xl);
   font-weight: 600;
   line-height: 1.1;
   letter-spacing: -0.02em;
@@ -2983,7 +2974,7 @@ a.appw-item:hover {
 .clock-place {
   margin-top: 2px;
   overflow: hidden;
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -3007,14 +2998,14 @@ a.appw-item:hover {
 }
 
 .clock-others strong {
-  font-size: 15px;
+  font-size: var(--text-lg);
   font-variant-numeric: tabular-nums;
 }
 
 .clock-other-name,
 .clock-others small {
   overflow: hidden;
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -3032,7 +3023,7 @@ a.appw-item:hover {
 }
 
 .clock.is-short .clock-others strong {
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .clock-zone-list,
@@ -3060,7 +3051,7 @@ a.appw-item:hover {
   border-radius: 9px;
   background: hsl(var(--badge-hue, 220) 55% 92%);
   color: hsl(var(--badge-hue, 220) 45% 32%);
-  font-size: 15px;
+  font-size: var(--text-lg);
   font-weight: 700;
 }
 
@@ -3101,7 +3092,7 @@ a.appw-item:hover {
 .bookmark-tiles .bookmark-name {
   max-width: 100%;
   overflow: hidden;
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-align: center;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3121,7 +3112,7 @@ a.appw-item:hover {
 .bookmark-list .bookmark-badge {
   width: 26px;
   height: 26px;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .bookmark-list .bookmark-name,
@@ -3181,7 +3172,7 @@ a.appw-item:hover {
   height: 32px;
   padding: 0 4px;
   overflow: hidden;
-  font-size: 19px;
+  font-size: var(--text-xl);
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3189,7 +3180,7 @@ a.appw-item:hover {
 }
 
 .convert-note {
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 
 /* ---------- News ---------- */
@@ -3213,7 +3204,7 @@ a.appw-item:hover {
 .rss-title {
   display: -webkit-box;
   overflow: hidden;
-  font-size: 13.5px;
+  font-size: var(--text-md);
   font-weight: 500;
   line-height: 1.35;
   -webkit-box-orient: vertical;
@@ -3224,13 +3215,13 @@ a.appw-item:hover {
   display: -webkit-box;
   overflow: hidden;
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
 
 .rss-list small {
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 
 .chip-list.is-wide li {
@@ -3243,11 +3234,11 @@ a.appw-item:hover {
   grid-template-columns: 1fr auto;
   gap: 4px 8px;
   padding: 5px 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .resource-detail {
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-variant-numeric: tabular-nums;
 }
 
@@ -3331,7 +3322,7 @@ a.appw-item:hover {
   display: inline-flex;
   align-items: baseline;
   gap: 8px;
-  font-size: 13.5px;
+  font-size: var(--text-md);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -3340,7 +3331,7 @@ a.appw-item:hover {
   display: inline-flex;
   align-items: baseline;
   gap: 8px;
-  font-size: 13.5px;
+  font-size: var(--text-md);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
@@ -3363,7 +3354,7 @@ a.appw-item:hover {
   background: var(--surface-2);
   color: var(--text);
   font: inherit;
-  font-size: 13.5px;
+  font-size: var(--text-md);
   line-height: 1.5;
   resize: none;
   scrollbar-width: thin;
@@ -3383,7 +3374,7 @@ a.appw-item:hover {
   display: flex;
   justify-content: space-between;
   gap: 8px;
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 
 .notes-foot a {
@@ -3448,7 +3439,7 @@ a.appw-item:hover {
   overflow: hidden;
   background: linear-gradient(transparent, rgba(0, 0, 0, 0.55));
   color: #fff;
-  font-size: 12px;
+  font-size: var(--text-xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -3515,7 +3506,7 @@ a.appw-item:hover {
   border-radius: 999px;
   background: var(--surface-2);
   color: var(--text);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   text-decoration: none;
 }
 
@@ -3527,7 +3518,7 @@ a.appw-item:hover {
   width: 22px;
   height: 22px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: var(--text-2xs);
 }
 
 .bookmark-chips .bookmark-name {
@@ -3560,4 +3551,210 @@ a.appw-item:hover {
   flex: 1;
   align-self: stretch;
   min-width: 0;
+}
+
+/* ---------- The board's look (Backdrop.tsx, LookPanel.tsx; themes in lib/themes.ts) ---------- */
+
+/* Home is its own layer, so the backdrop can sit behind it and nothing else on the page. */
+.home {
+  position: relative;
+  z-index: 0;
+}
+
+/* Behind the whole Home page (not the sidebar), fixed while the board scrolls. */
+.board-backdrop {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: var(--sidebar-width);
+  z-index: -1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.shell.sidebar-collapsed .board-backdrop {
+  left: var(--sidebar-collapsed-width);
+}
+
+@media (max-width: 760px) {
+  .board-backdrop {
+    left: 0;
+  }
+}
+
+.board-backdrop-image,
+.board-backdrop-dim {
+  position: absolute;
+  /* Blurred edges would show the page through: the picture reaches past them. */
+  inset: calc(var(--backdrop-blur, 0px) * -2);
+}
+
+.board-backdrop-image {
+  background-position: center;
+  background-size: cover;
+  filter: blur(var(--backdrop-blur, 0px));
+}
+
+/* Dimmed toward the page's own colour, so light and dark both keep text readable. */
+.board-backdrop-dim {
+  background: var(--bg);
+  opacity: var(--backdrop-dim, 0.2);
+}
+
+/* The gradients, each a soft wash made of a few blurred lights. */
+.is-aurora {
+  background:
+    radial-gradient(60% 50% at 15% 20%, #5ee7b8 0%, transparent 70%),
+    radial-gradient(50% 60% at 85% 30%, #7c6cf0 0%, transparent 70%),
+    radial-gradient(70% 60% at 50% 100%, #2a78d6 0%, transparent 70%), #182040;
+}
+
+.is-dusk {
+  background:
+    radial-gradient(60% 60% at 20% 80%, #f08a5d 0%, transparent 70%),
+    radial-gradient(60% 50% at 80% 20%, #b83b5e 0%, transparent 70%), #2c1d3f;
+}
+
+.is-ocean {
+  background:
+    radial-gradient(70% 60% at 20% 30%, #3fb6e8 0%, transparent 70%),
+    radial-gradient(60% 70% at 90% 80%, #1d4ed8 0%, transparent 70%), #0c2a4a;
+}
+
+.is-forest {
+  background:
+    radial-gradient(60% 60% at 25% 25%, #8bcf7a 0%, transparent 70%),
+    radial-gradient(70% 60% at 80% 85%, #1f6f4a 0%, transparent 70%), #16301f;
+}
+
+.is-ember {
+  background:
+    radial-gradient(60% 60% at 75% 25%, #ffb35c 0%, transparent 70%),
+    radial-gradient(70% 60% at 20% 80%, #e0523a 0%, transparent 70%), #3a1a14;
+}
+
+.is-slate {
+  background:
+    radial-gradient(70% 60% at 30% 20%, #8a94a6 0%, transparent 70%),
+    radial-gradient(60% 60% at 80% 90%, #3d4656 0%, transparent 70%), #20252e;
+}
+
+.is-dawn {
+  background:
+    radial-gradient(60% 60% at 20% 20%, #ffc7d9 0%, transparent 70%),
+    radial-gradient(60% 60% at 85% 70%, #f6a6c1 0%, transparent 70%),
+    radial-gradient(60% 50% at 40% 100%, #ffe1b8 0%, transparent 70%), #f3d6e4;
+}
+
+.is-night {
+  background:
+    radial-gradient(50% 50% at 80% 15%, #7b6cf0 0%, transparent 70%),
+    radial-gradient(60% 60% at 15% 85%, #24306b 0%, transparent 70%), #0b0d1f;
+}
+
+/* How widgets sit on the board: filled (the usual), outlined, or frosted glass; and how much of what
+   is behind shows through (--see-through, the board's slider). */
+.board .widget {
+  background: color-mix(in srgb, var(--surface) calc(100% - var(--see-through, 0%)), transparent);
+}
+
+.board[data-tile='outlined'] .widget {
+  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--surface) calc(60% - var(--see-through, 0%) * 0.6), transparent);
+  box-shadow: none;
+}
+
+.board[data-tile='frosted'] .widget {
+  border-color: color-mix(in srgb, var(--border-strong) 60%, transparent);
+  background: color-mix(in srgb, var(--surface) calc(72% - var(--see-through, 0%) * 0.7), transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.3);
+  backdrop-filter: blur(16px) saturate(1.3);
+}
+
+/* A group's tint (its settings). */
+.widget-group[data-colour],
+.board-stack-group[data-colour] {
+  --group-tint: var(--accent);
+  border-color: color-mix(in srgb, var(--group-tint) 35%, var(--border));
+}
+
+.board-grid .grid-stack-item-content > .widget-group[data-colour],
+.board-stack-group[data-colour] {
+  background: color-mix(in srgb, var(--group-tint) 9%, var(--surface-2));
+}
+
+.widget-group[data-colour] .widget-head h3,
+.board-stack-group[data-colour] h3 {
+  color: color-mix(in srgb, var(--group-tint) 70%, var(--text));
+}
+
+[data-colour='blue'] {
+  --group-tint: var(--blue);
+}
+
+[data-colour='green'] {
+  --group-tint: var(--green);
+}
+
+[data-colour='amber'] {
+  --group-tint: var(--amber);
+}
+
+[data-colour='red'] {
+  --group-tint: var(--red);
+}
+
+[data-colour='violet'] {
+  --group-tint: var(--series-7);
+}
+
+[data-colour='teal'] {
+  --group-tint: var(--series-9);
+}
+
+[data-colour='pink'] {
+  --group-tint: var(--series-5);
+}
+
+/* The Look button's panel, dropped down from the edit bar. */
+.look {
+  position: relative;
+}
+
+.look-panel {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 30;
+  width: min(300px, calc(100vw - 32px));
+  max-height: min(70vh, 560px);
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+
+.look-slider input[type='range'] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.look-swatches {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--space-2);
+}
+
+.look-swatch {
+  aspect-ratio: 3 / 2;
+  border: 2px solid transparent;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.look-swatch[aria-checked='true'] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--surface) inset;
 }

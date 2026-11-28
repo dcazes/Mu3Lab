@@ -149,7 +149,21 @@ export function useHomeNotices() {
       tone: 'warning',
       text: backups[0].message,
       more: backups.length - 1,
-      to: '/settings/security',
+      to: '/settings/backups',
+    });
+  // Administrators only: a new drive to set up, or a drive with shared folders that is missing.
+  const storage = (setupIncomplete ? [] : data.storage_attention || [])
+    .map((item) => ({ ...item, warning: `storage|${item.key}|${item.message}` }))
+    .filter((item) => !dismissed.includes(item.warning));
+  if (storage.length)
+    notices.push({
+      key: 'storage',
+      warnings: storage.map((item) => item.warning),
+      icon: HardDrive,
+      tone: 'warning',
+      text: storage[0].message,
+      more: storage.length - 1,
+      to: '/settings/storage',
     });
   const count = notices.reduce((total, item) => total + 1 + item.more, 0);
   return { notices, working, count, dismiss };

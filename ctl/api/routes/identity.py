@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request
 
+from ctl import appearance
 from ctl.api import models
 from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
@@ -50,3 +51,14 @@ def put_checklist(payload: models.ChecklistRequest, person: OwnerMutation) -> mo
             ),
         }
     )
+
+
+@router.get("/me/appearance", response_model=models.Appearance)
+def get_appearance(person: Owner) -> models.Appearance:
+    return models.Appearance.model_validate(appearance.read(str(person["subject_id"])))
+
+
+@router.put("/me/appearance", response_model=models.Appearance)
+def put_appearance(payload: models.Appearance, person: OwnerMutation) -> models.Appearance:
+    """Saved with the person, so every device they sign in on looks the same."""
+    return models.Appearance.model_validate(appearance.save(str(person["subject_id"]), payload.model_dump()))

@@ -1,7 +1,8 @@
 import { Fragment } from 'react';
 import { EmptyState } from '../../components/Layout';
-import { GetStartedSettings } from '../home/GetStarted';
+import { GetStartedSettings, useGetStarted } from '../home/GetStarted';
 import { Link } from '../../lib/router';
+import { ActivitySettings } from './ActivitySettings';
 import { AiSettings } from './AiSettings';
 import { AppearanceSettings } from './AppearanceSettings';
 import { IntegrationsSettings } from './IntegrationsSettings';
@@ -10,8 +11,9 @@ import { PeopleSettings } from './PeopleSettings';
 import { HomeDevicesSettings } from './HomeDevicesSettings';
 import { PortsSettings } from './PortsSettings';
 import { settingsSectionsFor } from './sections';
-import { SecuritySettings } from './SecuritySettings';
+import { BackupsSettings } from './BackupsSettings';
 import { SignInSettings } from './SignInSettings';
+import { StorageSettings } from './StorageSettings';
 import { SystemSettings } from './SystemSettings';
 import { VoiceSettings } from './VoiceSettings';
 import { WhatsNew } from './WhatsNew';
@@ -23,7 +25,9 @@ const PAGES: Record<string, () => JSX.Element> = {
   'sign-in': SignInSettings,
   voice: VoiceSettings,
   people: PeopleSettings,
-  security: SecuritySettings,
+  storage: StorageSettings,
+  backups: BackupsSettings,
+  activity: ActivitySettings,
   system: SystemSettings,
   ports: PortsSettings,
   'home-devices': HomeDevicesSettings,
@@ -36,12 +40,14 @@ export function SettingsPage({ section }: { section: string }) {
   const current = sections.find((item) => item.id === section);
   const Page = current ? PAGES[section] : undefined;
   const highlighted = current?.within || section;
+  // Get started leaves the menu once every step is done; it is still one click away in the user menu.
+  const finished = useGetStarted()?.complete === true;
   return (
     <div className="settings">
       <nav className="settings-nav" aria-label="Settings">
         <h1 className="settings-nav-title">Settings</h1>
         {sections
-          .filter((item) => !item.within)
+          .filter((item) => !item.within && !(item.id === 'get-started' && finished && section !== item.id))
           .map(({ id, label, icon: Icon, group }, index, shown) => (
             <Fragment key={id}>
               {group !== shown[index - 1]?.group && <h2 className="settings-nav-group">{group}</h2>}

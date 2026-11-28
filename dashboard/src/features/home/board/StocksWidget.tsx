@@ -1,13 +1,9 @@
-import { Plus, X } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
-import type { StockQuote, StocksResponse } from '../../../api';
+import { Plus } from 'lucide-react';
+import type { StockQuote } from '../../../api';
 import { Button } from '../../../components/Button';
-import { useApi } from '../../../lib/useApi';
+import { useOwnData } from './boardData';
 import { FitList, useBox } from './size';
-import type { SettingsProps, WidgetProps } from './widgets';
-
-const SYMBOL = /^[A-Za-z0-9.^=-]{1,15}$/;
-const MAX = 12;
+import type { WidgetProps } from './widgets';
 
 function symbolsOf(widget: WidgetProps['widget']) {
   return ((widget.settings as { symbols?: string[] }).symbols || []).filter((item) => typeof item === 'string');
@@ -97,84 +93,12 @@ function Row({
   );
 }
 
-export function StocksSettings({ widget, onChange }: SettingsProps) {
-  const symbols = symbolsOf(widget);
-  const [value, setValue] = useState('');
-  const term = value.trim().toUpperCase();
-  const valid = SYMBOL.test(term) && !symbols.includes(term) && symbols.length < MAX;
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (!valid) return;
-    onChange({ ...widget.settings, symbols: [...symbols, term] });
-    setValue('');
-  };
-  const range = rangeOf(widget);
-  return (
-    <>
-      <div className="widget-setting">
-        <span className="widget-setting-label">Compare with</span>
-        <select
-          className="widget-input"
-          aria-label="Compare with"
-          value={range}
-          onChange={(event) => onChange({ ...widget.settings, range: event.target.value })}
-        >
-          {RANGES.map(([id, label]) => (
-            <option key={id} value={id}>
-              {label}
-            </option>
-          ))}
-        </select>
-        <p className="muted widget-setting-hint">The change and the line cover this stretch.</p>
-      </div>
-      <div className="widget-setting">
-        <span className="widget-setting-label">Tickers</span>
-        {symbols.length > 0 && (
-          <ul className="chip-list">
-            {symbols.map((symbol) => (
-              <li key={symbol}>
-                {symbol}
-                <button
-                  type="button"
-                  aria-label={`Remove ${symbol}`}
-                  onClick={() => onChange({ ...widget.settings, symbols: symbols.filter((item) => item !== symbol) })}
-                >
-                  <X />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <form className="inline-form" onSubmit={submit}>
-          <input
-            className="widget-input"
-            aria-label="Ticker symbol"
-            placeholder="AAPL, VFV.TO, BTC-USD"
-            value={value}
-            onChange={(event) => setValue(event.target.value)}
-          />
-          <Button type="submit" variant="secondary" size="sm" icon={Plus} disabled={!valid}>
-            Add
-          </Button>
-        </form>
-        <p className="muted widget-setting-hint">
-          Yahoo Finance symbols: add the exchange for stocks outside the US (.TO for Toronto, .L for London). Prices
-          update every minute while Home is open and may be delayed.
-        </p>
-      </div>
-    </>
-  );
-}
-
 /** A watchlist from Yahoo Finance: price, the change over the chosen range, and its line. */
 export function StocksWidget({ widget, onConfigure }: WidgetProps) {
   const { width } = useBox();
   const symbols = symbolsOf(widget);
   const range = rangeOf(widget);
-  const { data, error } = useApi<StocksResponse>(
-    symbols.length ? `/api/v1/home/stocks?symbols=${encodeURIComponent(symbols.join(','))}&range=${range}` : null,
-    { interval: range === '1d' ? 60_000 : 5 * 60_000 },
-  );
+  const { data, error } = useOwnData(widget, 'stocks', range === '1d' ? 60 : 300, symbols.length > 0);
   if (!symbols.length)
     return (
       <div className="widget-empty">

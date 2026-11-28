@@ -2,9 +2,9 @@ import { ArrowDown, ArrowUp, Plus, X } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { Button } from '../../../components/Button';
 import { FitList, useBox } from './size';
-import type { SettingsProps, WidgetProps } from './widgets';
+import type { WidgetProps } from './widgets';
 
-interface Link {
+export interface Link {
   url: string;
   label: string;
 }
@@ -86,9 +86,9 @@ export function BookmarksWidget({ widget, onConfigure }: WidgetProps) {
   );
 }
 
-export function BookmarksSettings({ widget, onChange }: SettingsProps) {
-  const settings = settingsOf(widget);
-  const links = settings.links ?? [];
+/** A Links widget's links: add one (address, optional name), rename, reorder or remove them. */
+export function LinksEditor({ value, onChange }: { value: Link[]; onChange: (links: Link[]) => void }) {
+  const links = value;
   const [url, setUrl] = useState('');
   const [label, setLabel] = useState('');
   const address = /^https?:\/\//i.test(url.trim()) ? url.trim() : url.trim() ? `https://${url.trim()}` : '';
@@ -99,11 +99,10 @@ export function BookmarksSettings({ widget, onChange }: SettingsProps) {
       return false;
     }
   })();
-  const set = (patch: BookmarkSettings) => onChange({ ...settings, ...patch });
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!valid) return;
-    set({ links: [...links, { url: address, label: label.trim() }] });
+    onChange([...links, { url: address, label: label.trim() }]);
     setUrl('');
     setLabel('');
   };
@@ -111,102 +110,76 @@ export function BookmarksSettings({ widget, onChange }: SettingsProps) {
     const next = [...links];
     const [moved] = next.splice(index, 1);
     next.splice(index + by, 0, moved);
-    set({ links: next });
+    onChange(next);
   };
   return (
     <>
-      <div className="widget-setting">
-        <span className="widget-setting-label">Show as</span>
-        <div className="segmented" role="radiogroup" aria-label="Show as">
-          {(
-            [
-              ['tiles', 'Tiles'],
-              ['list', 'List'],
-            ] as const
-          ).map(([value, text]) => (
-            <button
-              key={value}
-              type="button"
-              role="radio"
-              aria-checked={(settings.layout ?? 'tiles') === value}
-              onClick={() => set({ layout: value })}
-            >
-              {text}
-            </button>
+      {links.length > 0 && (
+        <ul className="bookmark-edit">
+          {links.map((link, index) => (
+            <li key={link.url}>
+              <input
+                className="widget-input"
+                aria-label={`Name for ${hostOf(link.url)}`}
+                placeholder={hostOf(link.url)}
+                maxLength={40}
+                value={link.label}
+                onChange={(event) =>
+                  onChange(links.map((each, at) => (at === index ? { ...each, label: event.target.value } : each)))
+                }
+              />
+              <button
+                type="button"
+                className="widget-tool"
+                aria-label={`Move ${link.label || hostOf(link.url)} up`}
+                disabled={index === 0}
+                onClick={() => move(index, -1)}
+              >
+                <ArrowUp />
+              </button>
+              <button
+                type="button"
+                className="widget-tool"
+                aria-label={`Move ${link.label || hostOf(link.url)} down`}
+                disabled={index === links.length - 1}
+                onClick={() => move(index, 1)}
+              >
+                <ArrowDown />
+              </button>
+              <button
+                type="button"
+                className="widget-tool"
+                aria-label={`Remove ${link.label || hostOf(link.url)}`}
+                onClick={() => onChange(links.filter((_, at) => at !== index))}
+              >
+                <X />
+              </button>
+            </li>
           ))}
-        </div>
-      </div>
-      <div className="widget-setting">
-        <span className="widget-setting-label">Links</span>
-        {links.length > 0 && (
-          <ul className="bookmark-edit">
-            {links.map((link, index) => (
-              <li key={link.url}>
-                <input
-                  className="widget-input"
-                  aria-label={`Name for ${hostOf(link.url)}`}
-                  placeholder={hostOf(link.url)}
-                  maxLength={40}
-                  value={link.label}
-                  onChange={(event) =>
-                    set({
-                      links: links.map((each, at) => (at === index ? { ...each, label: event.target.value } : each)),
-                    })
-                  }
-                />
-                <button
-                  type="button"
-                  className="widget-tool"
-                  aria-label={`Move ${link.label || hostOf(link.url)} up`}
-                  disabled={index === 0}
-                  onClick={() => move(index, -1)}
-                >
-                  <ArrowUp />
-                </button>
-                <button
-                  type="button"
-                  className="widget-tool"
-                  aria-label={`Move ${link.label || hostOf(link.url)} down`}
-                  disabled={index === links.length - 1}
-                  onClick={() => move(index, 1)}
-                >
-                  <ArrowDown />
-                </button>
-                <button
-                  type="button"
-                  className="widget-tool"
-                  aria-label={`Remove ${link.label || hostOf(link.url)}`}
-                  onClick={() => set({ links: links.filter((_, at) => at !== index) })}
-                >
-                  <X />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {links.length < MAX && (
-          <form className="bookmark-add" onSubmit={submit}>
-            <input
-              className="widget-input"
-              aria-label="Address"
-              placeholder="Address, like nas.example.com"
-              value={url}
-              onChange={(event) => setUrl(event.target.value)}
-            />
-            <input
-              className="widget-input"
-              aria-label="Name (optional)"
-              placeholder="Name (optional)"
-              maxLength={40}
-              value={label}
-              onChange={(event) => setLabel(event.target.value)}
-            />
-            <Button type="submit" variant="secondary" size="sm" icon={Plus} disabled={!valid}>
-              Add link
-            </Button>
-          </form>
-        )}
-      </div>
+        </ul>
+      )}
+      {links.length < MAX && (
+        <form className="bookmark-add" onSubmit={submit}>
+          <input
+            className="widget-input"
+            aria-label="Address"
+            placeholder="Address, like nas.example.com"
+            value={url}
+            onChange={(event) => setUrl(event.target.value)}
+          />
+          <input
+            className="widget-input"
+            aria-label="Name (optional)"
+            placeholder="Name (optional)"
+            maxLength={40}
+            value={label}
+            onChange={(event) => setLabel(event.target.value)}
+          />
+          <Button type="submit" variant="secondary" size="sm" icon={Plus} disabled={!valid}>
+            Add link
+          </Button>
+        </form>
+      )}
     </>
   );
 }

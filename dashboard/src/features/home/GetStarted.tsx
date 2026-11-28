@@ -153,7 +153,7 @@ function DevicesGuide({ onClose, onDone }: { onClose: () => void; onDone: () => 
 }
 
 /** The steps for this person, or null while they load (or for people who can't act on them). */
-function useGetStarted() {
+export function useGetStarted() {
   const { data } = useDashboard();
   const operator = data.identity.writes_enabled;
   const providers = useApi<ProviderMetadataResponse>(operator ? '/api/v1/providers' : null);

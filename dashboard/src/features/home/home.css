@@ -40,7 +40,7 @@
 }
 
 .home-header h1 {
-  font-size: 26px;
+  font-size: var(--text-3xl);
   font-weight: 600;
   letter-spacing: -0.02em;
 }
@@ -94,7 +94,7 @@
 
 .attention-more {
   color: var(--text-3);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 400;
   white-space: nowrap;
 }
@@ -122,7 +122,7 @@
   align-items: center;
   gap: 12px;
   color: var(--text-3);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .get-started-progress {
@@ -161,7 +161,7 @@
 
 .get-started-fold small {
   color: var(--text-3);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .get-started-fold:hover small {
@@ -228,12 +228,12 @@
   display: block;
   margin-top: 2px;
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .guide-note {
   color: var(--text-3);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .get-started-item:hover {
@@ -259,7 +259,7 @@
   background: none;
   color: var(--text-3);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   cursor: pointer;
 }
 
@@ -285,7 +285,7 @@
   background: none;
   color: var(--text-2);
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   cursor: pointer;
 }
 
@@ -302,7 +302,7 @@
 
 .get-started-list.is-compact .get-started-item {
   padding: 7px 12px;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .guide-steps {
@@ -401,7 +401,7 @@
 
 .tile-name {
   font-weight: 500;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.3;
 }
 
@@ -481,7 +481,7 @@
 
 .launcher-summary {
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .launcher-summary.tone-amber .launcher-count {
@@ -548,7 +548,7 @@
   background: none;
   color: var(--text-2);
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
   cursor: pointer;
 }
@@ -595,7 +595,7 @@
   background: var(--surface);
   color: var(--text-2);
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   cursor: pointer;
   transition:
     border-color 0.12s,
@@ -669,13 +669,13 @@
 
 .details-card-title h3 {
   margin: 2px 0 2px;
-  font-size: 15px;
+  font-size: var(--text-lg);
 }
 
 .details-card-title p {
   margin: 0;
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 1.4;
 }
 
@@ -692,7 +692,7 @@
   gap: 8px;
   margin: 0;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .details-card-busy svg {
@@ -736,7 +736,7 @@
 
 .details-card-stats dt {
   color: var(--text-3);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 
 .details-card-stats dd {
@@ -771,7 +771,7 @@
   background: none;
   color: inherit;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-align: left;
   cursor: pointer;
 }
@@ -782,7 +782,7 @@
 
 .details-summary p {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 /* The tile whose details the card shows. */
@@ -916,7 +916,7 @@
 
 .donut-centre b {
   color: var(--text);
-  font-size: 15px;
+  font-size: var(--text-lg);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -925,14 +925,14 @@
   overflow: hidden;
   max-width: 100%;
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .donut figcaption {
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 
@@ -940,13 +940,13 @@
   min-height: 18px;
   margin: 0;
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .resource-legend {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .resource-legend th,
@@ -960,7 +960,7 @@
 
 .resource-legend thead th {
   color: var(--text-3);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 
 .resource-legend tbody th {
@@ -992,7 +992,7 @@
 .legend-split {
   display: block;
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   white-space: nowrap;
 }
 
@@ -1023,7 +1023,7 @@
   border-radius: var(--radius);
   background: var(--surface-2);
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .resources-free b {
@@ -1085,7 +1085,7 @@
   }
 
   .donut-centre b {
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
 
   .resource-legend td {
@@ -1095,7 +1095,7 @@
   /* Four columns with graphics memory: the data and program split stays in the hover title. */
   .resource-legend:has(th:nth-child(4)) td {
     width: 60px;
-    font-size: 12px;
+    font-size: var(--text-xs);
   }
 
   .resource-legend:has(th:nth-child(4)) .legend-split {
@@ -1106,7 +1106,7 @@
 .core-setup-note {
   margin: 0 0 10px;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .core-setup-list {
@@ -1145,7 +1145,7 @@
 .legend-drive {
   display: block;
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   white-space: nowrap;
 }
 
@@ -1153,7 +1153,7 @@
 .launcher-group .launcher-pick {
   margin-left: auto;
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .launcher-group .launcher-pick:hover {

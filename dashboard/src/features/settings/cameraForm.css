@@ -15,7 +15,7 @@
 .device-advanced summary {
   cursor: pointer;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .device-advanced[open] {
@@ -25,7 +25,7 @@
 }
 
 .device-hint {
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .device-actions {

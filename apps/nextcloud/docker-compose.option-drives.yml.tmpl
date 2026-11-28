@@ -1,0 +1,7 @@
+# Written by Mu3Lab (ctl/storage.py): the drives and folders Settings > Storage shares, each read-write
+# and read-only, the media libraries read-only (for people given View) and the backups read-only.
+services:
+  app:
+    volumes: {{nextcloud_storage_volumes}}
+  cron:
+    volumes: {{nextcloud_storage_volumes}}

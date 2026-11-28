@@ -21,17 +21,19 @@ import {
   type ProviderMetadataResponse,
   type ProviderSetupProgress,
   type AiModels,
+  type ChatApps,
 } from '../../api';
 import { Button, ExternalButton } from '../../components/Button';
 import { Dialog, useConfirm } from '../../components/Dialog';
-import { Callout, Card, Collapsible, EmptyState, PageHeader } from '../../components/Layout';
+import { Card, Collapsible, EmptyState, PageHeader } from '../../components/Layout';
 import { Menu } from '../../components/Menu';
 import { Badge, StateBadge } from '../../components/Status';
 import { humanize, relativeTime } from '../../lib/format';
 import { Link } from '../../lib/router';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
-import { AiModelsCard } from './AiModelsCard';
+import { AdminChoices } from './AdminChoices';
+import { AiModelsCard, whereChatRuns } from './AiModelsCard';
 import { ChatAppCard } from './ChatAppCard';
 import { ComputeCard } from './ComputeCard';
 import { detectProvider, keyWarning } from './providerKeys';
@@ -504,17 +506,13 @@ export function AiSettings() {
     window.setTimeout(() => void providers.reload(), 800);
   };
 
+  if (!isAdmin) return <AiChoices models={models.data} providers={list} />;
   return (
     <>
       <PageHeader title="AI" description="Choose where AI runs and which outside providers it may use." />
-      {!isAdmin && (
-        <Callout title="Only an administrator can change AI providers">
-          You can see which providers chat uses. Ask an administrator to connect or change one.
-        </Callout>
-      )}
       {/* Where AI runs decides whether providers are used at all, so it leads; providers are what
           most people come here for; the chat app and acceleration are set once and rarely changed. */}
-      <AiModelsCard models={models} readOnly={!isAdmin} />
+      <AiModelsCard models={models} />
       {/* One card for providers: the ones connected, then the ones to add. */}
       <Card
         title="Providers"
@@ -538,7 +536,6 @@ export function AiSettings() {
                 provider={provider}
                 act={(item, action) => void act(item, action)}
                 replace={() => setDialog({ id: provider.id })}
-                readOnly={!isAdmin}
               />
             ))}
           </div>
@@ -547,17 +544,17 @@ export function AiSettings() {
             Local models work without one. Connect a provider below for larger hosted models.
           </EmptyState>
         )}
-        {isAdmin && (
+        {
           <ProviderChecklist
             catalog={catalog.data ? catalog.data.providers : catalog.error ? [] : null}
             providers={list}
             setup={providers.data?.setup || undefined}
             saved={() => void reload()}
           />
-        )}
+        }
       </Card>
-      <ChatAppCard readOnly={!isAdmin} />
-      {isAdmin && <ComputeCard />}
+      <ChatAppCard readOnly={false} />
+      <ComputeCard />
       {dialog && (
         <ProviderDialog
           key={dialog.id}
@@ -569,6 +566,27 @@ export function AiSettings() {
           saved={() => void reload()}
         />
       )}
+    </>
+  );
+}
+
+/** Settings > AI for someone who is not an administrator: what chat runs on, in a few lines. */
+function AiChoices({ models, providers }: { models: AiModels | null; providers: { name: string }[] }) {
+  const chat = useApi<ChatApps>('/api/v1/chat/apps');
+  const app = chat.data?.apps?.find((item) => item.selected);
+  return (
+    <>
+      <PageHeader title="AI" description="Where chat and the voice assistant get their answers." />
+      <AdminChoices
+        items={[
+          { label: 'Where AI runs', value: models ? whereChatRuns(models) : '—' },
+          {
+            label: 'Outside providers',
+            value: providers.length ? providers.map((item) => item.name).join(', ') : 'None',
+          },
+          { label: 'Chat app', value: app?.name ?? '—' },
+        ]}
+      />
     </>
   );
 }

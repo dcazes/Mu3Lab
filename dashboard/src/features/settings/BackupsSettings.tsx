@@ -1,7 +1,7 @@
-import { FolderSearch, KeyRound, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { FolderSearch, ShieldAlert, ShieldCheck } from 'lucide-react';
 import type { BackupProtection, PlatformBackupStatus } from '../../api';
 import { ExternalButton, LinkButton } from '../../components/Button';
-import { Callout, Card, Collapsible, Facts, PageHeader } from '../../components/Layout';
+import { Callout, Card, Facts, PageHeader } from '../../components/Layout';
 import { Badge } from '../../components/Status';
 import { relativeTime } from '../../lib/format';
 import { BACKUP_APP_ID, backupsOn, launchTarget } from '../../lib/services';
@@ -95,40 +95,12 @@ function BackupsCard() {
   );
 }
 
-export function SecuritySettings() {
-  const { data } = useDashboard();
-  const { identity, audit } = data;
+/** Settings > Backups: whether Mu3Lab and its apps are backed up, when, where, and the recovery sheet. */
+export function BackupsSettings() {
   return (
     <>
-      <PageHeader title="Security & backups" description="How your data is protected, and what has been changed." />
-      {/* Who is signed in is in the user menu; this page speaks up only when protection is not verified. */}
-      {!identity.writes_enabled && (
-        <Callout tone="warning" icon={ShieldAlert} title="Sign-in protection is not verified">
-          {identity.detail}
-        </Callout>
-      )}
+      <PageHeader title="Backups" description="How Mu3Lab and your apps are backed up, and how to get them back." />
       <BackupsCard />
-      <Collapsible title={`Audit log${audit.available ? ` (${audit.events.length})` : ''}`}>
-        {audit.events.length ? (
-          <div className="rows compact">
-            {audit.events.slice(0, 50).map((event) => (
-              <div className="row" key={event.id}>
-                <span className="row-text">
-                  <b>{event.event}</b>
-                  <small>
-                    {event.actor} · {event.detail}
-                  </small>
-                </span>
-                <small className="row-time">{relativeTime(event.created_at)}</small>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="muted">
-            <KeyRound className="inline-icon" /> No audit events recorded yet.
-          </p>
-        )}
-      </Collapsible>
     </>
   );
 }

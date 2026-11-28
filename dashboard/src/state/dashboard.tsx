@@ -28,6 +28,8 @@ export interface DashboardData {
   audit: AuditResponse;
   // Administrators only; empty while backups keep up with the schedule.
   backup_attention?: BackupAttention[];
+  /** Administrators only: a new drive, or a shared drive that is missing (Settings > Storage). */
+  storage_attention?: BackupAttention[];
   core: CoreSetupResponse;
   provisioning: ProvisioningResponse;
   chat: ChatStatus;

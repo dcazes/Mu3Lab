@@ -1,12 +1,13 @@
 import { Mic } from 'lucide-react';
 import type { AiModels, Service, VoicePage } from '../../api';
 import { ExternalButton, LinkButton } from '../../components/Button';
-import { Callout, PageHeader } from '../../components/Layout';
+import { Callout, Collapsible, PageHeader } from '../../components/Layout';
 import { Dot } from '../../components/Status';
 import { JOB_POLL_MS } from '../../lib/jobs';
 import { launchTarget, stateTone, statusText } from '../../lib/services';
 import { useApi } from '../../lib/useApi';
 import { useDashboard, useIsAdmin } from '../../state/dashboard';
+import { AdminChoices } from './AdminChoices';
 import { VoiceAppsCard } from './VoiceAppsCard';
 import { VoiceConversationCard } from './VoiceConversationCard';
 import { VoiceKeyCard } from './VoiceKeyCard';
@@ -74,12 +75,36 @@ export function VoiceSettings() {
         </Callout>
       )}
       <VoiceModelCard api={ai} />
-      <VoiceSoundCard api={page} readOnly={!isAdmin} />
-      <VoiceConversationCard api={page} readOnly={!isAdmin} />
-      <VoiceAppsCard page={page} readOnly={!isAdmin} />
-      {isAdmin && <VoiceTimingCard api={page} />}
-      {isAdmin && <VoiceReportsCard api={page} />}
-      <VoiceKeyCard />
+      {isAdmin ? (
+        <>
+          <VoiceSoundCard api={page} />
+          <VoiceAppsCard page={page} />
+          <VoiceKeyCard />
+          {/* Most households never need these: how it listens and takes turns, and call reports. */}
+          <Collapsible title="Advanced: listening, turn timing and call reports">
+            <VoiceConversationCard api={page} />
+            <VoiceTimingCard api={page} />
+            <VoiceReportsCard api={page} />
+          </Collapsible>
+        </>
+      ) : (
+        <>
+          <VoiceKeyCard />
+          <AdminChoices
+            items={[
+              { label: 'Voice', value: page.data ? page.data.settings.voice || 'Speaches default' : '—' },
+              {
+                label: 'Web search',
+                value: page.data ? (page.data.settings.search && page.data.search_installed ? 'On' : 'Off') : '—',
+              },
+              {
+                label: 'Talking over it',
+                value: page.data ? (page.data.settings.interruptions ? 'Stops it' : 'Ignored') : '—',
+              },
+            ]}
+          />
+        </>
+      )}
     </>
   );
 }

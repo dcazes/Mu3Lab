@@ -17,10 +17,10 @@ import {
 import { useEffect, useState } from 'react';
 import { api, type Place, type PlacesResponse, type WeatherResponse } from '../../../api';
 import { errorText } from '../../../lib/format';
-import { useApi } from '../../../lib/useApi';
 import { Button } from '../../../components/Button';
+import { useOwnData } from './boardData';
 import { FitList, useBox } from './size';
-import type { SettingsProps, WidgetProps } from './widgets';
+import type { WidgetProps } from './widgets';
 
 interface Look {
   label: string;
@@ -125,52 +125,16 @@ const DAY_CHOICES = [3, 5, 7, 10, 14];
 const daysOf = (settings: WeatherSettingsValue) =>
   DAY_CHOICES.includes(Number(settings.days)) ? Number(settings.days) : 7;
 
-export function WeatherSettings({ widget, onChange }: SettingsProps) {
-  const settings = widget.settings as WeatherSettingsValue;
+/** The weather widget's place: the one chosen, and a search for another. */
+export function PlaceEditor({ value, onChange }: { value?: PlaceSettings; onChange: (place: PlaceSettings) => void }) {
   return (
     <>
-      <div className="widget-setting">
-        <span className="widget-setting-label">Place</span>
-        {settings.place && (
-          <p className="widget-setting-value">
-            <MapPin /> {settings.place.name}
-          </p>
-        )}
-        <PlacePicker onPick={(place) => onChange({ ...settings, place })} />
-      </div>
-      <div className="widget-setting">
-        <span className="widget-setting-label">Units</span>
-        <div className="segmented" role="radiogroup" aria-label="Units">
-          {(['celsius', 'fahrenheit'] as const).map((units) => (
-            <button
-              key={units}
-              type="button"
-              role="radio"
-              aria-checked={(settings.units || 'celsius') === units}
-              onClick={() => onChange({ ...settings, units })}
-            >
-              {units === 'celsius' ? '°C' : '°F'}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="widget-setting">
-        <span className="widget-setting-label">Days</span>
-        <div className="segmented" role="radiogroup" aria-label="Days in the forecast">
-          {DAY_CHOICES.map((days) => (
-            <button
-              key={days}
-              type="button"
-              role="radio"
-              aria-checked={daysOf(settings) === days}
-              onClick={() => onChange({ ...settings, days })}
-            >
-              {days}
-            </button>
-          ))}
-        </div>
-        <p className="muted widget-setting-hint">At most this many; a small widget shows the days that fit.</p>
-      </div>
+      {value && (
+        <p className="widget-setting-value">
+          <MapPin /> {value.name}
+        </p>
+      )}
+      <PlacePicker onPick={onChange} />
     </>
   );
 }
@@ -179,10 +143,7 @@ export function WeatherWidget({ widget, onConfigure }: WidgetProps) {
   const box = useBox();
   const settings = widget.settings as WeatherSettingsValue;
   const place = settings.place;
-  const path = place
-    ? `/api/v1/home/weather?latitude=${place.latitude}&longitude=${place.longitude}&units=${settings.units || 'celsius'}`
-    : null;
-  const { data, error } = useApi<WeatherResponse>(path, { interval: 10 * 60_000 });
+  const { data, error } = useOwnData(widget, 'weather', 600, Boolean(place));
   if (!place)
     return (
       <div className="widget-empty">

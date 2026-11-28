@@ -1,3 +1,5 @@
+import { Menu } from '../../components/Menu';
+import { useSectionStyle, useSectionWidth } from '../../lib/theme';
 import { ArrowUpCircle, Check, ChevronRight, LayoutGrid, List, PackageSearch, Plus, Search } from 'lucide-react';
 import { type MouseEvent, useEffect, useMemo, useState } from 'react';
 import type { AppSize, AppSizesResponse, Service } from '../../api';
@@ -210,6 +212,24 @@ function DiscoverCard({
   );
 }
 
+/** How this device draws the Apps page's sections: framed or open, full rows or compact. */
+function DisplayMenu() {
+  const { style, setStyle } = useSectionStyle();
+  const { width, setWidth } = useSectionWidth();
+  const mark = (on: boolean) => (on ? Check : undefined);
+  return (
+    <Menu
+      label="Display options"
+      items={[
+        { label: 'Sections in frames', icon: mark(style === 'framed'), onSelect: () => setStyle('framed') },
+        { label: 'Sections open on the page', icon: mark(style === 'open'), onSelect: () => setStyle('open') },
+        { label: 'Every section a full row', icon: mark(width === 'full'), onSelect: () => setWidth('full') },
+        { label: 'Small sections share a row', icon: mark(width === 'compact'), onSelect: () => setWidth('compact') },
+      ]}
+    />
+  );
+}
+
 export function AppsPage({ discover }: { discover: boolean }) {
   const { data } = useDashboard();
   const services = useMemo(() => data.services.services.filter(isListed), [data.services.services]);
@@ -285,6 +305,7 @@ export function AppsPage({ discover }: { discover: boolean }) {
           <div className="toolbar-actions">
             <SelectToggle selection={picking} services={shown} />
             <ViewSwitch view={view} onChange={setView} />
+            <DisplayMenu />
             <UpdateAll />
           </div>
         )}

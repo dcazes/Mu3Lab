@@ -3,8 +3,8 @@ import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom';
 import type { HomeWidget } from '../../../api';
 import { Button } from '../../../components/Button';
-import { type Board, isGroup } from './useBoard';
-import { groupTitle } from './GroupSettings';
+import { type Board, groupTitle, isGroup } from './useBoard';
+import { FieldsForm } from './fields';
 import { widgetInfo } from './widgets';
 
 /** The gear that opens a widget's settings, found on the page (it is drawn by the grid, not here). */
@@ -83,7 +83,9 @@ export function SettingsPopover({ board, widget, onClose }: { board: Board; widg
   const card = useRef<HTMLElement>(null);
   const { style, above } = usePlace(widget.id, card);
   const info = widgetInfo(widget.kind, board.kinds);
+  const kind = board.kindOf(widget.kind);
   const Settings = isGroup(widget) ? undefined : info.Settings;
+  const change = (settings: object) => board.update(widget.id, { settings: settings as HomeWidget['settings'] });
   const group = isGroup(widget);
   const name = group ? groupTitle(widget) : widget.title || info.title;
 
@@ -161,12 +163,8 @@ export function SettingsPopover({ board, widget, onClose }: { board: Board; widg
             </label>
           </>
         )}
-        {Settings && (
-          <Settings
-            widget={widget}
-            onChange={(settings) => board.update(widget.id, { settings: settings as HomeWidget['settings'] })}
-          />
-        )}
+        <FieldsForm widget={widget} kind={kind} onChange={change} />
+        {Settings && <Settings widget={widget} onChange={change} />}
         <label className="board-panel-switch">
           <input
             type="checkbox"

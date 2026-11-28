@@ -9,7 +9,7 @@ import { AppsPage } from './features/apps/AppsPage';
 import { ChatPage } from './features/chat/ChatPage';
 import { HomePage } from './features/home/HomePage';
 import { usePath } from './lib/router';
-import { useTheme } from './lib/theme';
+import { loadAppearance, useTheme } from './lib/theme';
 import { CommandPalette } from './shell/CommandPalette';
 import { PowerOverlay, useTurningOff } from './shell/PowerOverlay';
 import { MobileBar, Sidebar, useSidebarCollapsed } from './shell/Sidebar';
@@ -69,6 +69,10 @@ function Shell() {
   const path = usePath();
   const [collapsed, toggleSidebar] = useSidebarCollapsed(path);
   const turningOff = useTurningOff();
+  // The person's look, saved with them, once someone is signed in.
+  useEffect(() => {
+    if (connection === 'online') loadAppearance();
+  }, [connection]);
   if (turningOff) return <PowerOverlay />;
   if (connection === 'connecting') return <LoadingScreen />;
   if (connection === 'offline') return <OfflineScreen retry={() => void refresh()} />;

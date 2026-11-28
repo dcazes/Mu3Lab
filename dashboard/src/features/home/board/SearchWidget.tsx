@@ -4,19 +4,12 @@ import { postJsonApi, type SearchModes, type SearchResponse } from '../../../api
 import { Button } from '../../../components/Button';
 import { errorText } from '../../../lib/format';
 import { useApi } from '../../../lib/useApi';
+import { useWidgetSetting } from './cards';
 import { useBox } from './size';
 import type { WidgetProps } from './widgets';
 
 // web: the web search app (SearXNG). fetch: the page reader (Firecrawl).
 type Mode = 'web' | 'fetch';
-
-const remembered = (id: string): Mode => {
-  try {
-    return window.localStorage.getItem(`mu3lab.search.${id}`) === 'fetch' ? 'fetch' : 'web';
-  } catch {
-    return 'web';
-  }
-};
 
 const host = (url: string) => {
   try {
@@ -34,7 +27,8 @@ export function SearchWidget({ widget }: WidgetProps) {
   const { width, height } = useBox();
   const measured = width > 0;
   const { data: modes } = useApi<SearchModes>('/api/v1/home/search');
-  const [chosen, setChosen] = useState<Mode>(() => remembered(widget.id));
+  // The half chosen last, kept with the widget (every device).
+  const [chosen, setChosen] = useWidgetSetting<Mode>(widget, 'mode', 'web');
   // Firecrawl only while it is installed; the switch shows only when both halves work.
   const mode: Mode = modes?.fetch && (chosen === 'fetch' || !modes.web) ? 'fetch' : 'web';
   const both = Boolean(modes?.web && modes?.fetch);
@@ -47,11 +41,6 @@ export function SearchWidget({ widget }: WidgetProps) {
     setChosen(next);
     setFound(null);
     setError('');
-    try {
-      window.localStorage.setItem(`mu3lab.search.${widget.id}`, next);
-    } catch {
-      /* Private browsing: the switch still works until the page reloads. */
-    }
   };
 
   const submit = async (event: FormEvent) => {

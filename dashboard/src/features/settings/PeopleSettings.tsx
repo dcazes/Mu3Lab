@@ -12,6 +12,7 @@ import { relativeTime } from '../../lib/format';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
 import { useDashboard } from '../../state/dashboard';
+import { PersonFoldersDialog } from './StorageSettings';
 
 type Role = 'admin' | 'member';
 
@@ -141,6 +142,7 @@ export function PeopleSettings() {
   const people = useApi<{ people: Person[] }>('/api/v1/people', { interval: revoking ? 5000 : 0 });
   const [adding, setAdding] = useState(false);
   const [invite, setInvite] = useState<{ invite: Invite; name: string } | null>(null);
+  const [folders, setFolders] = useState<{ username: string; name: string } | null>(null);
   const list = people.data?.people || [];
   const pending = list.some((person) => person.access?.state === 'pending');
   if (pending !== revoking) setRevoking(pending);
@@ -230,6 +232,11 @@ export function PeopleSettings() {
                             },
                             { label: 'Create a new invite link', onSelect: () => void change(person, 'invite') },
                             {
+                              label: 'Shared folders',
+                              onSelect: () =>
+                                setFolders({ username: person.username, name: person.name || person.username }),
+                            },
+                            {
                               label: 'Remove',
                               danger: true,
                               disabled: self,
@@ -254,6 +261,7 @@ export function PeopleSettings() {
         </span>
       </p>
       <AddPersonDialog open={adding} onClose={() => setAdding(false)} added={() => void people.reload()} />
+      <PersonFoldersDialog person={folders} onClose={() => setFolders(null)} />
       <Dialog open={Boolean(invite)} onClose={() => setInvite(null)} title={`Invite ${invite?.name || ''}`}>
         {invite && <InviteLink invite={invite.invite} name={invite.name} />}
       </Dialog>

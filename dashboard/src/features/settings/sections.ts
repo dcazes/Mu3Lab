@@ -1,5 +1,7 @@
 import {
   Bot,
+  HardDrive,
+  History,
   House,
   KeyRound,
   type LucideIcon,
@@ -26,23 +28,29 @@ export interface SettingsSection {
   group: SettingsGroup;
 }
 
-export type SettingsGroup = 'AI' | 'Household' | 'Server' | 'Help';
+export type SettingsGroup = 'You' | 'Household' | 'AI' | 'Server' | 'Help';
 
-/** The menu in groups a person can scan: what AI does, who uses Mu3Lab, the server itself, then help. */
+/**
+ * The menu by who it is for: your own settings first, then the household's, what AI does, and the
+ * server itself. Pages only an administrator uses are left out for everyone else.
+ */
 export const SETTINGS_SECTIONS: SettingsSection[] = [
+  { id: 'appearance', label: 'Appearance', icon: Palette, group: 'You' },
+  { id: 'sign-in', label: 'Sign-in & passwords', icon: KeyRound, group: 'You' },
+  { id: 'people', label: 'People', icon: Users, adminOnly: true, group: 'Household' },
+  { id: 'home-devices', label: 'Home devices', icon: House, adminOnly: true, group: 'Household' },
   { id: 'ai', label: 'AI', icon: Bot, group: 'AI' },
   { id: 'integrations', label: 'Chat integrations', icon: Plug, group: 'AI' },
   { id: 'voice', label: 'Voice assistant', icon: Mic, group: 'AI' },
-  { id: 'people', label: 'People', icon: Users, adminOnly: true, group: 'Household' },
-  { id: 'sign-in', label: 'Sign-in', icon: KeyRound, group: 'Household' },
-  { id: 'home-devices', label: 'Home devices', icon: House, adminOnly: true, group: 'Household' },
-  { id: 'appearance', label: 'Appearance', icon: Palette, group: 'Household' },
-  { id: 'security', label: 'Security & backups', icon: ShieldCheck, group: 'Server' },
   { id: 'system', label: 'System', icon: ServerCog, adminOnly: true, group: 'Server' },
-  { id: 'ports', label: 'Ports', icon: Network, adminOnly: true, group: 'Server' },
+  { id: 'storage', label: 'Storage', icon: HardDrive, adminOnly: true, group: 'Server' },
+  { id: 'backups', label: 'Backups', icon: ShieldCheck, group: 'Server' },
+  { id: 'activity', label: 'Activity', icon: History, adminOnly: true, group: 'Server' },
+  // System's Advanced part: every port each app uses.
+  { id: 'ports', label: 'Ports', icon: Network, adminOnly: true, within: 'system', group: 'Server' },
   // Linked from System's Mu3Lab updates card and the user menu.
   { id: 'whats-new', label: "What's new", icon: Sparkles, adminOnly: true, within: 'system', group: 'Server' },
-  // First-run help; once done it is rarely opened, so it comes last.
+  // First-run help: in the menu until it is done, then from the user menu and search.
   { id: 'get-started', label: 'Get started', icon: Rocket, group: 'Help' },
 ];
 

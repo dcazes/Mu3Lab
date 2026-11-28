@@ -6,6 +6,7 @@ import { jobQueue, JobQueueNotice } from '../apps/JobQueue';
 import { useDashboard } from '../../state/dashboard';
 import { BoardView, type Panel, usePanelRoom } from './board/Board';
 import { BoardTabs } from './board/BoardTabs';
+import { LookPanel } from './board/LookPanel';
 import { type Board, useBoard } from './board/useBoard';
 import { CoreSetupProgress } from './CoreSetupProgress';
 import { GetStarted } from './GetStarted';
@@ -51,9 +52,12 @@ function Attention() {
   );
 }
 
+// The grid's three sizes: big tiles, the usual, or fine placement.
+const GRIDS: Record<number, string> = { 6: 'Big', 12: 'Standard', 24: 'Fine' };
+
 /**
- * Edit mode's toolbar, kept in view while scrolling: how the board is laid out (columns, free or
- * gravity), undo and redo, then adding widgets and finishing.
+ * Edit mode's toolbar, kept in view while scrolling: how the board is laid out (the grid's size, free
+ * or gravity), how it looks, undo and redo, then adding widgets and finishing.
  */
 function EditBar({
   board,
@@ -84,21 +88,20 @@ function EditBar({
   }, [undo, redo]);
   return (
     <div className="board-editbar" role="toolbar" aria-label="Arrange your board">
-      <label className="board-columns">
-        Columns
-        <select
-          className="select-sm"
-          value={board.columns}
-          onChange={(event) => board.setColumns(Number(event.target.value))}
-          aria-label="Columns across the board"
-        >
-          {board.columnChoices.map((count) => (
-            <option key={count} value={count}>
-              {count}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="segmented" role="radiogroup" aria-label="Grid">
+        {board.columnChoices.map((count) => (
+          <button
+            key={count}
+            type="button"
+            role="radio"
+            aria-checked={board.columns === count}
+            title={`${count} columns across the board`}
+            onClick={() => board.setColumns(count)}
+          >
+            {GRIDS[count] ?? `${count} columns`}
+          </button>
+        ))}
+      </div>
       <div className="segmented" role="radiogroup" aria-label="How widgets sit">
         {(
           [
@@ -129,6 +132,7 @@ function EditBar({
           Tidy up
         </Button>
       )}
+      <LookPanel board={board} />
       <span className="board-editbar-history">
         <Button
           variant="ghost"

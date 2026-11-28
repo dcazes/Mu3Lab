@@ -1,8 +1,8 @@
-import { KeyRound } from 'lucide-react';
+import { KeyRound, ShieldAlert } from 'lucide-react';
 import type { Service } from '../../api';
 import { AppIcon } from '../../components/AppIcon';
 import { ExternalButton } from '../../components/Button';
-import { Card, EmptyState, PageHeader } from '../../components/Layout';
+import { Callout, Card, EmptyState, PageHeader } from '../../components/Layout';
 import { Badge, Dot } from '../../components/Status';
 import { humanize } from '../../lib/format';
 import { Link } from '../../lib/router';
@@ -35,6 +35,7 @@ function SignInRow({ service }: { service: Service }) {
 
 export function SignInSettings() {
   const { data } = useDashboard();
+  const admin = data.identity.is_admin;
   const services = data.services.services.filter(
     (service) => isInstalled(service) && service.identity && service.identity.mode !== 'none',
   );
@@ -47,12 +48,19 @@ export function SignInSettings() {
   return (
     <>
       <PageHeader
-        title="Sign-in"
-        description="Manage sign-in for your apps. Compatible apps use Authentik single sign-on; others retain separate accounts. Manage users and access policies in Authentik."
+        title="Sign-in & passwords"
+        description="How you sign in to your apps. Most use your Mu3Lab login; the rest keep their own, saved to your vault so Bitwarden fills it in."
         actions={
+          admin &&
           authentikTarget && <ExternalButton href={authentikTarget.url}>Manage users in Authentik</ExternalButton>
         }
       />
+      {/* Only when Mu3Lab cannot confirm who is signed in: then nothing can be changed. */}
+      {!data.identity.writes_enabled && (
+        <Callout tone="warning" icon={ShieldAlert} title="Sign-in protection is not verified">
+          {data.identity.detail}
+        </Callout>
+      )}
       <VaultSetupCard />
       {!services.length ? (
         <EmptyState icon={KeyRound} title="No apps with sign-in yet" />

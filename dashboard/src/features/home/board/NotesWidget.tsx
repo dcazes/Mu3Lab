@@ -5,6 +5,7 @@ import { type HomeWidgetActionResult, type HomeWidgetData, type HomeWidgetKind, 
 import { Button } from '../../../components/Button';
 import { errorText } from '../../../lib/format';
 import { useApi } from '../../../lib/useApi';
+import { useWidgetData } from './boardData';
 import { dataPath, refreshWidget, SavedBanner, Unavailable } from './AppWidget';
 import { useBox } from './size';
 import type { SettingsProps, WidgetProps } from './widgets';
@@ -45,9 +46,7 @@ type Saving = 'saved' | 'waiting' | 'saving' | 'failed';
 export function NotesWidget({ widget, kind, onConfigure }: WidgetProps & { kind?: HomeWidgetKind }) {
   const { height } = useBox();
   const tiny = height > 0 && height < 110;
-  const { data, error, reload } = useApi<HomeWidgetData>(pathOf(widget), {
-    interval: (kind?.refresh_seconds ?? 300) * 1000,
-  });
+  const { data, error, reload } = useWidgetData(widget, kind?.refresh_seconds ?? 300);
   const view = (data?.view ?? {}) as NotesView;
   const document = view.document ?? null;
   const [draft, setDraft] = useState<string | null>(null);

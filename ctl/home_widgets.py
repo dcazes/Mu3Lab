@@ -463,3 +463,67 @@ def feed(url: str) -> dict[str, Any]:
         return {"url": url, "title": title, "items": items}
 
     return _remember(("feed", url), FEED_SECONDS, fetch)
+
+
+# ---------- Mu3Lab's own widgets, read like an app's (ctl/home_board.py ``Kind.read``) ----------
+#
+# Each takes a widget's checked settings and returns what the dashboard draws, under the name the
+# board's data uses for it (``HomeWidgetOwn``). Something the person has still to choose is a setup
+# state, as for an app's widget; a service that fails is an error, and the last answer stays shown.
+
+
+def _setup(message: str) -> Exception:
+    from ctl.app_widgets import NeedsSetup
+
+    return NeedsSetup(message)
+
+
+def _failed(exc: WidgetError) -> Exception:
+    from ctl import app_widgets
+
+    return app_widgets.WidgetError(str(exc))
+
+
+def weather_view(settings: dict[str, Any]) -> dict[str, Any]:
+    place = settings.get("place")
+    if not isinstance(place, dict):
+        raise _setup("Choose a place in this widget's settings.")
+    try:
+        found = weather(place["latitude"], place["longitude"], str(settings.get("units") or "celsius"))
+    except WidgetError as exc:
+        raise _failed(exc) from None
+    return {"weather": found}
+
+
+def stocks_view(settings: dict[str, Any]) -> dict[str, Any]:
+    symbols = list(settings.get("symbols") or [])
+    if not symbols:
+        raise _setup("Add the tickers you follow in this widget's settings.")
+    try:
+        return {"stocks": {"quotes": stocks(symbols, str(settings.get("range") or "1d"))}}
+    except WidgetError as exc:
+        raise _failed(exc) from None
+
+
+def movers_view(settings: dict[str, Any]) -> dict[str, Any]:
+    which = str(settings.get("list") or "gainers")
+    symbols = list(settings.get("symbols") or [])
+    if which == "mine" and not symbols:
+        raise _setup("Add your tickers in this widget's settings.")
+    try:
+        return {"movers": {"movers": movers(which, symbols)}}
+    except WidgetError as exc:
+        raise _failed(exc) from None
+
+
+def feeds_view(settings: dict[str, Any]) -> dict[str, Any]:
+    wanted = list(settings.get("feeds") or [])
+    if not wanted:
+        raise _setup("Add a news feed in this widget's settings.")
+    found = []
+    for each in wanted:
+        try:
+            found.append(feed(each))
+        except WidgetError as exc:
+            found.append({"url": each, "error": str(exc)})
+    return {"feeds": {"feeds": found}}

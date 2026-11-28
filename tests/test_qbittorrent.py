@@ -15,13 +15,21 @@ APP = ROOT / "apps/qbittorrent"
 
 class DropFolderTests(unittest.TestCase):
     def test_only_administrators_see_the_add_torrents_folder(self):
+        from ctl import storage
         from ctl.engine.project import Facts
         from ctl.manifest.catalog import load
         from ctl.runtime import RuntimePaths
 
-        facts = Facts("box.test", RuntimePaths(Path(tempfile.mkdtemp())), load())
+        paths = RuntimePaths(Path(tempfile.mkdtemp()))
+        facts = Facts("box.test", paths, load())
         self.assertEqual(facts.media_admin_folders, "add-torrents")
-        self.assertIn("--add-group=admin", (ROOT / "apps/nextcloud/scripts/media.sh").read_text())
+        (paths.media / "add-torrents").mkdir(parents=True)
+        (paths.media / "movies").mkdir()
+        people = [{"username": "ada", "role": "admin"}, {"username": "bo", "role": "member"}]
+        listed = {item["id"]: item for item in storage.folders(people, paths)}
+        # Until an administrator changes it in Settings > Storage: admins only, everyone else nothing.
+        self.assertEqual(listed["media-add-torrents"]["access"], {"everyone": "none", "people": {"ada": "edit"}})
+        self.assertEqual(listed["media-movies"]["access"], {"everyone": "edit", "people": {}})
 
 
 class VpnOptionTests(unittest.TestCase):

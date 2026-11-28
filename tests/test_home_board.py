@@ -74,7 +74,7 @@ class BoardTests(unittest.TestCase):
             is_admin=False,
         )
         group = board[0]
-        self.assertEqual(group["settings"], {"title": "Media shelf", "collapsed": False})
+        self.assertEqual(group["settings"], {"title": "Media shelf", "colour": "", "collapsed": False})
         # Groups do not nest; ids stay unique across the whole board.
         children = group["children"]
         self.assertEqual([c["kind"] for c in children], ["weather", "weather"])

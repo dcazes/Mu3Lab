@@ -10,62 +10,12 @@ import { useApi } from '../../../lib/useApi';
 import { errorText } from '../../../lib/format';
 import { Link } from '../../../lib/router';
 import { FitList, useBox } from './size';
-import type { SettingsProps, WidgetProps } from './widgets';
+import type { WidgetProps } from './widgets';
 
 type View = 'month' | 'week';
 interface CalendarWidgetSettings {
   view?: 'auto' | View;
   week_start?: 'sunday' | 'monday';
-}
-
-const VIEWS = [
-  { value: 'auto', label: 'By size' },
-  { value: 'month', label: 'Month' },
-  { value: 'week', label: 'Week' },
-] as const;
-
-export function CalendarSettings({ widget, onChange }: SettingsProps) {
-  const settings = widget.settings as CalendarWidgetSettings;
-  return (
-    <>
-      <div className="widget-setting">
-        <span className="widget-setting-label">Opens on</span>
-        <div className="segmented" role="radiogroup" aria-label="Opens on">
-          {VIEWS.map(({ value, label }) => (
-            <button
-              key={value}
-              type="button"
-              role="radio"
-              aria-checked={(settings.view || 'auto') === value}
-              onClick={() => onChange({ ...settings, view: value })}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <p className="muted widget-setting-hint">
-          By size: a wide, short widget opens on the week, a square or tall one on the month. A small widget shows your
-          next events instead.
-        </p>
-      </div>
-      <div className="widget-setting">
-        <span className="widget-setting-label">Weeks start on</span>
-        <div className="segmented" role="radiogroup" aria-label="Weeks start on">
-          {(['sunday', 'monday'] as const).map((value) => (
-            <button
-              key={value}
-              type="button"
-              role="radio"
-              aria-checked={(settings.week_start || 'sunday') === value}
-              onClick={() => onChange({ ...settings, week_start: value })}
-            >
-              {value === 'sunday' ? 'Sunday' : 'Monday'}
-            </button>
-          ))}
-        </div>
-      </div>
-    </>
-  );
 }
 
 // FullCalendar draws both views: a month grid, and the week as a list of each day's events.

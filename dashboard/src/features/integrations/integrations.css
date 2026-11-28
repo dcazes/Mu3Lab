@@ -55,7 +55,7 @@
 
 .tool-count {
   flex: none;
-  font-size: 12px;
+  font-size: var(--text-xs);
   color: var(--text-3);
   white-space: nowrap;
 }
@@ -126,7 +126,7 @@
   padding: 8px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  font-size: 13px;
+  font-size: var(--text-sm);
   color: var(--text-2);
 }
 

@@ -10,7 +10,7 @@ import { bytes } from '../../lib/format';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
 import { useDashboard } from '../../state/dashboard';
-import { JobDialog, JobRow } from '../activity/JobDialog';
+import { Link } from '../../lib/router';
 import { ResourceCharts } from '../home/ResourceCharts';
 
 /** One line for the Server card's header, so it says something useful while folded. */
@@ -244,7 +244,6 @@ export function Mu3LabUpdates() {
 export function SystemSettings() {
   const { data } = useDashboard();
   const { system } = data;
-  const [jobId, setJobId] = useState<string | null>(null);
   const tailscale: TailscaleStatus = system.tailscale || {
     state: system.tailnet_dns_name ? 'connected' : 'unavailable',
     backend_state: '',
@@ -273,23 +272,26 @@ export function SystemSettings() {
       </Card>
       <Tailnet status={tailscale} />
       <Card
-        title="Activity"
-        description="Recent installation, maintenance, and configuration jobs."
-        flush
+        title="Advanced"
+        description="For finding your way around the server itself."
         collapsible
         defaultOpen={false}
       >
-        {data.jobs.jobs.length ? (
-          <div className="rows">
-            {data.jobs.jobs.slice(0, 15).map((job) => (
-              <JobRow key={job.id} job={job} onOpen={() => setJobId(job.id)} />
-            ))}
-          </div>
-        ) : (
-          <p className="muted card-pad">No activity yet.</p>
-        )}
+        <div className="rows">
+          <Link to="/settings/ports" className="row">
+            <span className="row-text">
+              <b>Ports</b>
+              <small>Every port each installed app uses on this server, and how to reach it.</small>
+            </span>
+          </Link>
+          <Link to="/settings/activity" className="row">
+            <span className="row-text">
+              <b>Activity</b>
+              <small>Installs, updates and changes, newest first.</small>
+            </span>
+          </Link>
+        </div>
       </Card>
-      <JobDialog jobId={jobId} onClose={() => setJobId(null)} />
     </>
   );
 }

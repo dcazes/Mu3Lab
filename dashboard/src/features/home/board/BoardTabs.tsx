@@ -1,8 +1,9 @@
-import { ArrowLeft, ArrowRight, Plus, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, House, Plus, Trash2, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import type { HomeBoardTab } from '../../../api';
 import { useConfirm } from '../../../components/Dialog';
 import { Menu } from '../../../components/Menu';
+import { useIsAdmin } from '../../../state/dashboard';
 import type { Board } from './useBoard';
 
 /**
@@ -12,6 +13,7 @@ import type { Board } from './useBoard';
  */
 export function BoardTabs({ board }: { board: Board }) {
   const confirm = useConfirm();
+  const isAdmin = useIsAdmin();
   const { tabs, tab, editing } = board;
   // The name being typed for the board on screen; saved when the field is left.
   const [naming, setNaming] = useState<string | null>(null);
@@ -44,6 +46,17 @@ export function BoardTabs({ board }: { board: Board }) {
     )
       return;
     save(tabs.filter((item) => item.id !== tab));
+  };
+  const share = async () => {
+    if (
+      await confirm({
+        title: 'Share this board with the household?',
+        description:
+          'New people start from it, and anyone can go back to it. Its layout and settings are shared; each widget still shows only what that person may see. Your board is saved first.',
+        confirmLabel: 'Share board',
+      })
+    )
+      await board.shareHousehold();
   };
   const add = async () => {
     const result = await board.saveTabs([...tabs, { name: `Board ${tabs.length + 1}` }]);
@@ -79,6 +92,18 @@ export function BoardTabs({ board }: { board: Board }) {
                     ...(index > 0 ? [{ label: 'Move left', icon: ArrowLeft, onSelect: () => move(-1) }] : []),
                     ...(index < tabs.length - 1
                       ? [{ label: 'Move right', icon: ArrowRight, onSelect: () => move(1) }]
+                      : []),
+                    ...(isAdmin
+                      ? [{ label: 'Share with the household', icon: House, onSelect: () => void share() }]
+                      : []),
+                    ...(isAdmin && board.household
+                      ? [
+                          {
+                            label: 'Stop sharing the household board',
+                            icon: Undo2,
+                            onSelect: () => void board.stopHousehold(),
+                          },
+                        ]
                       : []),
                     ...(tabs.length > 1
                       ? [{ label: 'Remove board', icon: Trash2, danger: true, onSelect: () => void remove() }]

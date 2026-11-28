@@ -2,7 +2,6 @@ import { AlertTriangle, CircleStop, ExternalLink, KeyRound, Loader2, Play, Refre
 import { useState } from 'react';
 import { toast } from 'sonner';
 import {
-  api,
   type HomeWidgetData,
   type HomeWidgetItem,
   type HomeWidgetKeyStatus,
@@ -16,10 +15,11 @@ import { useApi } from '../../../lib/useApi';
 import { launchTarget } from '../../../lib/services';
 import { useDashboard, useIsAdmin } from '../../../state/dashboard';
 import { useLifecycle } from '../../apps/lifecycle';
+import { refreshWidget, useWidgetData } from './boardData';
 import { FitList, useBox } from './size';
 import type { SettingsProps, WidgetProps } from './widgets';
 
-export const dataPath = (kind: string) => `/api/v1/home/widgets/${encodeURIComponent(kind)}/data`;
+export { dataPath, refreshWidget } from './boardData';
 
 /** "2 min ago", for when the figures were read. */
 export function since(seconds: number) {
@@ -27,11 +27,6 @@ export function since(seconds: number) {
   if (age < 60) return 'just now';
   if (age < 3600) return `${Math.floor(age / 60)} min ago`;
   return `${Math.floor(age / 3600)} h ago`;
-}
-
-/** Ask the app again now, skipping the figures Mu3Lab keeps between refreshes. */
-export async function refreshWidget(kind: string) {
-  await api<HomeWidgetData>(`${dataPath(kind)}?fresh=1`);
 }
 
 /** Placeholders shaped like the figures, while the first ones load. */
@@ -218,7 +213,7 @@ export function AppWidget({ widget, kind, onConfigure }: WidgetProps & { kind?: 
   const service = useDashboard().data.services.services.find((item) => item.id === kind?.app_id);
   const open = service ? launchTarget(service) : null;
   const seconds = kind?.refresh_seconds ?? 300;
-  const { data, error, reload } = useApi<HomeWidgetData>(dataPath(widget.kind), { interval: seconds * 1000 });
+  const { data, error, reload } = useWidgetData(widget, seconds);
   const retry = () =>
     void refreshWidget(widget.kind)
       .catch(() => undefined)
@@ -328,35 +323,6 @@ type Show = (typeof SHOWS)[number][0];
 function showOf(widget: WidgetProps['widget']): Show {
   const value = (widget.settings as { show?: string }).show;
   return SHOWS.find(([id]) => id === value)?.[0] ?? 'both';
-}
-
-/** Every app widget's settings: what it shows, then its key when it takes one. */
-export function AppWidgetSettings({ widget, kind, onChange }: SettingsProps & { kind?: HomeWidgetKind }) {
-  const show = showOf(widget);
-  return (
-    <>
-      <div className="widget-setting">
-        <span className="widget-setting-label">Show</span>
-        <div className="segmented" role="radiogroup" aria-label="What the widget shows">
-          {SHOWS.map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              role="radio"
-              aria-checked={show === id}
-              onClick={() => onChange({ ...widget.settings, show: id })}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <p className="muted widget-setting-hint">
-          The headline figures, the list under them, or both. A widget with only one of them always shows it.
-        </p>
-      </div>
-      {kind?.key_label && <KeySettings widget={widget} kind={kind} onChange={onChange} />}
-    </>
-  );
 }
 
 /** Settings for an app widget that needs a key Mu3Lab cannot make: pasted once, never shown again. */

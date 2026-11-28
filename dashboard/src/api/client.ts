@@ -111,11 +111,14 @@ async function mutate<T>(method: string, path: string, body?: unknown, idempoten
   const idempotencyKey = idempotent ? crypto.randomUUID() : '';
   const send = async () => {
     const headers: Record<string, string> = { Accept: 'application/json', 'X-Mu3Lab-CSRF': await csrf() };
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    // A file (a board's picture) goes as itself; anything else as JSON.
+    const file = body instanceof Blob;
+    if (body !== undefined)
+      headers['Content-Type'] = file ? body.type || 'application/octet-stream' : 'application/json';
     if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
     return request(
       path,
-      { method, headers, body: body === undefined ? undefined : JSON.stringify(body) },
+      { method, headers, body: body === undefined ? undefined : file ? body : JSON.stringify(body) },
       CHANGE_TIMEOUT_MS,
     );
   };
@@ -134,5 +137,6 @@ async function mutate<T>(method: string, path: string, body?: unknown, idempoten
 
 export const postApi = <T>(path: string) => mutate<T>('POST', path);
 export const postJsonApi = <T>(path: string, body: unknown) => mutate<T>('POST', path, body);
+export const postFileApi = <T>(path: string, file: Blob) => mutate<T>('POST', path, file);
 export const putJsonApi = <T>(path: string, body: unknown) => mutate<T>('PUT', path, body, false);
 export const deleteApi = <T>(path: string, body?: unknown) => mutate<T>('DELETE', path, body);
