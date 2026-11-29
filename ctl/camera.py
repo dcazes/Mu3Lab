@@ -26,6 +26,7 @@ import socket
 import threading
 import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, suppress
 from typing import Any
 from urllib.parse import quote
@@ -294,16 +295,18 @@ def reset_streams() -> None:
 # Home routers hand out addresses for a while and may give a device a different one when it
 # reconnects. The camera's hardware (MAC) address never changes, so Mu3Lab learns it the first
 # time the camera answers and, when the saved address goes quiet, looks for that hardware
-# address on the home network. This runs only when someone opens the camera, never on a timer.
+# address on the home network. A camera that moved before Mu3Lab learned its hardware address
+# is found as the one device on the home network whose video (RTSP) port answers; with two or
+# more, Mu3Lab does not guess. This runs only when someone opens the camera, never on a timer.
 
 MAC = re.compile(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$")
 SWEEP_LIMIT = 4096  # the biggest home network searched (a /20)
 SWEEP_WAIT = 2.0
 
 
-def _answers_at(host: str, port: int) -> bool:
+def _answers_at(host: str, port: int, timeout: float = 4) -> bool:
     try:
-        socket.create_connection((host, port), timeout=4).close()
+        socket.create_connection((host, port), timeout=timeout).close()
     except OSError:
         return False
     return True
@@ -350,6 +353,23 @@ def _home_network(host: str) -> ipaddress.IPv4Network | None:
     return None
 
 
+def _sweep(network: ipaddress.IPv4Network) -> dict[str, str]:
+    """Every device that answers on the home network: address → hardware address.
+
+    A tiny packet to every address makes this server ask the network who has it; the answers
+    fill the address table, which is then read again. Nothing is sent to the camera's login.
+    """
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
+        probe.setblocking(False)
+        for neighbour in network.hosts():
+            with suppress(OSError):
+                probe.sendto(b"", (str(neighbour), 9))
+    time.sleep(SWEEP_WAIT)
+    return {
+        address: hardware for address, hardware in _neighbours().items() if ipaddress.IPv4Address(address) in network
+    }
+
+
 def _find(mac: str, last_host: str) -> str:
     """The camera's current address on the home network, found by its hardware address."""
     for address, hardware in _neighbours().items():
@@ -358,18 +378,25 @@ def _find(mac: str, last_host: str) -> str:
     network = _home_network(last_host)
     if network is None:
         return ""
-    # A tiny packet to every address makes this server ask the network who has it; the answers
-    # fill the address table, which is then read again. Nothing is sent to the camera's login.
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
-        probe.setblocking(False)
-        for neighbour in network.hosts():
-            with suppress(OSError):
-                probe.sendto(b"", (str(neighbour), 9))
-    time.sleep(SWEEP_WAIT)
-    for address, hardware in _neighbours().items():
-        if hardware == mac and ipaddress.IPv4Address(address) in network:
+    for address, hardware in _sweep(network).items():
+        if hardware == mac:
             return address
     return ""
+
+
+def _find_by_port(last_host: str, port: int) -> str:
+    """The camera's address when its hardware address is not known yet: the one device whose
+    video port answers. Empty when none or more than one does (Mu3Lab does not guess)."""
+    network = _home_network(last_host)
+    if network is None:
+        return ""
+    candidates = [address for address in _sweep(network) if address != last_host]
+    if not candidates:
+        return ""
+    with ThreadPoolExecutor(max_workers=min(32, len(candidates))) as pool:
+        replies = list(pool.map(lambda address: _answers_at(address, port, timeout=2), candidates))
+    answered = [address for address, ok in zip(candidates, replies, strict=True) if ok]
+    return answered[0] if len(answered) == 1 else ""
 
 
 def follow(jobs: JobStore | None = None, store: SecretStore | None = None) -> None:
@@ -385,12 +412,12 @@ def follow(jobs: JobStore | None = None, store: SecretStore | None = None) -> No
             store.put(SCOPE, NAME, {**record, "mac": mac})
         return
     mac = str(record.get("mac") or "")
-    if not MAC.match(mac):
-        return
-    found = _find(mac, host)
+    found = _find(mac, host) if MAC.match(mac) else _find_by_port(host, port)
     if not found or not _answers_at(found, port):
         return
-    store.put(SCOPE, NAME, {**record, "host": found, "moved_at": time.time()})
+    # Learn the hardware address now, so the next move is found by it rather than by the port.
+    learned = _neighbours().get(found, "") or mac
+    store.put(SCOPE, NAME, {**record, "host": found, "mac": learned, "moved_at": time.time()})
     reset_streams()
     if jobs is not None:
         with suppress(ValueError, KeyError):

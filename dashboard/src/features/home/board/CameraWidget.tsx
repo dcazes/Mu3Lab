@@ -49,7 +49,13 @@ function useLive(quality: Quality, playing: boolean) {
     let closed = false;
     const setState = (value: { status: 'starting' | 'live' | 'error'; error: string }) =>
       setReported({ session, ...value });
-    const fail = (error: string) => !closed && setState({ status: 'error', error });
+    // The first reason given is the one shown: the hang-up that follows a reason never replaces it.
+    let failed = false;
+    const fail = (error: string) => {
+      if (closed || failed) return;
+      failed = true;
+      setState({ status: 'error', error });
+    };
     const Source = mediaSource();
     if (!Source) {
       // Older iPhones: the browser plays HLS itself.
