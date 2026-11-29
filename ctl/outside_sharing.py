@@ -455,7 +455,7 @@ def tailscale_status(paths: RuntimePaths | None = None) -> dict[str, Any]:
     status: dict[str, Any] = {
         "connected": tailscale_share.connected(paths),
         "machine_page": tailscale_share.machine_page(),
-        "scopes": list(tailscale_share.SCOPES),
+        "scopes": list(tailscale_share.SCOPE_LABELS),
         "clients_page": tailscale_share.CLIENTS_PAGE,
         "ports": nextcloud_ports(),
     }

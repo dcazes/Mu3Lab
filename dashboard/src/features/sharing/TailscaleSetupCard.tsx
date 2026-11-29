@@ -1,4 +1,4 @@
-import { Share2, ShieldCheck, Unplug } from 'lucide-react';
+import { Eye, EyeOff, Share2, ShieldCheck, Unplug } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { deleteApi, putJsonApi, type SharingTailscaleResponse, type TailscalePolicy } from '../../api';
 import { Button, ExternalButton, LinkButton } from '../../components/Button';
@@ -53,6 +53,7 @@ export function TailscaleSetupCard() {
   const status = useApi<SharingTailscaleResponse>('/api/v1/sharing/tailscale');
   const [clientId, setClientId] = useState('');
   const [secret, setSecret] = useState('');
+  const [showSecret, setShowSecret] = useState(false);
   const tailscale = status.data?.tailscale;
   const connect = async (event: FormEvent) => {
     event.preventDefault();
@@ -128,25 +129,62 @@ export function TailscaleSetupCard() {
               </ExternalButton>
             </li>
             <li>
-              Add an OAuth client, describe it as “Mu3Lab sharing”, and tick only these scopes:{' '}
-              <b>{tailscale.scopes.join(', ')}</b>.
+              Click <b>+ Credential</b>, keep <b>OAuth</b>, describe it as “Mu3Lab sharing” and <b>Continue</b>. Under
+              Custom scopes, tick only these (ticking Policy File Read ticks the two Devices ones by itself):
+              <ul className="scope-list">
+                {tailscale.scopes.map((scope) => (
+                  <li key={scope}>
+                    <b>{scope}</b>
+                  </li>
+                ))}
+              </ul>
             </li>
-            <li>Paste its client ID and secret here.</li>
+            <li>
+              Click <b>Generate credential</b>. On the <b>Credential created</b> page, copy the client ID and the client
+              secret (it starts with tskey-api- and is shown only once) and paste them here.
+            </li>
           </ol>
           <label className="field">
             <span>Client ID</span>
-            <input value={clientId} onChange={(event) => setClientId(event.target.value)} autoComplete="off" required />
+            <input
+              value={clientId}
+              onChange={(event) => setClientId(event.target.value)}
+              autoComplete="off"
+              data-bwignore="true"
+              data-1p-ignore="true"
+              data-lpignore="true"
+              spellCheck={false}
+              required
+            />
           </label>
           <label className="field">
             <span>Client secret</span>
-            <input
-              type="password"
-              value={secret}
-              onChange={(event) => setSecret(event.target.value)}
-              autoComplete="off"
-              placeholder="tskey-client-…"
-              required
-            />
+            <span className="secret-input">
+              <input
+                type={showSecret ? 'text' : 'password'}
+                value={secret}
+                onChange={(event) => setSecret(event.target.value)}
+                // A password manager must not fill this with a saved password.
+                autoComplete="new-password"
+                data-bwignore="true"
+                data-1p-ignore="true"
+                data-lpignore="true"
+                spellCheck={false}
+                placeholder="tskey-api-…"
+                required
+              />
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={showSecret ? EyeOff : Eye}
+                aria-label={showSecret ? 'Hide the secret' : 'Show the secret'}
+                onClick={() => setShowSecret(!showSecret)}
+              />
+            </span>
+            <small>
+              Tailscale shows it once, on the Credential created page. It starts with tskey-api- followed by the client
+              ID.
+            </small>
           </label>
           <div>
             <Button type="submit" variant="primary" loading={pending === 'connect'}>

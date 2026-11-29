@@ -31,6 +31,13 @@ from ctl.store.secrets import SecretStore
 API = "https://api.tailscale.com/api/v2"
 SCOPE, NAME = "tailscale", "oauth-client"
 SCOPES = ("device_invites", "policy_file:read", "devices:core:read", "devices:posture_attributes:read")
+# The same scopes as Tailscale's trust credentials page names them.
+SCOPE_LABELS = (
+    "Device Invites: Write",
+    "Policy File: Read",
+    "Devices, Core: Read",
+    "Devices, Posture Attributes: Read",
+)
 CLIENTS_PAGE = "https://login.tailscale.com/admin/settings/trust-credentials"
 TIMEOUT = 15
 # Tokens last an hour; one is reused until a minute before.
@@ -51,6 +58,27 @@ def connected(paths: RuntimePaths | None = None) -> bool:
     return bool(_credentials(paths))
 
 
+def _refused(response: httpx.Response) -> str:
+    """Why Tailscale refused the credential, in its own words too. Never repeats the secret."""
+    try:
+        said = str(response.json().get("message") or "").strip()
+    except (ValueError, AttributeError):
+        said = ""
+    said = f" (Tailscale said: {said[:120]})" if said else ""
+    return (
+        "Tailscale didn't accept this credential. Check you copied the whole client secret from the "
+        "Credential created page; if it's lost or the credential was deleted, make a new one." + said
+    )
+
+
+def _direct(client_secret: str) -> bool:
+    """A trust credential secret used as the API key itself (Tailscale's current form, tskey-api-...).
+
+    Older OAuth clients (tskey-client-...) are exchanged for an hour-long token instead.
+    """
+    return not client_secret.startswith("tskey-client-")
+
+
 def _fetch_token(client_id: str, client_secret: str) -> dict[str, Any]:
     try:
         response = httpx.post(
@@ -61,7 +89,7 @@ def _fetch_token(client_id: str, client_secret: str) -> dict[str, Any]:
     except httpx.HTTPError as exc:
         raise TailscaleError(f"Tailscale could not be reached: {type(exc).__name__}.") from None
     if response.status_code in {400, 401, 403}:
-        raise TailscaleError("Tailscale did not accept this OAuth client. Check its ID and secret.")
+        raise TailscaleError(_refused(response))
     if response.status_code != 200:
         raise TailscaleError(f"Tailscale answered {response.status_code} when signing in.")
     body = response.json()
@@ -78,6 +106,8 @@ def _access_token() -> str:
     creds = _credentials()
     if not creds:
         raise TailscaleError("Connect Tailscale first, in Settings, People, Sharing outside the household.")
+    if _direct(creds["client_secret"]):
+        return creds["client_secret"]
     with _token_lock:
         if _token.get("client_id") != creds["client_id"] or _token.get("until", 0) <= time.time():
             _token.clear()
@@ -95,13 +125,26 @@ def _request(method: str, path: str, *, token: str = "", accept: str = "applicat
         )
     except httpx.HTTPError as exc:
         raise TailscaleError(f"Tailscale could not be reached: {type(exc).__name__}.") from None
+    if response.status_code == 401:
+        raise TailscaleError(_refused(response))
     if response.status_code == 403:
         raise TailscaleError(
-            "Tailscale refused: the OAuth client is missing a scope. It needs " + ", ".join(SCOPES) + "."
+            "Tailscale refused: the credential is missing a permission. It needs " + "; ".join(SCOPE_LABELS) + "."
         )
     if response.status_code >= 400 and response.status_code != 404:
         raise TailscaleError(f"Tailscale answered {response.status_code}.")
     return response
+
+
+def _full_power(key: str) -> bool:
+    """Whether a key can list the tailnet's keys: a personal access key can, a limited credential cannot."""
+    try:
+        response = httpx.get(f"{API}/tailnet/-/keys", headers={"Authorization": f"Bearer {key}"}, timeout=TIMEOUT)
+    except httpx.HTTPError as exc:
+        raise TailscaleError(f"Tailscale could not be reached: {type(exc).__name__}.") from None
+    if response.status_code == 401:
+        raise TailscaleError(_refused(response))
+    return response.status_code == 200
 
 
 def _node() -> str:
@@ -131,11 +174,33 @@ def _share(invite: dict[str, Any]) -> dict[str, Any]:
 
 
 def save(client_id: str, client_secret: str, paths: RuntimePaths | None = None) -> None:
-    """Keep the OAuth client once it has proved it can read this server's share links."""
-    client_id, client_secret = client_id.strip(), client_secret.strip()
-    if not client_id or not client_secret.startswith("tskey-client-"):
-        raise TailscaleError("Paste the OAuth client's ID and its secret (it starts with tskey-client-).")
-    token = _fetch_token(client_id, client_secret)
+    """Keep the trust credential once it has proved it reads this server's share links, and no more.
+
+    Tailscale's Trust credentials page now gives a secret that is itself a scoped API key
+    (tskey-api-<client ID>-...); older OAuth clients gave tskey-client-... for the token exchange.
+    A personal API access token looks the same as the first, but carries its owner's full power,
+    so it is refused: it can list the tailnet's keys, which a limited credential cannot.
+    """
+    # Whitespace anywhere is a copying slip: neither ever contains any.
+    client_id, client_secret = "".join(client_id.split()), "".join(client_secret.split())
+    if not client_secret:
+        raise TailscaleError("Paste the client secret from Tailscale's Credential created page.")
+    if not client_id:
+        # The secret names its own client: tskey-api-<client ID>-...
+        parts = client_secret.split("-")
+        client_id = parts[2] if len(parts) > 3 else ""
+    if not client_id or client_id not in client_secret:
+        raise TailscaleError("The client ID and secret come from different credentials. Paste both from the same one.")
+    if _direct(client_secret):
+        token: dict[str, Any] = {"token": client_secret, "until": float("inf"), "client_id": client_id}
+        if _full_power(client_secret):
+            raise TailscaleError(
+                "That is a personal API access key with your full power over the tailnet, not a limited "
+                "credential. Make one under Settings, Trust credentials instead, and delete this key under "
+                "Settings, Keys."
+            )
+    else:
+        token = _fetch_token(client_id, client_secret)
     _invites(token["token"])
     SecretStore(paths or RuntimePaths()).put(SCOPE, NAME, {"client_id": client_id, "client_secret": client_secret})
     with _token_lock:

@@ -332,3 +332,21 @@
     gap: 12px;
   }
 }
+
+.scope-list {
+  display: grid;
+  gap: 2px;
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+.secret-input {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.secret-input input {
+  flex: 1;
+  min-width: 0;
+}
