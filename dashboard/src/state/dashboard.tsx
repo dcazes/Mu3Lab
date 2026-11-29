@@ -2,6 +2,7 @@ import { createContext, type ReactNode, useCallback, useContext, useEffect, useR
 import { jobActive } from '../lib/jobs';
 import { resolvePath, usePath } from '../lib/router';
 import { isWorking } from '../lib/services';
+import { forgetApiAnswers } from '../lib/useApi';
 import {
   api,
   ApiError,
@@ -215,6 +216,11 @@ export function useDashboardLoader(): DashboardValue {
     inFlight.current = run;
     return run;
   }, [failed]);
+
+  // Whoever signs in next never sees answers remembered for the person before.
+  useEffect(() => {
+    if (connection === 'signed_out') forgetApiAnswers();
+  }, [connection]);
 
   useEffect(() => {
     const stop = onSignedOut(() => setConnection('signed_out'));

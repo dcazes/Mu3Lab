@@ -40,4 +40,20 @@ describe('useApi (review R22)', () => {
     rerender({ path: null });
     expect(result.current).toMatchObject({ data: null, loading: false });
   });
+
+  it('opens a page again from its last answer, then shows the fresh one', async () => {
+    let count = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ count: ++count }), { status: 200 })),
+    );
+    const first = renderHook(() => useApi<{ count: number }>('/api/v1/home/board'));
+    await waitFor(() => expect(first.result.current.data).toEqual({ count: 1 }));
+    first.unmount();
+
+    // Back on Home: the board draws at once from what it had, without a loading state.
+    const again = renderHook(() => useApi<{ count: number }>('/api/v1/home/board'));
+    expect(again.result.current).toMatchObject({ data: { count: 1 }, loading: false });
+    await waitFor(() => expect(again.result.current.data).toEqual({ count: 2 }));
+  });
 });
