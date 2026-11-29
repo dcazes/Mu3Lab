@@ -28,7 +28,15 @@ from ctl.store import db
 
 Kind = Literal["deactivated", "demoted"]
 TARGETS: dict[str, tuple[str, ...]] = {
-    "deactivated": ("authentik_account", "authentik_sessions", "gateway", "contextforge_admin", "voice_key", "chat"),
+    "deactivated": (
+        "authentik_account",
+        "authentik_sessions",
+        "gateway",
+        "contextforge_admin",
+        "voice_key",
+        "chat",
+        "outside_links",
+    ),
     # Everyone in the household has the same app tools, so a demotion only takes administrator rights.
     "demoted": ("authentik_role", "contextforge_admin"),
 }
@@ -40,6 +48,7 @@ TARGET_LABELS = {
     "contextforge_admin": "ContextForge administrator rights",
     "voice_key": "voice key",
     "chat": "chat assistants",
+    "outside_links": "links shared outside the household",
 }
 RETRY_BASE_SECONDS = 30
 RETRY_MAX_SECONDS = 3600
@@ -225,6 +234,13 @@ def _chat(subject: str, _username: str) -> None:
     chat_ops.revoke(subject)
 
 
+def _outside_links(subject: str, username: str) -> None:
+    """Stop the links this person sent to people outside the household, and their sharing key."""
+    from ctl import outside_sharing
+
+    outside_sharing.revoke_owner(subject, username)
+
+
 HANDLERS: dict[str, Callable[[str, str], None]] = {
     "authentik_account": _authentik_account,
     "authentik_sessions": _authentik_sessions,
@@ -233,6 +249,7 @@ HANDLERS: dict[str, Callable[[str, str], None]] = {
     "contextforge_admin": _contextforge_admin,
     "voice_key": _voice_key,
     "chat": _chat,
+    "outside_links": _outside_links,
 }
 
 

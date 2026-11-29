@@ -1,0 +1,334 @@
+/* Sharing: the page, the Share files dialog, its file picker and the Tailscale steps. */
+
+.share-steps {
+  display: flex;
+  gap: 18px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+  color: var(--text-3);
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.share-steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.share-steps li.active {
+  color: var(--text);
+}
+
+.share-step-number {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  font-size: var(--text-xs);
+}
+
+.share-steps li.active .share-step-number {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.dialog-footer .share-footer-note {
+  margin-right: auto;
+  align-self: center;
+}
+
+/* ---------- File picker ---------- */
+
+.file-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.file-picker-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.file-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+
+.file-crumb {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-3);
+}
+
+.file-crumbs svg {
+  width: 14px;
+  height: 14px;
+}
+
+.file-crumbs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 200px;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--text-sm);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.file-crumbs button:hover {
+  background: var(--surface-hover);
+}
+
+.file-crumbs button[aria-current] {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.file-search {
+  margin-bottom: 0;
+  width: 200px;
+}
+
+.file-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+}
+
+.file-list {
+  max-height: min(46vh, 420px);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.file-note {
+  margin: 0;
+  padding: 18px 14px;
+}
+
+.file-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 42px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.file-row:last-child {
+  border-bottom: 0;
+}
+
+.file-row:hover {
+  background: var(--surface-hover);
+}
+
+.file-row.picked {
+  background: var(--accent-soft);
+}
+
+.file-row > input {
+  accent-color: var(--accent);
+  flex: none;
+}
+
+.file-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  padding: 10px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.file-name:disabled {
+  color: var(--text-3);
+  cursor: default;
+}
+
+.file-name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--text-3);
+}
+
+.file-icon.folder {
+  color: var(--blue);
+}
+
+.file-open {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-left: auto;
+  color: var(--text-3);
+}
+
+.file-meta {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.file-picked {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.file-picked .chip svg {
+  width: 13px;
+  height: 13px;
+}
+
+.chip-remove {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-right: -4px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-3);
+  cursor: pointer;
+}
+
+.chip-remove:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+/* ---------- Who, and adding someone new ---------- */
+
+.choice-add {
+  width: 100%;
+  border-style: dashed;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+
+.choice-add svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  color: var(--accent);
+}
+
+.steps-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.steps-list li::marker {
+  color: var(--text-3);
+  font-weight: 500;
+}
+
+.watch-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+}
+
+.watch-line svg {
+  width: 15px;
+  height: 15px;
+}
+
+/* ---------- The message ---------- */
+
+.share-message {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  line-height: 1.5;
+  resize: vertical;
+}
+
+/* ---------- The page ---------- */
+
+.share-avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-weight: 600;
+  font-size: var(--text-sm);
+}
+
+.share-link-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--text-3);
+}
+
+@media (max-width: 640px) {
+  .file-search {
+    width: 100%;
+  }
+
+  .file-meta {
+    display: none;
+  }
+
+  .share-steps {
+    gap: 12px;
+  }
+}

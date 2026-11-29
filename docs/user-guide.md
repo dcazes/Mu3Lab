@@ -181,6 +181,18 @@ Apps have their own sharing rules. Some provide separate private information; ot
 
 Deactivating someone starts removal of the access Mu3Lab manages. Previously downloaded files, an offline password-vault copy and access codes issued directly by another app are not all erased by this action. Review those apps and Tailscale access as well when removing someone from the household.
 
+### Share files with people outside the household
+
+Nextcloud's own share links point at your private tailnet address, so people outside it can't open them. Use **Sharing** in the dashboard's sidebar instead:
+
+1. **Once, an administrator connects Tailscale** under **Settings → People → Sharing outside the household**: create an OAuth client in Tailscale's trust credentials with the scopes shown and paste its ID and secret. Mu3Lab then checks that people you share with can reach only Nextcloud, and shows the access rule to add if they can reach more.
+2. **Once per outside person, an administrator adds them**: **Add person**, their name and how long (1, 7 or 30 days, or no end date), then **Open this server in Tailscale → Share… → Copy share link**. Mu3Lab finds the link by itself. Tailscale lets only a person's own key create share links, so this one click stays manual.
+3. **Anyone in the household sends files**: **Share files**, tick files or folders from your Nextcloud, pick the person, and send the message Mu3Lab writes by text, email or chat (**Send…** on a phone opens its share menu). A folder can also collect files: they upload into it without seeing what's inside.
+
+The first message includes the one-time Tailscale steps: accept the invite with an account they already use, or sign in with Google, Apple, Microsoft or GitHub, and install the Tailscale app. A work-only Tailscale account may not be allowed to accept; they add a personal account in the app instead. After that, every link opens while Tailscale is on, at full speed, with no size limit.
+
+When their time is up (checked every hour), or when an administrator removes them, Mu3Lab withdraws their Tailscale access and stops every link sent to them. Removing a household member stops the links they sent. Administrators see how many links each outside person has, not the file names.
+
 ## 11. Use chat, calendars and voice
 
 **Home:** each person arranges their own Home. Choose **Edit** at the top of Home: drag a widget by its handle to move it, drag its corner to resize it, use the gear to change its settings (the weather's town, the stocks you follow, how many days of calendar), and **Add widget** for more. **Done** saves; **Cancel** drops the changes. On a phone the widgets stack in one column in the same order. **Ask** answers quick questions about the household's apps right there; anything about your own data in an app goes on in **Chat** (Continue in Chat copies your question). Weather comes from Open-Meteo and stock prices from Yahoo Finance; the server fetches them, so only the town's coordinates and the ticker symbols leave the house, and prices may be delayed. The **Thermostat** widget shows the temperature to everyone and lets administrators change it, once an administrator pairs the thermostat under **Settings → Home devices** with the HomeKit code it shows (a HomeKit thermostat can be in one home at a time, so not also in Apple Home).

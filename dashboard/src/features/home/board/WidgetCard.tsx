@@ -1,8 +1,8 @@
-import { Copy, ExternalLink, GripVertical, RefreshCw, Settings2, Smartphone, X } from 'lucide-react';
+import { Copy, ExternalLink, GripVertical, RefreshCw, Settings2, Share2, Smartphone, X } from 'lucide-react';
 import { Component, type CSSProperties, type ErrorInfo, type KeyboardEvent, type ReactNode, useState } from 'react';
 import type { HomeWidget } from '../../../api';
 import { Menu, type MenuItem } from '../../../components/Menu';
-import { Link } from '../../../lib/router';
+import { Link, navigate } from '../../../lib/router';
 import { launchTarget } from '../../../lib/services';
 import { useDashboard } from '../../../state/dashboard';
 import { refreshWidget, useBoardData } from './boardData';
@@ -140,6 +140,10 @@ export function WidgetCard({
                 onSelect: () => window.open(open.url, '_blank', 'noopener'),
               },
             ]
+          : []),
+        // Nextcloud's files go to people outside the household from Sharing.
+        ...(open && info.appId === 'nextcloud'
+          ? [{ label: 'Share outside…', icon: Share2, onSelect: () => navigate('/sharing/send') }]
           : []),
       ];
   // The person's own name for it, and its title bar left out outside edit mode.

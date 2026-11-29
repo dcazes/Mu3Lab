@@ -12,6 +12,7 @@ import { relativeTime } from '../../lib/format';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
 import { useDashboard } from '../../state/dashboard';
+import { TailscaleSetupCard } from '../sharing/TailscaleSetupCard';
 import { PersonFoldersDialog } from './StorageSettings';
 
 type Role = 'admin' | 'member';
@@ -260,6 +261,7 @@ export function PeopleSettings() {
           app, like an album or folder, is visible to whoever it is shared with.
         </span>
       </p>
+      <TailscaleSetupCard />
       <AddPersonDialog open={adding} onClose={() => setAdding(false)} added={() => void people.reload()} />
       <PersonFoldersDialog person={folders} onClose={() => setFolders(null)} />
       <Dialog open={Boolean(invite)} onClose={() => setInvite(null)} title={`Invite ${invite?.name || ''}`}>

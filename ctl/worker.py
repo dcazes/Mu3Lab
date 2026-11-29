@@ -518,6 +518,15 @@ def run() -> int:
                     log.info(f"Mu3Lab removed old history: {removed}")
             except Exception as exc:
                 log.warning(f"Mu3Lab history clean-up deferred: {exc}")
+        if due("outside-sharing", 3600, 3600):
+            try:
+                # People outside the household whose sharing time is up (ctl/outside_sharing.py).
+                # It reads Mu3Lab's own list; Tailscale and Nextcloud are called only for someone due.
+                from ctl import outside_sharing
+
+                outside_sharing.expire(log.info)
+            except Exception as exc:
+                log.warning(f"Mu3Lab could not end outside sharing yet: {exc}")
         if upkeep and not store.active_jobs() and event_due("storage"):
             try:
                 # Shared folders (ctl/storage.py): drives that came or went, people new to Nextcloud,

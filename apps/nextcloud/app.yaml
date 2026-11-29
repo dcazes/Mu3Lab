@@ -138,6 +138,8 @@ chat:
       answer: "Only you, unless you share a file or folder. The Music folder (with a music app) is shared with everyone. Media folders such as Audiobooks and Roms, and folders on other drives, are shown to the people an administrator chooses in Mu3Lab's Settings, Storage."
     - question: "How do I add audiobooks or games?"
       answer: "Drop them into the shared Audiobooks or Roms folder in Nextcloud, one folder per book or system. They are the app's own library, so Audiobookshelf or RomM picks them up without a second copy."
+    - question: "How do I share a file with someone outside the household?"
+      answer: "Open Sharing in the Mu3Lab dashboard (or Share outside on Nextcloud's tile), pick the files, pick the person, and send the message Mu3Lab writes. An administrator adds outside people there first; they open the links with the free Tailscale app and need no account here. Links stop when that person's access ends."
     - question: "How do I get my calendar on my phone?"
       answer: "Add Mu3Lab's Nextcloud as a calendar account on the phone (CalDAV), or use the Nextcloud app; the Mu3Lab dashboard's Calendar page shows the same events."
   connectors:

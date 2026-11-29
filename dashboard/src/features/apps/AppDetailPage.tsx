@@ -1,4 +1,4 @@
-import { AlertTriangle, Cpu, KeyRound, Plug, UserPlus } from 'lucide-react';
+import { AlertTriangle, Cpu, KeyRound, Plug, Share2, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 import { type AppSizesResponse, postJsonApi, type Service } from '../../api';
 import { AppIcon } from '../../components/AppIcon';
@@ -38,6 +38,11 @@ function HeaderActions({ service }: { service: Service }) {
   return (
     <>
       {service.id === 'freellmapi' && <LinkButton to="/settings/ai">Manage providers</LinkButton>}
+      {service.id === 'nextcloud' && target && (
+        <LinkButton to="/sharing/send" icon={Share2}>
+          Share outside…
+        </LinkButton>
+      )}
       {target &&
         (service.links || []).map((link) => (
           <ExternalButton key={link.url} href={link.url}>

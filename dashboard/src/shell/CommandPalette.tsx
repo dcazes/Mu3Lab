@@ -9,6 +9,7 @@ import {
   Moon,
   PackagePlus,
   Settings,
+  Share2,
   Sun,
 } from 'lucide-react';
 import { useEffect } from 'react';
@@ -94,6 +95,12 @@ export function CommandPalette({
           </Command.Item>
           <Command.Item onSelect={() => go('/calendar')}>
             <CalendarDays /> Calendar
+          </Command.Item>
+          <Command.Item value="sharing share files outside send tailscale" onSelect={() => go('/sharing')}>
+            <Share2 /> Sharing
+          </Command.Item>
+          <Command.Item value="share files with someone outside send" onSelect={() => go('/sharing/send')}>
+            <Share2 /> Share files…
           </Command.Item>
           {settingsSectionsFor(isAdmin).map((section) => (
             <Command.Item

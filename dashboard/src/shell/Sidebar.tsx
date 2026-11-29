@@ -8,6 +8,7 @@ import {
   PanelLeftOpen,
   Search,
   Settings,
+  Share2,
 } from 'lucide-react';
 import { useState, useSyncExternalStore } from 'react';
 import { Dot } from '../components/Status';
@@ -22,6 +23,7 @@ export const NAV: { label: string; to: string; icon: LucideIcon; match: (path: s
   { label: 'Home', to: '/', icon: Home, match: (path) => path === '/' },
   { label: 'Apps', to: '/apps', icon: LayoutGrid, match: (path) => path.startsWith('/apps') },
   { label: 'Calendar', to: '/calendar', icon: CalendarDays, match: (path) => path === '/calendar' },
+  { label: 'Sharing', to: '/sharing', icon: Share2, match: (path) => path.startsWith('/sharing') },
   { label: 'Chat', to: '/chat', icon: MessageSquare, match: (path) => path.startsWith('/chat') },
   { label: 'Settings', to: '/settings/ai', icon: Settings, match: (path) => path.startsWith('/settings') },
 ];

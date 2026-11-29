@@ -2370,3 +2370,134 @@ class PersonInvite(ApiModel):
 
 
 PersonResponse.model_rebuild()
+
+
+# --------------------------------------------------------------------------- sharing outside
+
+
+class SharingPerson(ApiModel):
+    """Someone outside the household who can open links sent from this Mu3Lab."""
+
+    id: str
+    name: str
+    # needs_invite: no Tailscale share link found yet; waiting: not accepted; connected.
+    state: Literal["needs_invite", "waiting", "connected"]
+    # The Tailscale account that accepted the share.
+    accepted_by: str
+    # The share link to send them, until they accept it.
+    invite_url: str
+    days: int
+    # "" means no end date.
+    expires_at: str
+    created: str
+    links_from_you: int
+    # Administrators only: every link sent to them, from anyone (counted, not named).
+    links_total: int | None = None
+
+
+class SharingLink(ApiModel):
+    """One Nextcloud link you sent to someone outside the household."""
+
+    id: str
+    person_id: str
+    person_name: str
+    name: str
+    path: str
+    kind: Literal["file", "folder"]
+    # download: they download it; collect: they add files to the folder, without seeing it.
+    mode: Literal["download", "collect"]
+    url: str
+    created: str
+    # The day Nextcloud stops the link (YYYY-MM-DD), or "".
+    expires: str
+
+
+class TailscalePolicy(ApiModel):
+    # limited: shared users reach only Nextcloud here; open: more; missing: not Nextcloud; unknown.
+    state: Literal["limited", "open", "missing", "unknown"]
+    missing: list[str]
+    address: str
+    rule: str
+
+
+class SharingTailscale(ApiModel):
+    """The limited Tailscale OAuth client that finds and withdraws share links. Administrators only."""
+
+    connected: bool
+    machine_page: str
+    scopes: list[str]
+    clients_page: str
+    ports: list[str]
+    policy: TailscalePolicy | None = None
+    error: str | None = None
+
+
+class SharingOverview(ApiModel):
+    ok: bool
+    # Nextcloud is installed, so files can be shared.
+    files_app: bool
+    # Tailscale is connected for sharing, so administrators can add outside people.
+    tailscale_connected: bool
+    # This server's page in Tailscale's admin console, where Share makes a link.
+    machine_page: str
+    days: list[int]
+    default_days: int
+    people: list[SharingPerson]
+    links: list[SharingLink]
+
+
+class SharingFile(ApiModel):
+    name: str
+    path: str
+    kind: Literal["file", "folder"]
+    size: int
+    modified: str
+    type: str
+    shareable: bool
+
+
+class SharingFilesResponse(ApiModel):
+    ok: bool
+    path: str
+    items: list[SharingFile]
+
+
+class SharingPersonRequest(RequestModel):
+    name: str = Field(min_length=1, max_length=80)
+    days: int = 7
+
+
+class SharingDaysRequest(RequestModel):
+    days: int
+
+
+class SharingPersonResponse(ApiModel):
+    ok: bool
+    person: SharingPerson
+
+
+class SharingItem(RequestModel):
+    path: str = Field(min_length=1, max_length=4096)
+    kind: Literal["file", "folder"]
+
+
+class SharingLinksRequest(RequestModel):
+    person_id: str = Field(min_length=1, max_length=64)
+    items: list[SharingItem] = Field(min_length=1, max_length=20)
+    mode: Literal["download", "collect"] = "download"
+
+
+class SharingLinksResponse(ApiModel):
+    ok: bool
+    links: list[SharingLink]
+    person: SharingPerson
+
+
+class TailscaleConnectRequest(RequestModel):
+    client_id: str = Field(min_length=1, max_length=256)
+    client_secret: str = Field(min_length=1, max_length=512)
+
+
+class SharingTailscaleResponse(ApiModel):
+    ok: bool
+    tailscale: SharingTailscale

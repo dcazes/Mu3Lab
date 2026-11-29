@@ -22,14 +22,17 @@ const STATUS_STALE_MS = 10 * 60 * 1000;
 // Heavier pages load after Home so it opens quickly; preloadPages fetches them soon after.
 const loadCalendar = () => import('./features/calendar/CalendarPage');
 const loadSettings = () => import('./features/settings/SettingsPage');
+const loadSharing = () => import('./features/sharing/SharingPage');
 const CalendarPage = lazy(() => loadCalendar().then((m) => ({ default: m.CalendarPage })));
 const SettingsPage = lazy(() => loadSettings().then((m) => ({ default: m.SettingsPage })));
+const SharingPage = lazy(() => loadSharing().then((m) => ({ default: m.SharingPage })));
 
 /** Fetch the lazy pages' code in the background, so opening one never flashes an empty page. */
 function preloadPages() {
   const timer = window.setTimeout(() => {
     void loadCalendar();
     void loadSettings();
+    void loadSharing();
   }, 2000);
   return () => window.clearTimeout(timer);
 }
@@ -44,6 +47,7 @@ export function Routes() {
     return <AppDetailPage id={app[1]} tab={app[2] || 'overview'} />;
   if (path === '/chat') return <ChatPage />;
   if (path === '/calendar') return <CalendarPage />;
+  if (path === '/sharing' || path === '/sharing/send') return <SharingPage />;
   const settings = path.match(/^\/settings\/([^/]+)$/);
   if (settings) return <SettingsPage section={settings[1]} />;
   return (

@@ -91,6 +91,17 @@ def tailnet_dns_name(run=process.completed) -> str:
     return str(tailscale_status(run=run)["dns_name"])
 
 
+def tailnet_node_id(run=process.completed) -> str:
+    """This node's stable Tailscale ID (``Self.ID``), which Tailscale's API takes as the device ID."""
+    try:
+        proc = run(["tailscale", "status", "--json"], capture_output=True, text=True, timeout=5)
+        data = json.loads(proc.stdout) if proc.returncode == 0 else {}
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return ""
+    node = (data.get("Self") or {}).get("ID") if isinstance(data, dict) else ""
+    return str(node) if isinstance(node, str) and re.fullmatch(r"[A-Za-z0-9]+", node) else ""
+
+
 def tailnet_ip(run=process.completed) -> str:
     """This node's tailnet IPv4 address, or "" when Tailscale cannot say.
 
