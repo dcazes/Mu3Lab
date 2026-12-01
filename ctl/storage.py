@@ -425,7 +425,7 @@ def set_access(
             raise StorageError("Choose No access, View or Edit.")
         return "view" if cap == "view" and level == "edit" else level
 
-    access = {
+    access: dict[str, Any] = {
         "everyone": capped(everyone),
         "people": {name: capped(level) for name, level in people_levels.items() if name in known},
     }
@@ -530,6 +530,7 @@ def nextcloud_spec(people: list[dict[str, Any]], paths: RuntimePaths | None = No
         for level, folder in (("edit", rw), ("view", ro)):
             if not folder:
                 continue
+            users: list[str] | None
             if uniform:
                 users = None if access["everyone"] == level else []
             else:
@@ -694,8 +695,8 @@ def reconcile(root: Path, log: Log, paths: RuntimePaths | None = None, store=Non
     )
     if not result.ok or "MU3LAB_SHARED_OK" not in result.raw:
         raise StorageError(f"Nextcloud's folders could not be updated. {result.error}".strip())
-    shown = sum(1 for entry in spec if entry["present"] and entry["users"] != [])
-    return f"Nextcloud's shared folders are up to date ({shown} folder view(s))."
+    views = sum(1 for entry in spec if entry["present"] and entry["users"] != [])
+    return f"Nextcloud's shared folders are up to date ({views} folder view(s))."
 
 
 def _sees_drives(service, project: Path, settings: dict[str, Any], paths: RuntimePaths, log: Log) -> bool:
