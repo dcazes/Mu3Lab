@@ -118,3 +118,24 @@ ui-dev:
 api-schema:
 	$(RUN) python -m tools.api_schema
 	$(RUN) python -m tools.dashboard api-schema
+
+# Architecture model (docs/architecture/workspace.dsl) and graphify's code map.
+# graphify is a developer tool installed outside the repo:
+#   uv tool install "graphifyy[sql]==0.9.123"
+STRUCTURIZR_IMAGE := structurizr/structurizr:2026.10.26
+ARCHITECTURE_PORT ?= 5180
+
+.PHONY: architecture architecture-check graph
+# Serves the diagrams at http://localhost:5180; edits to the DSL show on reload.
+architecture:
+	docker run --rm --name mu3lab-architecture --user "$$(id -u):$$(id -g)" \
+	  -p 127.0.0.1:$(ARCHITECTURE_PORT):8080 \
+	  -v "$(CURDIR)/docs/architecture:/usr/local/structurizr" $(STRUCTURIZR_IMAGE) local
+
+# Rebuilds graphify's map of the code (no AI model, a few seconds).
+graph:
+	graphify update .
+
+# Compares the model's parts and arrows with the real imports and calls.
+architecture-check: graph
+	$(RUN) python -m tools.architecture_check

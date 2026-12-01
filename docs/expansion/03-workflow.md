@@ -31,8 +31,7 @@ git switch -c exp/<phase>-<task>-<slug>
 ```
 
 If `git status` shows changes you did not make, or `git worktree list` shows
-worktrees you do not recognise (the owner runs Codex sessions in
-`~/.codex/worktrees/`), **stop**. Tell the owner what you found and ask whether
+worktrees you do not recognise, **stop**. Tell the owner what you found and ask whether
 to merge it in. Never stash, discard, reset or exclude someone else's work.
 
 Keep the feature branch current with `main`, because the owner may fix things

@@ -16,6 +16,16 @@ From an isolated development checkout:
 | `make format` | Format Python and UI sources |
 | `make verify` | Every check that needs no network, then build the UI; CI runs exactly this |
 | `make verify-security` | Advisories (Python, dashboard, connectors), committed secrets, pinned images exist for x86-64; CI runs this too |
+| `make graph` | Rebuild graphify's map of the code in `graphify-out/` (not committed; no AI model, a few seconds) |
+| `make architecture` | Serve the Structurizr diagrams of [`docs/architecture/workspace.dsl`](architecture/workspace.dsl) at `http://localhost:5180` |
+| `make architecture-check` | Rebuild the map, then report where the architecture model and the code disagree |
+
+graphify is a developer tool, not part of Mu3Lab: install it once with
+`uv tool install "graphifyy[sql]==0.9.123"`. Its map answers questions about the
+code (`graphify query "…"`, `graphify path A B`, `graphify affected X`). The
+Structurizr model says how the code should be shaped; each control-service part
+lists the files it owns, and the check compares its arrows with graphify's real
+imports and calls. When the check fails, fix the code or update the model.
 
 The preview container uses the Linux host network, binds only loopback, and
 forwards API requests to the backend at `127.0.0.1:8787`. Run an isolated backend
