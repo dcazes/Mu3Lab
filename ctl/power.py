@@ -278,9 +278,9 @@ def launch(change: str, paths: RuntimePaths | None = None) -> None:
 def _prepare_wake(log: Log) -> None:
     """Install the wake page's unit for this checkout before anything stops. Without it nothing
     could turn Mu3Lab back on from a browser."""
-    from ctl import install
+    from ctl.install import services as install_services
 
-    if install.write_unit(ROOT, WAKE_UNIT, log) or not _systemctl("daemon-reload", log=log):
+    if install_services.write_unit(ROOT, WAKE_UNIT, log) or not _systemctl("daemon-reload", log=log):
         raise PowerError("The wake page could not be set up, so nothing was turned off. Run ./install.sh first.")
 
 

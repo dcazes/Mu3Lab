@@ -9,9 +9,9 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ctl import install
 from ctl.engine import jobs as engine_jobs
 from ctl.host import docker_config
+from ctl.install import host as install_host
 
 GPU = {"runtimes": {"nvidia": {"args": [], "path": "nvidia-container-runtime"}}}
 
@@ -43,9 +43,9 @@ class PoolTests(unittest.TestCase):
             path.write_text("{not json", encoding="utf-8")
             with (
                 patch.object(docker_config, "DAEMON_JSON", str(path)),
-                patch("ctl.install.actions.write_root_file") as write,
+                patch("ctl.tasks.actions.write_root_file") as write,
             ):
-                result = install.fix_address_pools({}, {"log_fn": lambda _s: lambda _l: None})
+                result = install_host.fix_address_pools({}, {"log_fn": lambda _s: lambda _l: None})
             self.assertFalse(result["ok"])
             write.assert_not_called()
 
@@ -59,17 +59,17 @@ class StepTests(unittest.TestCase):
             written: list[str] = []
             with (
                 patch.object(docker_config, "DAEMON_JSON", str(path)),
-                patch("ctl.install.actions.privilege.run_privileged", return_value={"ok": True}),
+                patch("ctl.tasks.actions.privilege.run_privileged", return_value={"ok": True}),
                 patch(
-                    "ctl.install.actions.write_root_file",
+                    "ctl.tasks.actions.write_root_file",
                     side_effect=lambda p, c, log: written.append(c) or {"ok": True},
                 ),
-                patch("ctl.install.actions.systemctl_restart", return_value={"ok": True}) as restart,
+                patch("ctl.tasks.actions.systemctl_restart", return_value={"ok": True}) as restart,
             ):
-                self.assertEqual(install._address_pools_check(ctx)["state"], "missing")
-                self.assertTrue(install.fix_address_pools({}, ctx)["ok"])
+                self.assertEqual(install_host._address_pools_check(ctx)["state"], "missing")
+                self.assertTrue(install_host.fix_address_pools({}, ctx)["ok"])
                 path.write_text(written[0], encoding="utf-8")
-                self.assertEqual(install._address_pools_check(ctx)["state"], "ready")
+                self.assertEqual(install_host._address_pools_check(ctx)["state"], "ready")
             restart.assert_called_once()
             self.assertIn("nvidia", written[0])
 

@@ -9,10 +9,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from ctl import install
 from ctl.backup import backups, rebuild
 from ctl.bootstrap import terminal
 from ctl.host.runtime import RuntimePaths
+from ctl.install import restore as install_restore
+from ctl.install import steps as install_steps
 from ctl.tasks.control_state import ControlState
 from ctl.tasks.jobs import JobStore
 
@@ -101,28 +102,31 @@ class DatabaseTests(unittest.TestCase):
 
 class InstallerTests(unittest.TestCase):
     def test_the_step_runs_only_when_asked_and_before_new_secrets_are_made(self):
-        order = [step["id"] for step in install.STEPS]
+        order = [step["id"] for step in install_steps.STEPS]
         self.assertLess(order.index("runtime_layout"), order.index("restore_backup"))
         self.assertLess(order.index("restore_backup"), order.index("root_env"))
         self.assertLess(order.index("restore_backup"), order.index("service"))
         with (
             tempfile.TemporaryDirectory() as tmp,
-            patch("ctl.install.RuntimePaths", return_value=RuntimePaths(Path(tmp))),
+            patch("ctl.install.restore.RuntimePaths", return_value=RuntimePaths(Path(tmp))),
         ):
-            self.assertEqual(install._restore_check({})["state"], "not_requested")
-            self.assertEqual(install._restore_check({"restore": {"source": "x"}})["state"], "missing")
+            self.assertEqual(install_restore._restore_check({})["state"], "not_requested")
+            self.assertEqual(install_restore._restore_check({"restore": {"source": "x"}})["state"], "missing")
             (Path(tmp) / "state").mkdir()
             (Path(tmp) / "state" / rebuild.STARTED).write_text("{}")
             # A plain ./install.sh never carries on with half the old data.
-            check = install._restore_check({})
+            check = install_restore._restore_check({})
             self.assertEqual(check["state"], "interrupted")
-            self.assertIn("--restore", install.fix_restore_backup(check, {})["error"])
+            self.assertIn("--restore", install_restore.fix_restore_backup(check, {})["error"])
 
     def test_the_password_is_forgotten_once_the_step_has_used_it(self):
         request = {"source": Path("/b"), "password": PASSWORD}
         ctx = {"restore": request, "log_fn": lambda _id: print, "progress": lambda *_a: None}
-        with patch("ctl.backup.rebuild.restore", return_value={"apps": []}), patch("ctl.install._update_progress"):
-            self.assertTrue(install.fix_restore_backup({"state": "missing"}, ctx)["ok"])
+        with (
+            patch("ctl.backup.rebuild.restore", return_value={"apps": []}),
+            patch("ctl.install.common._update_progress"),
+        ):
+            self.assertTrue(install_restore.fix_restore_backup({"state": "missing"}, ctx)["ok"])
         self.assertEqual(request["password"], "")
 
     def test_install_sh_passes_restore_to_the_terminal(self):

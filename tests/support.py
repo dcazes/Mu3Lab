@@ -21,7 +21,7 @@ _RUNTIME_PATH_USERS = (
     "ctl.lifecycle.uninstall",
     "ctl.lifecycle.app_releases",
     "ctl.household.identity",
-    "ctl.install",
+    *(f"ctl.install.{name}" for name in ("host", "identity", "ingress", "restore", "services", "steps", "tailscale")),
     "ctl.household.people",
 )
 

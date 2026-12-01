@@ -9,7 +9,7 @@ WHY:  ./install.sh asks for the password once, in the terminal the user
       with a clear message instead of silently waiting for a password on a
       terminal nobody is watching. This module never accepts, holds, or
       forwards a secret.
-RUN:  Imported by ctl/tasks/actions.py and ctl/install.py.
+RUN:  Imported by ctl/tasks/actions.py and ctl/install/.
 DEBUG: Every elevation attempt logs its full argv BEFORE running (audit).
       Fallback dicts carry `terminal_command`: paste it into a terminal, run
       it, then retry. `quote_terminal()` output is shell-safe (shlex.join).

@@ -104,7 +104,7 @@ class UpstreamAuthTests(unittest.TestCase):
         compose = yaml.safe_load((ROOT / "apps/ingress/docker-compose.yml").read_text(encoding="utf-8"))
         env_file = compose["services"]["caddy"]["env_file"]
         self.assertEqual(env_file, [{"path": "${MU3LAB_INGRESS_SECRETS:-/dev/null}", "required": False}])
-        for source in (ROOT / "ctl/catalog/routes.py", ROOT / "ctl/install.py"):
+        for source in (ROOT / "ctl/catalog/routes.py", *sorted((ROOT / "ctl/install").glob("*.py"))):
             text = source.read_text(encoding="utf-8")
             self.assertNotIn('"MU3LAB_INGRESS_TOKEN": ingress_token}', text, f"{source.name} starts Caddy directly")
         with (

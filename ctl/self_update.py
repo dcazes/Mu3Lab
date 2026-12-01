@@ -42,14 +42,14 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from ctl.host import process, toolchain
+from ctl.host import privilege, process, toolchain
 from ctl.host.runtime import RuntimePaths
 from ctl.tasks import job_guard
 from ctl.tasks.jobs import JobStore
 from ctl.updates import platform_releases
 
 if TYPE_CHECKING:
-    from ctl.install import Step
+    from ctl.install.steps import Step
 
 SERVICE_ID = "mu3lab"
 ACTION = "self_update"
@@ -304,22 +304,22 @@ def _context(root: Path, log: Log) -> dict[str, Any]:
 
 
 def _settled(meta: Step, check: dict) -> bool:
-    from ctl import install
+    from ctl.install import dispatch as install_dispatch
 
     return (
         check.get("status") == "ok"
-        or install.fix_for_state(meta["id"], str(check.get("state", ""))) == "skip"
+        or install_dispatch.fix_for_state(meta["id"], str(check.get("state", ""))) == "skip"
         or check.get("state") in meta.get("verify_ok_states", ())
     )
 
 
 def plan(root: Path, log: Log) -> dict[str, Any]:
     """Installer steps this update needs, and those only ./install.sh can do."""
-    from ctl import install
+    from ctl.install import steps as install_steps
 
     ctx = _context(root, log)
     unattended, terminal = [], []
-    for meta in install.STEPS:
+    for meta in install_steps.STEPS:
         try:
             check = meta["check"](ctx)
         except Exception as exc:  # a check that cannot run here needs a person at the terminal
@@ -335,11 +335,12 @@ def plan(root: Path, log: Log) -> dict[str, Any]:
 
 def finish(root: Path, log: Log) -> dict[str, Any]:
     """Run the password-free installer steps, then prepare the restart."""
-    from ctl import install
     from ctl.bootstrap import stamps
+    from ctl.install import services as install_services
+    from ctl.install import steps as install_steps
 
     ctx = _context(root, log)
-    for meta in install.STEPS:
+    for meta in install_steps.STEPS:
         if meta["id"] not in UNATTENDED:
             continue
         check = meta["check"](ctx)
@@ -349,13 +350,13 @@ def finish(root: Path, log: Log) -> dict[str, Any]:
         result = meta["fix"](check, ctx)
         if not result.get("ok") or not _settled(meta, meta["check"](ctx)):
             return {"ok": False, "error": f"{meta['label']}: {result.get('error') or 'still not ready'}"}
-    error = install.write_service_units(root, log)
+    error = install_services.write_service_units(root, log)
     if error:
         return {"ok": False, "error": error}
-    rc, out = install.actions.privilege._exec(["systemctl", "--user", "daemon-reload"])
+    rc, out = privilege._exec(["systemctl", "--user", "daemon-reload"])
     if rc:
         return {"ok": False, "error": f"systemd could not reload Mu3Lab's services: {out}"}
-    stamps.write(install._services_stamp(), stamps.control_plane_digest(root))
+    stamps.write(install_services._services_stamp(), stamps.control_plane_digest(root))
     return {"ok": True}
 
 

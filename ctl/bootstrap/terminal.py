@@ -1,6 +1,6 @@
 """Mu3Lab :: ctl/bootstrap/terminal.py
 
-WHAT: The installer the user sees. Runs every step of ctl/install.py in the
+WHAT: The installer the user sees. Runs every step of ctl/install/ in the
       terminal with one plain-language line per step. Everything a person must
       do happens in the first few minutes: choose their Mu3Lab name, email and
       password (or confirm them on a re-run), then approve this computer in
@@ -38,10 +38,14 @@ import webbrowser
 from pathlib import Path
 from typing import Any
 
-from ctl import install
 from ctl.engine.service_state import tailscale_status
 from ctl.host import bootstrap_state
 from ctl.household import browser_extension
+from ctl.install import common as install_common
+from ctl.install import identity as install_identity
+from ctl.install import ingress as install_ingress
+from ctl.install import runner as install_runner
+from ctl.install import steps as install_steps
 
 ROOT = Path(__file__).resolve().parents[2]
 MIN_PASSWORD = 12
@@ -214,7 +218,7 @@ def vault_login_error(email: str, password: str) -> str:
     from ctl.integrations import vaultwarden as vaultwarden_api
 
     try:
-        with vaultwarden_api.VaultSession(f"http://127.0.0.1:{install.VAULTWARDEN_PROXY_PORT}") as session:
+        with vaultwarden_api.VaultSession(f"http://127.0.0.1:{install_common.VAULTWARDEN_PROXY_PORT}") as session:
             session.login(email, password)
     except vaultwarden_api.VaultError as exc:
         return str(exc)
@@ -245,7 +249,7 @@ def ask_existing_account(screen: Screen, verify: bool = True) -> dict[str, str]:
 def sign_in_needs_owner(ctx: dict) -> bool:
     """True when a later step (starting or finishing Authentik) needs the owner's login."""
     try:
-        return install.check_authentik_setup(ctx).get("status") != "ok"
+        return install_identity.check_authentik_setup(ctx).get("status") != "ok"
     except Exception:  # any doubt means asking now, not mid-install
         return True
 
@@ -256,7 +260,7 @@ def sign_in_needs_owner(ctx: dict) -> bool:
 def wait_for_tailscale(screen: Screen, job: dict, ctx: dict) -> None:
     step = next(item for item in job["steps"] if item["id"] == "tailscale_join")
     link = str((step.get("prompt") or {}).get("login_url") or "")
-    meta = next(item for item in install.STEPS if item["id"] == "tailscale_join")
+    meta = next(item for item in install_steps.STEPS if item["id"] == "tailscale_join")
     screen.pause()
     if (step.get("prompt") or {}).get("connection_pending"):
         print("\nTailscale has started. Waiting for this device to be online with its private DNS name.")
@@ -303,7 +307,7 @@ def save_logins(account: dict[str, str], host: str) -> tuple[bool, str]:
         authentik_password=account["password"],
     )
     try:
-        with vaultwarden_api.VaultSession(f"http://127.0.0.1:{install.VAULTWARDEN_PROXY_PORT}") as session:
+        with vaultwarden_api.VaultSession(f"http://127.0.0.1:{install_common.VAULTWARDEN_PROXY_PORT}") as session:
             session.login(account["email"], account["password"])
             result = vault_setup.seed(session, items)
     except vaultwarden_api.VaultError as exc:
@@ -337,7 +341,7 @@ def warm_up(url: str, timeout: float = 120, *, redirect_host: str = "") -> bool:
                 and redirect_host
                 # Authentik's own pages redirect with a relative Location
                 # ("/flows/..."); resolve it against the URL that was asked.
-                and install._authentik_redirect_is_expected(
+                and install_ingress._authentik_redirect_is_expected(
                     urllib.parse.urljoin(url, exc.headers.get("Location") or ""), redirect_host
                 )
             ):
@@ -366,12 +370,16 @@ def verify_dashboard(screen: Screen, host: str, stopped, timeout: float | None =
     if not host:
         return False, "Tailscale is not online with a private DNS name. Run ./install.sh again to reconnect."
     screen.start("Checking your private HTTPS addresses")
-    for port in (install.AUTHENTIK_SERVE_PORT, install.VAULTWARDEN_SERVE_PORT, install.DASHBOARD_SERVE_PORT):
-        url = install.tailnet_https_origin(host, port)
+    for port in (
+        install_common.AUTHENTIK_SERVE_PORT,
+        install_common.VAULTWARDEN_SERVE_PORT,
+        install_common.DASHBOARD_SERVE_PORT,
+    ):
+        url = install_common.tailnet_https_origin(host, port)
         if not warm_up(url, redirect_host=host):
             return False, f"The private address {url} did not become ready."
     screen.finish(screen.color(GREEN, "✓"), "Private HTTPS routes are answering")
-    dashboard = install.tailnet_https_origin(host, install.DASHBOARD_SERVE_PORT)
+    dashboard = install_common.tailnet_https_origin(host, install_common.DASHBOARD_SERVE_PORT)
     started = time.time()
     screen.say(f"\n  Open {dashboard} and sign in with your Mu3Lab account.")
     screen.say("  Setup finishes after your dashboard data loads successfully.")
@@ -420,7 +428,7 @@ def run(restoring: bool = False) -> int:
     account: dict[str, str] = {}
     verified = True
     # A rebuild brings back the old vault account, so no new one is created.
-    fresh = not restoring and not install._vaultwarden_account_exists()
+    fresh = not restoring and not install_identity._vaultwarden_account_exists()
     # Every question is asked here, before anything is downloaded, so the
     # owner can walk away once Tailscale (the first step that needs them) is
     # connected.
@@ -433,7 +441,7 @@ def run(restoring: bool = False) -> int:
     if fresh:
         account.update(ask_new_account(screen))
     elif sign_in_needs_owner({"root": ROOT}):
-        verify = install.vaultwarden_health().get("state") == "ready"
+        verify = install_identity.vaultwarden_health().get("state") == "ready"
         account.update(ask_existing_account(screen, verify=verify))
         verified = verify
     # Asked once, on a computer that has not chosen where its AI runs yet.
@@ -454,7 +462,7 @@ def run(restoring: bool = False) -> int:
             account.update(ask_existing_account(screen))
         return account
 
-    job = install.new_job()
+    job = install_runner.new_job()
     labels = {step["id"]: step["label"] for step in job["steps"]}
     shown_phases: set[str] = set()
     running = {"step": ""}
@@ -466,7 +474,7 @@ def run(restoring: bool = False) -> int:
         if event.get("type") == "step" and step_id in labels:
             status = event.get("status")
             if status == "installing":
-                phase = install.PHASE_OF[step_id]
+                phase = install_steps.PHASE_OF[step_id]
                 if phase not in shown_phases:
                     shown_phases.add(phase)
                     screen.say("\n" + screen.color(BOLD, phase))
@@ -504,7 +512,7 @@ def run(restoring: bool = False) -> int:
         "restore": restore,
     }
 
-    install.run_job(job, ctx)
+    install_runner.run_job(job, ctx)
     screen.pause()
     if job["status"] != "ready":
         return report_failure(screen, job, log_path)
@@ -520,7 +528,7 @@ def run(restoring: bool = False) -> int:
     ai_line = queue_local_ai(screen, local_ai) if local_ai else ""
     if ai_line:
         screen.finish(screen.color(GREEN, "✓"), ai_line)
-    dashboard = f"https://{host}:{install.DASHBOARD_SERVE_PORT}/" if host else ""
+    dashboard = f"https://{host}:{install_common.DASHBOARD_SERVE_PORT}/" if host else ""
     verified, error = verify_dashboard(screen, host, stop.is_set)
     if not verified:
         screen.finish(screen.color(RED, "✗"), "Dashboard verification did not finish")

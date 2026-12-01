@@ -118,7 +118,7 @@ workspace "Mu3Lab" "A private home cloud: household apps, sign-in, passwords, AI
                 }
                 installer = component "Installer" "The ordered check-and-fix install steps behind install.sh, and its terminal prompts." "Python" {
                     properties {
-                        "code" "ctl/install.py,ctl/bootstrap/*"
+                        "code" "ctl/install/*,ctl/bootstrap/*"
                     }
                 }
             }

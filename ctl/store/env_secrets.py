@@ -4,7 +4,7 @@ WHAT: Secret generation with preserve-existing semantics for the bootstrap,
       identity services. App secrets are declared in manifests.
 WHY:  Tokens must be random, mode-0600, and NEVER overwritten once created
       (rotating a live token orphans running services). Callers only learn which keys were ADDED (never values).
-RUN:  Imported by ctl/install.py and the runtime project renderer.
+RUN:  Imported by ctl/install/ and the runtime project renderer.
 DEBUG: State/database/key and generated private env files use mode 600. Values are logged as names only —
       grep any log for a token value and file a bug.
 """

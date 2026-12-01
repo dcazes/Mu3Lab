@@ -20,7 +20,7 @@ from ctl.tasks.control_state import ControlState
 START = "# BEGIN MU3LAB GENERATED APP ROUTES"
 END = "# END MU3LAB GENERATED APP ROUTES"
 # The Authentik outpost header that carries each kind of trusted identity.
-# The dashboard's private port (ctl/install.py DASHBOARD_SERVE_PORT), the one page that may frame apps.
+# The dashboard's private port (ctl/install/common.py DASHBOARD_SERVE_PORT), the one page that may frame apps.
 DASHBOARD_PORT = "8446"
 IDENTITY_HEADERS = {"username": "X-Authentik-Username", "email": "X-Authentik-Email"}
 

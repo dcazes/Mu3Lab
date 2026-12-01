@@ -103,11 +103,11 @@ class DashboardReadinessTests(unittest.TestCase):
             patch.object(terminal, "ROOT", Path(tmp)),
             patch.object(terminal.sys.stdin, "isatty", return_value=True),
             patch.object(terminal, "Screen"),
-            patch.object(terminal.install, "_vaultwarden_account_exists", return_value=True),
+            patch.object(terminal.install_identity, "_vaultwarden_account_exists", return_value=True),
             patch.object(terminal, "sign_in_needs_owner", return_value=False),
             patch.object(terminal, "print_intro"),
-            patch.object(terminal.install, "new_job", return_value={"steps": [], "inputs": {}}),
-            patch.object(terminal.install, "run_job", side_effect=finish_job),
+            patch.object(terminal.install_runner, "new_job", return_value={"steps": [], "inputs": {}}),
+            patch.object(terminal.install_runner, "run_job", side_effect=finish_job),
             patch.object(terminal, "tailnet_name", return_value="host.ts.net"),
             patch.object(terminal, "verify_dashboard", return_value=(False, "snapshot unavailable")),
             patch.object(terminal, "report_success") as success,
@@ -153,18 +153,18 @@ class UpFrontQuestionTests(unittest.TestCase):
             patch.object(terminal, "ROOT", Path(tmp)),
             patch.object(terminal.sys.stdin, "isatty", return_value=True),
             patch.object(terminal, "Screen"),
-            patch.object(terminal.install, "_vaultwarden_account_exists", return_value=not fresh),
+            patch.object(terminal.install_identity, "_vaultwarden_account_exists", return_value=not fresh),
             patch.object(terminal, "sign_in_needs_owner", return_value=needs_owner),
             patch.object(
-                terminal.install, "vaultwarden_health", return_value={"state": "ready" if vault_up else "down"}
+                terminal.install_identity, "vaultwarden_health", return_value={"state": "ready" if vault_up else "down"}
             ),
             patch.object(terminal, "vault_login_error", side_effect=login_errors),
             patch.object(
                 terminal, "ask_new_account", side_effect=lambda _s: order.append("ask_new") or {"email": "a@b.co"}
             ),
             patch.object(terminal, "ask_existing_account", side_effect=ask_existing),
-            patch.object(terminal.install, "new_job", return_value={"steps": [], "inputs": {}}),
-            patch.object(terminal.install, "run_job", side_effect=fake_run_job),
+            patch.object(terminal.install_runner, "new_job", return_value={"steps": [], "inputs": {}}),
+            patch.object(terminal.install_runner, "run_job", side_effect=fake_run_job),
             patch.object(terminal, "report_failure", return_value=1),
             patch("sys.stdout", io.StringIO()),
         ):
@@ -194,7 +194,7 @@ class UpFrontQuestionTests(unittest.TestCase):
         self.assertEqual(order, ["ask_existing(verify=False)", "run_job", "ask_existing(verify=True)"])
 
     def test_tailscale_is_the_last_step_that_needs_the_owner(self):
-        ids = [step["id"] for step in terminal.install.STEPS]
+        ids = [step["id"] for step in terminal.install_steps.STEPS]
         self.assertEqual(terminal.LAST_QUESTION_STEP, "tailscale_join")
         for later in ("docker", "dashboard_build", "core_images"):
             self.assertLess(ids.index(terminal.LAST_QUESTION_STEP), ids.index(later))
@@ -277,11 +277,11 @@ class HandOffTests(unittest.TestCase):
             patch.object(terminal, "ROOT", Path(tmp)),
             patch.object(terminal.sys.stdin, "isatty", return_value=True),
             patch.object(terminal, "Screen"),
-            patch.object(terminal.install, "_vaultwarden_account_exists", return_value=True),
+            patch.object(terminal.install_identity, "_vaultwarden_account_exists", return_value=True),
             patch.object(terminal, "sign_in_needs_owner", return_value=False),
             patch.object(terminal, "print_intro"),
-            patch.object(terminal.install, "new_job", return_value={"steps": [], "inputs": {}}),
-            patch.object(terminal.install, "run_job", side_effect=finish_job),
+            patch.object(terminal.install_runner, "new_job", return_value={"steps": [], "inputs": {}}),
+            patch.object(terminal.install_runner, "run_job", side_effect=finish_job),
             patch.object(terminal, "tailnet_name", return_value="host.ts.net"),
             patch.object(terminal, "verify_dashboard", return_value=(True, "")),
             patch("ctl.tasks.jobs.JobStore.runtime") as jobs,
@@ -289,7 +289,9 @@ class HandOffTests(unittest.TestCase):
         ):
             self.assertEqual(terminal.run(), 0)
         jobs.assert_not_called()
-        self.assertEqual(success.call_args.args[1], f"https://host.ts.net:{terminal.install.DASHBOARD_SERVE_PORT}/")
+        self.assertEqual(
+            success.call_args.args[1], f"https://host.ts.net:{terminal.install_common.DASHBOARD_SERVE_PORT}/"
+        )
 
     def test_saving_only_the_sign_in_leaves_freellmapi_to_the_automatic_sync(self):
         from ctl.household import vault_setup

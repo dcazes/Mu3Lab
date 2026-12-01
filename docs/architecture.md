@@ -64,7 +64,7 @@ The manifest is a deployment contract, not a sandbox for untrusted code. Hooks a
 
 [`ctl/bootstrap/terminal.py`](../ctl/bootstrap/terminal.py) handles interactive input and progress. Fresh installs collect a name, email and a password of at least 12 characters, with confirmation and an acknowledgment to save it. The supplied owner password is used to bootstrap Authentik and Vaultwarden, not persisted as a reusable master password. Existing installs can request the existing vault login. Restore mode asks for the copied repository and backup password instead.
 
-[`ctl/install.py`](../ctl/install.py) defines an ordered table of check/fix steps. Each step checks actual readiness before applying a fix, then verifies the result. Source fingerprints in [`ctl/bootstrap/stamps.py`](../ctl/bootstrap/stamps.py) distinguish an already-built component from changed source. Durable provisioning state and human acknowledgments are tracked separately from app installation jobs.
+[`ctl/install/`](../ctl/install) defines an ordered table of check/fix steps (`steps.py`), run by `runner.py`, with each step in the file for its subject. Each step checks actual readiness before applying a fix, then verifies the result. Source fingerprints in [`ctl/bootstrap/stamps.py`](../ctl/bootstrap/stamps.py) distinguish an already-built component from changed source. Durable provisioning state and human acknowledgments are tracked separately from app installation jobs.
 
 The major phases are:
 

@@ -5,10 +5,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from ctl import install
 from ctl.host import bootstrap_state
 from ctl.host.runtime import RuntimePaths
 from ctl.household.authentik_blueprints import GatedApp, render_gate_blueprint
+from ctl.install import identity as install_identity
+from ctl.install import ingress as install_ingress
+from ctl.install import steps as install_steps
 from ctl.integrations.authentik import AuthentikError
 from ctl.store.env_secrets import read_runtime_env
 from tests.support import runtime_paths
@@ -27,13 +29,13 @@ class BootstrapIdentityTests(unittest.TestCase):
         account = {"name": "Alex", "email": "alex@example.com", "password": "correct horse battery"}
         ctx = {"inputs": {}, "root": Path("/tmp"), "log_fn": lambda _: lambda _: None, "account": lambda: account}
         with patch("ctl.integrations.vaultwarden.register") as register:
-            result = install.fix_vaultwarden_setup({}, ctx)
+            result = install_identity.fix_vaultwarden_setup({}, ctx)
         self.assertTrue(result["ok"])
         register.assert_called_once_with("http://127.0.0.1:19462", "alex@example.com", "correct horse battery", "Alex")
 
     def test_account_steps_fail_clearly_without_answers(self):
         ctx = {"inputs": {}, "root": Path("/tmp"), "log_fn": lambda _: lambda _: None}
-        for fix in (install.fix_vaultwarden_setup, install.fix_authentik_setup):
+        for fix in (install_identity.fix_vaultwarden_setup, install_identity.fix_authentik_setup):
             with self.subTest(fix=fix.__name__):
                 result = fix({}, ctx)
                 self.assertFalse(result["ok"])
@@ -43,16 +45,16 @@ class BootstrapIdentityTests(unittest.TestCase):
         account = {"name": "Alex", "email": "alex@example.com", "password": "correct horse battery"}
         ctx = {"inputs": {}, "root": Path("/tmp"), "log_fn": lambda _: lambda _: None, "account": lambda: account}
         with tempfile.TemporaryDirectory() as tmp, runtime_paths(RuntimePaths(Path(tmp))):
-            values = install._authentik_compose_env(account, lambda _: None)
+            values = install_identity._authentik_compose_env(account, lambda _: None)
             saved = read_runtime_env(Path(values["AUTHENTIK_ENV_FILE"]))
             self.assertEqual(saved["AUTHENTIK_BOOTSTRAP_EMAIL"], account["email"])
             self.assertTrue(saved["AUTHENTIK_BOOTSTRAP_PASSWORD_HASH"].startswith("pbkdf2_sha256$"))
             self.assertNotIn(account["password"], Path(values["AUTHENTIK_ENV_FILE"]).read_text())
             self.assertGreaterEqual(len(saved["AUTHENTIK_BOOTSTRAP_TOKEN"]), 48)
-            with patch("ctl.install.Authentik.runtime") as runtime:
+            with patch("ctl.integrations.authentik.Authentik.runtime") as runtime:
                 client = runtime.return_value
                 client.user.return_value = {"pk": 1, "email": account["email"]}
-                result = install.fix_authentik_setup({}, ctx)
+                result = install_identity.fix_authentik_setup({}, ctx)
             self.assertTrue(result["ok"])
             client.wait_for_defaults.assert_called_once()
             client.update_user.assert_called_once_with(1, name="Alex")
@@ -65,27 +67,27 @@ class BootstrapIdentityTests(unittest.TestCase):
         account = {"name": "Owner", "email": "owner@example.test", "password": "private password"}
         ctx = {"account": lambda: account, "log_fn": lambda _: lambda _: None}
         with tempfile.TemporaryDirectory() as tmp, runtime_paths(RuntimePaths(Path(tmp))):
-            values = install._authentik_compose_env(account, lambda _: None)
+            values = install_identity._authentik_compose_env(account, lambda _: None)
             path = Path(values["AUTHENTIK_ENV_FILE"])
             original = path.read_text()
-            with patch("ctl.install.Authentik.runtime") as runtime:
+            with patch("ctl.integrations.authentik.Authentik.runtime") as runtime:
                 client = runtime.return_value
                 client.user.return_value = {"pk": 1, "email": account["email"]}
                 client.update_user.side_effect = AuthentikError("Update refused.")
-                self.assertFalse(install.fix_authentik_setup({}, ctx)["ok"])
+                self.assertFalse(install_identity.fix_authentik_setup({}, ctx)["ok"])
             self.assertEqual(path.read_text(), original)
 
     def test_authentik_account_is_done_once_bootstrap_settings_are_removed(self):
         with (
-            patch("ctl.install._authentik_check", return_value={"status": "ok"}),
-            patch("ctl.install.Authentik.runtime") as runtime,
-            patch("ctl.install.read_runtime_env", return_value={}),
+            patch("ctl.install.identity._authentik_check", return_value={"status": "ok"}),
+            patch("ctl.integrations.authentik.Authentik.runtime") as runtime,
+            patch("ctl.install.identity.read_runtime_env", return_value={}),
         ):
             runtime.return_value.user.return_value = {"pk": 1, "email": "owner@example.test"}
-            self.assertEqual(install.check_authentik_setup({})["state"], "ready")
+            self.assertEqual(install_identity.check_authentik_setup({})["state"], "ready")
 
     def test_identity_steps_are_before_final_dashboard_route(self):
-        ids = [step["id"] for step in install.STEPS]
+        ids = [step["id"] for step in install_steps.STEPS]
         self.assertLess(ids.index("vaultwarden_setup"), ids.index("vaultwarden_serve"))
         self.assertLess(ids.index("tailscale_join"), ids.index("authentik_setup"))
         self.assertLess(ids.index("authentik_setup"), ids.index("dashboard_protection"))
@@ -157,7 +159,7 @@ class BootstrapIdentityTests(unittest.TestCase):
             target = RuntimePaths(Path(tmp)).projects / "ingress" / "Caddyfile"
             target.parent.mkdir(parents=True)
             target.write_text(":19460 {\n reverse_proxy 127.0.0.1:8787\n}\n")
-            selected = install._safe_caddy_configuration(root)
+            selected = install_ingress._safe_caddy_configuration(root)
             self.assertEqual(selected, target)
             self.assertIn('respond "Mu3Lab setup is in progress." 503', target.read_text())
             self.assertNotIn("reverse_proxy 127.0.0.1:8787", target.read_text())
@@ -167,7 +169,7 @@ class BootstrapIdentityTests(unittest.TestCase):
         with (
             tempfile.TemporaryDirectory() as tmp,
             runtime_paths(RuntimePaths(Path(tmp))),
-            patch("ctl.install._tcp_open", return_value=True),
-            patch("ctl.install._caddy_health_status", return_value=204),
+            patch("ctl.install.common._tcp_open", return_value=True),
+            patch("ctl.install.common._caddy_health_status", return_value=204),
         ):
-            self.assertEqual(install._caddy_check({"root": root})["state"], "down")
+            self.assertEqual(install_ingress._caddy_check({"root": root})["state"], "down")

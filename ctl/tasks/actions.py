@@ -4,10 +4,10 @@ WHAT: Small privileged HOST verbs used by the installer: apt repos/packages,
       systemd enable+start, group membership, docker networks. Each function
       logs its exact command first, runs it via ctl/host/privilege.py (fresh sudo
       → pkexec → terminal-command fallback), and returns a structured dict.
-WHY:  Splitting verbs (here) from ordering (ctl/install.py) keeps every hail-
+WHY:  Splitting verbs (here) from ordering (ctl/install/) keeps every hail-
       mary shell line in ONE auditable place. Nothing here knows about
       docker-vs-tailscale sequencing; it just performs single host mutations.
-RUN:  Imported by ctl/install.py. Unit-tested with mocked privilege layer —
+RUN:  Imported by ctl/install/. Unit-tested with mocked privilege layer —
       no test touches apt/systemd/docker.
 DEBUG: Return shape is ALWAYS {"ok", "changed", "log"[, "terminal_command"]}.
       `changed=False` with ok=True means "already so, touched nothing"
