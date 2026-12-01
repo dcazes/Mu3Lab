@@ -265,7 +265,7 @@ class HomeBoardTab(ApiModel):
 class HomeBoardLook(ApiModel):
     """What a board shows behind its widgets, and how the widgets sit on it (ctl/home/home_board.py ``look_of``)."""
 
-    background: Literal["theme", "none", "gradient", "picture", "immich"] = "theme"
+    background: Literal["theme", "none", "gradient", "picture", "album"] = "theme"
     gradient: str = "aurora"
     # An uploaded picture (``/home/board/pictures``), or an Immich album to take a photo from.
     picture: str = ""

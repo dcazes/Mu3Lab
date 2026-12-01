@@ -277,6 +277,12 @@ def offered(*, is_admin: bool, state: ControlState | None = None) -> list[Offere
     return found
 
 
+def offers_view(app_id: str, view: str) -> bool:
+    """Whether an app in the catalog has a widget drawn as ``view`` (installed or not)."""
+    catalog = cached()
+    return app_id in catalog and any(spec.view == view for spec in catalog.get(app_id).manifest.widgets)
+
+
 def find(kind: str, *, is_admin: bool) -> Offered | None:
     """The widget behind a board kind, if this person may see it; installed or not."""
     app_id, _, widget_id = kind.partition(SEPARATOR)

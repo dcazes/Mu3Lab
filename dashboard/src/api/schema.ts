@@ -3877,7 +3877,7 @@ export interface components {
        * @default theme
        * @enum {string}
        */
-      background?: 'theme' | 'none' | 'gradient' | 'picture' | 'immich';
+      background?: 'theme' | 'none' | 'gradient' | 'picture' | 'album';
       /**
        * Blur
        * @default 0

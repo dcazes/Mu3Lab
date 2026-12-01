@@ -524,9 +524,9 @@ def placement_of(value: Any) -> str:
 
 
 # How a board looks behind its widgets (each tab its own): the theme's backdrop, a gradient, a picture
-# the person uploaded, or a photo from an Immich album; how blurred and dimmed it is; and how the
+# the person uploaded, or a photo from a photo app's album; how blurred and dimmed it is; and how the
 # widgets sit on it.
-BACKGROUNDS = ("theme", "none", "gradient", "picture", "immich")
+BACKGROUNDS = ("theme", "none", "gradient", "picture", "album")
 GRADIENTS = ("aurora", "dusk", "ocean", "forest", "ember", "slate", "dawn", "night")
 TILES = ("theme", "filled", "outlined", "frosted")
 PICTURE_ID = re.compile(r"^[0-9a-f]{16,64}\.(jpg|png|webp)$")
@@ -551,6 +551,9 @@ def look_of(value: Any) -> dict[str, Any]:
     """A board's look, each part checked; anything not understood is the default."""
     given = value if isinstance(value, dict) else {}
     background = given.get("background")
+    # Boards saved before the album background had its own name called it after the photo app.
+    if background not in BACKGROUNDS and app_widgets.offers_view(str(background), "slideshow"):
+        background = "album"
     picture = str(given.get("picture") or "")
     album = str(given.get("album") or "")
     return {

@@ -2,7 +2,7 @@ import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import { createPortal } from 'react-dom';
 import { EmptyState } from '../../../components/Layout';
 import { EditPanel } from './AddList';
-import { Backdrop } from './Backdrop';
+import { Backdrop, slideshowKind } from './Backdrop';
 import { BoardDataProvider } from './boardData';
 import { type CardContext, Cards } from './cards';
 import { GridBoard } from './GridBoard';
@@ -165,7 +165,7 @@ export function BoardView({
     );
   return (
     <div ref={frame} className="board-frame">
-      <Backdrop look={look} theme={resolved.theme} />
+      <Backdrop look={look} theme={resolved.theme} slideshow={slideshowKind(board.kinds)} />
       <BoardDataProvider tab={board.tab} widgets={board.savedWidgets}>
         <Cards.Provider value={context}>
           <div className={`board-layout${showPanel ? ' has-panel' : ''}`}>

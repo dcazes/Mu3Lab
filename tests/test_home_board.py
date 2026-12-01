@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from ctl.home import camera, thermostat
-from ctl.home.home_board import STARTER, BoardError, _upgrade, clean, placement_of
+from ctl.home.home_board import STARTER, BoardError, _upgrade, clean, look_of, placement_of
 from ctl.host.runtime import RuntimePaths
 from ctl.store.secrets import SecretStore
 
@@ -144,6 +144,16 @@ class BoardTests(unittest.TestCase):
         widgets = [{"id": "c", "kind": "camera"}, {"id": "t", "kind": "thermostat"}]
         self.assertEqual([w["kind"] for w in clean(widgets, is_admin=False)], ["thermostat"])
         self.assertEqual([w["kind"] for w in clean(widgets, is_admin=True)], ["camera", "thermostat"])
+
+
+class LookTests(unittest.TestCase):
+    def test_a_board_saved_with_the_photo_apps_name_keeps_its_album_photo(self):
+        # Before the album background had its own name it was called after Immich, the app with a slideshow.
+        self.assertEqual(look_of({"background": "immich", "album": "a1b2"})["background"], "album")
+
+    def test_other_unknown_backgrounds_fall_back_to_the_theme(self):
+        self.assertEqual(look_of({"background": "nextcloud"})["background"], "theme")
+        self.assertEqual(look_of({"background": "album"})["background"], "album")
 
 
 class CameraSettingsTests(unittest.TestCase):

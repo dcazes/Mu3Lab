@@ -7,7 +7,7 @@ import { errorText } from '../../../lib/format';
 import { useAppearance } from '../../../lib/theme';
 import { GRADIENTS } from '../../../lib/themes';
 import { useApi } from '../../../lib/useApi';
-import { useDashboard } from '../../../state/dashboard';
+import { slideshowKind } from './Backdrop';
 import { dataPath } from './boardData';
 import type { Board, Look } from './useBoard';
 
@@ -16,7 +16,7 @@ const BACKGROUNDS: [Look['background'], string][] = [
   ['none', 'None'],
   ['gradient', 'Gradient'],
   ['picture', 'Picture'],
-  ['immich', 'Immich photo'],
+  ['album', 'Album photo'],
 ];
 const TILES: [Look['tile'], string][] = [
   ['theme', 'Theme'],
@@ -70,14 +70,22 @@ function Slider({
 }
 
 /** The person's Immich albums, when Immich is installed and their key is set: one is the backdrop. */
-function AlbumPicker({ look, onChange }: { look: Look; onChange: (album: string) => void }) {
+function AlbumPicker({
+  look,
+  slideshow,
+  onChange,
+}: {
+  look: Look;
+  slideshow: string;
+  onChange: (album: string) => void;
+}) {
   const query = encodeURIComponent(JSON.stringify({ source: 'favorites', album_id: '', seconds: 12 }));
-  const { data, error } = useApi<HomeWidgetData>(`${dataPath('immich:slideshow')}?settings=${query}`);
+  const { data, error } = useApi<HomeWidgetData>(`${dataPath(slideshow)}?settings=${query}`);
   const albums = ((data?.view as { albums?: { id: string; name: string }[] } | undefined)?.albums ?? []).filter(
     (album) => album.id,
   );
   if (error || (data && data.state !== 'ok'))
-    return <p className="muted widget-setting-hint">{data?.detail || error || 'Immich could not be read.'}</p>;
+    return <p className="muted widget-setting-hint">{data?.detail || error || 'The photo app could not be read.'}</p>;
   return (
     <select
       className="widget-input"
@@ -105,7 +113,8 @@ export function LookPanel({ board }: { board: Board }) {
   const panel = useRef<HTMLDivElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const { resolved } = useAppearance();
-  const immich = useDashboard().data.services.services.some((service) => service.id === 'immich');
+  // An album photo needs an installed photo app with a slideshow widget.
+  const slideshow = slideshowKind(board.kinds);
   const { look, setLook } = board;
 
   useEffect(() => {
@@ -159,7 +168,7 @@ export function LookPanel({ board }: { board: Board }) {
                 value={look.background}
                 onChange={(event) => setLook({ background: event.target.value as Look['background'] })}
               >
-                {BACKGROUNDS.filter(([value]) => value !== 'immich' || immich).map(([value, label]) => (
+                {BACKGROUNDS.filter(([value]) => value !== 'album' || slideshow).map(([value, label]) => (
                   <option key={value} value={value}>
                     {value === 'theme' ? `${label} (${resolved.theme.name})` : label}
                   </option>
@@ -203,10 +212,10 @@ export function LookPanel({ board }: { board: Board }) {
                 <p className="muted widget-setting-hint">Kept on this server, for your boards only.</p>
               </div>
             )}
-            {look.background === 'immich' && (
+            {look.background === 'album' && slideshow && (
               <div className="widget-setting">
                 <span className="widget-setting-label">Album</span>
-                <AlbumPicker look={look} onChange={(album) => setLook({ album })} />
+                <AlbumPicker look={look} slideshow={slideshow} onChange={(album) => setLook({ album })} />
                 <p className="muted widget-setting-hint">A different photo from it each day, read as you.</p>
               </div>
             )}

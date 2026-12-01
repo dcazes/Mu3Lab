@@ -428,7 +428,7 @@
         "type": "object"
       },
       "Appearance": {
-        "description": "How Mu3Lab looks for the signed-in person, on every device (ctl/appearance.py).",
+        "description": "How Mu3Lab looks for the signed-in person, on every device (ctl/home/appearance.py).",
         "properties": {
           "accent": {
             "default": "",
@@ -530,7 +530,7 @@
         "type": "object"
       },
       "AskChats": {
-        "description": "The Ask widget's chat switch: the installed chat apps (the household's first) and, for the one\nchosen, the person's own newest chats there (ctl/chat_recent.py).",
+        "description": "The Ask widget's chat switch: the installed chat apps (the household's first) and, for the one\nchosen, the person's own newest chats there (ctl/chat/chat_recent.py).",
         "properties": {
           "app_id": {
             "default": "",
@@ -3039,7 +3039,7 @@
         "type": "object"
       },
       "HomeBoardLook": {
-        "description": "What a board shows behind its widgets, and how the widgets sit on it (ctl/home_board.py ``look_of``).",
+        "description": "What a board shows behind its widgets, and how the widgets sit on it (ctl/home/home_board.py ``look_of``).",
         "properties": {
           "album": {
             "default": "",
@@ -3053,7 +3053,7 @@
               "none",
               "gradient",
               "picture",
-              "immich"
+              "album"
             ],
             "title": "Background",
             "type": "string"
@@ -3418,7 +3418,7 @@
         "type": "object"
       },
       "HomeWidgetData": {
-        "description": "An app widget's figures, or why there are none (ctl/app_widgets.py).",
+        "description": "An app widget's figures, or why there are none (ctl/home/app_widgets.py).",
         "properties": {
           "app_id": {
             "title": "App Id",
@@ -3519,7 +3519,7 @@
         "type": "object"
       },
       "HomeWidgetField": {
-        "description": "One setting a widget takes (ctl/widget_fields.py): the dashboard draws its settings from these.",
+        "description": "One setting a widget takes (ctl/home/widget_fields.py): the dashboard draws its settings from these.",
         "properties": {
           "default": {
             "$ref": "#/components/schemas/JsonValue"
@@ -11053,7 +11053,7 @@
         "type": "object"
       },
       "VoiceReports": {
-        "description": "Kept call reports, newest first (ctl/voice_reports.py); administrators only.",
+        "description": "Kept call reports, newest first (ctl/ai/voice_reports.py); administrators only.",
         "properties": {
           "ok": {
             "default": true,
@@ -11108,7 +11108,7 @@
         "type": "object"
       },
       "VoiceSettings": {
-        "description": "The household's voice assistant choices (ctl/voice_settings.py).",
+        "description": "The household's voice assistant choices (ctl/ai/voice_settings.py).",
         "properties": {
           "changed_at": {
             "title": "Changed At",
