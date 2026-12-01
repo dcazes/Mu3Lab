@@ -17,6 +17,7 @@ from ctl.catalog.registry import load as load_registry
 from ctl.chat import chat_rights
 from ctl.engine.service_state import tailnet_dns_name
 from ctl.household import access, people
+from ctl.sharing import tailscale_share
 from ctl.tasks.jobs import JobStore
 
 router = APIRouter(prefix="/api/v1/people", tags=["people"], route_class=ContractRoute)
@@ -42,12 +43,24 @@ def _audit(actor: str, detail: str) -> None:
         store.record_audit(actor=actor, event="people.changed", detail=detail)
 
 
+def _with_devices(found: list[dict]) -> list[dict]:
+    """Each person's devices on the private network, when Mu3Lab may read Tailscale's device list."""
+    if not tailscale_share.connected():
+        return found
+    try:
+        counts = tailscale_share.devices_by_person()
+    except tailscale_share.TailscaleError:
+        return found  # the list still shows; only the counts wait
+    return [person | {"devices": counts.get(str(person["email"]).lower(), 0)} for person in found]
+
+
 @router.get("", response_model=models.PeopleResponse, response_model_exclude_none=True)
 async def list_people(_admin: Operator) -> models.PeopleResponse:
     try:
-        return models.PeopleResponse.model_validate({"ok": True, "people": await run_in_threadpool(people.list_people)})
+        found = await run_in_threadpool(people.list_people)
     except people.PeopleError as exc:
         raise ApiError(503, str(exc)) from exc
+    return models.PeopleResponse.model_validate({"ok": True, "people": await run_in_threadpool(_with_devices, found)})
 
 
 @router.post("", response_model=models.PersonResponse, response_model_exclude_none=True)

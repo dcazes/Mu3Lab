@@ -124,3 +124,22 @@ class OutsidePersonTests(unittest.TestCase):
         ):
             outside_sharing.remove_person(self.person["id"], self.paths)
         self.assertEqual(order, ["sign-in", "links"])
+
+
+class DeviceCountTests(unittest.TestCase):
+    def test_each_login_counts_its_own_devices_not_shared_in_ones(self):
+        from types import SimpleNamespace
+
+        from ctl.sharing import tailscale_share
+
+        body = {
+            "devices": [
+                {"user": "Laura@Example.test", "isExternal": False},
+                {"user": "laura@example.test"},
+                {"user": "owner@example.test"},
+                {"user": "friend@other.test", "isExternal": True},
+            ]
+        }
+        reply = SimpleNamespace(status_code=200, json=lambda: body)
+        with patch("ctl.sharing.tailscale_share._request", return_value=reply):
+            self.assertEqual(tailscale_share.devices_by_person(), {"laura@example.test": 2, "owner@example.test": 1})

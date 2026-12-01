@@ -1,4 +1,4 @@
-import { Copy, EyeOff, Send, UserPlus, Users } from 'lucide-react';
+import { Copy, ExternalLink, EyeOff, Send, UserPlus, Users } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { postJsonApi } from '../../api';
 import { Button } from '../../components/Button';
@@ -26,6 +26,8 @@ interface Person {
   last_login: string;
   /** Mu3Lab's own record of a removal or demotion while it revokes access. */
   access?: { kind: 'deactivated' | 'demoted'; state: 'pending' | 'complete'; pending: number; detail: string };
+  /** Their devices on the private network, when Tailscale is connected under People. */
+  devices?: number;
 }
 
 interface Invite {
@@ -63,6 +65,48 @@ function inviteMessage(invite: Invite, name: string) {
     '',
     `It signs you in once and works for ${invite.valid_hours} hours. Then choose your own password under Settings → Change password.`,
   ].join('\n');
+}
+
+const TAILSCALE_USERS = 'https://login.tailscale.com/admin/users';
+const TAILSCALE_DOWNLOAD = 'https://tailscale.com/download';
+
+/**
+ * Everything a new household member needs, in order: onto the private network (an administrator
+ * invites them in Tailscale; they install it), then their Mu3Lab invite. Mu3Lab's Get started takes
+ * them from there (passwords in Bitwarden, the apps on their phone).
+ */
+function WelcomeKit({ invite, name }: { invite: Invite; name: string }) {
+  return (
+    <ol className="welcome-kit">
+      <li>
+        <b>Invite them to your private network</b>
+        <p>
+          In Tailscale’s Users page choose <b>Invite users</b> and enter {name}’s email. Tailscale emails them an
+          invitation. Their devices show here under People once they join.
+        </p>
+        <a className="btn btn-secondary btn-sm" href={TAILSCALE_USERS} target="_blank" rel="noreferrer">
+          <ExternalLink />
+          Open Tailscale’s Users page
+        </a>
+      </li>
+      <li>
+        <b>They install Tailscale and accept</b>
+        <p>On their phone and computer: install Tailscale, sign in with the account the invitation went to.</p>
+        <QrCode value={TAILSCALE_DOWNLOAD} label="Tailscale download page" />
+      </li>
+      <li>
+        <b>They open their Mu3Lab invite</b>
+        <InviteLink invite={invite} name={name} />
+      </li>
+      <li>
+        <b>Get started does the rest</b>
+        <p>
+          Once signed in, Mu3Lab’s Get started walks them through their password manager (Bitwarden) and the apps on
+          their phone.
+        </p>
+      </li>
+    </ol>
+  );
 }
 
 function InviteLink({ invite, name }: { invite: Invite; name: string }) {
@@ -125,7 +169,7 @@ export function AddHouseholdPerson({ added }: { added: () => void }) {
       added();
     }
   };
-  if (invite) return <InviteLink invite={invite} name={name || email} />;
+  if (invite) return <WelcomeKit invite={invite} name={name || email} />;
   return (
     <form className="form" onSubmit={submit}>
       <label className="field">
@@ -251,6 +295,11 @@ export function HouseholdSection({ household, add }: { household: Household; add
                         : person.last_login
                           ? `last signed in ${relativeTime(person.last_login)}`
                           : 'hasn’t signed in yet'}
+                      {person.active && person.devices !== undefined
+                        ? person.devices
+                          ? ` · ${person.devices} device${person.devices === 1 ? '' : 's'} on the private network`
+                          : ' · not on the private network yet'
+                        : ''}
                     </small>
                     {person.access?.state === 'pending' && (
                       <small className="warning-text" role="status">

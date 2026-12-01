@@ -164,6 +164,24 @@ def _invites(token: str = "") -> list[dict[str, Any]]:
     return [item for item in body if isinstance(item, dict)] if isinstance(body, list) else []
 
 
+def devices_by_person() -> dict[str, int]:
+    """How many devices each Tailscale login has on the tailnet, by email (lowercase).
+
+    For the People page, so an administrator sees a new member's devices arrive. Shared-in
+    devices (outside people) are not the tailnet's own and are left out.
+    """
+    response = _request("GET", "/tailnet/-/devices")
+    body = response.json() if response.status_code == 200 else {}
+    found: dict[str, int] = {}
+    for device in body.get("devices") or [] if isinstance(body, dict) else []:
+        if not isinstance(device, dict) or device.get("isExternal"):
+            continue
+        login = str(device.get("user") or "").strip().lower()
+        if login:
+            found[login] = found.get(login, 0) + 1
+    return found
+
+
 def _share(invite: dict[str, Any]) -> dict[str, Any]:
     return {
         "id": str(invite.get("id") or ""),

@@ -5320,6 +5320,8 @@ export interface components {
       access?: components['schemas']['PersonAccess'] | null;
       /** Active */
       active: boolean;
+      /** Devices */
+      devices?: number | null;
       /** Email */
       email: string;
       /** Last Login */

@@ -2357,6 +2357,8 @@ class Person(ApiModel):
     active: bool
     last_login: str
     access: PersonAccess | None = None
+    # Their devices on the private network, when Tailscale is connected under People (else absent).
+    devices: int | None = None
 
 
 class PeopleResponse(ApiModel):

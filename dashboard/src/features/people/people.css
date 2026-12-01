@@ -59,3 +59,21 @@
 .people-add-back {
   margin-top: 12px;
 }
+
+/* Adding someone: the steps in order, each with what to do and who does it. */
+.welcome-kit {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-left: 20px;
+}
+
+.welcome-kit > li > b {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.welcome-kit > li > p {
+  margin-bottom: 8px;
+  color: var(--text-2);
+}

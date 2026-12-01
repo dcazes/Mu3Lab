@@ -6263,6 +6263,17 @@
             "title": "Active",
             "type": "boolean"
           },
+          "devices": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Devices"
+          },
           "email": {
             "title": "Email",
             "type": "string"
