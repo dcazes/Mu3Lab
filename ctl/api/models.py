@@ -2487,6 +2487,10 @@ class SharingPerson(ApiModel):
     # "" means no end date.
     expires_at: str
     created: str
+    # The apps they may sign in to as a guest (none: links only).
+    apps: list[str] = []
+    # The email their app sign-in uses (administrators only).
+    email: str | None = None
     links_from_you: int
     # Administrators only: every link sent to them, from anyone (counted, not named).
     links_total: int | None = None
@@ -2576,6 +2580,39 @@ class SharingDaysRequest(RequestModel):
 class SharingPersonResponse(ApiModel):
     ok: bool
     person: SharingPerson
+
+
+class GuestApp(ApiModel):
+    """An installed app an administrator can give someone outside the household."""
+
+    id: str
+    name: str
+    # What a guest sees there once signed in.
+    sees: str
+    url: str
+
+
+class GuestAppsResponse(ApiModel):
+    ok: bool = True
+    apps: list[GuestApp]
+
+
+class GuestAppsRequest(RequestModel):
+    # The email they sign in with; needed the first time they get an app.
+    email: str = Field(default="", max_length=254)
+    apps: list[str] = Field(max_length=50)
+
+
+class GuestInvite(ApiModel):
+    url: str
+    valid_hours: int
+
+
+class GuestAppsSaved(ApiModel):
+    ok: bool = True
+    person: SharingPerson
+    # The first time: the link that lets them choose a password, then sign in to their apps.
+    invite: GuestInvite | None = None
 
 
 class SharingItem(RequestModel):

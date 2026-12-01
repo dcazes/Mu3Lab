@@ -650,6 +650,17 @@ class Ui(Model):
 # --- The manifest -----------------------------------------------------------------------
 
 
+class Guests(Model):
+    """This app may be given to people outside the household (ctl/household/guests.py).
+
+    Opt-in per app, for apps where a new sign-in sees nothing private: a guest signs in through
+    Authentik like anyone, and the app makes them an ordinary account of their own.
+    """
+
+    # What a guest sees once signed in, shown when an administrator ticks the app for them.
+    sees: str
+
+
 class AppManifest(Model):
     id: str
     name: str
@@ -685,6 +696,7 @@ class AppManifest(Model):
     # More private addresses, each with its own tailnet port, Caddy listener and access rule.
     extra_routes: tuple[ExtraRoute, ...] = ()
     sign_in: SignIn
+    guests: Guests | None = None
     account: Account = Account()
     secrets: tuple[Secret, ...] = ()
     env: dict[str, str | dict[str, Any] | list[Any]] = Field(default_factory=dict)
@@ -735,6 +747,15 @@ class AppManifest(Model):
                 raise ValueError("an app on the home network has a tailnet route only behind Authentik's gate")
             if self.extra_routes:
                 raise ValueError("an app on the home network has at most one tailnet route")
+        if self.guests is not None and (
+            self.route is None
+            or self.route.audience != "household"
+            or self.sign_in.method not in {"oidc", "gate", "trusted_header"}
+            or any(extra.listen == "home" for extra in self.service.extra_ports)
+            or "chat" in self.capabilities
+        ):
+            # A guest must be stopped by Authentik at the app's own address, like everyone else.
+            raise ValueError("guests need a household tailnet route signed in through Authentik")
         if self.sign_in.method in {"gate", "trusted_header"} and (self.route is None or self.route.access == "open"):
             raise ValueError("gated sign-in needs a route whose access is gate or trusted_header")
         if self.route and self.route.access == "trusted_header" and self.sign_in.method != "trusted_header":

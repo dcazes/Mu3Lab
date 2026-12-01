@@ -153,7 +153,14 @@ def gate_blueprint(catalog: Catalog, host: str, paths: RuntimePaths) -> str:
         raise ValueError("The app catalog has no foundation dashboard route.")
     assert dashboard.manifest.route is not None
     gated = tuple(
-        GatedApp(app.id, app.manifest.name, app.manifest.route.https_port, app.manifest.route.audience)
+        GatedApp(
+            app.id,
+            app.manifest.name,
+            app.manifest.route.https_port,
+            app.manifest.route.audience,
+            # Guests an administrator gave this app may sign in to it (ctl/household/guests.py).
+            app.id if app.manifest.guests is not None else "",
+        )
         for app in catalog.apps
         if app.manifest.route is not None
         and app.manifest.route.access in {"gate", "trusted_header"}
@@ -190,6 +197,7 @@ def _oidc_settings(app: App, paths: RuntimePaths) -> OidcApp | None:
         else None,
         manifest.route.audience,
         oidc.forwards_sign_in,
+        app.id if manifest.guests is not None else "",
     )
 
 

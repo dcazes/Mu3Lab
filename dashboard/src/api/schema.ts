@@ -2221,6 +2221,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/sharing/guest-apps': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Guest Apps
+     * @description Installed apps that can be given to someone outside the household, and what they see there.
+     */
+    get: operations['guest_apps_api_v1_sharing_guest_apps_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/sharing/links': {
     parameters: {
       query?: never;
@@ -2291,6 +2311,47 @@ export interface paths {
      * @description End their access now: their Tailscale share, then every link sent to them.
      */
     delete: operations['remove_person_api_v1_sharing_people__person_id__delete'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/sharing/people/{person_id}/apps': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Set Guest Apps
+     * @description Let an outside person sign in to these apps (none: links only). The first time, the answer holds
+     *     the link that lets them choose a password; it is never stored or shown again.
+     */
+    put: operations['set_guest_apps_api_v1_sharing_people__person_id__apps_put'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/sharing/people/{person_id}/apps/invite': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Guest Invite
+     * @description A new link for a guest whose last one ran out before they chose a password.
+     */
+    post: operations['guest_invite_api_v1_sharing_people__person_id__apps_invite_post'];
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -4013,6 +4074,57 @@ export interface components {
       total: number;
       /** Used */
       used: number;
+    };
+    /**
+     * GuestApp
+     * @description An installed app an administrator can give someone outside the household.
+     */
+    GuestApp: {
+      /** Id */
+      id: string;
+      /** Name */
+      name: string;
+      /** Sees */
+      sees: string;
+      /** Url */
+      url: string;
+    };
+    /** GuestAppsRequest */
+    GuestAppsRequest: {
+      /** Apps */
+      apps: string[];
+      /**
+       * Email
+       * @default
+       */
+      email?: string;
+    };
+    /** GuestAppsResponse */
+    GuestAppsResponse: {
+      /** Apps */
+      apps: components['schemas']['GuestApp'][];
+      /**
+       * Ok
+       * @default true
+       */
+      ok?: boolean;
+    };
+    /** GuestAppsSaved */
+    GuestAppsSaved: {
+      invite?: components['schemas']['GuestInvite'] | null;
+      /**
+       * Ok
+       * @default true
+       */
+      ok?: boolean;
+      person: components['schemas']['SharingPerson'];
+    };
+    /** GuestInvite */
+    GuestInvite: {
+      /** Url */
+      url: string;
+      /** Valid Hours */
+      valid_hours: number;
     };
     /** Health */
     Health: {
@@ -6269,10 +6381,17 @@ export interface components {
     SharingPerson: {
       /** Accepted By */
       accepted_by: string;
+      /**
+       * Apps
+       * @default []
+       */
+      apps?: string[];
       /** Created */
       created: string;
       /** Days */
       days: number;
+      /** Email */
+      email?: string | null;
       /** Expires At */
       expires_at: string;
       /** Id */
@@ -19594,6 +19713,89 @@ export interface operations {
       };
     };
   };
+  guest_apps_api_v1_sharing_guest_apps_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['GuestAppsResponse'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
   send_api_v1_sharing_links_post: {
     parameters: {
       query?: never;
@@ -19960,6 +20162,180 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['OkResponse'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  set_guest_apps_api_v1_sharing_people__person_id__apps_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        person_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['GuestAppsRequest'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['GuestAppsSaved'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  guest_invite_api_v1_sharing_people__person_id__apps_invite_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        person_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['GuestAppsSaved'];
         };
       };
       /** @description Bad Request */

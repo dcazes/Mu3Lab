@@ -7,12 +7,14 @@ remove those people and connect Tailscale (``ctl.sharing.outside_sharing``).
 from __future__ import annotations
 
 from fastapi import APIRouter, Request
+from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
 from ctl.api import models
 from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
 from ctl.api.security import Operator, OperatorMutation, Owner, OwnerMutation
+from ctl.household import guests
 from ctl.sharing import nextcloud_shares, outside_sharing, tailscale_share
 from ctl.tasks.jobs import JobStore
 
@@ -229,6 +231,42 @@ async def remove_person(person_id: str, admin: OperatorMutation) -> models.OkRes
         raise _fail(exc) from exc
     _audit(str(admin["username"]), f"Removed {name} from sharing outside the household.")
     return models.OkResponse(ok=True)
+
+
+@router.get("/guest-apps", response_model=models.GuestAppsResponse, response_model_exclude_none=True)
+async def guest_apps(_admin: Operator) -> models.GuestAppsResponse:
+    """Installed apps that can be given to someone outside the household, and what they see there."""
+    return models.GuestAppsResponse.model_validate({"apps": await run_in_threadpool(guests.available)})
+
+
+@router.put("/people/{person_id}/apps", response_model=models.GuestAppsSaved, response_model_exclude_none=True)
+async def set_guest_apps(person_id: str, payload: models.GuestAppsRequest, admin: OperatorMutation) -> JSONResponse:
+    """Let an outside person sign in to these apps (none: links only). The first time, the answer holds
+    the link that lets them choose a password; it is never stored or shown again."""
+    try:
+        _record, invite = await run_in_threadpool(outside_sharing.set_apps, person_id, payload.email, payload.apps)
+    except _ERRORS as exc:
+        raise _fail(exc) from exc
+    person = _person_view(person_id, admin)
+    _audit(
+        str(admin["username"]),
+        f"{person.name} may sign in to: {', '.join(payload.apps) or 'no apps (links only)'}.",
+    )
+    body = models.GuestAppsSaved(person=person, invite=models.GuestInvite.model_validate(invite) if invite else None)
+    return JSONResponse(body.model_dump(mode="json", exclude_none=True), headers={"Cache-Control": "no-store"})
+
+
+@router.post("/people/{person_id}/apps/invite", response_model=models.GuestAppsSaved, response_model_exclude_none=True)
+async def guest_invite(person_id: str, admin: OperatorMutation) -> JSONResponse:
+    """A new link for a guest whose last one ran out before they chose a password."""
+    try:
+        invite = await run_in_threadpool(outside_sharing.app_invite, person_id)
+    except _ERRORS as exc:
+        raise _fail(exc) from exc
+    body = models.GuestAppsSaved(
+        person=_person_view(person_id, admin), invite=models.GuestInvite.model_validate(invite)
+    )
+    return JSONResponse(body.model_dump(mode="json", exclude_none=True), headers={"Cache-Control": "no-store"})
 
 
 # --------------------------------------------------------------------------- Tailscale (administrators)

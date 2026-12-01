@@ -25,6 +25,9 @@ _PLAIN_NAME = re.compile(r"[A-Za-z0-9 .-]+")
 HIDDEN_FROM_LIBRARY = "blank://blank"
 ADMIN_GROUPS = ("authentik Admins", "mu3lab-operators")
 HOUSEHOLD_GROUP = "mu3lab-household"
+# Guests (ctl.household.guests): never the dashboard; only the apps whose own group they are in.
+GUEST_GROUP = "mu3lab-guests"
+APP_GROUP_PREFIX = "mu3lab-app-"
 DASHBOARD_BLUEPRINT = "Mu3Lab dashboard access"
 
 
@@ -34,6 +37,8 @@ class GatedApp:
     name: str
     port: int
     audience: str  # household | operators
+    # The app whose guests this address admits (``mu3lab-app-<id>``); "" admits no guests.
+    guest_group: str = ""
 
 
 @dataclass(frozen=True)
@@ -49,6 +54,11 @@ class OidcApp:
     role_claim: tuple[str, str, str, bool] | None = None
     audience: str = "household"  # household | operators (who may sign in)
     forwards_sign_in: bool = False  # passes people's access tokens on to ContextForge
+    guest_group: str = ""  # as GatedApp's
+
+
+def app_group(app_id: str) -> str:
+    return f"{APP_GROUP_PREFIX}{app_id}"
 
 
 def quote(value: str) -> str:
@@ -100,13 +110,49 @@ def _bindings(target: str, groups: tuple[str, ...]) -> str:
     )
 
 
+def _group(name: str) -> str:
+    return f"""  - model: authentik_core.group
+    state: present
+    identifiers:
+      name: {name}
+    attrs:
+      name: {name}
+"""
+
+
+def _admitted(audience: str, guest_group: str) -> tuple[tuple[str, ...], str]:
+    """Who may sign in (bindings in order), and the guests' group to create first ("" for none)."""
+    if audience == "operators":
+        return ADMIN_GROUPS, ""
+    if not guest_group:
+        return (*ADMIN_GROUPS, HOUSEHOLD_GROUP), ""
+    _check_names(guest_group, guest_group)
+    return (*ADMIN_GROUPS, HOUSEHOLD_GROUP, app_group(guest_group)), _group(app_group(guest_group))
+
+
+def _absent_bindings(target: str, orders: tuple[int, ...]) -> str:
+    """Bindings left from when the app admitted more people: the household's (2) or its guests' (3)."""
+    return "".join(
+        f"""  - model: authentik_policies.policybinding
+    state: absent
+    identifiers:
+      target: !KeyOf {target}
+      order: {order}
+"""
+        for order in orders
+    )
+
+
 def _gated_entries(host: str, app: GatedApp) -> str:
     """Forward-auth provider and hidden application; the outpost answers 404 for unknown hosts."""
     _check_names(app.id, app.name)
     if not 1024 <= app.port <= 65535:
         raise ValueError("gated app port must be a private HTTPS port")
     key = f"mu3lab-{app.id}-application"
-    entries = f"""  - model: authentik_providers_proxy.proxyprovider
+    groups, group_entry = _admitted(app.audience, app.guest_group)
+    entries = (
+        group_entry
+        + f"""  - model: authentik_providers_proxy.proxyprovider
     state: present
     identifiers:
       name: Mu3Lab {app.name} provider
@@ -129,10 +175,10 @@ def _gated_entries(host: str, app: GatedApp) -> str:
       policy_engine_mode: any
       provider: !Find [authentik_providers_proxy.proxyprovider, [name, Mu3Lab {app.name} provider]]
 """
+    )
     # Bound like the OIDC apps: someone removed from the household is refused at once,
     # even while their account's own revocation is still pending.
-    groups = ADMIN_GROUPS if app.audience == "operators" else (*ADMIN_GROUPS, HOUSEHOLD_GROUP)
-    return entries + _bindings(key, groups)
+    return entries + _bindings(key, groups) + _absent_bindings(key, tuple(range(len(groups), 4)))
 
 
 # The one-time sign-in link a new household member receives (Settings → People):
@@ -261,7 +307,8 @@ entries:
       name: {HOUSEHOLD_GROUP}
     attrs:
       name: {HOUSEHOLD_GROUP}
-  - model: authentik_providers_proxy.proxyprovider
+  # Guests: no dashboard; each app they were given admits its own group.
+{_group(GUEST_GROUP)}  - model: authentik_providers_proxy.proxyprovider
     state: present
     identifiers:
       name: Mu3Lab dashboard provider
@@ -340,6 +387,13 @@ def _forwarded_tokens(app: OidcApp) -> str:
       refresh_token_threshold: days=7"""
 
 
+def _guest_claim(app: OidcApp) -> str:
+    """A guest this app admits counts as one of its users."""
+    if app.audience != "household" or not app.guest_group:
+        return ""
+    return f" or {quote(app_group(app.guest_group))} in groups"
+
+
 def render_oidc_blueprint(host: str, app: OidcApp) -> str:
     """One app's confidential OIDC client, its claims and who may sign in."""
     host = validate_host(host)
@@ -374,7 +428,7 @@ entries:
         admin = "mu3lab-operators" in groups or "authentik Admins" in groups
         # Apps gate on these two names: every admitted person is a user, and
         # Authentik's own administrators count as Mu3Lab operators.
-        if admin or "mu3lab-household" in groups:
+        if admin or "mu3lab-household" in groups{_guest_claim(app)}:
           groups.append("mu3lab-users")
         if admin and "mu3lab-operators" not in groups:
           groups.append("mu3lab-operators")
@@ -426,16 +480,15 @@ entries:
       policy_engine_mode: any
 """
     if not app.initial_owner:
-        if app.audience == "operators":
-            # The household binding (order 2) goes if the app was once open to everyone.
-            absent = f"""  - model: authentik_policies.policybinding
-    state: absent
-    identifiers:
-      target: !KeyOf {key}
-      order: 2
-"""
-            return content + _bindings(key, ADMIN_GROUPS) + absent + _absent_owner_policy(app)
-        return content + _bindings(key, (*ADMIN_GROUPS, HOUSEHOLD_GROUP)) + _absent_owner_policy(app)
+        groups, group_entry = _admitted(app.audience, app.guest_group)
+        # Bindings beyond these go: the household's (2) or guests' (3) if the app once admitted them.
+        return (
+            content
+            + group_entry
+            + _bindings(key, groups)
+            + _absent_bindings(key, tuple(range(len(groups), 4)))
+            + _absent_owner_policy(app)
+        )
     # The first person to sign in becomes the app's owner (Actual Budget), so
     # until the installer has, only they are admitted.
     expression = (
@@ -451,7 +504,7 @@ entries:
       target: !KeyOf {key}
       order: {order}
 """
-            for order in range(3)
+            for order in range(4)
         )
         + f"""  - model: authentik_policies_expression.expressionpolicy
     id: mu3lab-{app.id}-owner-policy

@@ -23,6 +23,8 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from ctl.host.runtime import RuntimePaths
+from ctl.household import guests
+from ctl.household.people import PeopleError
 from ctl.sharing import nextcloud_shares, tailscale_share
 from ctl.sharing.nextcloud_shares import SharingError
 from ctl.store import records
@@ -106,9 +108,12 @@ def _view(person: dict[str, Any], links: dict[str, dict[str, Any]], viewer_uid: 
         "expires_at": str(person.get("expires_at") or ""),
         "created": str(person.get("created") or ""),
         "links_from_you": sum(1 for link in theirs if link.get("owner_uid") == viewer_uid),
+        # The apps they may sign in to (ctl.household.guests); empty for links only.
+        "apps": list(person.get("apps") or []),
     }
     if admin:
         view["links_total"] = len(theirs)
+        view["email"] = str(person.get("email") or "")
     return view
 
 
@@ -260,13 +265,44 @@ def _move_links(person_id: str, expires: str, paths: RuntimePaths) -> list[str]:
     return problems
 
 
+def set_apps(
+    person_id: str, email: str, apps: list[str], paths: RuntimePaths | None = None
+) -> tuple[dict, dict | None]:
+    """Let an outside person sign in to these apps (none: links only); returns their record and, the
+    first time, the invite link that lets them choose a password."""
+    paths = paths or RuntimePaths()
+    with _lock:
+        person = _person(person_id, paths)
+    try:
+        kept, invite = guests.give(person, person["name"], email or str(person.get("email") or ""), apps)
+    except PeopleError as exc:
+        raise SharingError(str(exc), 422) from exc
+    with _lock:
+        people = _people(paths)
+        people[person_id] = {**people.get(person_id, person), **kept}
+        _save_people(people, paths)
+        return people[person_id], invite
+
+
+def app_invite(person_id: str, paths: RuntimePaths | None = None) -> dict[str, Any]:
+    paths = paths or RuntimePaths()
+    with _lock:
+        person = _person(person_id, paths)
+    try:
+        return guests.new_invite(person)
+    except PeopleError as exc:
+        raise SharingError(str(exc), 409) from exc
+
+
 def remove_person(person_id: str, paths: RuntimePaths | None = None) -> None:
-    """End someone's access now: withdraw their Tailscale share, then stop every link sent to them."""
+    """End someone's access now: their app sign-in, their Tailscale share, then every link sent to them."""
     paths = paths or RuntimePaths()
     with _lock:
         person = _people(paths).get(person_id)
     if not person:
         return
+    # First: an app they could sign in to lets them go at once.
+    guests.end(person)
     invite = person.get("invite") or {}
     if invite.get("id"):
         # First, and on its own: once withdrawn, no link opens for them even if one is left.
@@ -430,7 +466,7 @@ def expire(log: Callable[[str], None], paths: RuntimePaths | None = None) -> int
     for person in due:
         try:
             remove_person(person["id"], paths)
-        except (SharingError, tailscale_share.TailscaleError) as exc:
+        except (SharingError, PeopleError, tailscale_share.TailscaleError) as exc:
             log(f"{person['name']}'s sharing time is up, but ending it waits: {exc}")
             continue
         log(f"{person['name']}'s sharing time is up: their Tailscale share and links are stopped.")
@@ -442,11 +478,18 @@ def expire(log: Callable[[str], None], paths: RuntimePaths | None = None) -> int
 
 
 def nextcloud_ports() -> list[str]:
-    """What an outside person must reach on this server: Nextcloud's HTTPS address only."""
+    """What an outside person must reach for files: Nextcloud's HTTPS address."""
     from ctl.catalog.platform_apps import by_capability
 
     route = by_capability("files_calendar").manifest.route
     return [f"tcp:{route.https_port}"] if route else []
+
+
+def needed_ports(paths: RuntimePaths | None = None) -> list[str]:
+    """What outside people must reach: Nextcloud, plus sign-in and each app any of them was given."""
+    given = {app for person in _people(paths or RuntimePaths()).values() for app in person.get("apps") or []}
+    found = set(nextcloud_ports()) | set(guests.ports(sorted(given)))
+    return sorted(found, key=lambda item: (int(item.split(":")[1]), item))
 
 
 def tailscale_status(paths: RuntimePaths | None = None) -> dict[str, Any]:
@@ -457,7 +500,7 @@ def tailscale_status(paths: RuntimePaths | None = None) -> dict[str, Any]:
         "machine_page": tailscale_share.machine_page(),
         "scopes": list(tailscale_share.SCOPE_LABELS),
         "clients_page": tailscale_share.CLIENTS_PAGE,
-        "ports": nextcloud_ports(),
+        "ports": needed_ports(paths),
     }
     if status["connected"]:
         try:

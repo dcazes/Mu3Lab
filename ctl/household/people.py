@@ -26,6 +26,10 @@ class PeopleError(ValueError):
     """An actionable account-management refusal."""
 
 
+def valid_email(email: str) -> bool:
+    return bool(_EMAIL.fullmatch(email)) and len(email) <= 254
+
+
 def _group_names(user: dict[str, Any]) -> set[str]:
     return {str(group["name"]) for group in (user.get("groups_obj") or []) if isinstance(group, dict)}
 
@@ -121,7 +125,7 @@ def people_for_upkeep() -> list[dict[str, Any]]:
 
 def add_person(name: str, email: str, role: str, authentik_origin: str) -> dict[str, Any]:
     name, email = name.strip()[:150], email.strip().lower()
-    if not _EMAIL.fullmatch(email) or len(email) > 254:
+    if not valid_email(email):
         raise PeopleError("Enter a valid email address.")
     if role not in ROLES:
         raise PeopleError("Choose member or admin.")

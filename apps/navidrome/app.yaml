@@ -34,6 +34,9 @@ route:
     path: /rest/*
     header: ''
     header_prefix: ''
+# People outside the household an administrator gives this app (ctl/household/guests.py).
+guests:
+  sees: The music library, to play and make their own playlists, in the browser. Phone apps need a household login.
 sign_in:
   method: trusted_header
   note: Authentik protects the private address and tells Navidrome who you are. Phone apps sign in with the Navidrome
