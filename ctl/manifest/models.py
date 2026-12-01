@@ -650,6 +650,19 @@ class Ui(Model):
 # --- The manifest -----------------------------------------------------------------------
 
 
+class ImportSpec(Model):
+    """Data a person can bring in from another service (ctl/imports): an export they made there,
+    which they put in their Nextcloud and the app's hooks read (``AppHooks.run_import``)."""
+
+    id: str = Field(pattern=r"^[a-z0-9-]+$", max_length=40)
+    title: str  # the service it comes from: "Google Photos"
+    summary: str  # what arrives, and where
+    # How to make the export there, one step each.
+    how: tuple[str, ...]
+    # The export's files: zip archives.
+    accepts: Literal["zip"] = "zip"
+
+
 class Guests(Model):
     """This app may be given to people outside the household (ctl/household/guests.py).
 
@@ -697,6 +710,7 @@ class AppManifest(Model):
     extra_routes: tuple[ExtraRoute, ...] = ()
     sign_in: SignIn
     guests: Guests | None = None
+    imports: tuple[ImportSpec, ...] = ()
     account: Account = Account()
     secrets: tuple[Secret, ...] = ()
     env: dict[str, str | dict[str, Any] | list[Any]] = Field(default_factory=dict)
@@ -747,6 +761,8 @@ class AppManifest(Model):
                 raise ValueError("an app on the home network has a tailnet route only behind Authentik's gate")
             if self.extra_routes:
                 raise ValueError("an app on the home network has at most one tailnet route")
+        if len({item.id for item in self.imports}) != len(self.imports):
+            raise ValueError("import ids must be unique")
         if self.guests is not None and (
             self.route is None
             or self.route.audience != "household"
