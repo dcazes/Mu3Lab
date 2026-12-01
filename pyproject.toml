@@ -22,6 +22,7 @@ dependencies = [
     "pypaperless==5.2.3",
     "aioimmich==0.18.0",
     "actualpy==0.22.4",
+    "pywebpush==2.5.0",
 ]
 
 [dependency-groups]

@@ -57,6 +57,8 @@ def tailscale_status(run=process.completed) -> dict[str, object]:
         online = self_data.get("Online") is True
         dns_value = self_data.get("DNSName", "")
         dns_name = str(dns_value).rstrip(".") if dns_value is not None else ""
+        # When this machine's sign-in ends; absent when key expiry is off for it.
+        key_expiry = str(self_data.get("KeyExpiry") or "")
     except (TypeError, ValueError, AttributeError):
         return {
             "state": "unavailable",
@@ -83,6 +85,7 @@ def tailscale_status(run=process.completed) -> dict[str, object]:
         "online": online,
         "dns_name": dns_name,
         "detail": detail,
+        "key_expiry": key_expiry,
     }
 
 

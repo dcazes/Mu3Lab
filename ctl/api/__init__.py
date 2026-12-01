@@ -25,6 +25,7 @@ from ctl.api.errors import (
 )
 from ctl.api.routes import (
     ai_models,
+    alerts,
     backup_hooks,
     calendar,
     camera,
@@ -118,6 +119,7 @@ def create_app(dist: Path = DIST) -> FastAPI:
     app.add_exception_handler(ValidationError, response_error_handler)
     app.include_router(system.health_router)
     for module in (
+        alerts,
         backup_hooks,
         system,
         identity,

@@ -44,6 +44,7 @@ class TailscaleStatusTests(unittest.TestCase):
                 "online": True,
                 "dns_name": "mu3lab-8.example.ts.net",
                 "detail": "Connected to the tailnet.",
+                "key_expiry": "",
             },
         )
         self.assertEqual(

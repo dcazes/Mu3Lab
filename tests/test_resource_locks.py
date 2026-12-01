@@ -200,7 +200,7 @@ class WorkerStartTests(_Paths):
             "ctl.worker.sync_agents": record("chat"),
             "ctl.household.vault_sync.run": record("vault"),
             "ctl.engine.download_manager.start": record("downloads"),
-            "ctl.worker.reconciler.start": lambda _stopping: None,
+            "ctl.worker.reconciler.start": lambda _stopping, **_kwargs: None,
             "ctl.worker.sign_in.start": record("sign-in checks"),
             "ctl.worker.access.start": record("revocation"),
             "ctl.worker.storage.reconcile": lambda *_args, **_kwargs: None,

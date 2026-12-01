@@ -111,6 +111,11 @@ workspace "Mu3Lab" "A private home cloud: household apps, sign-in, passwords, AI
                         "code" "ctl/updates/*,ctl/self_update.py,ctl/update_guard.py"
                     }
                 }
+                alerts = component "Alerts" "Raises an alert once when something needs a person (backups, free space, a stopped app, updates, the Tailscale key) and sends it to their devices with Web Push." "Python, Web Push" {
+                    properties {
+                        "code" "ctl/alerts/*"
+                    }
+                }
                 power = component "Power" "Turns the whole of Mu3Lab off and on again, leaving only a small wake page while it is off." "Python" {
                     properties {
                         "code" "ctl/power.py,ctl/power_wake.py"
@@ -181,6 +186,13 @@ workspace "Mu3Lab" "A private home cloud: household apps, sign-in, passwords, AI
         engine -> registries "Downloads images from" "HTTPS"
         status -> docker "Observes containers on"
         store -> db "Reads and writes" "SQLite"
+        api -> alerts "Lists, marks read and sets where alerts go with"
+        jobs -> alerts "Runs the alert checks after upkeep and status checks with"
+        alerts -> engine "Reads app releases and Tailscale's status from"
+        alerts -> status "Reads app health from"
+        alerts -> backups "Reads backup lateness and free space from"
+        alerts -> identity "Finds the administrators to tell with"
+        api -> power "Turns Mu3Lab off with"
         power -> jobs "Refuses to turn off while a task runs, through"
         power -> engine "Stops and starts every app with"
         power -> installer "Rewrites the wake service with"

@@ -1,0 +1,166 @@
+import { BellRing, Send, Smartphone, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import type { AlertSettingsResponse, OkResponse } from '../../api';
+import { postJsonApi, putJsonApi } from '../../api/client';
+import { Button } from '../../components/Button';
+import { Callout, Card, PageHeader } from '../../components/Layout';
+import { useAction } from '../../lib/useAction';
+import { useApi } from '../../lib/useApi';
+import { currentSubscription, deviceId, pushBlocker, turnOffHere, turnOnHere } from '../../lib/push';
+
+function when(stamp: string) {
+  return stamp ? new Date(stamp).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '';
+}
+
+/** Which of this person's devices is the one they are using now (its push address's id). */
+function useThisDevice(settings: AlertSettingsResponse | null) {
+  const [here, setHere] = useState('');
+  useEffect(() => {
+    let current = true;
+    void currentSubscription()
+      .then((subscription) => (subscription ? deviceId(subscription.endpoint) : ''))
+      .then((id) => current && setHere(id))
+      .catch(() => current && setHere(''));
+    return () => {
+      current = false;
+    };
+  }, [settings]);
+  return here;
+}
+
+/**
+ * Settings > Notifications: alerts on this phone or computer, the other devices that get them, and
+ * which kinds to hear about. Alerts always show in the bell; this is about being told elsewhere.
+ */
+export function NotificationsSettings() {
+  const { data, reload } = useApi<AlertSettingsResponse>('/api/v1/alerts/settings');
+  const [settings, setSettings] = useState<AlertSettingsResponse | null>(null);
+  const { pending, run } = useAction();
+  const shown = settings ?? data;
+  const here = useThisDevice(shown);
+  const blocker = pushBlocker();
+  const on = Boolean(here && shown?.devices.some((device) => device.id === here));
+
+  const update = (next: AlertSettingsResponse | null | undefined) => {
+    if (next) setSettings(next);
+    else void reload().then((fresh) => fresh && setSettings(fresh));
+  };
+  const toggle = (kind: string, hear: boolean) => {
+    if (!shown) return;
+    const muted = shown.kinds.filter((item) => (item.id === kind ? !hear : item.muted)).map((item) => item.id);
+    void run('kinds', () => putJsonApi<AlertSettingsResponse>('/api/v1/alerts/settings', { muted })).then(update);
+  };
+
+  return (
+    <>
+      <PageHeader
+        title="Notifications"
+        description="Mu3Lab speaks up when something needs you: a backup that failed, a drive filling up, an app that stopped. Alerts always show in the bell; here you choose where else they reach you."
+      />
+      <Card
+        title="This device"
+        description="Get alerts here even when Mu3Lab isn’t open. The message goes straight to this device, encrypted, through its maker’s notification service."
+      >
+        {!shown ? null : !shown.push_available ? (
+          <Callout title="Not ready yet">
+            Phone and computer notifications need Mu3Lab’s installer to run once more (./install.sh).
+          </Callout>
+        ) : blocker ? (
+          <Callout title="Not on this browser">{blocker}</Callout>
+        ) : (
+          <div className="row-actions">
+            {on ? (
+              <>
+                <Button
+                  icon={Send}
+                  loading={pending === 'test'}
+                  onClick={() =>
+                    void run(
+                      'test',
+                      () => postJsonApi<OkResponse>('/api/v1/alerts/devices/test', {}),
+                      (result) => result.message ?? 'Sent.',
+                    )
+                  }
+                >
+                  Send a test
+                </Button>
+                <Button
+                  variant="ghost"
+                  loading={pending === 'off'}
+                  onClick={() => void run('off', turnOffHere).then(update)}
+                >
+                  Turn off here
+                </Button>
+              </>
+            ) : (
+              <Button
+                variant="primary"
+                icon={BellRing}
+                loading={pending === 'on'}
+                onClick={() =>
+                  void run('on', () => turnOnHere(shown.public_key), 'Alerts will reach this device.').then(update)
+                }
+              >
+                Turn on notifications here
+              </Button>
+            )}
+          </div>
+        )}
+      </Card>
+      {shown && shown.devices.length > 0 && (
+        <Card title="Your devices" description="Every phone and computer where you turned notifications on.">
+          <ul className="device-list">
+            {shown.devices.map((device) => (
+              <li key={device.id}>
+                <Smartphone aria-hidden="true" />
+                <span>
+                  <b>
+                    {device.device}
+                    {device.id === here ? ' (this device)' : ''}
+                  </b>
+                  <small>
+                    Since {when(device.created_at)}
+                    {device.last_sent_at ? ` · last alert ${when(device.last_sent_at)}` : ''}
+                  </small>
+                </span>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  icon={X}
+                  aria-label={`Stop alerts on ${device.device}`}
+                  loading={pending === device.id}
+                  onClick={() =>
+                    void run(device.id, () =>
+                      device.id === here
+                        ? turnOffHere()
+                        : postJsonApi<AlertSettingsResponse>('/api/v1/alerts/devices/remove', { id: device.id }),
+                    ).then(update)
+                  }
+                />
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+      {shown && (
+        <Card title="What to tell you" description="Turn off a kind to keep it in the bell only.">
+          <div className="form">
+            {shown.kinds.map((kind) => (
+              <label key={kind.id} className="switch-field">
+                <span className="switch-label">{kind.label}</span>
+                <input
+                  type="checkbox"
+                  role="switch"
+                  aria-label={kind.label}
+                  checked={!kind.muted}
+                  disabled={pending === 'kinds'}
+                  onChange={(event) => toggle(kind.id, event.target.checked)}
+                />
+              </label>
+            ))}
+          </div>
+        </Card>
+      )}
+    </>
+  );
+}

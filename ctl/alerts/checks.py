@@ -1,0 +1,232 @@
+"""What needs a person right now: each check names the alerts that should be open, and ``store.settle``
+opens new ones and closes the ones that cleared.
+
+``server`` runs with the worker's upkeep (after events, and hourly); ``apps`` runs after each full
+status refresh (every five minutes, sooner while someone watches). Nothing here contacts an app:
+the facts come from Mu3Lab's own records, the drives, and ``tailscale status``.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from ctl import self_update
+from ctl.alerts import push, store
+from ctl.alerts.store import Alert
+from ctl.backup import backup_service
+from ctl.catalog.registry import load
+from ctl.drives import storage
+from ctl.engine.service_state import tailscale_status
+from ctl.host.runtime import RuntimePaths
+from ctl.lifecycle import app_releases
+from ctl.status import snapshots
+from ctl.status.display import projection
+from ctl.store import records
+from ctl.store.control_state import ControlState
+
+log = logging.getLogger(__name__)
+ROOT = Path(__file__).resolve().parents[2]
+GB = 1000**3
+# Under 10% free, or 20 GB on a small drive (as Home's warning): time to make room.
+LOW_FRACTION, LOW_BYTES = 0.10, 20 * GB
+# An app that stopped by itself is reported once it has stayed down this long (not for a blip).
+DOWN_FOR = timedelta(minutes=10)
+# The server's Tailscale sign-in ending: every device loses Mu3Lab that day.
+KEY_WARNING = timedelta(days=14)
+TAILSCALE_MACHINES = "https://login.tailscale.com/admin/machines"
+DOWN_SINCE = ("alerts", "apps-down")
+RELEASE_CHECKED = ("alerts", "release-checked")
+RELEASE_EVERY = timedelta(days=1)
+
+BACKUP_TITLES = {
+    "backup-overdue": "Backups are behind",
+    "backup-missing": "Nothing is backed up yet",
+    "backup-failed": "A backup did not finish",
+    "backup-service-stopped": "Backups have stopped",
+    "backup-drive-missing": "The backup drive is missing",
+}
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _size(count: float) -> str:
+    return f"{count / GB:.0f} GB" if count >= 10 * GB else f"{count / GB:.1f} GB"
+
+
+def backups(paths: RuntimePaths) -> list[Alert]:
+    """Backups that failed, fell behind, or cannot run. ("Backups are off" is a choice, not an alert.)"""
+    return [
+        Alert(
+            f"backups:{item['key']}",
+            "backups",
+            "problem",
+            BACKUP_TITLES.get(item["key"], "Backups need attention"),
+            item["message"],
+            "/settings/backups",
+        )
+        for item in backup_service.attention(paths)
+        if item["key"] in BACKUP_TITLES
+    ]
+
+
+def space(paths: RuntimePaths) -> list[Alert]:
+    """Drives Mu3Lab can use that are almost full."""
+    found = []
+    for drive in storage.drives(paths):
+        total, free = int(drive.get("size_bytes") or 0), int(drive.get("free_bytes") or 0)
+        if drive.get("state") != "ok" or drive.get("new") or total <= 0:
+            continue
+        if free < max(total * LOW_FRACTION, LOW_BYTES):
+            found.append(
+                Alert(
+                    f"storage:{drive['id']}",
+                    "storage",
+                    "problem",
+                    f"{drive['name']} is almost full",
+                    f"{_size(free)} left of {_size(total)}. Installs, updates and backups fail once it is full: "
+                    "free up space or move a big library to another drive.",
+                    "/settings/storage",
+                )
+            )
+    return found
+
+
+def updates(paths: RuntimePaths, root: Path = ROOT) -> list[Alert]:
+    """New releases of installed apps, as Mu3Lab last saw them (nothing is fetched here)."""
+    found = []
+    control = ControlState.runtime(paths)
+    for service in load().services:
+        installation = control.app_installation(service.id) if control else None
+        if not installation or installation.get("state") == "not_installed" or not app_releases.updatable(service):
+            continue
+        release = app_releases.status(service, root, paths)
+        if not release["update_available"] or release["files_only"]:
+            continue
+        found.append(
+            Alert(
+                f"updates:{service.id}",
+                "updates",
+                "info",
+                f"{service.name} {release['approved_version']} is ready",
+                f"An update for {service.name} is ready to install from its page in Apps.",
+                f"/apps/{service.id}",
+            )
+        )
+    return found
+
+
+def release(root: Path = ROOT) -> list[Alert]:
+    """A newer Mu3Lab release (this asks GitHub for its tags, so ``server`` runs it once a day)."""
+    if not self_update.status(root).get("available"):
+        return []
+    return [
+        Alert(
+            "release:mu3lab",
+            "updates",
+            "info",
+            "A Mu3Lab update is ready",
+            "Install it from the menu under your name: Update.",
+            "/",
+        )
+    ]
+
+
+def network(run: Callable[..., object] | None = None) -> list[Alert]:
+    """The server's Tailscale key running out, which cuts every device off from Mu3Lab."""
+    status = tailscale_status(run=run) if run else tailscale_status()
+    expiry = str(status.get("key_expiry") or "")
+    if not expiry:
+        return []
+    try:
+        ends = datetime.fromisoformat(expiry.replace("Z", "+00:00"))
+    except ValueError:
+        return []
+    left = ends - _now()
+    if left > KEY_WARNING:
+        return []
+    when = ends.strftime("%-d %B %Y")
+    return [
+        Alert(
+            "network:tailscale-key",
+            "network",
+            "problem",
+            "The server's Tailscale sign-in is ending"
+            if left.total_seconds() > 0
+            else "The server's Tailscale sign-in has ended",
+            f"It ends on {when}; then no device can reach Mu3Lab until someone signs the server in again. In "
+            "Tailscale's admin console, open Machines, this server's ⋯ menu, and choose Disable key expiry.",
+            TAILSCALE_MACHINES,
+        )
+    ]
+
+
+def server(paths: RuntimePaths | None = None) -> None:
+    """Every upkeep check, each on its own so one failing never hides the others."""
+    paths = paths or RuntimePaths()
+    checks: list[tuple[str, Callable[[], list[Alert]]]] = [
+        ("backups:", lambda: backups(paths)),
+        ("storage:", lambda: space(paths)),
+        ("updates:", lambda: updates(paths)),
+        ("network:", network),
+    ]
+    checked = str(records.get(*RELEASE_CHECKED, paths).get("at") or "")
+    if not checked or _now() - datetime.fromisoformat(checked) >= RELEASE_EVERY:
+        records.put(*RELEASE_CHECKED, {"at": _now().isoformat(timespec="seconds")}, paths)
+        checks.append(("release:", release))
+    for prefix, check in checks:
+        try:
+            push.deliver(store.settle(prefix, check(), paths), paths)
+        except Exception as exc:  # a check that cannot read its facts now keeps its alerts as they are
+            log.warning(f"Mu3Lab could not check {prefix.rstrip(':')} for alerts: {type(exc).__name__}: {exc}")
+    store.prune(paths)
+
+
+def apps(paths: RuntimePaths | None = None, *, now: datetime | None = None) -> None:
+    """Apps that stopped by themselves and stayed down: not stopped by someone, not being changed."""
+    paths = paths or RuntimePaths()
+    now = now or _now()
+    control = ControlState.runtime(paths)
+    names = {service.id: service.name for service in load().services}
+    down_since = records.get(*DOWN_SINCE, paths)
+    still: dict[str, str] = {}
+    wanted = []
+    for app_id, item in snapshots.read(paths).items():
+        installation = control.app_installation(app_id) if control else None
+        if not installation or installation.get("state") == "not_installed":
+            continue
+        if projection(item)["display_state"] != "needs_attention":
+            continue
+        since = down_since.get(app_id) or now.isoformat(timespec="seconds")
+        still[app_id] = since
+        if now - datetime.fromisoformat(since) < DOWN_FOR:
+            continue
+        name = names.get(app_id, app_id)
+        reason = str(item.get("detail") or "").strip()
+        wanted.append(
+            Alert(
+                f"apps:{app_id}",
+                "apps",
+                "problem",
+                f"{name} has stopped working",
+                (f"{reason}. " if reason else "") + "Open its page in Apps to see what happened and restart it.",
+                f"/apps/{app_id}",
+            )
+        )
+    if still != down_since:
+        records.put(*DOWN_SINCE, still, paths)
+    push.deliver(store.settle("apps:", wanted, paths), paths)
+
+
+def tell(subject: str, key: str, title: str, body: str, link: str = "", paths: RuntimePaths | None = None) -> None:
+    """Something one person should hear about once, such as their import finishing."""
+    paths = paths or RuntimePaths()
+    alert = Alert(f"personal:{subject}:{key}", "personal", "info", title, body, link, store.person_audience(subject))
+    fresh = [alert] if store.raise_alert(alert, paths) else []
+    push.deliver(fresh, paths)
+    # A one-off message: listed as done straight away, so it never waits to be "cleared".
+    store.resolve([alert.key], paths)

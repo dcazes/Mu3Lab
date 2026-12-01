@@ -30,6 +30,7 @@ from pathlib import Path
 from ctl import self_update
 from ctl.ai import local_models
 from ctl.ai.provider_ops import execute_claimed as execute_provider_claimed
+from ctl.alerts import checks as alert_checks
 from ctl.backup import backup_location, backup_service, rebuild
 from ctl.catalog.registry import Registry, Service
 from ctl.chat import chat_ops
@@ -395,7 +396,8 @@ def run() -> int:
             # while setup jobs run one at a time below.
             signals.listen()
             download_manager.start(log.info, downloads_stopping)
-            status_thread = reconciler.start(downloads_stopping)
+            # After each full status check, apps that stopped by themselves become alerts.
+            status_thread = reconciler.start(downloads_stopping, after_full=alert_checks.apps)
             resource_usage.start(downloads_stopping, ROOT, log.info)
             sign_in.start(downloads_stopping, log.info)
             access.start(downloads_stopping, log.info)
@@ -526,6 +528,13 @@ def run() -> int:
                 storage.reconcile(ROOT, log.info, store=store)
             except Exception as exc:
                 log.warning(f"Mu3Lab shared folders upkeep deferred safely: {exc}")
+        if upkeep and event_due("alerts"):
+            try:
+                # Backups, free space, updates and the Tailscale key (ctl/alerts/checks.py): Mu3Lab's own
+                # records, the drives and ``tailscale status``; Mu3Lab's own release is asked once a day.
+                alert_checks.server()
+            except Exception as exc:
+                log.warning(f"Mu3Lab alerts upkeep deferred: {exc}")
         if upkeep and event_due("mcp"):
             try:
                 from ctl.chat.mcp_ops import reconcile_lifecycle

@@ -9,6 +9,7 @@ import { AppsPage } from './features/apps/AppsPage';
 import { ChatPage } from './features/chat/ChatPage';
 import { HomePage } from './features/home/HomePage';
 import { navigate, usePath } from './lib/router';
+import { refreshSubscription } from './lib/push';
 import { loadAppearance, useTheme } from './lib/theme';
 import { CommandPalette } from './shell/CommandPalette';
 import { PageBoundary } from './shell/PageBoundary';
@@ -91,7 +92,10 @@ function Shell() {
   const turningOff = useTurningOff();
   // The person's look, saved with them, once someone is signed in.
   useEffect(() => {
-    if (connection === 'online') loadAppearance();
+    if (connection !== 'online') return;
+    loadAppearance();
+    // A browser may have renewed its notification address since last time.
+    void refreshSubscription();
   }, [connection]);
   if (turningOff) return <PowerOverlay />;
   if (connection === 'connecting') return <LoadingScreen />;

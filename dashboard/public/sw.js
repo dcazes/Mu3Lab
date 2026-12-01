@@ -65,3 +65,43 @@ self.addEventListener('fetch', (event) => {
     );
   }
 });
+
+// Alerts (ctl/alerts/push.py): each arrives encrypted for this browser and is shown as a notification.
+// A newer alert with the same tag replaces the older one instead of piling up.
+self.addEventListener('push', (event) => {
+  let alert = {};
+  try {
+    alert = event.data ? event.data.json() : {};
+  } catch {
+    alert = { body: event.data ? event.data.text() : '' };
+  }
+  event.waitUntil(
+    self.registration.showNotification(alert.title || 'Mu3Lab', {
+      body: alert.body || '',
+      tag: alert.tag || undefined,
+      icon: '/icons/icon-192.png',
+      badge: '/icons/icon-192.png',
+      data: { url: alert.url || '/' },
+    }),
+  );
+});
+
+// Tapping one opens the page that deals with it: in an open Mu3Lab window if there is one.
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = new URL((event.notification.data && event.notification.data.url) || '/', self.location.origin);
+  event.waitUntil(
+    (async () => {
+      if (target.origin === self.location.origin) {
+        const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+        const open = windows.find((client) => new URL(client.url).origin === self.location.origin);
+        if (open) {
+          await open.focus();
+          if ('navigate' in open) return open.navigate(target.href);
+          return undefined;
+        }
+      }
+      return self.clients.openWindow(target.href);
+    })(),
+  );
+});

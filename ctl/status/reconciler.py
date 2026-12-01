@@ -6,6 +6,7 @@ import logging
 import sqlite3
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
@@ -104,7 +105,9 @@ def next_look(last_full: float | None, last_busy: float, settling: bool, now: fl
     return min(IDLE_WAIT, max(1.0, pause))
 
 
-def start(stopping: threading.Event) -> threading.Thread:
+def start(stopping: threading.Event, after_full: Callable[[], None] | None = None) -> threading.Thread:
+    """Watch every app on its own thread; ``after_full`` runs after each check of every app."""
+
     def observe() -> None:
         log = logging.getLogger(__name__)
         last_full: float | None = None
@@ -125,6 +128,11 @@ def start(stopping: threading.Event) -> threading.Thread:
                     if full_check_due(last_full, signals.status_wanted_at(), now) or (EVERY_APP in settling and quick):
                         last_full = last_busy = now
                         reconcile()
+                        if after_full is not None:
+                            try:
+                                after_full()
+                            except Exception as exc:  # never stops the status checks
+                                log.warning("After the status check: %s", redact(str(exc)))
                     elif settling and quick:
                         last_busy = now
                         reconcile(only=set(settling))

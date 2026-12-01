@@ -17,6 +17,7 @@ import { Link, usePath } from '../lib/router';
 import { needsAttention } from '../lib/services';
 import type { ThemePreference } from '../lib/theme';
 import { useDashboard } from '../state/dashboard';
+import { AlertsBell } from './AlertsBell';
 import { UserMenu } from './UserMenu';
 
 export const NAV: { label: string; to: string; icon: LucideIcon; match: (path: string) => boolean }[] = [
@@ -180,10 +181,13 @@ export function Sidebar({
         ))}
       </nav>
       <div className="sidebar-footer">
-        <Link to={warnings ? '/' : '/settings/system'} className="system-pill" title={hint(health)}>
-          <Dot tone={warnings ? 'amber' : 'green'} />
-          {label(health)}
-        </Link>
+        <div className="sidebar-status">
+          <Link to={warnings ? '/' : '/settings/system'} className="system-pill" title={hint(health)}>
+            <Dot tone={warnings ? 'amber' : 'green'} />
+            {label(health)}
+          </Link>
+          <AlertsBell placement="up" />
+        </div>
         <UserMenu theme={theme} setTheme={setTheme} compact={collapsed} />
       </div>
     </aside>
@@ -208,6 +212,7 @@ export function MobileBar({
           <b>Mu3Lab</b>
         </Link>
         <span className="mobile-top-actions">
+          <AlertsBell placement="down" />
           <button type="button" className="btn btn-ghost btn-md btn-icon" aria-label="Search" onClick={openSearch}>
             <Search />
           </button>

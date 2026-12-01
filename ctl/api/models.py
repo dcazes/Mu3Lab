@@ -2025,6 +2025,77 @@ class StoragePersonRequest(RequestModel):
     folders: dict[str, StorageLevel] = Field(max_length=500)
 
 
+AlertCategory = Literal["backups", "storage", "apps", "updates", "network", "personal"]
+
+
+class AlertItem(ApiModel):
+    key: str
+    category: AlertCategory
+    severity: Literal["problem", "info"]
+    title: str
+    body: str
+    link: str
+    raised_at: str
+    # Empty while it lasts; when it cleared otherwise.
+    resolved_at: str
+    read: bool
+
+
+class AlertsResponse(ApiModel):
+    ok: bool = True
+    alerts: list[AlertItem]
+    unread: int
+
+
+class AlertKind(ApiModel):
+    id: AlertCategory
+    label: str
+    muted: bool
+
+
+class AlertDevice(ApiModel):
+    # A short fingerprint of the push address, so a device can be named without revealing it.
+    id: str
+    device: str
+    created_at: str
+    last_sent_at: str
+
+
+class AlertSettingsResponse(ApiModel):
+    ok: bool = True
+    kinds: list[AlertKind]
+    # False until ./install.sh has added what sending to phones needs.
+    push_available: bool
+    public_key: str
+    devices: list[AlertDevice]
+
+
+class AlertsReadRequest(RequestModel):
+    # None marks every alert read.
+    keys: list[str] | None = Field(default=None, max_length=500)
+
+
+class AlertSettingsRequest(RequestModel):
+    muted: list[AlertCategory] = Field(max_length=10)
+
+
+class PushKeys(RequestModel):
+    p256dh: str = Field(min_length=20, max_length=200)
+    auth: str = Field(min_length=10, max_length=100)
+
+
+class PushSubscribeRequest(RequestModel):
+    endpoint: str = Field(pattern=r"^https://", max_length=2048)
+    keys: PushKeys
+    device: str = Field(default="", max_length=120)
+
+
+class PushUnsubscribeRequest(RequestModel):
+    endpoint: str = Field(default="", max_length=2048)
+    # A device listed in the settings, by its fingerprint.
+    id: str = Field(default="", max_length=40)
+
+
 class ClientErrorRequest(RequestModel):
     """A dashboard page that failed to show, for the server log (the error screen sends it once)."""
 

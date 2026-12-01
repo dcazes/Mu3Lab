@@ -544,6 +544,15 @@ wheels = [
 ]
 
 [[package]]
+name = "http-ece"
+version = "1.2.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "cryptography" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/7c/af/249d1576653b69c20b9ac30e284b63bd94af6a175d72d87813235caf2482/http_ece-1.2.1.tar.gz", hash = "sha256:8c6ab23116bbf6affda894acfd5f2ca0fb8facbcbb72121c11c75c33e7ce8cff", size = 8830, upload-time = "2024-08-08T00:10:47.301Z" }
+
+[[package]]
 name = "httpcore"
 version = "1.0.9"
 source = { registry = "https://pypi.org/simple" }
@@ -697,6 +706,7 @@ dependencies = [
     { name = "psutil" },
     { name = "pypaperless" },
     { name = "python-overseerr" },
+    { name = "pywebpush" },
     { name = "pyyaml" },
     { name = "qbittorrent-api" },
     { name = "recurring-ical-events" },
@@ -725,6 +735,7 @@ requires-dist = [
     { name = "psutil", specifier = "==7.2.2" },
     { name = "pypaperless", specifier = "==5.2.3" },
     { name = "python-overseerr", specifier = "==0.10.1" },
+    { name = "pywebpush", specifier = "==2.5.0" },
     { name = "pyyaml", specifier = "==6.0.3" },
     { name = "qbittorrent-api", specifier = "==2026.10.1" },
     { name = "recurring-ical-events", specifier = "==3.8.2" },
@@ -914,6 +925,17 @@ wheels = [
 ]
 
 [[package]]
+name = "py-vapid"
+version = "1.9.6"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "cryptography" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/6b/46/8843d8e00eb4fcece8e12c109ecf5b17a3d4cc9355dab23c2585cb51ed3c/py_vapid-1.9.6-py2.py3-none-any.whl", hash = "sha256:06d775951016f63f0d0d6dd8babd333fc2f831f0769fd5db2e1ec8cfbbccc70f", size = 19428, upload-time = "2026-10-14T19:13:04.404Z" },
+]
+
+[[package]]
 name = "pycparser"
 version = "3.0"
 source = { registry = "https://pypi.org/simple" }
@@ -1061,6 +1083,22 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/1b/9c/865bcdf23822825c6137e3e318a1cf75edf0874aab6c75b76c39d6727088/python_overseerr-0.10.1.tar.gz", hash = "sha256:d48386885ba25062c9ffc70d9709eae6d52524110a4c6ba6c8e5c0d7fb6cd2f4", size = 12106, upload-time = "2026-11-10T14:12:11.644Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/34/1b/dd813d29e12269791a28f7fcf6679eef2bd130631b7aa906b2a7bdd17573/python_overseerr-0.10.1-py3-none-any.whl", hash = "sha256:9c2d84b9953b4636541feb108ee6f779db3e6812e7067b7241ae5670ffe5bdf8", size = 11277, upload-time = "2026-11-10T14:12:10.577Z" },
+]
+
+[[package]]
+name = "pywebpush"
+version = "2.5.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "aiohttp" },
+    { name = "cryptography" },
+    { name = "http-ece" },
+    { name = "py-vapid" },
+    { name = "requests" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/54/ff/db9efe7454d329bfa6fe433e0f881eb9d28489fc4b8427ee2fbaedc5f42b/pywebpush-2.5.0.tar.gz", hash = "sha256:8260f8e42d70ed95a3bd00527ffcb43b5b3df8983a4a48b059fe29b06dc3d92c", size = 28565, upload-time = "2026-08-29T21:57:11.062Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/65/fc/32c8902ce796e8b21c229fa50478fd70e2be2fe7c3ac2259771cf1d5aa07/pywebpush-2.5.0-py3-none-any.whl", hash = "sha256:b5f5d45024223a04e73fe17f7a8e62540f35bbcc62b49e64d0a1080ff2dc26f2", size = 22520, upload-time = "2026-08-30T20:32:15.039Z" },
 ]
 
 [[package]]
