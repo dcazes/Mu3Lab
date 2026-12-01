@@ -23,6 +23,7 @@ import { endsText, lastDay, shortDate } from '../sharing/message';
 import { MessagePanel, personStatus } from '../sharing/ShareDialog';
 import { POLICY_TEXT } from '../sharing/TailscaleSetup';
 import '../sharing/sharing.css';
+import { GuestAppsDialog } from './GuestApps';
 
 // Connected is the usual case, so only the states that need something get a badge.
 const STATE_BADGE: Partial<Record<SharingPerson['state'], { tone: 'amber' | 'gray'; label: string }>> = {
@@ -34,6 +35,7 @@ type Panel =
   | { kind: 'message'; person: SharingPerson; links: SharingLink[] }
   | { kind: 'invite'; person: SharingPerson }
   | { kind: 'days'; person: SharingPerson }
+  | { kind: 'apps'; person: SharingPerson }
   | null;
 
 function DaysDialog({
@@ -187,6 +189,7 @@ export function FileSharingSection({
     ...(admin
       ? [
           { label: 'Change how long', onSelect: () => setPanel({ kind: 'days', person }) },
+          { label: 'Apps they can sign in to', onSelect: () => setPanel({ kind: 'apps', person }) },
           {
             label: person.state === 'needs_invite' ? 'Finish the Tailscale invite' : 'Make a new Tailscale invite',
             onSelect: () => void newInvite(person),
@@ -227,7 +230,7 @@ export function FileSharingSection({
 
       <Card
         title="People you send files to"
-        description="They have no account here. Each can reach Nextcloud on this server, and nothing else."
+        description="Each can reach Nextcloud links on this server, and only the apps an administrator gives them."
         flush
       >
         {people.length === 0 ? (
@@ -263,6 +266,9 @@ export function FileSharingSection({
                     <b>{person.name}</b>
                     <small>
                       {personStatus(person)} · {endsText(person)}
+                      {person.apps?.length
+                        ? ` · signs in to ${person.apps.length} app${person.apps.length === 1 ? '' : 's'}`
+                        : ''}
                       {counts.length
                         ? ` · ${counts.join(', ')} link${(person.links_total ?? person.links_from_you) === 1 ? '' : 's'}`
                         : ''}
@@ -390,6 +396,7 @@ export function FileSharingSection({
           }}
         />
       )}
+      <GuestAppsDialog person={panel?.kind === 'apps' ? panel.person : null} onClose={close} saved={reload} />
     </>
   );
 }
