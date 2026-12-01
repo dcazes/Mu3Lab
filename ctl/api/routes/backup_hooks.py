@@ -16,10 +16,10 @@ from typing import Literal
 from fastapi import APIRouter, Header
 from starlette.concurrency import run_in_threadpool
 
-from ctl import backup_service
 from ctl.api import models, runtime
 from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
+from ctl.backup import backup_service
 
 ROOT = Path(__file__).resolve().parents[3]
 SOURCE = re.compile(r"^/data/([a-z0-9][a-z0-9-]{0,62})$")

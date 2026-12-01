@@ -94,11 +94,11 @@ Lines are non-blank Python lines unless stated. Estimates are ±20%.
 | `backups.expired`, `prune`, `Retention`, `KEEP_LATEST`, `protected()` exemptions | Kopia retention policy | ~110 | ~10 |
 | `backups.start_verification`, `data_check_due`, `maintain` | Kopia server's automatic maintenance (the weekly 5% verify is the open question in section 7) | ~50 | 0 |
 | `backups._wait_for_survivors`, survivor-container stop logic | Not needed: scheduled backups run inside the Kopia server, not one-shot containers | ~40 | 0 |
-| `ctl/platform_backup.py` stop/backup/start loop, marker file, `recover()` | Kopia actions per source + hook endpoint; keeps `export_control_plane` (consistent database copy) | ~170 | ~40 |
+| `ctl/backup/platform_backup.py` stop/backup/start loop, marker file, `recover()` | Kopia actions per source + hook endpoint; keeps `export_control_plane` (consistent database copy) | ~170 | ~40 |
 | `ctl/operations.py` (operation journal: phases, steps, attempts, orphan detection, needs-attention) | The `.original` folder rule in section 3 | ~275 | ~30 |
 | `ctl/lifecycle/maintenance.py` backup/restore/recover paths (`_restore`, `_recover`, `_abandon`, `_put_back*`, `_save_before`, `reconcile`, resume branches) | A new ~150-line `ctl/lifecycle/restore.py` with the section 3 flow | ~380 | ~150 |
 | `backups.plan_restore/stage/swap/undo/leftovers` (journaled multi-state swap) | Same idea, two renames each way, no saved plan | ~100 | ~40 |
-| `ctl/job_processes.py` (fencing leftover commands of a dead worker) | Not needed without resume; the one-worker lock in `resource_locks` stays | ~114 | 0 |
+| `ctl/tasks/job_processes.py` (fencing leftover commands of a dead worker) | Not needed without resume; the one-worker lock in `resource_locks` stays | ~114 | 0 |
 | Worker loops: orphan reconcile, backup schedule tick, verification thread | One "restart apps a backup left stopped" check | ~40 | ~15 |
 | API: `recovery_required` / `recovery_pending` journal checks in `routes/services.py` | One check: an `.original` folder exists | ~35 | ~10 |
 | restic leftovers (host package, legacy reporting, docs) | Nothing | ~15 + docs | 0 |

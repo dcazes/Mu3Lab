@@ -20,10 +20,10 @@ from typing import Any
 
 import httpx
 
-from ctl.jobs import redact_data
-from ctl.platform_apps import by_capability
-from ctl.runtime import RuntimePaths
-from ctl.secrets import read_runtime_env
+from ctl.catalog.platform_apps import by_capability
+from ctl.host.runtime import RuntimePaths
+from ctl.store.env_secrets import read_runtime_env
+from ctl.tasks.jobs import redact_data
 
 TOKEN_ENV = "AUTHENTIK_BOOTSTRAP_TOKEN"
 DEFAULT_URL = "http://127.0.0.1:9001"

@@ -23,10 +23,10 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from ctl.compute import compose_overrides
-from ctl.registry import Service
-from ctl.runtime import RuntimePaths
-from ctl.secrets import read_runtime_env
+from ctl.catalog.registry import Service
+from ctl.engine.compute import compose_overrides
+from ctl.host.runtime import RuntimePaths
+from ctl.store.env_secrets import read_runtime_env
 
 VAULTWARDEN_SERVE_PORT = "8443"
 
@@ -40,7 +40,7 @@ def vault_domain(dns_name: str) -> str:
 
 
 def _tailnet_name() -> str:
-    from ctl.service_state import tailnet_dns_name
+    from ctl.engine.service_state import tailnet_dns_name
 
     try:
         return tailnet_dns_name()
@@ -50,7 +50,7 @@ def _tailnet_name() -> str:
 
 def identity_env(paths: RuntimePaths | None = None, env_file: Path | None = None) -> dict[str, str]:
     """Authentik's Compose values, read from the settings file the installer generated."""
-    from ctl.platform_apps import by_capability
+    from ctl.catalog.platform_apps import by_capability
 
     paths = paths or RuntimePaths()
     env_file = env_file or paths.projects / by_capability("identity_provider").id / ".env"
@@ -82,7 +82,7 @@ def settings(service: Service, project: Path, paths: RuntimePaths | None = None)
     if "identity_provider" in capabilities:
         return identity_env(paths), compose_overrides(service.id, project)
     if "backup_service" in capabilities:
-        # The data folders the backup service reads, written by ctl.backup_service.
+        # The data folders the backup service reads, written by ctl.backup.backup_service.
         sources = project / "docker-compose.sources.yml"
         return {}, [*([sources] if sources.is_file() else []), *compose_overrides(service.id, project)]
     if "password_store" in capabilities:

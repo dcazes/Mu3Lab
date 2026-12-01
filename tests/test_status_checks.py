@@ -10,12 +10,12 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from ctl.api import create_app
-from ctl.control_state import ControlState
-from ctl.registry import load
-from ctl.service_state import status
+from ctl.catalog.registry import load
+from ctl.engine.service_state import status
 from ctl.status import checks, sign_in, snapshots
 from ctl.status.checks import Check, iso, route_check, sign_in_check, sign_in_due
 from ctl.store import db, records
+from ctl.tasks.control_state import ControlState
 from tests.test_app_security import OPERATOR, PROXY_TOKEN
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -103,9 +103,9 @@ class WorkerObservationTests(unittest.TestCase):
     def observe(self, answers, previous=None, *, ports=None, readable=True):
         service = load().get("mealie")
         with (
-            patch("ctl.service_state._healthy", return_value=(True, "healthy")),
-            patch("ctl.service_state._compose_state", return_value="running"),
-            patch("ctl.service_state.route_probe", return_value=(answers, NOW)) as probe,
+            patch("ctl.engine.service_state._healthy", return_value=(True, "healthy")),
+            patch("ctl.engine.service_state._compose_state", return_value="running"),
+            patch("ctl.engine.service_state.route_probe", return_value=(answers, NOW)) as probe,
         ):
             item = status(
                 service,
@@ -157,9 +157,9 @@ class ServiceReadTests(unittest.TestCase):
         service = load().get("mealie")
         now = time.time()
         with (
-            patch("ctl.service_state._healthy", return_value=(True, "healthy")),
-            patch("ctl.service_state._compose_state", return_value="running"),
-            patch("ctl.service_state.route_probe", return_value=(answers, now)),
+            patch("ctl.engine.service_state._healthy", return_value=(True, "healthy")),
+            patch("ctl.engine.service_state._compose_state", return_value="running"),
+            patch("ctl.engine.service_state.route_probe", return_value=(answers, now)),
         ):
             item = status(service, "test.ts.net", ROOT, {service.private_https_port}, previous=previous, now=now)
         item["containers"] = []
@@ -255,8 +255,8 @@ class ServiceReadTests(unittest.TestCase):
     def test_internal_service_needs_neither_route_nor_sign_in(self):
         service = load().get("ollama")
         with (
-            patch("ctl.service_state._healthy", return_value=(True, "healthy")),
-            patch("ctl.service_state._compose_state", return_value="running"),
+            patch("ctl.engine.service_state._healthy", return_value=(True, "healthy")),
+            patch("ctl.engine.service_state._compose_state", return_value="running"),
         ):
             item = status(service, "test.ts.net", ROOT, set())
         item["containers"] = []

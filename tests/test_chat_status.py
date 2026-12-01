@@ -12,7 +12,7 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from ctl import chat_ops, mcp_ops
+from ctl.chat import chat_ops, mcp_ops
 from ctl.integrations import openwebui
 from ctl.integrations.openwebui_filter import MARK, Filter
 from ctl.lifecycle import app_control
@@ -26,10 +26,10 @@ def assistants(installation: str = "running", connector: str = "live", *, gatewa
     )
     state.app_installation.side_effect = lambda app_id: {"state": installation} if app_id == "mealie" else None
     with (
-        patch("ctl.chat_ops.ControlState.runtime", return_value=state),
-        patch("ctl.contextforge_ops.virtual_server", return_value="srv"),
-        patch("ctl.contextforge.endpoint", return_value="http://contextforge/servers/srv/mcp"),
-        patch("ctl.calendar_tools.assistants", return_value=[]),
+        patch("ctl.chat.chat_ops.ControlState.runtime", return_value=state),
+        patch("ctl.chat.contextforge_ops.virtual_server", return_value="srv"),
+        patch("ctl.chat.contextforge.endpoint", return_value="http://contextforge/servers/srv/mcp"),
+        patch("ctl.calendars.calendar_tools.assistants", return_value=[]),
     ):
         return {item["id"]: item for item in chat_ops.desired_assistants(gateway=gateway)}
 
@@ -70,10 +70,10 @@ class AssistantStatusTests(unittest.TestCase):
         )
         state.app_installation.side_effect = lambda app_id: {"state": "stopped"} if app_id == "mealie" else None
         with (
-            patch("ctl.chat_ops.ControlState.runtime", return_value=state),
-            patch("ctl.contextforge_ops.virtual_server", return_value="srv"),
-            patch("ctl.contextforge.endpoint", return_value="http://contextforge/servers/srv/mcp"),
-            patch("ctl.calendar_tools.assistants", return_value=[]),
+            patch("ctl.chat.chat_ops.ControlState.runtime", return_value=state),
+            patch("ctl.chat.contextforge_ops.virtual_server", return_value="srv"),
+            patch("ctl.chat.contextforge.endpoint", return_value="http://contextforge/servers/srv/mcp"),
+            patch("ctl.calendars.calendar_tools.assistants", return_value=[]),
         ):
             member = chat_ops.desired_assistants("u1", "m@example.com", gateway=True)
         mealie = next(item for item in member if item["id"] == "mealie")
@@ -147,11 +147,11 @@ class DateTests(unittest.TestCase):
         state.mcp_server.return_value = {"enabled": True, "state": "live"}
         state.app_installation.return_value = {"state": "running"}
         with (
-            patch("ctl.chat_ops.ControlState.runtime", return_value=state),
-            patch("ctl.contextforge_ops.virtual_server", return_value="srv"),
-            patch("ctl.contextforge_ops.person_key", return_value="key"),
-            patch("ctl.contextforge.endpoint", return_value="http://contextforge/servers/srv/mcp"),
-            patch("ctl.calendar_tools.assistants", return_value=[]),
+            patch("ctl.chat.chat_ops.ControlState.runtime", return_value=state),
+            patch("ctl.chat.contextforge_ops.virtual_server", return_value="srv"),
+            patch("ctl.chat.contextforge_ops.person_key", return_value="key"),
+            patch("ctl.chat.contextforge.endpoint", return_value="http://contextforge/servers/srv/mcp"),
+            patch("ctl.calendars.calendar_tools.assistants", return_value=[]),
         ):
             lobechat = chat_ops.desired_assistants("u1", "m@example.com", gateway=True)
         self.assertNotIn("{{CURRENT_DATE}}", next(item for item in lobechat if item["id"] == "mealie")["instructions"])
@@ -161,7 +161,7 @@ class CalendarTimeTests(unittest.TestCase):
     def test_a_time_without_a_zone_means_the_household_clock(self):
         from ctl.api.routes import chat_calendar
 
-        with patch("ctl.hostinfo.timezone", return_value="America/Toronto"):
+        with patch("ctl.host.hostinfo.timezone", return_value="America/Toronto"):
             self.assertEqual(chat_calendar._local("2026-11-06T10:00:00"), "2026-11-06T10:00:00-05:00")
             # An offset, UTC, or an all-day date is left as sent.
             self.assertEqual(chat_calendar._local("2026-11-06T10:00:00+01:00"), "2026-11-06T10:00:00+01:00")
@@ -171,7 +171,7 @@ class CalendarTimeTests(unittest.TestCase):
     def test_an_offset_is_stored_as_utc_not_as_an_unknown_zone(self):
         from icalendar import Calendar
 
-        from ctl.nextcloud_calendar import _write_ical
+        from ctl.calendars.nextcloud_calendar import _write_ical
 
         ics = _write_ical({"title": "t", "start": "2026-11-06T10:00:00-05:00", "end": "2026-11-06T10:30:00-05:00"}, "u")
         start = Calendar.from_ical(ics).walk("VEVENT")[0].get("DTSTART")
@@ -192,7 +192,7 @@ class CalendarTimeTests(unittest.TestCase):
 
 class FilterWordingTests(unittest.TestCase):
     def test_an_apps_own_spelling_is_kept_and_your_calendar_opens_a_sentence(self):
-        from ctl import agent_context
+        from ctl.ai import agent_context
 
         stopped = agent_context.filter_entry("qBittorrent", "stopped", gateway="ContextForge")
         self.assertTrue(stopped["line"].startswith("qBittorrent is stopped"))
@@ -290,9 +290,9 @@ class ChatFollowsLifecycleTests(unittest.TestCase):
     def test_taking_a_connector_down_updates_chat_even_when_contextforge_is_stopped(self):
         server = SimpleNamespace(per_person=False)
         with (
-            patch("ctl.job_guard.checkpoint"),
-            patch("ctl.contextforge_ops.disconnect", return_value=(False, "ContextForge could not be reached.")),
-            patch("ctl.chat_ops.sync_agents", return_value=(True, "ready")) as sync,
+            patch("ctl.tasks.job_guard.checkpoint"),
+            patch("ctl.chat.contextforge_ops.disconnect", return_value=(False, "ContextForge could not be reached.")),
+            patch("ctl.chat.chat_ops.sync_agents", return_value=(True, "ready")) as sync,
         ):
             self.assertEqual(mcp_ops.unbind(server, print), (False, "ContextForge could not be reached."))
         sync.assert_called_once()
@@ -300,8 +300,8 @@ class ChatFollowsLifecycleTests(unittest.TestCase):
     def test_stopping_contextforge_updates_every_assistant(self):
         service = SimpleNamespace(manifest=SimpleNamespace(capabilities=["tool_gateway"]))
         with (
-            patch("ctl.chat_ops.sync_agents", return_value=(True, "ok")) as sync,
-            patch("ctl.mcp_ops.reconcile_lifecycle") as reconcile,
+            patch("ctl.chat.chat_ops.sync_agents", return_value=(True, "ok")) as sync,
+            patch("ctl.chat.mcp_ops.reconcile_lifecycle") as reconcile,
         ):
             app_control.refresh_chat(service, Mock(), print, running=False)
             sync.assert_called_once()
@@ -312,7 +312,7 @@ class ChatFollowsLifecycleTests(unittest.TestCase):
 
     def test_a_stopped_chat_app_is_not_synced(self):
         service = SimpleNamespace(manifest=SimpleNamespace(capabilities=["chat"]))
-        with patch("ctl.chat_ops.sync_agents", return_value=(True, "ok")) as sync:
+        with patch("ctl.chat.chat_ops.sync_agents", return_value=(True, "ok")) as sync:
             app_control.refresh_chat(service, Mock(), print, running=False)
             sync.assert_not_called()
             app_control.refresh_chat(service, Mock(), print, running=True)

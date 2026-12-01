@@ -85,7 +85,7 @@ approve:
 
 # check: read-only report of this computer's readiness (changes nothing).
 check:
-	python3 -m ctl.preflight
+	python3 -m ctl.status.preflight
 
 # vm-test: boot a throwaway Ubuntu VM with this checkout for installer testing.
 vm-test:

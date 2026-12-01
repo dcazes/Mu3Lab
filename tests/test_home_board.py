@@ -6,9 +6,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ctl import camera, thermostat
-from ctl.home_board import STARTER, BoardError, _upgrade, clean, placement_of
-from ctl.runtime import RuntimePaths
+from ctl.home import camera, thermostat
+from ctl.home.home_board import STARTER, BoardError, _upgrade, clean, placement_of
+from ctl.host.runtime import RuntimePaths
 from ctl.store.secrets import SecretStore
 
 

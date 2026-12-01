@@ -6,9 +6,9 @@ restriction on Docker-published ports; no container shell fallback is needed.
 Source: https://github.com/TashfeenAhmed/FreeLLMAPI/blob/v0.16.18/server/src/services/declarative-config.ts
 """
 
+from ctl.ai.local_models import VOICE_OUTSIDE_LIST
 from ctl.engine.hooks import AppHooks, HookContext
 from ctl.engine.loopback import LoopbackError, request
-from ctl.local_models import VOICE_OUTSIDE_LIST
 
 PROFILE_NAME = "Mu3Lab LiteLLM"
 # FreeLLMAPI benches a model on every failed attempt, bad requests included, and
@@ -95,7 +95,7 @@ class Hooks(AppHooks):
         try:
             self._voice_list(ctx, token)
         except LoopbackError as exc:
-            # Voice then uses any model, with a little thinking (ctl/local_models.py).
+            # Voice then uses any model, with a little thinking (ctl/ai/local_models.py).
             ctx.log(f"The voice assistant's model list could not be saved: {exc}")
 
     def _voice_list(self, ctx: HookContext, token: str) -> None:

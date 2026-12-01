@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import UTC, datetime
 
-from ctl.runtime import RuntimePaths
+from ctl.host.runtime import RuntimePaths
 from ctl.store import db
 
 ITEMS = frozenset({"devices", "extension", "chat", "hidden"})

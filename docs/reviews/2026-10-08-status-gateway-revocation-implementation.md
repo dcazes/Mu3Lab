@@ -137,7 +137,7 @@ refused, liveness independent of readiness.
 
 ### Contract
 
-`ctl/access.py` and migration `0004_access_revocation.sql` add two tables:
+`ctl/household/access.py` and migration `0004_access_revocation.sql` add two tables:
 
 - `access_holds`, keyed by Authentik subject: `deactivated` or `demoted`, with who
   recorded it and when. This is Mu3Lab's record of intent.

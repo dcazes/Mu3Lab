@@ -107,7 +107,7 @@ class PortsResponse(ApiModel):
 
 class HomeWidget(ApiModel):
     id: str
-    # Mu3Lab's own (weather, calendar…) or an app's, as "<app>:<widget>" (ctl/app_widgets.py).
+    # Mu3Lab's own (weather, calendar…) or an app's, as "<app>:<widget>" (ctl/home/app_widgets.py).
     kind: str
     # Column and row of its top-left corner, and how many columns and rows it takes.
     x: int
@@ -119,7 +119,7 @@ class HomeWidget(ApiModel):
     # The person's own name for the widget ("" = its kind's name), and no title bar outside edit mode.
     title: str = ""
     hide_title: bool = False
-    # Each kind's own settings (ctl/home_board.py checks them): weather {units, days, place}, stocks
+    # Each kind's own settings (ctl/home/home_board.py checks them): weather {units, days, place}, stocks
     # {symbols, range}, calendar {view, week_start}, an app's {show}, a group's {title, collapsed}.
     settings: dict[str, JsonValue] = {}
     # A group's widgets, placed on its own grid (columns and rows from the group's top-left).
@@ -137,7 +137,7 @@ class HomeWidgetFieldWhen(ApiModel):
 
 
 class HomeWidgetField(ApiModel):
-    """One setting a widget takes (ctl/widget_fields.py): the dashboard draws its settings from these."""
+    """One setting a widget takes (ctl/home/widget_fields.py): the dashboard draws its settings from these."""
 
     key: str
     type: Literal["choice", "switch", "text", "list", "place", "zones", "links", "unit"]
@@ -226,7 +226,7 @@ class HomeWidgetKeyStatus(ApiModel):
 
 
 class HomeWidgetData(ApiModel):
-    """An app widget's figures, or why there are none (ctl/app_widgets.py)."""
+    """An app widget's figures, or why there are none (ctl/home/app_widgets.py)."""
 
     ok: bool = True
     state: Literal["ok", "not_installed", "starting", "stopped", "setup", "error"]
@@ -263,7 +263,7 @@ class HomeBoardTab(ApiModel):
 
 
 class HomeBoardLook(ApiModel):
-    """What a board shows behind its widgets, and how the widgets sit on it (ctl/home_board.py ``look_of``)."""
+    """What a board shows behind its widgets, and how the widgets sit on it (ctl/home/home_board.py ``look_of``)."""
 
     background: Literal["theme", "none", "gradient", "picture", "immich"] = "theme"
     gradient: str = "aurora"
@@ -511,7 +511,7 @@ class AskChat(ApiModel):
 
 class AskChats(ApiModel):
     """The Ask widget's chat switch: the installed chat apps (the household's first) and, for the one
-    chosen, the person's own newest chats there (ctl/chat_recent.py)."""
+    chosen, the person's own newest chats there (ctl/chat/chat_recent.py)."""
 
     ok: bool = True
     apps: list[AskChatApp]
@@ -529,7 +529,7 @@ class AskChats(ApiModel):
 class SearchRequest(ApiModel):
     query: str = Field(min_length=1, max_length=500)
     # web: the web search app (SearXNG). fetch: the page reader (Firecrawl): a web address is read,
-    # words are a deep search (ctl/home_search.py).
+    # words are a deep search (ctl/home/home_search.py).
     mode: Literal["web", "fetch"] = "web"
 
 
@@ -1425,7 +1425,7 @@ class LocalModel(ApiModel):
     # medium (10 to 18) or large (18 and over).
     params_b: float = 0.0
     size_group: Literal["xsmall", "small", "medium", "large"] = "xsmall"
-    # How it fits this computer beside the other apps (ctl/model_fit.py): good, slow or too_big; gpu or cpu.
+    # How it fits this computer beside the other apps (ctl/ai/model_fit.py): good, slow or too_big; gpu or cpu.
     fit: str = ""
     fit_where: str = ""
 
@@ -1525,7 +1525,7 @@ VoiceResponsiveness = Literal["fast", "balanced", "patient"]
 
 
 class VoiceSettings(ApiModel):
-    """The household's voice assistant choices (ctl/voice_settings.py)."""
+    """The household's voice assistant choices (ctl/ai/voice_settings.py)."""
 
     # How long the assistant waits when someone sounds unfinished.
     responsiveness: VoiceResponsiveness
@@ -1589,7 +1589,7 @@ class VoiceReportSummary(ApiModel):
 
 
 class VoiceReports(ApiModel):
-    """Kept call reports, newest first (ctl/voice_reports.py); administrators only."""
+    """Kept call reports, newest first (ctl/ai/voice_reports.py); administrators only."""
 
     ok: bool = True
     reports: list[VoiceReportSummary]
@@ -2175,7 +2175,7 @@ class ChecklistRequest(RequestModel):
 
 
 class Appearance(ApiModel):
-    """How Mu3Lab looks for the signed-in person, on every device (ctl/appearance.py)."""
+    """How Mu3Lab looks for the signed-in person, on every device (ctl/home/appearance.py)."""
 
     mode: Literal["system", "light", "dark"] = "system"
     theme: str = Field(default="mu3lab", max_length=24)
@@ -2209,11 +2209,11 @@ class SnapshotResponse(ApiModel):
     provisioning: ProvisioningResponse
     audit: AuditResponse
     backup_attention: list[BackupAttention] = []
-    # Administrators only: a new drive found, or a shared drive missing (ctl/storage.py).
+    # Administrators only: a new drive found, or a shared drive missing (ctl/drives/storage.py).
     storage_attention: list[StorageAttention] = []
     # The app that runs local models now (Settings, AI): Ollama.
     model_runner: str = ""
-    # Home warnings this person dismissed (ctl/dismissals.py), on every device.
+    # Home warnings this person dismissed (ctl/status/dismissals.py), on every device.
     dismissed: list[str] = []
 
 

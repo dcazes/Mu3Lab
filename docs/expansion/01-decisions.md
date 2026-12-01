@@ -68,7 +68,7 @@ These come from earlier sessions. Every task in this plan MUST respect them.
 
 ### 2.3 Backups: Kopia replaces restic
 
-- Kopia replaces restic **everywhere** restic is used today (`ctl/backups.py`
+- Kopia replaces restic **everywhere** restic is used today (`ctl/backup/backups.py`
   and its callers).
 - The owner wants **Kopia's web interface** available.
 - Default destination: local disk (`/srv/mu3lab/backups/`, as today).

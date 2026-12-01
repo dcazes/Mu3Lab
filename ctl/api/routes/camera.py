@@ -15,11 +15,11 @@ from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 
-from ctl import camera
 from ctl.api import models, runtime
 from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
 from ctl.api.security import IdentityData, Operator, OperatorMutation, resolve_identity
+from ctl.home import camera
 
 router = APIRouter(prefix="/api/v1/home", tags=["home"], route_class=ContractRoute)
 # The relay is a plain route: a WebSocket cannot go through the JSON contract wrapper.

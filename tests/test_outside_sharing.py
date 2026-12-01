@@ -9,9 +9,9 @@ from pathlib import Path
 from typing import ClassVar
 from unittest.mock import patch
 
-from ctl import nextcloud_shares, outside_sharing, tailscale_share
-from ctl.nextcloud_shares import SharingError
-from ctl.runtime import RuntimePaths
+from ctl.host.runtime import RuntimePaths
+from ctl.sharing import nextcloud_shares, outside_sharing, tailscale_share
+from ctl.sharing.nextcloud_shares import SharingError
 from ctl.store import records
 
 

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request
 
-from ctl import appearance
 from ctl.api import models
 from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
@@ -15,6 +14,7 @@ from ctl.api.security import (
     OwnerMutation,
     csrf_token,
 )
+from ctl.home import appearance
 from ctl.store import checklist
 
 router = APIRouter(prefix="/api/v1", tags=["identity"], route_class=ContractRoute)

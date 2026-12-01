@@ -300,7 +300,7 @@ function driveName(drives: StorageDrive[], id: string) {
 
 /**
  * Settings > Storage: the drives, where Mu3Lab keeps things, and the shared folders Nextcloud shows
- * to the people chosen here (ctl/storage.py). Nothing is copied: folders appear where they are.
+ * to the people chosen here (ctl/drives/storage.py). Nothing is copied: folders appear where they are.
  */
 export function StorageSettings() {
   const status = useApi<StorageStatus>('/api/v1/system/storage', {

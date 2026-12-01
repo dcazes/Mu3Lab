@@ -6,7 +6,7 @@ import type { ApiState } from '../../lib/useApi';
 
 type Key = 'vad_silence' | 'min_delay' | 'max_delay' | 'eot_threshold' | 'interrupt_after';
 
-// The ranges match TIMING in ctl/voice_settings.py.
+// The ranges match TIMING in ctl/ai/voice_settings.py.
 const FIELDS: { key: Key; label: string; hint: string; min: number; max: number; step: number; zero?: string }[] = [
   {
     key: 'vad_silence',

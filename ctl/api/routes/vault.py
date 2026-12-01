@@ -6,19 +6,19 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from ctl import browser_extension, vault_sync
 from ctl.api import models, runtime
 from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
 from ctl.api.security import IdentityData, Member, MemberMutation, OwnerMutation
-from ctl.control_state import ControlState
+from ctl.catalog.platform_apps import by_capability
+from ctl.engine.service_state import tailnet_dns_name
+from ctl.host.runtime import RuntimePaths
+from ctl.household import browser_extension, vault_sync
+from ctl.household.vault_setup import VAULTWARDEN_LOCAL_URL, SeedResult, desired_items, seed
 from ctl.integrations.vaultwarden import VaultError, VaultSession
-from ctl.jobs import JobStore
-from ctl.platform_apps import by_capability
-from ctl.runtime import RuntimePaths
-from ctl.service_state import tailnet_dns_name
 from ctl.store import onboarding as onboarding_state
-from ctl.vault_setup import VAULTWARDEN_LOCAL_URL, SeedResult, desired_items, seed
+from ctl.tasks.control_state import ControlState
+from ctl.tasks.jobs import JobStore
 
 router = APIRouter(prefix="/api/v1/vault", tags=["vault"], route_class=ContractRoute)
 

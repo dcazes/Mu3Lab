@@ -14,30 +14,24 @@ from fastapi.responses import JSONResponse
 from pydantic import JsonValue
 from starlette.concurrency import run_in_threadpool
 
-from ctl import (
-    __version__,
-    backup_location,
-    backup_service,
-    disk_cleanup,
-    platform_backup,
-    power,
-    recovery_sheet,
-    self_update,
-)
+from ctl import __version__, power, self_update
 from ctl.api import models, runtime
 from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
 from ctl.api.security import IdentityData, Member, MemberMutation, Operator, OperatorMutation
-from ctl.backups import readiness as backup_readiness
-from ctl.compute import detect
-from ctl.control_state import COMPUTE_MODES, ControlState
-from ctl.jobs import redact
-from ctl.provisioning import ProvisioningStore
-from ctl.registry import RegistryError
-from ctl.registry import load as load_registry
-from ctl.runtime import RuntimePaths
-from ctl.service_state import tailnet_dns_name
+from ctl.backup import backup_location, backup_service, platform_backup
+from ctl.backup.backups import readiness as backup_readiness
+from ctl.catalog.registry import RegistryError
+from ctl.catalog.registry import load as load_registry
+from ctl.drives import disk_cleanup
+from ctl.engine.compute import detect
+from ctl.engine.provisioning import ProvisioningStore
+from ctl.engine.service_state import tailnet_dns_name
+from ctl.host.runtime import RuntimePaths
+from ctl.household import recovery_sheet
 from ctl.store import records
+from ctl.tasks.control_state import COMPUTE_MODES, ControlState
+from ctl.tasks.jobs import redact
 
 ROOT = Path(__file__).resolve().parents[3]
 

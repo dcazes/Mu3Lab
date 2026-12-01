@@ -10,18 +10,18 @@ from unittest.mock import Mock, patch
 
 import yaml
 
-from ctl.control_state import ControlState
+from ctl.catalog.registry import Registry, load, service_from
 from ctl.engine import install
 from ctl.engine.compose import ScriptResult
+from ctl.host.runtime import RuntimePaths
 from ctl.integrations.authentik import AuthentikError
-from ctl.jobs import JobStore
 from ctl.manifest.catalog import Catalog
-from ctl.registry import Registry, load, service_from
 from ctl.rules import Params, Rule, rules_for
-from ctl.runtime import RuntimePaths
-from ctl.secrets import read_runtime_env
-from ctl.setup_checks import waiting
+from ctl.status.setup_checks import waiting
 from ctl.store import onboarding as onboarding_state
+from ctl.store.env_secrets import read_runtime_env
+from ctl.tasks.control_state import ControlState
+from ctl.tasks.jobs import JobStore
 
 OWNER = {"owner_uid": "owner", "username": "owner@test", "email": "owner@test", "display_name": "Owner"}
 

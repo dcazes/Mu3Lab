@@ -6,8 +6,8 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+from ctl.catalog.registry import load
 from ctl.engine.hooks import SetupNeeded, StepFailed
-from ctl.registry import load
 from ctl.rules import Params
 from ctl.rules.needs_chat_model import NeedsChatModel
 from ctl.rules.needs_voice_model import NeedsVoiceModel, NeedsVoiceModelParams

@@ -10,15 +10,16 @@ from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
-from ctl import resource_locks, service_config
-from ctl.app_settings import AppSettings
-from ctl.control_state import ControlState, RevisionConflict
+from ctl.catalog import service_config
+from ctl.catalog.app_settings import AppSettings
+from ctl.catalog.registry import load
 from ctl.engine import project as project_module
 from ctl.engine.project import Facts, render
+from ctl.host.runtime import RuntimePaths
 from ctl.manifest.catalog import load as load_catalog
-from ctl.registry import load
-from ctl.runtime import RuntimePaths
-from ctl.secrets import read_runtime_env, runtime_env_text
+from ctl.store.env_secrets import read_runtime_env, runtime_env_text
+from ctl.tasks import resource_locks
+from ctl.tasks.control_state import ControlState, RevisionConflict
 
 
 class _Grocy(unittest.TestCase):
@@ -103,12 +104,12 @@ class ConfigurationWriteTests(_Grocy):
         self.service = load().get("grocy")
         self.stack = ExitStack()
         self.addCleanup(self.stack.close)
-        self.stack.enter_context(patch("ctl.service_config.RuntimePaths", return_value=self.paths))
+        self.stack.enter_context(patch("ctl.catalog.service_config.RuntimePaths", return_value=self.paths))
         self.paths.runtime.mkdir(parents=True, exist_ok=True)
         state = ControlState.runtime(self.paths)
         assert state is not None
         self.state = state
-        self.stack.enter_context(patch("ctl.service_config.ControlState.runtime", return_value=self.state))
+        self.stack.enter_context(patch("ctl.catalog.service_config.ControlState.runtime", return_value=self.state))
 
     def test_a_stale_form_cannot_overwrite_a_newer_change(self):
         first = service_config.revision(self.service)
@@ -138,7 +139,7 @@ class ConfigurationWriteTests(_Grocy):
         inside.wait(5)
         try:
             with (
-                patch("ctl.service_config.LOCK_SECONDS", 0.3),
+                patch("ctl.catalog.service_config.LOCK_SECONDS", 0.3),
                 self.assertRaises(service_config.ConfigurationBusy),
             ):
                 service_config.write(self.service, {"currency": "EUR"})
@@ -148,7 +149,7 @@ class ConfigurationWriteTests(_Grocy):
         self.assertNotIn("currency", self.settings.config())
 
     def test_a_field_mu3lab_manages_is_not_editable(self):
-        with patch("ctl.service_config.managed_names", return_value={"GROCY_CURRENCY"}):
+        with patch("ctl.catalog.service_config.managed_names", return_value={"GROCY_CURRENCY"}):
             self.assertEqual(service_config.managed_keys(self.service), {"currency"})
             with self.assertRaisesRegex(ValueError, "Mu3Lab manages currency"):
                 service_config.write(self.service, {"currency": "EUR"})

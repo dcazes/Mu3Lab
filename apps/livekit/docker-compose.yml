@@ -70,7 +70,7 @@ services:
       MU3LAB_STREAMING_STT_URL: ws://livekit-stt:6006
       MU3LAB_TTS_MODEL: mu3lab-tts
       MU3LAB_TTS_VOICE: ${MU3LAB_TTS_VOICE:-af_heart}
-      # Each person's app assistants and their own keys, written by Mu3Lab (ctl/voice_tools.py).
+      # Each person's app assistants and their own keys, written by Mu3Lab (ctl/ai/voice_tools.py).
       MU3LAB_VOICE_TOOLS: /app/voice-tools/people.json
       # One line as each call starts and ends (who and when, never what was said), for Home.
       MU3LAB_CALL_LOG: /app/calls/calls.jsonl

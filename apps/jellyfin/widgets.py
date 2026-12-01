@@ -1,4 +1,4 @@
-"""Home widgets for Jellyfin (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for Jellyfin (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 * Library: what the household's libraries hold, what was added lately, and how many are watching now
   (a count only: who watches what stays private). Read as Mu3Lab's own Jellyfin account.
@@ -12,8 +12,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from ctl import person_connectors
-from ctl.app_widgets import NeedsSetup, WidgetContext, WidgetError, ago
+from ctl.chat import person_connectors
+from ctl.home.app_widgets import NeedsSetup, WidgetContext, WidgetError, ago
 
 SERVICE = "mu3lab-service"
 PASSWORD_ENV = "JELLYFIN_ADMIN_PASSWORD"

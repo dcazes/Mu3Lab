@@ -13,21 +13,22 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ctl import core_setup, mcp_ops
-from ctl.control_state import ControlState
-from ctl.core_setup import core_services, execute_claimed, plan
-from ctl.core_wiring import configure
+from ctl.ai.provider_ops import PROBE_MAX_TOKENS
+from ctl.catalog.registry import load
+from ctl.chat import mcp_ops
+from ctl.engine import core_setup
 from ctl.engine.compose import Compose
+from ctl.engine.core_setup import core_services, execute_claimed, plan
+from ctl.engine.core_wiring import configure
 from ctl.engine.hooks import HookContext, StepFailed, load_app_hooks
 from ctl.engine.project import Facts
-from ctl.jobs import JobStore
-from ctl.provider_ops import PROBE_MAX_TOKENS
-from ctl.provisioning import ProvisioningStore
-from ctl.registry import load
+from ctl.engine.provisioning import ProvisioningStore
+from ctl.host.runtime import RuntimePaths
 from ctl.rules import rules_for
-from ctl.runtime import RuntimePaths
-from ctl.secrets import read_runtime_env
+from ctl.store.env_secrets import read_runtime_env
 from ctl.store.providers import records, save
+from ctl.tasks.control_state import ControlState
+from ctl.tasks.jobs import JobStore
 from tests.support import render_core_projects
 
 
@@ -193,7 +194,7 @@ class CoreWiringTests(unittest.TestCase):
 
     def test_blocked_core_suite_says_why(self):
         refused = {"ok": False, "reasons": ["Docker is not ready"]}
-        with patch("ctl.core_setup.capacity", return_value=refused):
+        with patch("ctl.engine.core_setup.capacity", return_value=refused):
             checked = plan(Path(__file__).resolve().parents[1])
         self.assertFalse(checked["ready"])
         self.assertEqual(checked["error"], "Docker is not ready")
@@ -239,12 +240,12 @@ class CoreWiringTests(unittest.TestCase):
                     return True
 
                 with (
-                    patch("ctl.core_setup.ProvisioningStore.runtime", return_value=None),
-                    patch("ctl.core_setup.ControlState.runtime", return_value=None),
-                    patch("ctl.core_setup.plan", return_value={"ready": True}),
-                    patch("ctl.core_setup.run_install", side_effect=install_app),
-                    patch("ctl.core_setup.configure_wiring", return_value={"chat_configured": False}),
-                    patch("ctl.core_setup._verify_services", return_value=(True, "")) as verify,
+                    patch("ctl.engine.core_setup.ProvisioningStore.runtime", return_value=None),
+                    patch("ctl.engine.core_setup.ControlState.runtime", return_value=None),
+                    patch("ctl.engine.core_setup.plan", return_value={"ready": True}),
+                    patch("ctl.engine.core_setup.run_install", side_effect=install_app),
+                    patch("ctl.engine.core_setup.configure_wiring", return_value={"chat_configured": False}),
+                    patch("ctl.engine.core_setup._verify_services", return_value=(True, "")) as verify,
                 ):
                     execute_claimed(store, claimed, "worker", Path(tmp))
                 if failed_app:
@@ -263,14 +264,14 @@ class CoreWiringTests(unittest.TestCase):
         parent = store.create(kind="lifecycle", service_id="core-suite", action="install", actor="owner")
         claimed = store.claim("worker")
         with (
-            patch("ctl.core_setup.ProvisioningStore.runtime", return_value=provisioning),
-            patch("ctl.core_setup.ControlState.runtime", return_value=None),
-            patch("ctl.core_setup.plan", return_value={"ready": True}),
-            patch("ctl.core_setup.core_services", return_value=[]),
-            patch("ctl.core_setup._wait_for_sign_in"),
-            patch("ctl.core_setup.configure_wiring", return_value={"chat_configured": False}),
-            patch("ctl.core_setup._verify_services", return_value=services),
-            patch("ctl.core_setup._verify_platform") as full_check,
+            patch("ctl.engine.core_setup.ProvisioningStore.runtime", return_value=provisioning),
+            patch("ctl.engine.core_setup.ControlState.runtime", return_value=None),
+            patch("ctl.engine.core_setup.plan", return_value={"ready": True}),
+            patch("ctl.engine.core_setup.core_services", return_value=[]),
+            patch("ctl.engine.core_setup._wait_for_sign_in"),
+            patch("ctl.engine.core_setup.configure_wiring", return_value={"chat_configured": False}),
+            patch("ctl.engine.core_setup._verify_services", return_value=services),
+            patch("ctl.engine.core_setup._verify_platform") as full_check,
         ):
             execute_claimed(store, claimed, "worker", Path(tmp))
         full_check.assert_not_called()
@@ -300,8 +301,8 @@ class CoreWiringTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             state = ControlState(Path(tmp) / "control.sqlite3")
             with (
-                patch("ctl.mcp_ops.ControlState.runtime", return_value=state),
-                patch("ctl.mcp_ops._materialize") as materialize,
+                patch("ctl.chat.mcp_ops.ControlState.runtime", return_value=state),
+                patch("ctl.chat.mcp_ops._materialize") as materialize,
             ):
                 mcp_ops.preenable("firecrawl", Path(tmp))
                 runtime = state.mcp_server("firecrawl-official")
@@ -320,9 +321,9 @@ class CoreWiringTests(unittest.TestCase):
                 store.create(kind="verification", service_id="core-suite", action="verify", actor="owner")
                 claimed = store.claim("worker")
                 with (
-                    patch("ctl.core_setup.ProvisioningStore.runtime", return_value=provisioning),
-                    patch("ctl.core_setup.configure_wiring", return_value={}),
-                    patch("ctl.core_setup._verify_platform", return_value=outcome),
+                    patch("ctl.engine.core_setup.ProvisioningStore.runtime", return_value=provisioning),
+                    patch("ctl.engine.core_setup.configure_wiring", return_value={}),
+                    patch("ctl.engine.core_setup._verify_platform", return_value=outcome),
                 ):
                     execute_claimed(store, claimed, "worker", Path(tmp))
             self.assertEqual(store.get(claimed["id"])["state"], "succeeded")
@@ -333,9 +334,9 @@ class CoreWiringTests(unittest.TestCase):
     def test_the_chat_check_leaves_reasoning_models_room_to_answer(self):
         sent = []
         with (
-            patch("ctl.core_setup._http_ok", return_value=True),
+            patch("ctl.engine.core_setup._http_ok", return_value=True),
             patch(
-                "ctl.core_setup.read_runtime_env",
+                "ctl.engine.core_setup.read_runtime_env",
                 return_value={
                     "LITELLM_MASTER_KEY": "k",
                     "OPEN_WEBUI_OIDC_CLIENT_ID": "a",
@@ -343,9 +344,10 @@ class CoreWiringTests(unittest.TestCase):
                 },
             ),
             patch(
-                "ctl.core_setup._stream_chat_ok", side_effect=lambda _url, payload, _headers: not sent.append(payload)
+                "ctl.engine.core_setup._stream_chat_ok",
+                side_effect=lambda _url, payload, _headers: not sent.append(payload),
             ),
-            patch("ctl.core_setup._embedding_ok", return_value=False),
+            patch("ctl.engine.core_setup._embedding_ok", return_value=False),
         ):
             core_setup._verify_platform(
                 RuntimePaths(Path("/nonexistent")), {"chat_configured": True, "gateway_key": "k"}
@@ -364,9 +366,9 @@ class CoreWiringTests(unittest.TestCase):
             store.create(kind="verification", service_id="core-suite", action="verify", actor="owner")
             claimed = store.claim("worker")
             with (
-                patch("ctl.core_setup.ProvisioningStore.runtime", return_value=provisioning),
-                patch("ctl.core_setup.ControlState.runtime", return_value=control),
-                patch("ctl.core_setup._verify_platform") as verify,
+                patch("ctl.engine.core_setup.ProvisioningStore.runtime", return_value=provisioning),
+                patch("ctl.engine.core_setup.ControlState.runtime", return_value=control),
+                patch("ctl.engine.core_setup._verify_platform") as verify,
             ):
                 execute_claimed(store, claimed, "worker", Path(tmp))
             verify.assert_not_called()
@@ -380,10 +382,10 @@ class CoreWiringTests(unittest.TestCase):
     def test_a_brief_provider_outage_is_retried_before_the_check_fails(self):
         answers = iter([False, True])
         sleep = Mock()
-        with patch("ctl.core_setup._stream_chat_ok", side_effect=lambda *_args: next(answers)):
+        with patch("ctl.engine.core_setup._stream_chat_ok", side_effect=lambda *_args: next(answers)):
             self.assertTrue(core_setup._chat_ok({}, {}, sleep=sleep))
         sleep.assert_called_once()
-        with patch("ctl.core_setup._stream_chat_ok", return_value=False) as stream:
+        with patch("ctl.engine.core_setup._stream_chat_ok", return_value=False) as stream:
             self.assertFalse(core_setup._chat_ok({}, {}, sleep=sleep))
         self.assertEqual(stream.call_count, core_setup.CHAT_ATTEMPTS)
 
@@ -394,9 +396,9 @@ class CoreWiringTests(unittest.TestCase):
             claimed = store.claim("worker")
             self.assertEqual(claimed["id"], queued["id"])
             with (
-                patch("ctl.core_setup.ProvisioningStore.runtime", return_value=None),
-                patch("ctl.core_setup.configure_wiring", return_value={}),
-                patch("ctl.core_setup._verify_platform", return_value=(True, "verified")),
+                patch("ctl.engine.core_setup.ProvisioningStore.runtime", return_value=None),
+                patch("ctl.engine.core_setup.configure_wiring", return_value={}),
+                patch("ctl.engine.core_setup._verify_platform", return_value=(True, "verified")),
                 patch("ctl.engine.install.download_images") as pull,
                 patch("ctl.engine.install.run_install") as up,
             ):

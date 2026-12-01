@@ -1,4 +1,4 @@
-"""Home widgets for Authentik (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for Authentik (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 Sign-ins counts the last 24 hours for administrators, and lists recent failed sign-ins with the
 name that was tried, so a mistyped password and someone guessing look different.
@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from ctl.app_widgets import WidgetContext, WidgetError, ago
+from ctl.home.app_widgets import WidgetContext, WidgetError, ago
 from ctl.integrations.authentik import Authentik, AuthentikError
 
 # Authentik's event list ignores time filters: read the newest events and count the last day.

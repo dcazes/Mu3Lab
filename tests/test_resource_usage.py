@@ -9,9 +9,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from ctl import resource_usage
-from ctl.registry import load
-from ctl.runtime import RuntimePaths
+from ctl.catalog.registry import load
+from ctl.host.runtime import RuntimePaths
+from ctl.status import resource_usage
 
 ROOT = Path(__file__).resolve().parents[1]
 PATHS = RuntimePaths(Path("/srv/mu3lab"))
@@ -58,7 +58,7 @@ class MemoryTests(unittest.TestCase):
                 "ddd\tmine\t/home/me/my-stack\n"
             )
             cgroup(base / "system.slice" / "docker-ddd.scope", 999, 0)
-            with patch("ctl.resource_usage._own_services", return_value=7):
+            with patch("ctl.status.resource_usage._own_services", return_value=7):
                 by_name, by_owner, parts = resource_usage.memory(
                     load(), ROOT, run=lambda *a, **k: result(listing), base=base, paths=PATHS
                 )
@@ -69,7 +69,7 @@ class MemoryTests(unittest.TestCase):
         self.assertEqual(parts, {"ingress": 50, "mu3lab": 7})
 
     def test_docker_unreachable_reports_nothing(self):
-        with patch("ctl.resource_usage._own_services", return_value=0):
+        with patch("ctl.status.resource_usage._own_services", return_value=0):
             self.assertEqual(
                 resource_usage.memory(load(), ROOT, run=lambda *a, **k: result("", 1), paths=PATHS), ({}, {}, {})
             )
@@ -203,7 +203,7 @@ class DiskTests(unittest.TestCase):
             paths = RuntimePaths(Path(tmp))
             with (
                 patch("ctl.lifecycle.uninstall._cleanup_image", return_value="caddy"),
-                patch("ctl.disk_cleanup.reclaimable", return_value=set()),
+                patch("ctl.drives.disk_cleanup.reclaimable", return_value=set()),
             ):
                 measured = resource_usage.measure_disk(load(), ROOT, paths, run=run)
         owners = measured["owners"]

@@ -11,9 +11,10 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from ctl import browser_extension, install
+from ctl import install
+from ctl.ai.provider_catalog import catalog, detect, key_problem
 from ctl.api import create_app
-from ctl.provider_catalog import catalog, detect, key_problem
+from ctl.household import browser_extension
 
 SERVER = "https://mu3lab.example.ts.net:8443"
 OPERATOR_WITH_CSRF = {
@@ -117,7 +118,7 @@ class BrowserPolicyTests(unittest.TestCase):
         empty = {"ready": [], "to_write": [], "conflict": []}
         with (
             patch("ctl.install._tailscale_dns_name_for_install", return_value="mu3lab.example.ts.net"),
-            patch("ctl.browser_extension.plan", return_value=empty),
+            patch("ctl.household.browser_extension.plan", return_value=empty),
         ):
             check = install._browser_extension_check({})
         self.assertEqual(check["state"], "not_needed")
@@ -130,7 +131,9 @@ class BrowserPolicyTests(unittest.TestCase):
         chrome = browser_extension.BROWSERS[0]
         with (
             patch("ctl.install._tailscale_dns_name_for_install", return_value="mu3lab.example.ts.net"),
-            patch("ctl.browser_extension.plan", return_value={"ready": [], "to_write": [chrome], "conflict": []}),
+            patch(
+                "ctl.household.browser_extension.plan", return_value={"ready": [], "to_write": [chrome], "conflict": []}
+            ),
             patch("ctl.install.actions.privilege.run_privileged", return_value={"ok": True}) as mkdir,
             patch("ctl.install.actions.write_root_file", return_value={"ok": True}) as write,
         ):

@@ -1,4 +1,4 @@
-"""Home widgets for Ollama (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for Ollama (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 Local AI shows which models are loaded in memory now, how much graphics memory each takes, and
 when Ollama will unload it, beside how many models are downloaded.
@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ctl.app_widgets import WidgetContext, until
+from ctl.home.app_widgets import WidgetContext, until
 
 GB = 1024**3
 

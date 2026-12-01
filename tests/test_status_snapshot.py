@@ -8,13 +8,13 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from ctl import bootstrap_state
 from ctl.api import create_app
-from ctl.control_state import ControlState
-from ctl.registry import load
+from ctl.catalog.registry import load
+from ctl.host import bootstrap_state
 from ctl.status import snapshots
 from ctl.status.display import projection
 from ctl.store import checklist, db
+from ctl.tasks.control_state import ControlState
 from tests.test_app_security import OPERATOR, PROXY_TOKEN
 from tests.test_household_roles import MEMBER, MUTATION
 
@@ -69,7 +69,7 @@ class SnapshotTests(unittest.TestCase):
         self.assertFalse(bootstrap_state.dashboard_ready_since(0))
 
     def test_readiness_from_a_previous_install_does_not_complete_a_new_attempt(self):
-        with patch("ctl.bootstrap_state.time.time", return_value=100):
+        with patch("ctl.host.bootstrap_state.time.time", return_value=100):
             bootstrap_state.confirm_dashboard_ready()
         self.assertTrue(bootstrap_state.dashboard_ready_since(99))
         self.assertFalse(bootstrap_state.dashboard_ready_since(101))

@@ -102,7 +102,7 @@ class NvidiaTests(unittest.TestCase):
 
 class CoreImageTests(unittest.TestCase):
     def test_a_new_install_downloads_only_the_foundation(self):
-        with patch("ctl.control_state.ControlState.runtime", return_value=None):
+        with patch("ctl.tasks.control_state.ControlState.runtime", return_value=None):
             names = {name for name, _image in install.core_images()}
         self.assertTrue({"Authentik", "Vaultwarden"} <= names)
         self.assertFalse(names & {"Ollama", "LiteLLM", "FreeLLMAPI", "Open WebUI", "Immich"})
@@ -110,14 +110,14 @@ class CoreImageTests(unittest.TestCase):
     def test_installed_core_apps_are_included_so_updates_have_their_images(self):
         control = Mock()
         control.installation.side_effect = lambda app_id: {"state": "running"} if app_id == "ollama" else None
-        with patch("ctl.control_state.ControlState.runtime", return_value=control):
+        with patch("ctl.tasks.control_state.ControlState.runtime", return_value=control):
             names = {name for name, _image in install.core_images()}
         self.assertIn("Ollama", names)
         self.assertNotIn("Open WebUI", names)
 
     def test_check_lists_what_is_still_downloading(self):
         with (
-            patch("ctl.control_state.ControlState.runtime", return_value=None),
+            patch("ctl.tasks.control_state.ControlState.runtime", return_value=None),
             patch.object(install, "_image_present", side_effect=lambda image: "vaultwarden" not in image),
         ):
             check = install._core_images_check({"root": install.ROOT})

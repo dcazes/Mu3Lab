@@ -1,7 +1,7 @@
 # go2rtc — see ctl/manifest/models.py for every field.
 # The front-door camera's live view on Home, for administrators. go2rtc turns the camera's stream into one a
 # browser can play. Mu3Lab keeps the camera's address and login (Settings > Home devices) and hands go2rtc the
-# streams when someone watches (ctl/camera.py); go2rtc connects to the camera only then, and records nothing.
+# streams when someone watches (ctl/home/camera.py); go2rtc connects to the camera only then, and records nothing.
 # A helper for the Camera widget: not listed in Apps or Discover. Setting up the camera installs it; Mu3Lab
 # starts it when someone presses Watch and stops it two minutes after the last viewer leaves.
 id: go2rtc

@@ -10,7 +10,6 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from ctl import actions, backup_service, service_config
 from ctl.api import models, runtime
 from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
@@ -22,21 +21,24 @@ from ctl.api.security import (
     OperatorMutation,
 )
 from ctl.api.service_view import ACTIVE_WORKFLOW_STATES, INSTALLED_STATES, service_snapshot
-from ctl.backups import BackupError
-from ctl.backups import protection as backup_protection
-from ctl.backups import readiness as backup_readiness
-from ctl.backups import snapshots as list_backups
-from ctl.control_state import ControlState
-from ctl.jobs import JobStore, redact
+from ctl.backup import backup_service
+from ctl.backup.backups import BackupError
+from ctl.backup.backups import protection as backup_protection
+from ctl.backup.backups import readiness as backup_readiness
+from ctl.backup.backups import snapshots as list_backups
+from ctl.catalog import service_config
+from ctl.catalog.registry import Service
+from ctl.engine.service_ops import SUPPORTED_ACTIONS, UNINSTALL_ACTIONS, allowed_actions, project_path
+from ctl.engine.service_state import status as service_status
+from ctl.engine.service_state import tailnet_dns_name
+from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_releases, compute_switch, in_progress, upstream
 from ctl.lifecycle import restore as app_restore
 from ctl.lifecycle.maintenance import MAINTENANCE_ACTIONS
-from ctl.registry import Service
 from ctl.rules import rules_for
-from ctl.runtime import RuntimePaths
-from ctl.service_ops import SUPPORTED_ACTIONS, UNINSTALL_ACTIONS, allowed_actions, project_path
-from ctl.service_state import status as service_status
-from ctl.service_state import tailnet_dns_name
+from ctl.tasks import actions
+from ctl.tasks.control_state import ControlState
+from ctl.tasks.jobs import JobStore, redact
 
 ROOT = Path(__file__).resolve().parents[3]
 MANUAL_INITIALIZATION_MODES = frozenset(

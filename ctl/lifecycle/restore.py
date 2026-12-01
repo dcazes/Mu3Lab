@@ -7,7 +7,7 @@
 3. Each live folder is renamed to ``.<folder>.original`` and the restored copy
    takes its place. A backup from another release also brings back that
    release's deployment. A backup with database dumps starts each database
-   empty and loads its dump first (``ctl.database_dumps``).
+   empty and loads its dump first (``ctl.backup.database_dumps``).
 4. The app starts and must pass its health check.
 5. Healthy: the original folders are deleted. Anything failed in steps 2–4:
    the original folders and deployment go back, the app starts again, and
@@ -28,13 +28,14 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from ctl import backups, database_dumps, job_guard
-from ctl.jobs import redact
+from ctl.backup import backups, database_dumps
+from ctl.catalog.registry import Service
+from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_control, app_releases, deployments, in_progress
 from ctl.lifecycle.app_releases import Release
 from ctl.lifecycle.uninstall import backed_up, data_directories
-from ctl.registry import Service
-from ctl.runtime import RuntimePaths
+from ctl.tasks import job_guard
+from ctl.tasks.jobs import redact
 
 RESTORING, ORIGINAL, DISCARD = "restoring", "original", "discard"
 HEADROOM = 1 << 30  # left free after unpacking, so the running apps keep room to write

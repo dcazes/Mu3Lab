@@ -1,4 +1,4 @@
-"""Home widgets for RomM (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for RomM (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 Games: how many games and consoles the household library holds, with saves and the consoles with the
 most games, read with the read-only token Mu3Lab made for the owner (the chat connector's).
@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ctl.app_widgets import WidgetContext, WidgetError
+from ctl.home.app_widgets import WidgetContext, WidgetError
 
 CONNECTOR = "romm-adapter"
 TOKEN_ENV = "ROMM_API_TOKEN"

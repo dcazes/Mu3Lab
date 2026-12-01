@@ -9,11 +9,12 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from ctl import backups, install, rebuild
+from ctl import install
+from ctl.backup import backups, rebuild
 from ctl.bootstrap import terminal
-from ctl.control_state import ControlState
-from ctl.jobs import JobStore
-from ctl.runtime import RuntimePaths
+from ctl.host.runtime import RuntimePaths
+from ctl.tasks.control_state import ControlState
+from ctl.tasks.jobs import JobStore
 
 PASSWORD = "correct-horse-battery-staple"
 
@@ -65,7 +66,7 @@ class SourceTests(unittest.TestCase):
             captured["command"] = command
             return 0, ""
 
-        with tempfile.TemporaryDirectory() as tmp, patch("ctl.backups.actions.docker_cmd", side_effect=docker):
+        with tempfile.TemporaryDirectory() as tmp, patch("ctl.backup.backups.actions.docker_cmd", side_effect=docker):
             backups._run_kopia(
                 ["snapshot", "list"], print, mounts=(), paths=RuntimePaths(Path(tmp)), timeout=5, password="typed"
             )
@@ -79,20 +80,20 @@ class DatabaseTests(unittest.TestCase):
     def test_each_apps_databases_are_loaded_before_anything_starts_it(self):
         paths = RuntimePaths(Path("/srv/test"))
         with (
-            patch("ctl.database_dumps.prepare", return_value=["database"]) as prepare,
-            patch("ctl.database_dumps.load") as load,
+            patch("ctl.backup.database_dumps.prepare", return_value=["database"]) as prepare,
+            patch("ctl.backup.database_dumps.load") as load,
         ):
             rebuild._load_databases("immich", ["immich"], paths, print)
         self.assertEqual(prepare.call_args.args[2], {"immich": paths.data / "immich"})
         self.assertEqual(load.call_args.args[2], ["database"])
 
     def test_a_dump_that_does_not_load_stops_the_rebuild(self):
-        from ctl import database_dumps
+        from ctl.backup import database_dumps
 
         failed = database_dumps.DumpFailed("Immich's database could not be loaded.")
         with (
-            patch("ctl.database_dumps.prepare", return_value=["database"]),
-            patch("ctl.database_dumps.load", side_effect=failed),
+            patch("ctl.backup.database_dumps.prepare", return_value=["database"]),
+            patch("ctl.backup.database_dumps.load", side_effect=failed),
             self.assertRaisesRegex(rebuild.RebuildError, "install.sh --restore"),
         ):
             rebuild._load_databases("immich", ["immich"], RuntimePaths(Path("/srv/test")), print)
@@ -120,7 +121,7 @@ class InstallerTests(unittest.TestCase):
     def test_the_password_is_forgotten_once_the_step_has_used_it(self):
         request = {"source": Path("/b"), "password": PASSWORD}
         ctx = {"restore": request, "log_fn": lambda _id: print, "progress": lambda *_a: None}
-        with patch("ctl.rebuild.restore", return_value={"apps": []}), patch("ctl.install._update_progress"):
+        with patch("ctl.backup.rebuild.restore", return_value={"apps": []}), patch("ctl.install._update_progress"):
             self.assertTrue(install.fix_restore_backup({"state": "missing"}, ctx)["ok"])
         self.assertEqual(request["password"], "")
 
@@ -146,7 +147,7 @@ class ResumeTests(unittest.TestCase):
             ControlState(paths.state / "mu3lab.db").set_installation("mealie", "running")
             (paths.state / rebuild.MARKER).write_text(json.dumps({"restored_at": "2026-10-09T00:00:00+00:00"}))
             apps = SimpleNamespace(services=[SimpleNamespace(id="mealie", name="Mealie", stage="optional")])
-            with patch("ctl.registry.load", return_value=apps):
+            with patch("ctl.catalog.registry.load", return_value=apps):
                 self.assertEqual(rebuild.resume(store, Path("/repo"), print, paths), [])  # core not done yet
                 core = store.create(kind="lifecycle", service_id="core-suite", action="install", actor="bootstrap")
                 store.claim("w")
@@ -170,7 +171,7 @@ class ResumeTests(unittest.TestCase):
             store.claim("w")
             store.transition(core["id"], "succeeded", actor="w")
             other = store.create(kind="lifecycle", service_id="mealie", action="stop", actor="owner")
-            with patch("ctl.registry.load", return_value=apps):
+            with patch("ctl.catalog.registry.load", return_value=apps):
                 self.assertEqual(rebuild.resume(store, Path("/repo"), print, paths), [])  # busy: not forgotten
                 self.assertFalse(rebuild.status(paths).get("apps_started"))
                 store.claim("w")

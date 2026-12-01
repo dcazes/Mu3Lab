@@ -12,7 +12,7 @@ WHY:  Installing over healthy components is structurally impossible: no fix
       update rebuilds or restarts only what changed. Steps never accept user
       secrets; Tailscale uses its normal browser approval flow.
 RUN:  Driven by ctl/bootstrap/terminal.py. Root commands go through
-      ctl/privilege.py using the sudo session ./install.sh opened.
+      ctl/host/privilege.py using the sudo session ./install.sh opened.
 DEBUG: Every fix logs its commands before running (via actions.py). Job dict
       shape: {status, error, steps:[{id,label,phase,status,log,prompt,...}],
       events:[...], inputs:{}}.
@@ -37,17 +37,21 @@ from typing import Any, TypedDict
 
 import httpx
 
-from ctl import actions, dashboard_build, docker_config, platform_releases, preflight, privilege, routes
 from ctl.bootstrap import stamps
+from ctl.catalog import routes
+from ctl.catalog.platform_apps import by_capability
+from ctl.catalog.registry import load as load_registry
 from ctl.engine.project import Facts, render
-from ctl.identity import gate_applied, gate_blueprint, sync_sign_in
+from ctl.host import docker_config, privilege
+from ctl.host.runtime import RuntimePaths
+from ctl.household.identity import gate_applied, gate_blueprint, sync_sign_in
 from ctl.integrations.authentik import Authentik, AuthentikError, password_hash
 from ctl.lifecycle import compose_settings
 from ctl.manifest.catalog import load as load_app_catalog
-from ctl.platform_apps import by_capability
-from ctl.registry import load as load_registry
-from ctl.runtime import RuntimePaths
-from ctl.secrets import clear_authentik_bootstrap, ensure_authentik_env, read_runtime_env
+from ctl.status import preflight
+from ctl.store.env_secrets import clear_authentik_bootstrap, ensure_authentik_env, read_runtime_env
+from ctl.tasks import actions
+from ctl.updates import dashboard_build, platform_releases
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -397,7 +401,7 @@ def _build_check(root: Path) -> dict:
 
 def _env_check(root: Path) -> dict:
     """Root .env holds both MU3LAB_* tokens? States: ready | missing."""
-    from ctl import secrets as _secrets
+    from ctl.store import env_secrets as _secrets
 
     values = _secrets.platform_values()
     absent = [key for key in _secrets.ROOT_ENV_KEYS if not values.get(key)]
@@ -511,7 +515,7 @@ def fix_dashboard_build(check: dict, ctx: dict) -> dict:
 
 
 def fix_root_env(check: dict, ctx: dict) -> dict:
-    from ctl import secrets as _secrets
+    from ctl.store import env_secrets as _secrets
 
     _values, added = _secrets.ensure_platform_tokens()
     log = ctx["log_fn"]("root_env")
@@ -867,7 +871,7 @@ def _safe_caddy_configuration(root: Path) -> Path:
 
 
 def fix_caddy(check: dict, ctx: dict) -> dict:
-    from ctl import secrets as _secrets
+    from ctl.store import env_secrets as _secrets
 
     log = ctx["log_fn"]("caddy")
     projdir = ctx["root"] / "apps" / by_capability("private_proxy").id
@@ -1244,7 +1248,7 @@ def fix_vaultwarden_serve(check: dict, ctx: dict) -> dict:
 
 
 def _browser_extension_check(ctx: dict) -> dict:
-    from ctl import browser_extension
+    from ctl.household import browser_extension
 
     server = vaultwarden_tailnet_domain(_tailscale_dns_name_for_install())
     if not server:
@@ -1271,7 +1275,7 @@ def _browser_extension_check(ctx: dict) -> dict:
 
 
 def fix_browser_extension(check: dict, ctx: dict) -> dict:
-    from ctl import browser_extension
+    from ctl.household import browser_extension
 
     log = ctx["log_fn"]("browser_extension")
     server = vaultwarden_tailnet_domain(_tailscale_dns_name_for_install())
@@ -1299,7 +1303,7 @@ def fix_authentik_serve(check: dict, ctx: dict) -> dict:
 
 
 def _tailnet_relay_check(ctx: dict) -> dict:
-    from ctl import tailnet_relay
+    from ctl.sharing import tailnet_relay
 
     verdict = tailnet_relay.status(_tailscale_dns_name_for_install(), ctx["log_fn"]("tailnet_relay"))
     status = "ok" if verdict["state"] == "ready" else "missing"
@@ -1307,7 +1311,7 @@ def _tailnet_relay_check(ctx: dict) -> dict:
 
 
 def fix_tailnet_relay(check: dict, ctx: dict) -> dict:
-    from ctl import tailnet_relay
+    from ctl.sharing import tailnet_relay
 
     return tailnet_relay.apply(_tailscale_dns_name_for_install(), ctx["log_fn"]("tailnet_relay"))
 
@@ -1508,7 +1512,7 @@ def _dashboard_access_probe_with_retry(host: str | None = None) -> dict:
 
 
 def fix_dashboard_protection(check: dict, ctx: dict) -> dict:
-    from ctl import secrets as _secrets
+    from ctl.store import env_secrets as _secrets
 
     ingress_token = _secrets.platform_values().get("MU3LAB_INGRESS_TOKEN", "")
     if not ingress_token:
@@ -1860,14 +1864,14 @@ def _docker_check(ctx: dict) -> dict:
     # Delegates to the SHARED probe (preflight.gather_docker) with the
     # installer's exec backend — the two can never disagree about docker
     # state again (that drift caused the denied-vs-down misdiagnosis).
-    from ctl import preflight as _pre
+    from ctl.status import preflight as _pre
 
     return _pre.gather_docker(exec_fn=actions.privilege._exec)
 
 
 def _tailscale_pkg_check(ctx: dict) -> dict:
     # Shared probe (same anti-drift contract as docker above).
-    from ctl import preflight as _pre
+    from ctl.status import preflight as _pre
 
     return _pre.gather_tailscale(exec_fn=actions.privilege._exec)
 
@@ -2057,8 +2061,8 @@ _prefetch_thread: threading.Thread | None = None
 
 def core_images(root: Path = ROOT) -> list[tuple[str, str]]:
     """(app name, image) for the foundation and every installed core app, in catalog order."""
-    from ctl.control_state import ControlState
     from ctl.manifest.catalog import compose_images, load
+    from ctl.tasks.control_state import ControlState
 
     control = ControlState.runtime()
     return [
@@ -2274,7 +2278,7 @@ class Step(TypedDict, total=False):
 
 
 def _restore_check(ctx: dict) -> dict:
-    from ctl import rebuild
+    from ctl.backup import rebuild
 
     if rebuild.status(RuntimePaths()).get("restored_at"):
         return {"status": "ok", "state": "ready", "detail": "Restored from your backups."}
@@ -2287,7 +2291,7 @@ def _restore_check(ctx: dict) -> dict:
 
 
 def fix_restore_backup(check: dict, ctx: dict) -> dict:
-    from ctl import rebuild
+    from ctl.backup import rebuild
 
     if check.get("state") == "interrupted":
         return {
@@ -2561,10 +2565,10 @@ def launch_core_setup(ctx: dict) -> None:
     until the dashboard is protected (see ``core_setup``), so it can start
     before the owner's Authentik account exists.
     """
-    from ctl.core_setup import start as start_core_setup
-    from ctl.jobs import JobStore
-    from ctl.people import owner_identity
+    from ctl.engine.core_setup import start as start_core_setup
+    from ctl.household.people import owner_identity
     from ctl.store import workflows as workflow_secrets
+    from ctl.tasks.jobs import JobStore
 
     store = JobStore.runtime()
     if store is None:
@@ -2734,7 +2738,7 @@ def run_job(job: dict, ctx: dict) -> None:
             _launch_core_quietly(ctx)
     # The owner exists now: hand them to the core job before the dashboard
     # is marked protected, which is what lets that job start installing.
-    from ctl.provisioning import ProvisioningStore
+    from ctl.engine.provisioning import ProvisioningStore
 
     provisioning = ProvisioningStore.runtime()
     try:

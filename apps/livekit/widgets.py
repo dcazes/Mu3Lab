@@ -1,4 +1,4 @@
-"""Home widgets for LiveKit (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for LiveKit (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 Voice calls (administrators): calls going on now, calls today, and the last few calls, with who
 called, when and for how long. LiveKit keeps no history, so the voice agent notes each call's start
@@ -18,7 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from ctl.app_widgets import WidgetContext, WidgetError, ago
+from ctl.home.app_widgets import WidgetContext, WidgetError, ago
 
 LOG = Path("calls") / "calls.jsonl"
 PEOPLE = Path("voice-tools") / "people.json"

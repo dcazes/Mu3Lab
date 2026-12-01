@@ -21,9 +21,9 @@ from typing import TYPE_CHECKING, Any
 
 from ctl.engine.hooks import AppHooks, HookContext
 from ctl.engine.loopback import LoopbackError, request
-from ctl.runtime import RuntimePaths
-from ctl.secrets import read_runtime_env
+from ctl.host.runtime import RuntimePaths
 from ctl.store import person_logins
+from ctl.store.env_secrets import read_runtime_env
 
 if TYPE_CHECKING:
     from ctl.manifest.catalog import App

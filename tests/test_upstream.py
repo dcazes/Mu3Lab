@@ -10,9 +10,9 @@ from unittest.mock import patch
 
 import yaml
 
+from ctl.catalog.registry import load
+from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_releases, update_checks, upstream
-from ctl.registry import load
-from ctl.runtime import RuntimePaths
 from ctl.store import records
 
 APPROVED = "ghcr.io/mealie-recipes/mealie:v3.30.0@sha256:approved"

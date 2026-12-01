@@ -1,7 +1,7 @@
 """Move an app between its CPU and GPU builds of the same release, only when the owner asks.
 
 An app that can use a graphics card is installed with the build that fits the
-computer's compute mode (``ctl.compute``). Changing that mode later moves
+computer's compute mode (``ctl.engine.compute``). Changing that mode later moves
 nothing by itself: the app's page offers "Switch to GPU version" (or CPU), and
 this job downloads the other build, records it and restarts the app. Both
 builds share the same data, so no backup is needed; if the other build does
@@ -14,10 +14,10 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from ctl.compute import resolved_mode
+from ctl.catalog.registry import Service
+from ctl.engine.compute import resolved_mode
+from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_control, app_releases
-from ctl.registry import Service
-from ctl.runtime import RuntimePaths
 
 Log = Callable[[str], None]
 Step = Callable[[str, str], None]

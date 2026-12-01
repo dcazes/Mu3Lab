@@ -10,12 +10,12 @@ from unittest.mock import patch
 
 import yaml
 
+from ctl.catalog.registry import load
 from ctl.engine.project import _copy_folder
+from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_releases
 from ctl.lifecycle.app_releases import Release
 from ctl.lifecycle.uninstall import _remove_project
-from ctl.registry import load
-from ctl.runtime import RuntimePaths
 
 ROOT = Path(__file__).resolve().parents[1]
 OLD = "ghcr.io/mealie-recipes/mealie:v3.22.0@sha256:old"

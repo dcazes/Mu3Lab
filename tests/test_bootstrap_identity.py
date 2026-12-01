@@ -5,11 +5,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from ctl import bootstrap_state, install
-from ctl.authentik_blueprints import GatedApp, render_gate_blueprint
+from ctl import install
+from ctl.host import bootstrap_state
+from ctl.host.runtime import RuntimePaths
+from ctl.household.authentik_blueprints import GatedApp, render_gate_blueprint
 from ctl.integrations.authentik import AuthentikError
-from ctl.runtime import RuntimePaths
-from ctl.secrets import read_runtime_env
+from ctl.store.env_secrets import read_runtime_env
 from tests.support import runtime_paths
 
 

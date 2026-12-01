@@ -2,7 +2,7 @@
 //
 // Authentik admits the visitor before this page loads, and Caddy passes their verified email and
 // name (replacing anything the browser sent). The token names them, so the voice agent acts as
-// that person with their own app tools (ctl/voice_tools.py). Without a sign-in there is no token.
+// that person with their own app tools (ctl/ai/voice_tools.py). Without a sign-in there is no token.
 import { NextResponse } from 'next/server';
 import {
   AccessToken,

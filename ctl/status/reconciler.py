@@ -10,15 +10,15 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
-from ctl.core_setup import plan as core_plan
-from ctl.jobs import JobStore, redact
-from ctl.registry import load
-from ctl.runtime import RuntimePaths
-from ctl.service_ops import project_path
-from ctl.service_state import compose_snapshot, status, tailnet_dns_name, tailnet_serve_status
+from ctl.catalog.registry import load
+from ctl.engine.core_setup import plan as core_plan
+from ctl.engine.service_ops import project_path
+from ctl.engine.service_state import compose_snapshot, status, tailnet_dns_name, tailnet_serve_status
+from ctl.host.runtime import RuntimePaths
 from ctl.status import signals, snapshots
 from ctl.status.host import observe_system
 from ctl.store import db, records
+from ctl.tasks.jobs import JobStore, redact
 
 ROOT = Path(__file__).resolve().parents[2]
 INTERVAL = 60  # a page showing app statuses asked: checked again at most once a minute

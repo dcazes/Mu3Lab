@@ -8,7 +8,7 @@ in this order:
 ``prepare_env``  while the project's private settings are generated
 ``before_start`` checks that must pass before any container starts
 ``setup_check``  choices the owner must make before the app is used; an app
-                 still waiting for one installs but stays stopped (``ctl.setup_checks``)
+                 still waiting for one installs but stays stopped (``ctl.status.setup_checks``)
 ``plan_start``   how the containers start the first time
 ``after_start``  setup steps once the containers run
 ``after_healthy`` setup steps once the app answers its health check
@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, ClassVar
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from ctl.engine.hooks import HookContext, StartPlan
-from ctl.runtime import RuntimePaths
+from ctl.host.runtime import RuntimePaths
 from ctl.store.workflows import JobIdentity
 
 if TYPE_CHECKING:

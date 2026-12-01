@@ -19,14 +19,14 @@ from pathlib import Path
 
 import yaml
 
-from ctl import actions
-from ctl.identity import remove_sign_in
+from ctl.catalog.platform_apps import by_capability
+from ctl.catalog.registry import Registry, Service
+from ctl.engine.service_state import tailnet_dns_name
+from ctl.host.runtime import RuntimePaths
+from ctl.household.identity import remove_sign_in
 from ctl.integrations.authentik import Authentik, AuthentikError
 from ctl.lifecycle import app_releases
-from ctl.platform_apps import by_capability
-from ctl.registry import Registry, Service
-from ctl.runtime import RuntimePaths
-from ctl.service_state import tailnet_dns_name
+from ctl.tasks import actions
 
 Log = Callable[[str], None]
 Stage = Callable[[str, str], None]
@@ -129,11 +129,11 @@ def _release_chat_connectors(service_id: str, root: Path, log: Log, *, forget: b
 
     Their images, then unused, go with the clean-up that follows an app's removal.
     """
-    from ctl.control_state import ControlState
-    from ctl.mcp_catalog import load as load_catalog
-    from ctl.mcp_ops import sync_application
-    from ctl.mcp_registry import credential_path
-    from ctl.registry import load as load_registry
+    from ctl.catalog.registry import load as load_registry
+    from ctl.chat.mcp_catalog import load as load_catalog
+    from ctl.chat.mcp_ops import sync_application
+    from ctl.chat.mcp_registry import credential_path
+    from ctl.tasks.control_state import ControlState
 
     stopped = sync_application(service_id, running=False, root=root, log=log)
     servers = [server for server in load_catalog(load_registry()) if server.service_id == service_id]
@@ -190,8 +190,8 @@ def _remove_images(images: list[str], log: Log) -> None:
 
 def _disconnect_calendars(log: Log) -> None:
     """Copy calendars into Mu3Lab and revoke app passwords while Nextcloud is still running."""
-    from ctl import nextcloud_calendar
-    from ctl.control_state import ControlState
+    from ctl.calendars import nextcloud_calendar
+    from ctl.tasks.control_state import ControlState
 
     state = ControlState.runtime()
     for owner_uid in state.calendar_owner_uids() if state else []:
@@ -227,7 +227,7 @@ def uninstall_application(
             return False, "remove_containers", output or "The app's containers could not be removed."
 
     stage("remove_route", "Removing the app's private web address.")
-    from ctl.routes import withdraw
+    from ctl.catalog.routes import withdraw
 
     ok, detail = withdraw(registry, service, root, log)
     if not ok:
@@ -251,7 +251,7 @@ def uninstall_application(
     from ctl.store import onboarding as onboarding_state
 
     onboarding_state.forget(service.id, paths)
-    from ctl import app_widgets
+    from ctl.home import app_widgets
 
     app_widgets.drop_saved(service.id, paths)
     return True, "", f"{service.name} and all of its data were deleted."

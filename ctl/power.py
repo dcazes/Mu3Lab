@@ -36,8 +36,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ctl import actions, process
-from ctl.runtime import RuntimePaths
+from ctl.host import process
+from ctl.host.runtime import RuntimePaths
+from ctl.tasks import actions
 
 ROOT = Path(__file__).resolve().parents[1]
 RECORD = "power.json"
@@ -93,7 +94,7 @@ def read(paths: RuntimePaths | None = None) -> dict[str, Any] | None:
 
 
 def _write(record: dict[str, Any], paths: RuntimePaths | None = None) -> None:
-    from ctl.secret_file import write_atomic
+    from ctl.store.secret_file import write_atomic
 
     write_atomic(_state_dir(paths) / RECORD, json.dumps(record, indent=2).encode())
 
@@ -166,7 +167,7 @@ def _levels(depends: dict[str, set[str]]) -> dict[str, int]:
 
 def running_containers() -> list[dict[str, Any]]:
     """Every running Mu3Lab container, in the order turning off stops them."""
-    from ctl.registry import load
+    from ctl.catalog.registry import load
 
     services = {f"{PREFIX}{service.id}": service for service in load().services}
     lines = _docker_lines(
@@ -207,7 +208,7 @@ def _batches(containers: list[dict[str, Any]]) -> list[tuple[int, list[str]]]:
 
 def _caddy_ports(paths: RuntimePaths | None = None) -> list[int]:
     """Every loopback port Caddy listens on, for the wake page to answer while Caddy is off."""
-    from ctl.platform_apps import by_capability
+    from ctl.catalog.platform_apps import by_capability
 
     ports = {DASHBOARD_CADDY_PORT}
     try:
@@ -220,7 +221,7 @@ def _caddy_ports(paths: RuntimePaths | None = None) -> list[int]:
 
 def blockers() -> list[str]:
     """Why Mu3Lab cannot turn off right now; empty when it can."""
-    from ctl.jobs import JobStore
+    from ctl.tasks.jobs import JobStore
 
     store = JobStore.runtime()
     jobs = store.active_jobs() if store else []
@@ -391,8 +392,8 @@ def turn_on(log: Log, paths: RuntimePaths | None = None) -> None:
 
 
 def _turn_on(log: Log, paths: RuntimePaths | None = None) -> None:
+    from ctl.catalog.registry import load
     from ctl.lifecycle.health import wait_healthy
-    from ctl.registry import load
 
     record = read(paths)
     if record is None:
@@ -480,7 +481,7 @@ def _record_error(command: str, message: str) -> None:
 
 
 def main(argv: list[str]) -> int:
-    from ctl import logs
+    from ctl.status import logs
 
     command = argv[0] if argv else ""
 

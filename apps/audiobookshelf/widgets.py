@@ -1,4 +1,4 @@
-"""Home widgets for Audiobookshelf (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for Audiobookshelf (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 Audiobooks: what each household library holds and how many hours of listening that is, read with the
 API key Mu3Lab made for the owner's account (the chat connector's).
@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ctl.app_widgets import WidgetContext, WidgetError
+from ctl.home.app_widgets import WidgetContext, WidgetError
 
 CONNECTOR = "audiobookshelf-adapter"
 KEY_ENV = "ABS_API_KEY"

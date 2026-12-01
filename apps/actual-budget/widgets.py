@@ -1,4 +1,4 @@
-"""Home widgets for Actual Budget (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for Actual Budget (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 Budget: the viewer's own budget this month: spent against budgeted, and the categories they spend
 most on, read with actualpy. Actual sends the whole budget file, so it is read every half hour at most.
@@ -23,9 +23,10 @@ from actual import Actual
 from actual.exceptions import ActualError, AuthorizationError
 from actual.queries import get_budgets, get_transactions
 
-from ctl import actions, person_connectors
-from ctl.app_widgets import NeedsSetup, WidgetContext, WidgetError
+from ctl.chat import person_connectors
+from ctl.home.app_widgets import NeedsSetup, WidgetContext, WidgetError
 from ctl.store.secrets import SecretStore
+from ctl.tasks import actions
 
 SERVICE = "actual-server"
 # Each person's Actual sign-in, by their Mu3Lab uid (encrypted with Mu3Lab's other secrets).

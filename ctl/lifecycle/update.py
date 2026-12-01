@@ -2,7 +2,7 @@
 
 1. Download the new release's images while the app keeps running. A queued
    update's download may already have started, several apps at once
-   (``ctl.update_downloads``); the job then waits for it.
+   (``ctl.engine.update_downloads``); the job then waits for it.
 2. Save a copy of the whole deployment and note the update (``in_progress``).
 3. Prepare and check the new release's files, still while the app runs.
 4. Stop the app and back up its data (the backup an undo puts back).
@@ -34,14 +34,17 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from ctl import actions, backups, chat_ops, database_dumps, job_guard, update_downloads
+from ctl.backup import backups, database_dumps
+from ctl.catalog.registry import Service
+from ctl.chat import chat_ops
+from ctl.engine import update_downloads
 from ctl.engine.runtime import render_service
-from ctl.jobs import JobStore, redact
+from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_control, app_releases, builds, deployments, in_progress, restore, update_checks, upstream
 from ctl.lifecycle.app_releases import Release
 from ctl.lifecycle.uninstall import backed_up, data_directories
-from ctl.registry import Service
-from ctl.runtime import RuntimePaths
+from ctl.tasks import actions, job_guard
+from ctl.tasks.jobs import JobStore, redact
 
 Log = Callable[[str], None]
 Step = Callable[[str, str], None]
@@ -374,8 +377,8 @@ def _refresh_route(service: Service, root: Path, log: Log) -> None:
     """Point the app's private address at its new release (a release may move its port: qBittorrent to 8097)."""
     if service.private_https_port is None:
         return
-    from ctl.registry import load as load_registry
-    from ctl.routes import apply as apply_route
+    from ctl.catalog.registry import load as load_registry
+    from ctl.catalog.routes import apply as apply_route
 
     registry = load_registry()
     routed, detail = apply_route(registry, service, root, log, only_if_changed=True)
@@ -384,9 +387,9 @@ def _refresh_route(service: Service, root: Path, log: Log) -> None:
         return
     if service.manifest.gated:
         # A release may bring the gate itself (Seerr's tailnet address): Authentik must know it.
-        from ctl.identity import sync_sign_in
+        from ctl.engine.service_state import tailnet_dns_name
+        from ctl.household.identity import sync_sign_in
         from ctl.integrations.authentik import Authentik, AuthentikError
-        from ctl.service_state import tailnet_dns_name
 
         try:
             sync_sign_in(registry.catalog, tailnet_dns_name(), Authentik.runtime(), app_id=service.id)
@@ -396,7 +399,7 @@ def _refresh_route(service: Service, root: Path, log: Log) -> None:
 
 def _refresh_connectors(service: Service, root: Path, log: Log, *, running: bool) -> None:
     """Give the app's chat connectors the new release's files (they say where the app listens)."""
-    from ctl.mcp_ops import refresh_files
+    from ctl.chat.mcp_ops import refresh_files
 
     try:
         refresh_files(service.id, running=running, root=root, log=log)

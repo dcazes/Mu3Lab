@@ -10,8 +10,8 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
-from ctl.runtime import RuntimePaths
-from ctl.secret_file import locked
+from ctl.host.runtime import RuntimePaths
+from ctl.store.secret_file import locked
 
 MIGRATIONS = Path(__file__).with_name("migrations")
 _ready: set[tuple[str, int]] = set()

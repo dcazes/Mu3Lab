@@ -7,12 +7,13 @@ from typing import Any
 from fastapi import APIRouter
 from starlette.concurrency import run_in_threadpool
 
-from ctl import people, storage
 from ctl.api import models, runtime
 from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
 from ctl.api.security import Operator, OperatorMutation
-from ctl.runtime import RuntimePaths
+from ctl.drives import storage
+from ctl.host.runtime import RuntimePaths
+from ctl.household import people
 
 router = APIRouter(prefix="/api/v1/system/storage", tags=["storage"], route_class=ContractRoute)
 

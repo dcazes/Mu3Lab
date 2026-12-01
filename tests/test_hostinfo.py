@@ -5,7 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ctl import hostinfo
+from ctl.host import hostinfo
 
 
 def _no_timedatectl(*_args, **_kwargs):

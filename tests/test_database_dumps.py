@@ -13,9 +13,9 @@ from contextlib import ExitStack
 from pathlib import Path
 from unittest.mock import patch
 
-from ctl import database_dumps
-from ctl.registry import load
-from ctl.runtime import RuntimePaths
+from ctl.backup import database_dumps
+from ctl.catalog.registry import load
+from ctl.host.runtime import RuntimePaths
 
 ROOT = Path(__file__).resolve().parents[1]
 

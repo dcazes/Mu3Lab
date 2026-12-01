@@ -13,8 +13,8 @@ from unittest.mock import patch
 
 import yaml
 
-from ctl import dashboard_build, platform_releases
 from ctl.bootstrap import stamps
+from ctl.updates import dashboard_build, platform_releases
 from tools.release_artifacts import inventory
 
 

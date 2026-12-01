@@ -9,8 +9,8 @@ import urllib.error
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from ctl import core_setup
 from ctl.bootstrap import terminal
+from ctl.engine import core_setup
 
 
 def setUpModule():
@@ -284,7 +284,7 @@ class HandOffTests(unittest.TestCase):
             patch.object(terminal.install, "run_job", side_effect=finish_job),
             patch.object(terminal, "tailnet_name", return_value="host.ts.net"),
             patch.object(terminal, "verify_dashboard", return_value=(True, "")),
-            patch("ctl.jobs.JobStore.runtime") as jobs,
+            patch("ctl.tasks.jobs.JobStore.runtime") as jobs,
             patch.object(terminal, "report_success", return_value=0) as success,
         ):
             self.assertEqual(terminal.run(), 0)
@@ -292,7 +292,7 @@ class HandOffTests(unittest.TestCase):
         self.assertEqual(success.call_args.args[1], f"https://host.ts.net:{terminal.install.DASHBOARD_SERVE_PORT}/")
 
     def test_saving_only_the_sign_in_leaves_freellmapi_to_the_automatic_sync(self):
-        from ctl import vault_setup
+        from ctl.household import vault_setup
 
         authentik_only = [
             vault_setup.DesiredItem(
@@ -307,8 +307,8 @@ class HandOffTests(unittest.TestCase):
             patch.object(vault_setup, "desired_items", return_value=authentik_only),
             patch.object(vault_setup, "seed", return_value=Mock(created=[1], updated=[])),
             patch("ctl.integrations.vaultwarden.VaultSession", return_value=session),
-            patch("ctl.registry.load"),
-            patch("ctl.control_state.ControlState.runtime", return_value=state),
+            patch("ctl.catalog.registry.load"),
+            patch("ctl.tasks.control_state.ControlState.runtime", return_value=state),
         ):
             saved, _message = terminal.save_logins({"email": "a@test", "password": "pw"}, "host.ts.net")
         self.assertTrue(saved)

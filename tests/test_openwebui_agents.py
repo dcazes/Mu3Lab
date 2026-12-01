@@ -7,8 +7,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from ctl import chat_ops, openwebui_ops
-from ctl.control_state import ControlState
+from ctl.chat import chat_ops, openwebui_ops
+from ctl.tasks.control_state import ControlState
 
 
 class ClientTests(unittest.TestCase):
@@ -65,7 +65,7 @@ class ChatAppChoiceTests(unittest.TestCase):
     def test_open_webui_is_the_default_and_lobechat_must_be_installed_to_choose(self):
         with tempfile.TemporaryDirectory() as tmp:
             state = ControlState(Path(tmp) / "state.db")
-            with patch("ctl.chat_ops.ControlState.runtime", return_value=state):
+            with patch("ctl.chat.chat_ops.ControlState.runtime", return_value=state):
                 self.assertEqual(chat_ops.selected().id, "open-webui")
                 with self.assertRaises(chat_ops.ChatError):
                     chat_ops.choose("lobehub", "owner")

@@ -61,7 +61,7 @@ change intended, stop and ask.
    In short: typed code; functions under 60 lines; modules under 500; no
    function-level imports; no app IDs in `ctl/`; no `except Exception: pass`;
    every user-facing failure has a plain message plus a stable `code`;
-   secrets never logged (use `ctl.jobs.redact`).
+   secrets never logged (use `ctl.tasks.jobs.redact`).
 5. Commit in small, coherent steps. Commit messages explain **why**.
 
 ## 4. Checks before every commit and merge

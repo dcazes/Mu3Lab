@@ -15,7 +15,7 @@ Default destination stays local: `/srv/mu3lab/backups/`.
 
 ## 2. What exists today (read before changing anything)
 
-`ctl/backups.py` (323 lines) runs restic in a pinned, network-less container:
+`ctl/backup/backups.py` (323 lines) runs restic in a pinned, network-less container:
 
 | Function | Purpose | Callers |
 |---|---|---|
@@ -68,7 +68,7 @@ your specification.
 - **Repository path:** `/srv/mu3lab/backups/kopia/` (new subfolder, so an old
   restic repository at `/srv/mu3lab/backups/` stays untouched; see §8). Add
   `RuntimePaths.kopia_repository`. VERIFY how `paths.backups` is defined in
-  `ctl/runtime.py`.
+  `ctl/host/runtime.py`.
 - **Config and cache:** `/srv/mu3lab/state/kopia/` (`repository.config`,
   `cache/`), mode 0700. Never inside the repository.
 - **Password:** reuse `_repository_password()` unchanged (same secret name).
@@ -110,7 +110,7 @@ your specification.
   creation. Run quick maintenance after each scheduled run and full
   maintenance weekly (§6). The UI container never owns maintenance.
 - **Concurrency:** all Mu3Lab Kopia commands take one file lock
-  (`ctl.secret_file.locked(paths.state / "kopia.lock")`), so two jobs never
+  (`ctl.store.secret_file.locked(paths.state / "kopia.lock")`), so two jobs never
   run Kopia at once. The read-only UI does not take the lock.
 
 ### 3.1 Restore without `--delete`
@@ -138,7 +138,7 @@ prefer it and skip the swap). Keep P5 with a staged swap:
 
 ## 4. Task 2-1: Kopia engine (replace restic)
 
-1. Rewrite `ctl/backups.py` internals. **Keep every public function name,
+1. Rewrite `ctl/backup/backups.py` internals. **Keep every public function name,
    signature, return shape and error type**, so `maintenance.py`, the API
    routes and the dashboard need no change. Return the same keys
    (`snapshot_id`, `files`, `bytes`; list items with `id`, `short_id`,

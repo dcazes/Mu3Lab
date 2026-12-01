@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from pydantic import Field
 
-from ctl import local_models
+from ctl.ai import local_models
 from ctl.engine.hooks import HookContext
 from ctl.rules import Params, Rule, model_ready, register
 

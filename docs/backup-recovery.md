@@ -96,7 +96,7 @@ If the rebuild stops halfway, a plain `./install.sh` refuses to continue with ha
 | Repository password | Mu3Lab's encrypted secret store (`platform` / `backup-password`), the printed recovery sheet, and each administrator's vault |
 | Files restored from the backup browser | `/srv/mu3lab/backups/restores/` |
 
-Kopia runs in a container pinned in [`ctl/backups.py`](../ctl/backups.py) (`KOPIA_IMAGE`, currently Kopia 0.23.1). Every snapshot belongs to `mu3lab@mu3lab`; an app's source is `/data/<app>`, with one folder per data folder, and Mu3Lab's own is `/data/mu3lab` (`control` and `projects`). Backups an update makes are tagged `app:<id>`, `reason:pre-update`, `version:<label>`, `release:<release id>` and `folders:<folder+folder>`. Older backups may carry other reasons (`manual`, `scheduled`, `pre-restore`, `platform`).
+Kopia runs in a container pinned in [`ctl/backup/backups.py`](../ctl/backup/backups.py) (`KOPIA_IMAGE`, currently Kopia 0.23.1). Every snapshot belongs to `mu3lab@mu3lab`; an app's source is `/data/<app>`, with one folder per data folder, and Mu3Lab's own is `/data/mu3lab` (`control` and `projects`). Backups an update makes are tagged `app:<id>`, `reason:pre-update`, `version:<label>`, `release:<release id>` and `folders:<folder+folder>`. Older backups may carry other reasons (`manual`, `scheduled`, `pre-restore`, `platform`).
 
 ## Restoring by hand with Kopia
 

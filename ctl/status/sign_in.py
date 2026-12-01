@@ -15,15 +15,15 @@ import threading
 import time
 from collections.abc import Callable
 
-from ctl.control_state import ControlState
-from ctl.identity import mode_for
-from ctl.jobs import JobStore, redact
+from ctl.catalog.registry import load
+from ctl.host.runtime import RuntimePaths
+from ctl.household.identity import mode_for
 from ctl.lifecycle.signin_check import SignInError, verify_sign_in
-from ctl.registry import load
-from ctl.runtime import RuntimePaths
 from ctl.status import snapshots
 from ctl.status.checks import Check, sign_in_due
 from ctl.store import records
+from ctl.tasks.control_state import ControlState
+from ctl.tasks.jobs import JobStore, redact
 
 INTERVAL = 60
 

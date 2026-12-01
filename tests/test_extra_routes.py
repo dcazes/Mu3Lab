@@ -15,14 +15,14 @@ from unittest import mock
 
 from pydantic import ValidationError
 
+from ctl.catalog.registry import load as load_registry
+from ctl.catalog.routes import _block, render, upstream_auth_name
 from ctl.engine.project import Facts, lookup_for
-from ctl.identity import gate_blueprint
+from ctl.engine.service_state import tailnet_ip
+from ctl.host.runtime import RuntimePaths
+from ctl.household.identity import gate_blueprint
 from ctl.manifest import catalog
 from ctl.manifest.models import AppManifest
-from ctl.registry import load as load_registry
-from ctl.routes import _block, render, upstream_auth_name
-from ctl.runtime import RuntimePaths
-from ctl.service_state import tailnet_ip
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -168,7 +168,7 @@ class FactTests(unittest.TestCase):
         cat = catalog.cached()
         with tempfile.TemporaryDirectory() as temp:
             facts = Facts("box.tail1234.ts.net", RuntimePaths(Path(temp)), cat)
-            with mock.patch("ctl.service_state.tailnet_ip", return_value="100.64.1.2"):
+            with mock.patch("ctl.engine.service_state.tailnet_ip", return_value="100.64.1.2"):
                 lookup = lookup_for(cat.get("livekit"), facts, {})
                 self.assertEqual(lookup("tailnet_ip"), "100.64.1.2")
             self.assertEqual(lookup("route_url:signal"), "https://box.tail1234.ts.net:8477")

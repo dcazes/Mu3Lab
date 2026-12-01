@@ -276,7 +276,7 @@ class DockerFixTests(unittest.TestCase):
         with (
             patch("ctl.install.actions.privilege") as priv,
             patch.object(_sh, "which", return_value="/usr/bin/docker"),
-            patch("ctl.preflight._db_has_group", return_value=False),
+            patch("ctl.status.preflight._db_has_group", return_value=False),
         ):
             priv._exec.side_effect = fake_exec
             check = install._docker_check(_ctx())
@@ -309,7 +309,7 @@ class CaddyFixTests(unittest.TestCase):
         source = Path(__file__).resolve().parents[1] / "apps/ingress"
         for name in ("Caddyfile", "Caddyfile.authenticated"):
             (projdir / name).write_text((source / name).read_text())
-        from ctl.secrets import ensure_platform_tokens
+        from ctl.store.env_secrets import ensure_platform_tokens
 
         ensure_platform_tokens(token_factory=lambda: "test-only-token")
         return projdir
@@ -535,7 +535,7 @@ class WorkspaceStepTests(unittest.TestCase):
             _os.utime(dash / "dist" / "index.html", (now - 100, now - 100))
             check = install._build_check(root)
             self.assertEqual(check["state"], "stale")
-            with _patch("ctl.dashboard_build.actions.docker_cmd_stream", return_value=(0, "built")) as run:
+            with _patch("ctl.updates.dashboard_build.actions.docker_cmd_stream", return_value=(0, "built")) as run:
                 result = install.fix_dashboard_build(check, self._ctx(root))
             self.assertTrue(result.get("ok"))
             run.assert_called_once()  # build only, no npm ci

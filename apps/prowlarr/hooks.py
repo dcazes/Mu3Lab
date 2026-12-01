@@ -21,7 +21,7 @@ import hashlib
 from collections.abc import Callable
 from typing import Any
 
-from ctl import servarr
+from ctl.engine import servarr
 from ctl.engine.hooks import AppHooks, HookContext
 from ctl.engine.loopback import LoopbackError
 

@@ -63,7 +63,7 @@ integrates_with:
     MU3LAB_MUSIC_FOLDER: '{{data_root}}/nextcloud/no-music'
     MU3LAB_MUSIC_SHARED: '0'
 # Installing or removing an app with a media library (Audiobookshelf, RomM) re-renders and restarts
-# Nextcloud; Mu3Lab's storage upkeep (ctl/storage.py, scripts/shared.sh) then shows the new library.
+# Nextcloud; Mu3Lab's storage upkeep (ctl/drives/storage.py, scripts/shared.sh) then shows the new library.
 - capability: media_folders
 env:
   # Media libraries, shared folders on any drive and the backups appear in the files of the people

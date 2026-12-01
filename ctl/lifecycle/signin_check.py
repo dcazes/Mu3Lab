@@ -28,10 +28,10 @@ from urllib.parse import parse_qs, urljoin, urlsplit
 
 import httpx
 
-from ctl.identity import launch_path
-from ctl.registry import load
-from ctl.runtime import RuntimePaths
-from ctl.secrets import read_runtime_env
+from ctl.catalog.registry import load
+from ctl.host.runtime import RuntimePaths
+from ctl.household.identity import launch_path
+from ctl.store.env_secrets import read_runtime_env
 
 Log = Callable[[str], None]
 AUTHORIZE_PATH = "/application/o/authorize/"

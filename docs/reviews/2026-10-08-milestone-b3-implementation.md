@@ -23,7 +23,7 @@ Existing installations keep their settings only in each app's `.env`. The owner 
 
 ## R16 — one source of truth for settings
 
-[`ctl/app_settings.py`](../../ctl/app_settings.py) keeps each app's settings encrypted in the secret store, under scope `app:<id>`:
+[`ctl/catalog/app_settings.py`](../../ctl/catalog/app_settings.py) keeps each app's settings encrypted in the secret store, under scope `app:<id>`:
 
 - `config:<KEY>`: the operator's typed configuration. Only the configuration form writes it.
 - `env:<NAME>`: everything Mu3Lab generated or manages, including database passwords, sign-in secrets, values that rules add, and the last rendered value of each templated setting. Rendering replaces this set.
@@ -39,7 +39,7 @@ Rendering ([`ctl/engine/project.py`](../../ctl/engine/project.py)):
 
 **Import.** The first read or render of an app copies its existing `.env` into the store once. Configuration fields become `config:` rows, and every other value except facts recomputed on each render becomes an `env:` row. Values already in the store win, nothing is discarded, and a marker stops it running twice.
 
-**Configuration writes** ([`ctl/service_config.py`](../../ctl/service_config.py)):
+**Configuration writes** ([`ctl/catalog/service_config.py`](../../ctl/catalog/service_config.py)):
 
 - They take the app lock, waiting up to 10 s; otherwise they return 409 and change nothing.
 - They check `expected_revision` against the revision the form loaded (`ControlState.bump_config_revision(expected=)`, checked inside an immediate transaction). A stale form gets 409 `configuration_changed`, and nothing changes.
@@ -77,6 +77,6 @@ Rendering ([`ctl/engine/project.py`](../../ctl/engine/project.py)):
 
 - **VM:** install, a GPU-variant install, update, and restore at the same version with a changed database image. Also upgrade a real installation and confirm the one-time import keeps every setting and secret.
 - **Scope:** the generated non-secret configuration schema and the integration revision enter the definition digest only through the manifest schema. Provider configuration (core wiring) is not yet versioned per release.
-- **Not covered:** MCP connector projects (`mcp-<id>`, `ctl/mcp_config.py`) still write their own `.env`; they are not rendered by `engine/project.py`.
+- **Not covered:** MCP connector projects (`mcp-<id>`, `ctl/chat/mcp_config.py`) still write their own `.env`; they are not rendered by `engine/project.py`.
 - **Partial publication:** several files are replaced one after another. A crash between them leaves a mix, which the next render, deterministic from the store, repairs. There is no on-disk detection marker yet.
 - **API process:** the API still writes configuration (through the store, under the app lock). R18 decides whether that moves to the worker.

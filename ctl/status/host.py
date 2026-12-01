@@ -8,11 +8,12 @@ from pathlib import Path
 
 import psutil
 
-from ctl import process, resource_usage
-from ctl.actions import docker_argv
-from ctl.backups import readiness as backup_readiness
-from ctl.runtime import RuntimePaths
-from ctl.service_state import tailnet_serve_status, tailscale_status
+from ctl.backup.backups import readiness as backup_readiness
+from ctl.engine.service_state import tailnet_serve_status, tailscale_status
+from ctl.host import process
+from ctl.host.runtime import RuntimePaths
+from ctl.status import resource_usage
+from ctl.tasks.actions import docker_argv
 
 
 def _worker_state() -> str:
@@ -45,8 +46,8 @@ def observe_system(registry=None, root: Path | None = None) -> dict:
     # None without an NVIDIA GPU (nvidia-smi missing or not answering).
     gpu = resource_usage.gpu_memory(registry, root) if registry is not None and root else None
     if by_owner:
-        # Each app's highest use, so a local model is suggested with room left for it (ctl/model_fit.py).
-        from ctl import model_fit
+        # Each app's highest use, so a local model is suggested with room left for it (ctl/ai/model_fit.py).
+        from ctl.ai import model_fit
 
         try:
             model_fit.remember(by_owner, (gpu or {}).get("by_owner") or {})

@@ -12,7 +12,7 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
 
-from ctl.runtime import RuntimePaths
+from ctl.host.runtime import RuntimePaths
 from ctl.store import db, owners
 from ctl.store.secrets import SecretStore
 from ctl.store.workflows import JobIdentity, WorkflowSecretError, generate_password

@@ -30,7 +30,7 @@ tests (deleted 2026-10-22) and VM acceptance (the owner tests live at the end).
 | This computer | Home address **192.168.68.50/22** from DHCP (router 192.168.68.1, looks like a TP-Link Deco mesh), on **Wi-Fi** (`wlp8s0`). `ufw` is active, but Docker-published ports bypass ufw. | DHCP reservation in the router; don't rely on ufw; Wi-Fi means transcoding may lower quality for 4K. |
 | Ports | qBittorrent holds host loopback **8096** today; 8097 is free. | qBittorrent moves to 8097; Jellyfin takes 8096 (owner's choice). |
 | GPU | NVENC/NVDEC on the RTX 3060 through the NVIDIA container runtime; set in Jellyfin's encoding settings. | `uses_gpu: true` + `docker-compose.nvidia.yml`, like Immich. |
-| Backups | Jellyfin's databases are SQLite under `/config`; `ctl/database_dumps.py` finds SQLite files by header and copies them live. Media libraries are already one `media` Kopia source. | No new dump code. Leave out cache, transcodes and trickplay. Films and shows are backed up like every library. |
+| Backups | Jellyfin's databases are SQLite under `/config`; `ctl/backup/database_dumps.py` finds SQLite files by header and copies them live. Media libraries are already one `media` Kopia source. | No new dump code. Leave out cache, transcodes and trickplay. Films and shows are backed up like every library. |
 | Disk | Main drive (media lives here): 179 GB free. Storage drive (backups): 450 GB free. | With backups on, roughly **150 GB of films and shows** fits before a bigger drive is needed. Feeds the later resource-checks work. |
 
 ---
@@ -95,7 +95,7 @@ Write `docs/expansion/notes/jellyfin.md` from the pinned 12.4 release, with evid
      tailnet and Docker networks).
    - A new fact `{{home_address}}`: the IPv4 address of the default-route interface (today
      `wlp8s0`, 192.168.68.50), and `{{home_networks}}` (192.168.68.0/22), detected by a small
-     function next to `ctl/hostinfo.py`.
+     function next to `ctl/host/hostinfo.py`.
    - When the home address changes, Mu3Lab re-renders home-network apps and shows a notice on
      Home ("Your server's home address changed; reserve it in your router. TVs and phones need the
      new address: …"). A missing address (no network) leaves the app on loopback only.
@@ -224,7 +224,7 @@ Write `docs/expansion/notes/jellyfin.md` from the pinned 12.4 release, with evid
 ## 6. Built, and not built yet
 
 Built: qBittorrent on 8097 with `movies`/`shows` categories; `listen: home` ports
-(`${MU3LAB_HOME_IP}`), the `home_ip` / `home_network` facts and `ctl.service_state.home_address`;
+(`${MU3LAB_HOME_IP}`), the `home_ip` / `home_network` facts and `ctl.engine.service_state.home_address`;
 the Open link, vault login and app page use `http://<home address>:8096` and say "at home only";
 install skips the Authentik sign-in check for home-network apps; rule `home_network` re-renders and
 restarts the app within a minute of the address changing (logged in the worker log and audit);

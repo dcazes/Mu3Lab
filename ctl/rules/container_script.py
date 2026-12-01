@@ -19,12 +19,12 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import Field
 
-from ctl.control_state import ControlState
 from ctl.engine import template
 from ctl.engine.hooks import HookContext
 from ctl.engine.project import lookup_for
 from ctl.engine.template import TemplateError
 from ctl.rules import Params, Rule, RuleError, register
+from ctl.tasks.control_state import ControlState
 
 if TYPE_CHECKING:
     from ctl.manifest.catalog import App

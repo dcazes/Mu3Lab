@@ -8,8 +8,8 @@ from pathlib import Path
 
 import yaml
 
-from ctl.authentik_blueprints import OidcApp, render_oidc_blueprint
-from ctl.runtime import RuntimePaths
+from ctl.host.runtime import RuntimePaths
+from ctl.household.authentik_blueprints import OidcApp, render_oidc_blueprint
 from ctl.store import onboarding as onboarding_state
 from ctl.store.workflows import WorkflowSecretError
 

@@ -60,7 +60,7 @@ env: {<VERIFY registration-off env>: '<value>'}
   expects. If Beaver needs an email and a person has no email in Authentik,
   the request must fail with a clear page, not create a blank user. VERIFY
   what Authentik sends for users without email; Mu3Lab's add-person flow
-  requires an email (`ctl/people.py add_person`), so this should not happen
+  requires an email (`ctl/household/people.py add_person`), so this should not happen
   for Mu3Lab-created people. Test the owner created by the installer.
 - Owner: nothing to adopt (no default admin). VERIFY: no default account.
 - Registration and password login: disabled if Beaver allows. If its login

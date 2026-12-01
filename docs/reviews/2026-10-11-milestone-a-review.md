@@ -10,7 +10,7 @@ Code reviewed: branch `fix/review-milestone-c` at `967c4a4`. Live system tested:
 
 ## Method
 
-- Read the code for A1–A5: `apps/ingress/Caddyfile*`, `ctl/api/security.py`, `platform/tool-gateway/gateway.py`, `gateway_authority.py`, `ctl/mcp_gateway.py`, `ctl/api/routes/tool_approvals.py`, `ctl/jobs.py`, `ctl/api/routes/services.py`, status checks.
+- Read the code for A1–A5: `apps/ingress/Caddyfile*`, `ctl/api/security.py`, `platform/tool-gateway/gateway.py`, `gateway_authority.py`, `ctl/mcp_gateway.py`, `ctl/api/routes/tool_approvals.py`, `ctl/tasks/jobs.py`, `ctl/api/routes/services.py`, status checks.
 - `python -m unittest discover -s tests -t .`: **1064 run, all pass, 10 skipped** (opt-in live tests).
 - `MU3LAB_TEST_CADDY=1 … tests.test_ingress_security`: **2 pass** (real pinned Caddy, mock identity provider, real API).
 - An extra disposable Caddy test (pinned `caddy:2.11.4-alpine`, mock auth and echo servers), to check `copy_headers` when the auth reply omits a header.
@@ -50,7 +50,7 @@ Clean results:
 - No `shell=True`, `yaml.load` or `pickle`.
 - `dangerouslySetInnerHTML` is used only for locally generated QR SVG.
 - All 49 container images are pinned by digest; Python dependencies are pinned exactly, and the gateway's are hash-pinned.
-- One app-ID branch remains (`ctl/mcp_ops.py`, `nextcloud-context-agent`).
+- One app-ID branch remains (`ctl/chat/mcp_ops.py`, `nextcloud-context-agent`).
 
 Tech stack notes (LOW):
 - The tool gateway uses stdlib `http.server`, mitigated by its own connection, deadline and rate limits.

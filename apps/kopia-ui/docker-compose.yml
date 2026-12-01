@@ -1,5 +1,5 @@
 # Mu3Lab's backup service: Kopia's server makes, schedules and keeps every
-# backup (ctl/backup_service.py). It runs on the host network, listening on
+# backup (ctl/backup/backup_service.py). It runs on the host network, listening on
 # loopback only, so its before- and after-actions can reach Mu3Lab at
 # 127.0.0.1:8787. Each app's data folders are mounted read-only by
 # docker-compose.sources.yml, which Mu3Lab writes. The connection settings
@@ -8,7 +8,7 @@ name: mu3lab-kopia-ui
 
 services:
   kopia:
-    # The same pinned image Mu3Lab's own Kopia commands use (ctl/backups.py, KOPIA_IMAGE).
+    # The same pinned image Mu3Lab's own Kopia commands use (ctl/backup/backups.py, KOPIA_IMAGE).
     image: docker.io/kopia/kopia:0.23.1@sha256:89fd95ee2942880ca00eae964266958a394421ddbdf69bca62e38afc55f5900e
     restart: unless-stopped
     network_mode: host
@@ -28,7 +28,7 @@ services:
         && exec kopia server start --insecure --enable-actions --address=127.0.0.1:51515
         --refresh-interval=8760h --disable-file-logging --disable-content-log
     volumes:
-      # The backup folder may be on another drive (ctl/backup_location.py). Docker
+      # The backup folder may be on another drive (ctl/backup/backup_location.py). Docker
       # must never create it: with that drive missing it would start an empty
       # repository on the main drive.
       - type: bind

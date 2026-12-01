@@ -8,9 +8,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from ctl import job_guard
-from ctl.control_state import ControlState
-from ctl.jobs import JobStore
+from ctl.tasks import job_guard
+from ctl.tasks.control_state import ControlState
+from ctl.tasks.jobs import JobStore
 from ctl.worker import run_job
 
 
@@ -28,11 +28,13 @@ class CancellationTests(unittest.TestCase):
             return 0, "restarted"
 
         with (
-            patch("ctl.service_ops.ControlState.runtime", return_value=state),
-            patch("ctl.service_ops.project_path", return_value=Path(__file__).resolve().parents[1] / "apps/ollama"),
-            patch("ctl.service_ops.Compose.action", side_effect=compose),
-            patch("ctl.service_ops.wait_healthy", return_value=(True, "HTTP 200")),
-            patch("ctl.mcp_ops.sync_application") as sync,
+            patch("ctl.engine.service_ops.ControlState.runtime", return_value=state),
+            patch(
+                "ctl.engine.service_ops.project_path", return_value=Path(__file__).resolve().parents[1] / "apps/ollama"
+            ),
+            patch("ctl.engine.service_ops.Compose.action", side_effect=compose),
+            patch("ctl.engine.service_ops.wait_healthy", return_value=(True, "HTTP 200")),
+            patch("ctl.chat.mcp_ops.sync_application") as sync,
         ):
             run_job(store, claimed, "worker")
         return store.get(str(created["id"])), state.installation("ollama"), sync

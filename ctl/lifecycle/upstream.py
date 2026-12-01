@@ -38,11 +38,11 @@ from typing import Any
 
 import httpx
 
-from ctl.image_fetch import FetchError, Registry, parse_ref, plan_image
+from ctl.catalog.registry import Service
+from ctl.engine.image_fetch import FetchError, Registry, parse_ref, plan_image
+from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_releases
 from ctl.lifecycle.app_releases import Release
-from ctl.registry import Service
-from ctl.runtime import RuntimePaths
 from ctl.store import records
 
 Log = Callable[[str], None]
@@ -212,7 +212,7 @@ def _shape(value: Any) -> Any:
 
 
 def _github(path: str) -> Any:
-    from ctl.releases import _fetch
+    from ctl.updates.releases import _fetch
 
     try:
         return _fetch(f"https://api.github.com/repos/{path}")
@@ -330,7 +330,7 @@ def check(
 
     Raises ``CheckFailed`` when GitHub or a registry could not answer; the earlier record stays.
     """
-    from ctl.releases import latest
+    from ctl.updates.releases import latest
 
     paths = paths or RuntimePaths()
     kept = record(service.id, paths)

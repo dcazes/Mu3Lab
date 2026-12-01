@@ -10,11 +10,11 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from ctl import backups
-from ctl.app_settings import AppSettings
+from ctl.backup import backups
+from ctl.catalog.app_settings import AppSettings
+from ctl.catalog.registry import load
+from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import deployments
-from ctl.registry import load
-from ctl.runtime import RuntimePaths
 from ctl.store import records
 
 

@@ -7,16 +7,16 @@ from pathlib import Path
 
 from fastapi import APIRouter
 
-from ctl import chat_connections, chat_ops
 from ctl.api import models, runtime
 from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
 from ctl.api.security import Member, OperatorMutation, OwnerMutation
 from ctl.api.service_view import service_snapshot, service_states
-from ctl.identity import launch_path, mode_for
+from ctl.chat import chat_connections, chat_ops
+from ctl.chat.lobehub_ops import origin
+from ctl.chat.mcp_registry import snapshot as mcp_snapshot
+from ctl.household.identity import launch_path, mode_for
 from ctl.integrations.lobehub import ChatError, LobeHub
-from ctl.lobehub_ops import origin
-from ctl.mcp_registry import snapshot as mcp_snapshot
 
 ROOT = Path(__file__).resolve().parents[3]
 

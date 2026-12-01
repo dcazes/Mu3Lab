@@ -1,7 +1,7 @@
 """Prepare already connected people's assistants after chat starts."""
 
+from ctl.chat.lobehub_ops import sync_agents
 from ctl.engine.hooks import AppHooks, HookContext
-from ctl.lobehub_ops import sync_agents
 
 
 class Hooks(AppHooks):

@@ -5,11 +5,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ctl import platform_backup, rebuild
-from ctl.jobs import JobStore
-from ctl.runtime import RuntimePaths
+from ctl.backup import platform_backup, rebuild
+from ctl.host.runtime import RuntimePaths
 from ctl.store import db
 from ctl.store.secrets import SecretStore
+from ctl.tasks.jobs import JobStore
 
 
 class RecoveryReviewTests(unittest.TestCase):

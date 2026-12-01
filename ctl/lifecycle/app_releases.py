@@ -39,12 +39,12 @@ from typing import Any
 
 import yaml
 
-from ctl import actions
+from ctl.catalog.registry import Service
 from ctl.engine.compose import Compose
-from ctl.registry import Service
-from ctl.runtime import RuntimePaths
-from ctl.secret_file import write_atomic
+from ctl.host.runtime import RuntimePaths
 from ctl.store import records
+from ctl.store.secret_file import write_atomic
+from ctl.tasks import actions
 
 RECORD = "docker-compose.digest.yml"
 _EXTENSION = "x-mu3lab-release"

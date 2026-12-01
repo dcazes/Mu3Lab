@@ -25,7 +25,7 @@ services:
       AUTH_ENCRYPTION_SECRET: ${CONTEXTFORGE_AUTH_ENCRYPTION_SECRET:?CONTEXTFORGE_AUTH_ENCRYPTION_SECRET is required}
       BASIC_AUTH_USER: mu3lab
       BASIC_AUTH_PASSWORD: ${CONTEXTFORGE_BASIC_AUTH_PASSWORD:?CONTEXTFORGE_BASIC_AUTH_PASSWORD is required}
-      # Mu3Lab's own administrator account (ctl/contextforge.py); people sign in through Authentik.
+      # Mu3Lab's own administrator account (ctl/chat/contextforge.py); people sign in through Authentik.
       PLATFORM_ADMIN_EMAIL: mu3lab@contextforge.example.com
       PLATFORM_ADMIN_PASSWORD: ${CONTEXTFORGE_ADMIN_PASSWORD:?CONTEXTFORGE_ADMIN_PASSWORD is required}
       PLATFORM_ADMIN_FULL_NAME: Mu3Lab
@@ -56,7 +56,7 @@ services:
       SSO_GENERIC_GROUPS_CLAIM: groups
       SSO_GENERIC_ADMIN_GROUPS: '["mu3lab-operators"]'
       # Open WebUI passes each person's own Authentik sign-in with their tool calls;
-      # Mu3Lab registers that issuer as trusted for API use (ctl/contextforge.py).
+      # Mu3Lab registers that issuer as trusted for API use (ctl/chat/contextforge.py).
       SSO_API_TOKEN_AUTH_ENABLED: "true"
       # ContextForge would ask every connector for its tools every 5 minutes and check it every
       # minute. Mu3Lab asks for the tools whenever it starts or updates a connector (the only times

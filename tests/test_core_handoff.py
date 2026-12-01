@@ -7,7 +7,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from ctl import core_setup, install
+from ctl import install
+from ctl.engine import core_setup
 
 OWNER = {"owner_uid": "owner", "username": "owner@test", "email": "owner@test", "display_name": "Owner"}
 
@@ -139,9 +140,9 @@ class LaunchTests(unittest.TestCase):
         start = Mock(return_value={"id": "new"})
         save = Mock()
         with (
-            patch("ctl.jobs.JobStore.runtime", return_value=store),
-            patch("ctl.core_setup.start", start),
-            patch("ctl.people.owner_identity", return_value=owner),
+            patch("ctl.tasks.jobs.JobStore.runtime", return_value=store),
+            patch("ctl.engine.core_setup.start", start),
+            patch("ctl.household.people.owner_identity", return_value=owner),
             patch("ctl.store.workflows.job_identity", return_value=identity),
             patch("ctl.store.workflows.save_job_identity", save),
         ):

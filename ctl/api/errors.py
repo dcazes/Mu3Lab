@@ -9,7 +9,7 @@ from fastapi.exceptions import RequestValidationError, ResponseValidationError
 from fastapi.responses import JSONResponse
 from pydantic import JsonValue, ValidationError
 
-from ctl.jobs import JobConflict
+from ctl.tasks.jobs import JobConflict
 
 
 class ApiError(Exception):

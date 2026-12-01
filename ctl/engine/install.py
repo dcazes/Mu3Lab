@@ -7,35 +7,37 @@ from pathlib import Path
 
 import yaml
 
-from ctl import actions, image_fetch, setup_checks
-from ctl.chat_ops import sync_agents
-from ctl.compute import app_mode
-from ctl.control_state import ControlState
+from ctl.catalog.registry import Registry, Service, load
+from ctl.catalog.routes import apply as apply_route
+from ctl.catalog.service_config import missing_required
+from ctl.chat.chat_ops import sync_agents
+from ctl.chat.mcp_ops import preenable, sync_application
+from ctl.engine import image_fetch
 from ctl.engine.compose import Compose
+from ctl.engine.compute import app_mode
 from ctl.engine.hooks import HookContext, StartPlan, StepFailed, load_app_hooks
+from ctl.engine.image_downloads import ImageDownloadStore
 from ctl.engine.jobs import _append_runtime_diagnostics, _event, _fail, _failure_code, _job_log, _start_failure_message
 from ctl.engine.project import Facts
 from ctl.engine.rewire import rewire_consumers
 from ctl.engine.runtime import render_rules
-from ctl.identity import installed, mode_for, sync_sign_in
-from ctl.image_downloads import ImageDownloadStore
-from ctl.install_batches import NAMESPACE as BATCH_NAMESPACE
+from ctl.engine.service_state import tailnet_dns_name
+from ctl.host.runtime import RuntimePaths
+from ctl.household.identity import installed, mode_for, sync_sign_in
 from ctl.integrations.authentik import Authentik, AuthentikError
-from ctl.jobs import JobStore, redact
 from ctl.lifecycle import app_control, app_releases
 from ctl.lifecycle.health import wait_healthy
 from ctl.lifecycle.signin_check import SignInError, verify_sign_in, wait_for_provider
 from ctl.manifest.catalog import App
-from ctl.mcp_ops import preenable, sync_application
-from ctl.registry import Registry, Service, load
-from ctl.routes import apply as apply_route
 from ctl.rules import Rule, rules_for
-from ctl.runtime import RuntimePaths
-from ctl.service_config import missing_required
-from ctl.service_state import tailnet_dns_name
+from ctl.status import setup_checks
 from ctl.store import onboarding as onboarding_state
 from ctl.store import workflows as workflow_secrets
 from ctl.store.workflows import JobIdentity
+from ctl.tasks import actions
+from ctl.tasks.control_state import ControlState
+from ctl.tasks.install_batches import NAMESPACE as BATCH_NAMESPACE
+from ctl.tasks.jobs import JobStore, redact
 
 
 def context(

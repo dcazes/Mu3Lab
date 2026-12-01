@@ -33,7 +33,7 @@ Changes to the update flow ([`ctl/lifecycle/maintenance.py`](../../ctl/lifecycle
 
 ## R13 — staged restores and complete folder sets
 
-New functions in [`ctl/backups.py`](../../ctl/backups.py):
+New functions in [`ctl/backup/backups.py`](../../ctl/backup/backups.py):
 
 - **`plan_restore`:** validates the restore.
   - Only plain top-level data-root folders are accepted; symlinks are refused.

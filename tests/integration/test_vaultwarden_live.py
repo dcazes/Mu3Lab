@@ -12,10 +12,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from ctl.host.runtime import RuntimePaths
 from ctl.integrations.vaultwarden import VaultSession, register
 from ctl.integrations.vaultwarden.org import STATUS_ACCEPTED, OrgSession
-from ctl.runtime import RuntimePaths
-from ctl.secrets import runtime_env_text
+from ctl.store.env_secrets import runtime_env_text
 
 URL = "http://127.0.0.1:19902"
 OWNER = "owner@mu3lab.test"

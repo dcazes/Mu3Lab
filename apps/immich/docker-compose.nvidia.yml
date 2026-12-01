@@ -1,6 +1,6 @@
 # NVIDIA computers: Immich's own CUDA build runs face recognition and smart search on the GPU
 # (docs.immich.app/features/ml-hardware-acceleration), and the server converts videos with the
-# card's NVENC encoder (docs.immich.app/features/hardware-transcoding; build_env in app.yaml). Chosen by the compute mode (ctl/compute.py).
+# card's NVENC encoder (docs.immich.app/features/hardware-transcoding; build_env in app.yaml). Chosen by the compute mode (ctl/engine/compute.py).
 services:
   immich-server:
     deploy:

@@ -14,12 +14,12 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ctl.backups import RETENTION
+from ctl.backup.backups import RETENTION
+from ctl.catalog.registry import load
+from ctl.engine.service_state import _compose_state, public_url
+from ctl.engine.service_state import status as service_status
+from ctl.host.runtime import RuntimePaths
 from ctl.manifest.catalog import compose_images
-from ctl.registry import load
-from ctl.runtime import RuntimePaths
-from ctl.service_state import _compose_state, public_url
-from ctl.service_state import status as service_status
 from tests.support import runtime_paths
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,7 +55,7 @@ class RegistryTests(unittest.TestCase):
 
     def test_baby_buddy_materialization_preserves_secret_and_public_url(self):
         from ctl.engine.runtime import render_service as materialize
-        from ctl.secrets import read_runtime_env
+        from ctl.store.env_secrets import read_runtime_env
 
         service = load().get("baby-buddy")
         with tempfile.TemporaryDirectory() as tmp:
@@ -131,13 +131,13 @@ class RegistryTests(unittest.TestCase):
         )
 
     def test_excluded_authentication_service_is_not_classified_as_local_login(self):
-        from ctl.identity import mode_for
+        from ctl.household.identity import mode_for
 
         self.assertEqual(mode_for(load().get("firecrawl")), "none")
 
     def test_firecrawl_materialization_generates_all_runtime_secrets(self):
         from ctl.engine.runtime import render_service as materialize
-        from ctl.secrets import read_runtime_env
+        from ctl.store.env_secrets import read_runtime_env
 
         service = load().get("firecrawl")
         with tempfile.TemporaryDirectory() as tmp:
@@ -154,8 +154,8 @@ class RegistryTests(unittest.TestCase):
 
     def test_lobechat_is_an_optional_persistent_oidc_chat(self):
         from ctl.engine.runtime import render_service as materialize
-        from ctl.identity import mode_for
-        from ctl.secrets import read_runtime_env
+        from ctl.household.identity import mode_for
+        from ctl.store.env_secrets import read_runtime_env
 
         service = load().get("lobehub")
         # Open WebUI is the chat the installer sets up; LobeChat is installed from Discover.
@@ -201,7 +201,7 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(registry.get("lobehub").route, "pending")
 
     def test_runtime_paths_are_outside_checkout(self):
-        from ctl.runtime import PRODUCTION_RUNTIME_ROOT
+        from ctl.host.runtime import PRODUCTION_RUNTIME_ROOT
 
         paths = RuntimePaths(PRODUCTION_RUNTIME_ROOT)
         self.assertEqual(paths.root, Path("/srv/mu3lab"))
@@ -298,7 +298,7 @@ class RegistryTests(unittest.TestCase):
 
     def test_nextcloud_materialization_generates_private_runtime_secrets_and_oidc(self):
         from ctl.engine.runtime import render_service as materialize
-        from ctl.secrets import read_runtime_env
+        from ctl.store.env_secrets import read_runtime_env
 
         root = Path(__file__).resolve().parents[1]
         service = load().get("nextcloud")
@@ -341,9 +341,9 @@ class RegistryTests(unittest.TestCase):
         service = load().get("lobehub")
         root = Path(__file__).resolve().parents[1]
         with (
-            patch("ctl.service_state._compose_state", return_value="running"),
-            patch("ctl.service_state._healthy", return_value=(True, "HTTP 200")),
-            patch("ctl.service_state._tailnet_route_present", return_value=False),
+            patch("ctl.engine.service_state._compose_state", return_value="running"),
+            patch("ctl.engine.service_state._healthy", return_value=(True, "HTTP 200")),
+            patch("ctl.engine.service_state._tailnet_route_present", return_value=False),
         ):
             state = service_status(service, "", root)
         self.assertEqual(state["lifecycle_state"], "needs_setup")
@@ -359,10 +359,10 @@ class RegistryTests(unittest.TestCase):
             project.mkdir(parents=True)
             (project / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
             with (
-                patch("ctl.service_state.RuntimePaths", return_value=paths),
-                patch("ctl.service_state._compose_state", return_value="running") as compose,
-                patch("ctl.service_state._healthy", return_value=(True, "HTTP 200")),
-                patch("ctl.service_state.route_probe", return_value=(True, time.time())),
+                patch("ctl.engine.service_state.RuntimePaths", return_value=paths),
+                patch("ctl.engine.service_state._compose_state", return_value="running") as compose,
+                patch("ctl.engine.service_state._healthy", return_value=(True, "HTTP 200")),
+                patch("ctl.engine.service_state.route_probe", return_value=(True, time.time())),
             ):
                 state = service_status(service, "mu3lab.example.ts.net", ROOT, {8457})
         self.assertEqual(compose.call_args.args[0], project / "docker-compose.yml")
@@ -379,9 +379,9 @@ class RegistryTests(unittest.TestCase):
             (project / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
             source = str((ROOT / service.compose_dir).resolve())
             with (
-                patch("ctl.service_state.RuntimePaths", return_value=paths),
-                patch("ctl.service_state._healthy", return_value=(True, "HTTP 200")),
-                patch("ctl.service_state.route_probe", return_value=(True, time.time())),
+                patch("ctl.engine.service_state.RuntimePaths", return_value=paths),
+                patch("ctl.engine.service_state._healthy", return_value=(True, "HTTP 200")),
+                patch("ctl.engine.service_state.route_probe", return_value=(True, time.time())),
             ):
                 state = service_status(service, "mu3lab.example.ts.net", ROOT, {8443}, {source: "running"})
         self.assertEqual(state["lifecycle_state"], "ready")
@@ -390,9 +390,9 @@ class RegistryTests(unittest.TestCase):
         service = load().get("litellm")
         root = Path(__file__).resolve().parents[1]
         with (
-            patch("ctl.service_state._compose_state", return_value="running"),
-            patch("ctl.service_state._healthy", return_value=(True, "HTTP 200")),
-            patch("ctl.service_state._tailnet_route_present", return_value=False),
+            patch("ctl.engine.service_state._compose_state", return_value="running"),
+            patch("ctl.engine.service_state._healthy", return_value=(True, "HTTP 200")),
+            patch("ctl.engine.service_state._tailnet_route_present", return_value=False),
         ):
             state = service_status(service, "", root)
         self.assertEqual(state["lifecycle_state"], "needs_setup")

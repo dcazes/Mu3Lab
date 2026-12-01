@@ -2792,7 +2792,7 @@ export interface components {
     };
     /**
      * Appearance
-     * @description How Mu3Lab looks for the signed-in person, on every device (ctl/appearance.py).
+     * @description How Mu3Lab looks for the signed-in person, on every device (ctl/home/appearance.py).
      */
     Appearance: {
       /**
@@ -2852,7 +2852,7 @@ export interface components {
     /**
      * AskChats
      * @description The Ask widget's chat switch: the installed chat apps (the household's first) and, for the one
-     *     chosen, the person's own newest chats there (ctl/chat_recent.py).
+     *     chosen, the person's own newest chats there (ctl/chat/chat_recent.py).
      */
     AskChats: {
       /**
@@ -3864,7 +3864,7 @@ export interface components {
     };
     /**
      * HomeBoardLook
-     * @description What a board shows behind its widgets, and how the widgets sit on it (ctl/home_board.py ``look_of``).
+     * @description What a board shows behind its widgets, and how the widgets sit on it (ctl/home/home_board.py ``look_of``).
      */
     HomeBoardLook: {
       /**
@@ -4079,7 +4079,7 @@ export interface components {
     };
     /**
      * HomeWidgetData
-     * @description An app widget's figures, or why there are none (ctl/app_widgets.py).
+     * @description An app widget's figures, or why there are none (ctl/home/app_widgets.py).
      */
     HomeWidgetData: {
       /** App Id */
@@ -4147,7 +4147,7 @@ export interface components {
     };
     /**
      * HomeWidgetField
-     * @description One setting a widget takes (ctl/widget_fields.py): the dashboard draws its settings from these.
+     * @description One setting a widget takes (ctl/home/widget_fields.py): the dashboard draws its settings from these.
      */
     HomeWidgetField: {
       default?: components['schemas']['JsonValue'];
@@ -6783,7 +6783,7 @@ export interface components {
     };
     /**
      * VoiceReports
-     * @description Kept call reports, newest first (ctl/voice_reports.py); administrators only.
+     * @description Kept call reports, newest first (ctl/ai/voice_reports.py); administrators only.
      */
     VoiceReports: {
       /**
@@ -6808,7 +6808,7 @@ export interface components {
     };
     /**
      * VoiceSettings
-     * @description The household's voice assistant choices (ctl/voice_settings.py).
+     * @description The household's voice assistant choices (ctl/ai/voice_settings.py).
      */
     VoiceSettings: {
       /** Changed At */

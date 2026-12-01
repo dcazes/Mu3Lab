@@ -1,7 +1,7 @@
 """Add everyone's app assistants once LibreChat answers."""
 
+from ctl.chat.librechat_ops import sync_agents
 from ctl.engine.hooks import AppHooks, HookContext
-from ctl.librechat_ops import sync_agents
 
 
 class Hooks(AppHooks):

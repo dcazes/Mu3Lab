@@ -11,7 +11,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from ctl.app import app
-from ctl.service_state import (
+from ctl.engine.service_state import (
     tailnet_dns_name,
     tailnet_serve_ports,
     tailnet_serve_status,
@@ -128,7 +128,9 @@ class TailscaleStatusTests(unittest.TestCase):
         self.assertEqual(errored, {"state": "unavailable", "ports": []})
 
     def test_legacy_serve_port_helper_still_returns_a_set(self):
-        with patch("ctl.service_state.tailnet_serve_status", return_value={"state": "available", "ports": [443, 8443]}):
+        with patch(
+            "ctl.engine.service_state.tailnet_serve_status", return_value={"state": "available", "ports": [443, 8443]}
+        ):
             self.assertEqual(tailnet_serve_ports(), {443, 8443})
             self.assertIsInstance(tailnet_serve_ports(), set)
 

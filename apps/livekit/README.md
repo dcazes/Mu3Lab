@@ -57,10 +57,10 @@ Mu3Lab writes two files to `voice-tools/` whenever chat's assistants are synced 
 does) and whenever **Settings, Voice assistant** changes; the agent reads both at the start of
 each call, so nothing needs a restart:
 
-- `people.json` (`ctl/voice_tools.py`): each person's assistants, keys and read-only tool names.
+- `people.json` (`ctl/ai/voice_tools.py`): each person's assistants, keys and read-only tool names.
   Administrators switch an app off for voice under **Tools**, which also checks that each app's
   tools answer.
-- `settings.json` (`ctl/voice_settings.py`): responsiveness, interruptions, the voice, the web
+- `settings.json` (`ctl/ai/voice_settings.py`): responsiveness, interruptions, the voice, the web
   search address.
 
 The folder above it is Mu3Lab's user's alone, and the agent mounts it read-only.
@@ -155,7 +155,7 @@ sentence and the voice's first sentence. What keeps each short:
   60 s). Outside providers are not warmed: there is nothing to load, and a request would spend
   their free allowance.
 - **Routes, in order, with thinking off:** LiteLLM holds up to three routes for `mu3lab-voice`
-  (`ctl/local_models.py`) and tries the next when one fails or its first words are late:
+  (`ctl/ai/local_models.py`) and tries the next when one fails or its first words are late:
   1. the local model, if one is chosen (Local only or Local first), with thinking `none`: any
      other level becomes Ollama's `think: true`, about 10 s of thinking for Qwen 3.5 4B;
   2. if outside providers are allowed, FreeLLMAPI's voice list `auto:mu3lab-voice` with

@@ -68,7 +68,7 @@ services:
       OPENID_ADMIN_ROLE: mu3lab-operators
       OPENID_ADMIN_ROLE_TOKEN_KIND: id
       OPENID_ADMIN_ROLE_PARAMETER_PATH: groups
-      # Mu3Lab's own administrator (scripts/service-admin.js, ctl/librechat_ops.py).
+      # Mu3Lab's own administrator (scripts/service-admin.js, ctl/chat/librechat_ops.py).
       MU3LAB_ADMIN_PASSWORD: ${LIBRECHAT_ADMIN_PASSWORD:?LIBRECHAT_ADMIN_PASSWORD is required}
     volumes:
       - ./librechat.yaml:/app/librechat.yaml:ro

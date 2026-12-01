@@ -1,7 +1,7 @@
 """Turn an app folder into its runtime Compose project under ``/srv/mu3lab/projects/<id>``.
 
 The folder's files are copied, then the private ``.env`` is built from the
-app's canonical settings (``ctl.app_settings``), in this order: stored managed
+app's canonical settings (``ctl.catalog.app_settings``), in this order: stored managed
 values; missing secrets are generated once; the OIDC client settings are
 assigned; configuration defaults, then the operator's configuration; each
 rule adds what it owns; integrations; templated ``env`` values are assigned
@@ -32,17 +32,18 @@ from pathlib import Path
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
 
-from ctl import hostinfo, process, resource_locks
-from ctl.app_settings import AppSettings, fixed_names
-from ctl.compute import build, gpu_build
+from ctl.catalog.app_settings import AppSettings, fixed_names
 from ctl.engine import template
+from ctl.engine.compute import build, gpu_build
 from ctl.engine.launch import caddy_handler
+from ctl.host import hostinfo, process
+from ctl.host.runtime import RuntimePaths
 from ctl.manifest.catalog import App, Catalog
 from ctl.manifest.models import ConfigField, Secret
-from ctl.runtime import RuntimePaths
-from ctl.secret_file import write_atomic
-from ctl.secrets import read_runtime_env, runtime_env_text
+from ctl.store.env_secrets import read_runtime_env, runtime_env_text
+from ctl.store.secret_file import write_atomic
 from ctl.store.secrets import SecretStore
+from ctl.tasks import resource_locks
 
 # Files that describe the app to Mu3Lab rather than run it.
 NOT_COPIED = frozenset({"app.yaml", "hooks.py", "connectors", "scripts", "__pycache__"})
@@ -194,14 +195,14 @@ class Facts:
     @cached_property
     def tailnet_ip(self) -> str:
         """Asked of Tailscale once per render, and only by an app whose settings name it."""
-        from ctl.service_state import tailnet_ip
+        from ctl.engine.service_state import tailnet_ip
 
         return tailnet_ip()
 
     @cached_property
     def home_address(self):
         """This server's home-network address, asked once per render and only by an app on the home network."""
-        from ctl.service_state import home_address
+        from ctl.engine.service_state import home_address
 
         return home_address()
 
@@ -228,7 +229,7 @@ class Facts:
     @cached_property
     def connector_networks(self) -> str:
         """Asked of Docker once per render, and only by an app whose settings name it (ContextForge)."""
-        from ctl.service_state import connector_networks
+        from ctl.engine.service_state import connector_networks
 
         return connector_networks()
 
@@ -245,8 +246,8 @@ def lookup_for(app: App, facts: Facts, env: dict[str, str]) -> template.Lookup:
         if name == "connector_networks":
             return facts.connector_networks or None
         if name == "nextcloud_storage_volumes":
-            # Asked only by Nextcloud's drives file: the drives Settings > Storage shares (ctl/storage.py).
-            from ctl import storage
+            # Asked only by Nextcloud's drives file: the drives Settings > Storage shares (ctl/drives/storage.py).
+            from ctl.drives import storage
 
             return json.dumps(storage.nextcloud_volumes(facts.paths))
         if name.startswith("route_url:"):

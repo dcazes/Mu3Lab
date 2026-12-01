@@ -1,4 +1,4 @@
-"""Home widgets for FreeLLMAPI (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for FreeLLMAPI (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 Free AI usage (administrators): the calls Mu3Lab's free outside providers answered today and this
 week, how many failed, and the models called most this week, from FreeLLMAPI's own analytics (its
@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ctl.app_widgets import WidgetContext, WidgetError
+from ctl.home.app_widgets import WidgetContext, WidgetError
 
 # FreeLLMAPI's dashboard sign-in, kept between refreshes; signed in again when it lapses.
 _token: dict[str, str] = {}

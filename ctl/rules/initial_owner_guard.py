@@ -14,8 +14,8 @@ import time
 from typing import TYPE_CHECKING
 
 from ctl.engine.hooks import HookContext
+from ctl.host.runtime import RuntimePaths
 from ctl.rules import Params, Rule, register
-from ctl.runtime import RuntimePaths
 from ctl.store.workflows import JobIdentity
 
 if TYPE_CHECKING:

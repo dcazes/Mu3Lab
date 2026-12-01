@@ -6,15 +6,15 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from ctl import voice_keys
+from ctl.ai import voice_keys
 from ctl.api import models
 from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
 from ctl.api.security import Owner, OwnerMutation
+from ctl.engine.service_state import tailnet_dns_name
+from ctl.host.runtime import RuntimePaths
 from ctl.integrations.litellm import LiteLLMError
 from ctl.manifest.catalog import cached
-from ctl.runtime import RuntimePaths
-from ctl.service_state import tailnet_dns_name
 
 router = APIRouter(prefix="/api/v1/voice-key", tags=["voice"], route_class=ContractRoute)
 # The key is shown exactly once; no browser or proxy may keep a copy.

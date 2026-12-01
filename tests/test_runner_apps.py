@@ -9,15 +9,15 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from ctl import vault_sync
 from ctl.engine.compose import Compose
 from ctl.engine.hooks import HookContext, load_app_hooks
 from ctl.engine.project import Facts
+from ctl.host.runtime import RuntimePaths
+from ctl.household import vault_sync
 from ctl.manifest.catalog import load
 from ctl.rules.container_script import ContainerScript, ContainerScriptParams
 from ctl.rules.needs_embedding_model import EmbeddingParams, NeedsEmbeddingModel
 from ctl.rules.per_person_logins import everyone
-from ctl.runtime import RuntimePaths
 from ctl.store import person_logins
 
 PEOPLE = [
@@ -70,7 +70,7 @@ class PersonLoginTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             paths = RuntimePaths(Path(tmp))
             person_logins.put("navidrome", "sam", "sam", "phone-secret", paths)
-            with patch("ctl.vault_sync.onboarding_state.pending_logins", return_value=[]):
+            with patch("ctl.household.vault_sync.onboarding_state.pending_logins", return_value=[]):
                 items = vault_sync.items_for({"uid": "u-sam", "username": "sam", "role": "member"}, "box.ts.net", paths)
         item = next(item for item in items if item.mu3lab_id == "login:navidrome")
         self.assertEqual((item.username, item.password), ("sam", "phone-secret"))
@@ -128,8 +128,8 @@ class EmbeddingRuleTests(_AppTest):
         rule = NeedsEmbeddingModel(EmbeddingParams(at="after_healthy"))
         other = SimpleNamespace(id="other", manifest=SimpleNamespace(name="Other runner"))
         with (
-            patch("ctl.local_models.runner", return_value=other),
-            patch("ctl.model_runners.engine", side_effect=AssertionError("must not be asked")),
+            patch("ctl.ai.local_models.runner", return_value=other),
+            patch("ctl.ai.model_runners.engine", side_effect=AssertionError("must not be asked")),
         ):
             rule.after_healthy(self.ctx())
 
@@ -140,8 +140,8 @@ class EmbeddingRuleTests(_AppTest):
         )
         engine.pull = lambda model, _log: engine.pulled.append(model.id)
         with (
-            patch("ctl.local_models.runner", return_value=self.app),
-            patch("ctl.model_runners.engine", return_value=engine),
+            patch("ctl.ai.local_models.runner", return_value=self.app),
+            patch("ctl.ai.model_runners.engine", return_value=engine),
         ):
             rule.after_healthy(self.ctx())
         self.assertEqual(engine.pulled, ["bge-m3"])

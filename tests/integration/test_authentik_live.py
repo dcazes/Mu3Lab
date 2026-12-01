@@ -18,8 +18,8 @@ from unittest.mock import patch
 
 import httpx
 
-from ctl import people
-from ctl.authentik_blueprints import (
+from ctl.household import people
+from ctl.household.authentik_blueprints import (
     DASHBOARD_BLUEPRINT,
     GatedApp,
     OidcApp,
@@ -30,7 +30,7 @@ from ctl.authentik_blueprints import (
     render_removal_blueprint,
 )
 from ctl.integrations.authentik import Authentik, password_hash
-from ctl.secrets import runtime_env_text
+from ctl.store.env_secrets import runtime_env_text
 
 COMPOSE = Path(__file__).with_name("authentik-compose.yml")
 PORT = 19901
@@ -113,7 +113,7 @@ class AuthentikLiveTests(unittest.TestCase):
 
     def test_3_household_member_invite_link(self) -> None:
         self.authentik.apply_blueprint(DASHBOARD_BLUEPRINT, render_gate_blueprint(HOST, 8446))
-        with patch("ctl.people.Authentik.runtime", return_value=self.authentik):
+        with patch("ctl.household.people.Authentik.runtime", return_value=self.authentik):
             added = people.add_person("Member One", "member1@example.test", "member", f"https://{HOST}")
             self.assertEqual(added["person"]["role"], "member")
             self.assertTrue(added["invite"]["url"].startswith(f"https://{HOST}/"))

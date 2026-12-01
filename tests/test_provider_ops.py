@@ -6,8 +6,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from ctl.provider_ops import _reconcile
-from ctl.registry import load
+from ctl.ai.provider_ops import _reconcile
+from ctl.catalog.registry import load
 
 
 class ReconcileRestartTests(unittest.TestCase):
@@ -27,12 +27,12 @@ class ReconcileRestartTests(unittest.TestCase):
         registry = load()
         paths = type("P", (), {"projects": projects, "data": projects})()
         with (
-            patch("ctl.provider_ops.RuntimePaths", return_value=paths),
-            patch("ctl.provider_ops.configure", side_effect=fake_configure),
-            patch("ctl.provider_ops.load", return_value=registry),
-            patch("ctl.provider_ops.Compose.up", autospec=True, side_effect=fake_compose_up),
-            patch("ctl.provider_ops.read_runtime_env", return_value={}),
-            patch("ctl.provider_ops._forget_removed_keys", return_value=(True, "")),
+            patch("ctl.ai.provider_ops.RuntimePaths", return_value=paths),
+            patch("ctl.ai.provider_ops.configure", side_effect=fake_configure),
+            patch("ctl.ai.provider_ops.load", return_value=registry),
+            patch("ctl.ai.provider_ops.Compose.up", autospec=True, side_effect=fake_compose_up),
+            patch("ctl.ai.provider_ops.read_runtime_env", return_value={}),
+            patch("ctl.ai.provider_ops._forget_removed_keys", return_value=(True, "")),
         ):
             _reconcile(Path("."), lambda _line: None)
         return recreated
@@ -55,8 +55,8 @@ class ProviderRemovalTests(unittest.TestCase):
         import tempfile
         from unittest.mock import MagicMock
 
-        from ctl import provider_ops
-        from ctl.control_state import ControlState
+        from ctl.ai import provider_ops
+        from ctl.tasks.control_state import ControlState
 
         with tempfile.TemporaryDirectory() as tmp:
             state = ControlState(Path(tmp) / "control.sqlite3")
@@ -64,9 +64,9 @@ class ProviderRemovalTests(unittest.TestCase):
             store = MagicMock()
             job = {"id": "job-1", "service_id": "provider:groq", "action": "remove", "actor": "owner"}
             with (
-                patch("ctl.provider_ops.ControlState.runtime", return_value=state),
-                patch("ctl.provider_ops.delete_secret") as delete_secret,
-                patch("ctl.provider_ops._reconcile", return_value=reconcile_result),
+                patch("ctl.ai.provider_ops.ControlState.runtime", return_value=state),
+                patch("ctl.ai.provider_ops.delete_secret") as delete_secret,
+                patch("ctl.ai.provider_ops._reconcile", return_value=reconcile_result),
             ):
                 provider_ops.execute_claimed(store, job, "worker", Path("."))
             return state.provider("groq"), store.transition.call_args, delete_secret

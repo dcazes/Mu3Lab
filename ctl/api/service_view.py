@@ -5,24 +5,26 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from ctl import __version__, backup_service, service_config, setup_checks
+from ctl import __version__
 from ctl.api import models
 from ctl.api.security import IdentityData
-from ctl.control_state import ControlState
-from ctl.identity import projection as identity_projection
-from ctl.jobs import JobStore
+from ctl.backup import backup_service
+from ctl.catalog import service_config
+from ctl.catalog.registry import RegistryError, Service
+from ctl.catalog.registry import load as load_registry
+from ctl.engine.service_ops import allowed_actions
+from ctl.host.runtime import RuntimePaths
+from ctl.household.identity import projection as identity_projection
 from ctl.lifecycle import in_progress
-from ctl.registry import RegistryError, Service
-from ctl.registry import load as load_registry
-from ctl.runtime import RuntimePaths
-from ctl.service_ops import allowed_actions
-from ctl.status import snapshots
+from ctl.status import setup_checks, snapshots
 from ctl.status.checks import STATUS_MAX_AGE_SECONDS, Check, epoch, sign_in_check, stale
 from ctl.status.display import projection as display_projection
 from ctl.store import db, records
+from ctl.tasks.control_state import ControlState
+from ctl.tasks.jobs import JobStore
 
 ROOT = Path(__file__).resolve().parents[2]
-# "setup_required": installed and stopped until the owner makes a choice its rules wait on (ctl.setup_checks).
+# "setup_required": installed and stopped until the owner makes a choice its rules wait on (ctl.status.setup_checks).
 INSTALLED_STATES = frozenset(
     {"ready", "running", "starting", "stopped", "setup_required", "needs_setup", "checking", "stale"}
 )

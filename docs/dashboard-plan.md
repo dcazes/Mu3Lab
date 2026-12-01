@@ -231,10 +231,10 @@ engine unchanged.
    - `ctx.get(path)` for the app's API on this server;
    - `ctx.env()` for its secrets;
    - `ctx.credentials(connector)` for a chat connector's key;
-   - `ago()` and `until()` (from `ctl.app_widgets`) for times.
+   - `ago()` and `until()` (from `ctl.home.app_widgets`) for times.
 
    Raise `WidgetError` with a plain sentence when the app does not give its figures.
-3. `ctl/app_widgets.py` does everything else: access, states, caching and trimming. The dashboard draws
+3. `ctl/home/app_widgets.py` does everything else: access, states, caching and trimming. The dashboard draws
    it with no new code.
 
 ## Sources

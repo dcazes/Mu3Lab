@@ -12,7 +12,7 @@ from pathlib import Path
 import yaml
 
 from ctl.bootstrap import stamps
-from ctl.platform_releases import TAG
+from ctl.updates.platform_releases import TAG
 
 ROOT = Path(__file__).resolve().parents[1]
 

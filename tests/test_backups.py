@@ -11,10 +11,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
-from ctl import backups
-from ctl.backups import BackupError, readiness
+from ctl.backup import backups
+from ctl.backup.backups import BackupError, readiness
+from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import restore
-from ctl.runtime import RuntimePaths
 from ctl.store import records
 from ctl.store.secrets import SecretStore
 
@@ -41,7 +41,7 @@ class BackupReadinessTests(unittest.TestCase):
         self.paths = RuntimePaths(Path(self.temp.name))
         self.paths.backups.mkdir()
         self.paths.state.mkdir()
-        patcher = patch("ctl.backups.shutil.which", return_value="/usr/bin/docker")
+        patcher = patch("ctl.backup.backups.shutil.which", return_value="/usr/bin/docker")
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -137,7 +137,7 @@ class KopiaTests(unittest.TestCase):
                 (Path(mount.rsplit(":", 1)[0]) / "new.db").write_text("new", encoding="utf-8")
             return outputs.get(command, (0, ""))
 
-        return patch("ctl.backups.actions.docker_cmd", side_effect=run)
+        return patch("ctl.backup.backups.actions.docker_cmd", side_effect=run)
 
     def test_a_snapshot_reads_only_the_apps_folders_and_is_checked(self):
         recipes = self.paths.data / "mealie-recipes"
@@ -264,7 +264,7 @@ class KopiaTests(unittest.TestCase):
             "drwxrwxr-x  6 2026-10-11 23:12:20 UTC k7c1b3113d6554f46fdfef0b7014a7662  mealie/\n"
             "-rw-r--r--  6 2026-10-11 23:12:20 UTC k7c1b3113d6554f46fdfef0b7014a7663  stray.txt\n"
         )
-        with patch("ctl.backups._kopia", return_value=(0, output)):
+        with patch("ctl.backup.backups._kopia", return_value=(0, output)):
             self.assertEqual(backups.folders_in(SNAP, lambda _l: None, self.paths), ["mealie", "mealie-recipes"])
 
     def test_snapshots_are_listed_with_their_reason_version_release_and_folders(self):
@@ -303,8 +303,8 @@ class KopiaTests(unittest.TestCase):
     def test_a_surviving_backup_container_blocks_a_data_change(self):
         with (
             self.docker({"ps": (0, "abc123\n")}),
-            patch("ctl.backups.time.sleep"),
-            patch("ctl.backups.SURVIVOR_WAIT_SECONDS", 0),
+            patch("ctl.backup.backups.time.sleep"),
+            patch("ctl.backup.backups.SURVIVOR_WAIT_SECONDS", 0),
             self.assertRaisesRegex(BackupError, "earlier attempt is still running"),
         ):
             backups.snapshot("mealie", [self.mealie], "pre-update", lambda _l: None, paths=self.paths)
@@ -321,7 +321,7 @@ class KopiaTests(unittest.TestCase):
             return outputs.get(self.command(argv), (0, ""))
 
         lines: list[str] = []
-        with patch("ctl.backups.actions.docker_cmd", side_effect=run), patch("ctl.backups.time.sleep"):
+        with patch("ctl.backup.backups.actions.docker_cmd", side_effect=run), patch("ctl.backup.backups.time.sleep"):
             backups.snapshot("mealie", [self.mealie], "pre-update", lines.append, paths=self.paths)
         self.assertIn("still running; waiting", lines[0])
         self.assertEqual(self.command(self.calls[0]), "snapshot create")

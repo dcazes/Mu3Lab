@@ -1,6 +1,6 @@
 # LibreChat's settings for Mu3Lab. Everyone's assistants (model specs) and app tools (MCP
 # servers) are not here: Mu3Lab keeps them in step through LibreChat's admin API, the
-# household's in the Base profile and each person's own in theirs (ctl/librechat_ops.py).
+# household's in the Base profile and each person's own in theirs (ctl/chat/librechat_ops.py).
 version: 1.3.19
 cache: true
 
@@ -10,7 +10,7 @@ interface:
   modelSelect: false
   presets: false
   agents: true
-  # No agent marketplace (Mu3Lab also switches it off for administrators, ctl/librechat_ops.py).
+  # No agent marketplace (Mu3Lab also switches it off for administrators, ctl/chat/librechat_ops.py).
   marketplace:
     use: false
   # LibreChat's own welcome mascot does not belong in Mu3Lab Chat.

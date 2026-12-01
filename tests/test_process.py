@@ -11,7 +11,7 @@ import unittest
 import warnings
 from pathlib import Path
 
-from ctl import process
+from ctl.host import process
 
 PY = sys.executable
 
@@ -101,7 +101,7 @@ class RunTests(unittest.TestCase):
         calls = iter([None])  # the leader exited before run() could read its start time
         with tempfile.TemporaryDirectory() as directory:
             argv, pid_file = self._descendant(directory, "import time; time.sleep(60)", keep_pipes=False)
-            with patch("ctl.process.start_ticks", side_effect=lambda pid: next(calls, real(pid))):
+            with patch("ctl.host.process.start_ticks", side_effect=lambda pid: next(calls, real(pid))):
                 self.assertTrue(process.run(argv, timeout=20).ok)
             self.assertTrue(self._gone(int(pid_file.read_text()), within=1))
 

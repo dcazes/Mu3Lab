@@ -18,7 +18,7 @@ export type ModelChoice = {
   size_group?: string;
 };
 
-/** The chat models' size groups, by billions of parameters (ctl/local_models.py ``SIZE_GROUPS``). */
+/** The chat models' size groups, by billions of parameters (ctl/ai/local_models.py ``SIZE_GROUPS``). */
 export const SIZE_GROUPS: { id: string; title: string; hint: string }[] = [
   { id: 'xsmall', title: 'Extra small', hint: 'Under 5B parameters: quick on any computer.' },
   { id: 'small', title: 'Small', hint: '5B to 10B: smarter; best with a graphics card.' },

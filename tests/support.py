@@ -6,23 +6,23 @@ from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager
 from unittest.mock import patch
 
-from ctl.core_setup import core_services
+from ctl.catalog.registry import load
+from ctl.engine.core_setup import core_services
 from ctl.engine.project import Facts
 from ctl.engine.runtime import render_rules
-from ctl.registry import load
+from ctl.host.runtime import RuntimePaths
 from ctl.rules import rules_for
-from ctl.runtime import RuntimePaths
-from ctl.secrets import read_runtime_env, runtime_env_text
+from ctl.store.env_secrets import read_runtime_env, runtime_env_text
 
 _RUNTIME_PATH_USERS = (
-    "ctl.service_ops",
+    "ctl.engine.service_ops",
     "ctl.engine.install",
     "ctl.engine.runtime",
     "ctl.lifecycle.uninstall",
     "ctl.lifecycle.app_releases",
-    "ctl.identity",
+    "ctl.household.identity",
     "ctl.install",
-    "ctl.people",
+    "ctl.household.people",
 )
 
 

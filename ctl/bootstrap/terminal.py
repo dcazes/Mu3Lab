@@ -38,8 +38,10 @@ import webbrowser
 from pathlib import Path
 from typing import Any
 
-from ctl import bootstrap_state, browser_extension, install
-from ctl.service_state import tailscale_status
+from ctl import install
+from ctl.engine.service_state import tailscale_status
+from ctl.host import bootstrap_state
+from ctl.household import browser_extension
 
 ROOT = Path(__file__).resolve().parents[2]
 MIN_PASSWORD = 12
@@ -146,7 +148,7 @@ def _ask(prompt: str, secret: bool = False) -> str:
 
 def ask_restore(screen: Screen) -> dict[str, Any]:
     """Where the copied backups are and their password, checked against the recovery sheet's code."""
-    from ctl import rebuild
+    from ctl.backup import rebuild
 
     screen.pause()
     print(f"\n{BOLD}Rebuild from your backups{RESET}" if screen.tty else "\nRebuild from your backups")
@@ -287,10 +289,10 @@ def wait_for_tailscale(screen: Screen, job: dict, ctx: dict) -> None:
 
 
 def save_logins(account: dict[str, str], host: str) -> tuple[bool, str]:
-    from ctl import vault_setup
-    from ctl.control_state import ControlState
+    from ctl.catalog.registry import load
+    from ctl.household import vault_setup
     from ctl.integrations import vaultwarden as vaultwarden_api
-    from ctl.registry import load
+    from ctl.tasks.control_state import ControlState
 
     items = vault_setup.desired_items(
         registry=load(),
@@ -424,7 +426,7 @@ def run(restoring: bool = False) -> int:
     # connected.
     print_intro(screen, fresh)
     restore: dict[str, Any] = ask_restore(screen) if restoring else {}
-    from ctl import rebuild
+    from ctl.backup import rebuild
 
     # Shown when rebuilding, or to explain that an earlier rebuild did not finish.
     show_restore = restoring or rebuild.interrupted()
@@ -534,7 +536,7 @@ AI_ASKED = ("ai", "installer-asked")
 
 def _ai_unchosen() -> bool:
     """No local chat model is chosen and the owner was not asked before (``./install.sh`` runs again)."""
-    from ctl import local_models
+    from ctl.ai import local_models
     from ctl.store import records
 
     try:
@@ -549,7 +551,7 @@ def ask_local_ai(screen: Screen) -> dict[str, str]:
     Asked with the other questions, before anything is downloaded. Returns the model's id when the
     owner accepts, else nothing; a computer without room for one is told to use outside providers.
     """
-    from ctl import local_models, model_fit
+    from ctl.ai import local_models, model_fit
 
     try:
         fit = model_fit.report()
@@ -580,8 +582,8 @@ def ask_local_ai(screen: Screen) -> dict[str, str]:
 
 def queue_local_ai(screen: Screen, choice: dict[str, str]) -> str:
     """Save "local first" with the chosen model and queue its download; returns a line for the owner."""
-    from ctl import local_models
-    from ctl.jobs import JobConflict, JobStore
+    from ctl.ai import local_models
+    from ctl.tasks.jobs import JobConflict, JobStore
 
     model = local_models.CHAT_BY_ID.get(choice.get("chat_model", ""))
     store = JobStore.runtime()

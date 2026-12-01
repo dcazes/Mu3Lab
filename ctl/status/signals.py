@@ -21,7 +21,7 @@ import threading
 import time
 from threading import Event
 
-from ctl.runtime import RuntimePaths
+from ctl.host.runtime import RuntimePaths
 
 changed = Event()  # a job moved on, or something was queued: the status observer looks again
 SOCKET_FILE = "worker.sock"

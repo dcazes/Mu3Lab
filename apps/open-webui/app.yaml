@@ -40,7 +40,7 @@ account:
 secrets:
 - env: OPEN_WEBUI_SECRET_KEY
   length: 48
-# Mu3Lab's own administrator key: it adds each operator's app assistants (ctl/openwebui_ops.py).
+# Mu3Lab's own administrator key: it adds each operator's app assistants (ctl/chat/openwebui_ops.py).
 - env: OPEN_WEBUI_ADMIN_API_KEY
   length: 48
 # The value of its own AI gateway key (gateway_key rule); LiteLLM keys start with sk-.

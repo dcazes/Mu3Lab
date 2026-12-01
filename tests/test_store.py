@@ -8,11 +8,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from ctl.control_state import ControlState
-from ctl.jobs import JobStore
-from ctl.runtime import RuntimePaths
+from ctl.host.runtime import RuntimePaths
 from ctl.store import db, owners
 from ctl.store.secrets import SecretError, SecretStore
+from ctl.tasks.control_state import ControlState
+from ctl.tasks.jobs import JobStore
 
 
 def initialize(root: str) -> None:

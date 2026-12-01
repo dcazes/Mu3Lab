@@ -1,4 +1,4 @@
-"""Home widgets for AdventureLog (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for AdventureLog (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 Trips: the viewer's own trips: the next one and how many days until it, and the ones after, through
 AdventureLog's API with their own key (AdventureLog reads it as "Api-Key", not "Bearer").
@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
-from ctl.app_widgets import WidgetContext
+from ctl.home.app_widgets import WidgetContext
 
 CONNECTOR = "adventurelog"
 KEY_ENV = "ADVENTURELOG_API_KEY"

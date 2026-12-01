@@ -3,7 +3,7 @@
 id: beaver-adapter
 name: Beaver Habits MCP
 preferred: true
-# Habit lists are private: everyone gets their own copy, acting as them (ctl/person_connectors.py).
+# Habit lists are private: everyone gets their own copy, acting as them (ctl/chat/person_connectors.py).
 per_person: true
 provenance: mu3lab-adapter
 repository: https://github.com/daya0576/beaverhabits

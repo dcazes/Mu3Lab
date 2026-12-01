@@ -105,15 +105,15 @@ working after a `git pull`:
 
 | Where | What it upgrades |
 | --- | --- |
-| `ctl/registry.py` (`legacy_proxy`, schema versions 2 and 3) | `services.yaml` files written before ports were declared per app |
-| `ctl/provider_ops.py` `migrate_legacy`, the `unsupported_legacy` state in `ctl/control_state.py`, and its branches in `ctl/api/routes/providers.py` | AI provider keys saved in an older format |
-| `ctl/provisioning.py` (the `legacy = {...}` phase map) | Setup progress saved under old phase names |
-| `ctl/vault_sync.py` (`Older installs recorded the person's email…`) | Vault records keyed by email instead of username |
+| `ctl/catalog/registry.py` (`legacy_proxy`, schema versions 2 and 3) | `services.yaml` files written before ports were declared per app |
+| `ctl/ai/provider_ops.py` `migrate_legacy`, the `unsupported_legacy` state in `ctl/tasks/control_state.py`, and its branches in `ctl/api/routes/providers.py` | AI provider keys saved in an older format |
+| `ctl/engine/provisioning.py` (the `legacy = {...}` phase map) | Setup progress saved under old phase names |
+| `ctl/household/vault_sync.py` (`Older installs recorded the person's email…`) | Vault records keyed by email instead of username |
 | `ctl/lifecycle/app_releases.py` `_infer_version` | Release records written before they stored a version |
 | `ctl/lifecycle/authentik_storage.py`, `core/authentik/docker-compose.legacy-volumes.yml`, installer step `authentik_storage` | Authentik data kept in Docker volumes before it moved to `/srv/mu3lab/data` |
-| `ctl/identity.py` (`legacy ui.url … mixed-version rollouts`) | Dashboard builds older than the API |
+| `ctl/household/identity.py` (`legacy ui.url … mixed-version rollouts`) | Dashboard builds older than the API |
 | Credential handoffs: `workflow_secrets.create_handoff/metadata/reveal`, the `credential_handoffs` table, `/api/v1/credential-handoffs`, the reveal UI in `SecuritySettings.tsx`, handoff cleanup in `ctl/api/routes/vault.py` and `ctl/worker.py` | The pre-vault flow that showed generated passwords on screen. It also contradicts your 2026-10-01 rule that Mu3Lab never holds human login passwords; saving to the vault replaced it. |
-| The `repair` action in `ctl/service_ops.py` and the dashboard types | Your 2026-10-01 decision removed Repair; the backend still offers it |
+| The `repair` action in `ctl/engine/service_ops.py` and the dashboard types | Your 2026-10-01 decision removed Repair; the backend still offers it |
 
 **Not leftovers (keep).** These handle quirks of other projects, not old
 Mu3Lab installs: `vaultwarden_api._camel` (Bitwarden servers answer in two
@@ -162,17 +162,17 @@ Each finding lists the evidence, why it matters, and the phase that fixes it.
 
 **F1. App knowledge is scattered and duplicated.** About 57
 `if service.id == "<app>"` branches across 14 modules (27 in
-`ctl/service_ops.py` alone). OIDC client IDs and redirect paths are defined
-in both `ctl/identity.py` (`OIDC_CONTRACTS`) and
+`ctl/engine/service_ops.py` alone). OIDC client IDs and redirect paths are defined
+in both `ctl/household/identity.py` (`OIDC_CONTRACTS`) and
 `ctl/lifecycle/materialize.py`. Image pins are written in both
 `services.yaml` and each compose file and already differ (Mealie has a
 digest in compose but not in `services.yaml`). Caddy routes are Python
-f-strings with three per-app special cases (`ctl/routes.py`). Chat assistant
-text lives in `ctl/lobehub_ops.py`. → Phase 3.
+f-strings with three per-app special cases (`ctl/catalog/routes.py`). Chat assistant
+text lives in `ctl/chat/lobehub_ops.py`. → Phase 3.
 
 **F2. Three container engines.** `ctl/install.py` starts Caddy, Vaultwarden
-and Authentik; `ctl/core_setup.py` starts Ollama, FreeLLMAPI, LiteLLM and
-LobeChat; `ctl/service_ops.py` installs catalog apps (and Firecrawl, which
+and Authentik; `ctl/engine/core_setup.py` starts Ollama, FreeLLMAPI, LiteLLM and
+LobeChat; `ctl/engine/service_ops.py` installs catalog apps (and Firecrawl, which
 is "always_on" yet installed as optional). Core services run from the git
 checkout (`service.compose_path(root)`) while apps run from copies under
 `/srv/mu3lab/projects`, so `git pull` changes running core configuration —
@@ -202,9 +202,9 @@ vocabulary has 19 `state` values plus `installation_state`,
 **F5. Per-device state.** Get started ticks in `localStorage`. → Phase 2.
 
 **F6. Reaching inside other apps.** LobeChat: string-built SQL and triggers in
-`ctl/lobehub_ops.py` and `ctl/mcp_chat_activity.py`, hardcoded container
+`ctl/chat/lobehub_ops.py` and `ctl/mcp_chat_activity.py`, hardcoded container
 `mu3lab-lobehub-postgres-1`. Authentik: Python piped into `ak shell`
-(`ctl/authentik_apply.py`, `ctl/actions.py`). FreeLLMAPI: `node -e` inside its
+(`ctl/authentik_apply.py`, `ctl/tasks/actions.py`). FreeLLMAPI: `node -e` inside its
 container (`actions.freellmapi_local_setup`). Vaultwarden: a hand-written
 Bitwarden protocol client including organization RSA keys
 (`ctl/vaultwarden_api.py`, `ctl/vault_org.py`). → Phases 2 and 7.
@@ -241,10 +241,10 @@ installs anything for real; CI compose validation needs a hand-kept list of
 about 50 placeholder variables that every new app must extend. → Phases 3
 and 8.
 
-**What to keep:** the leased, resumable job queue (`ctl/jobs.py`,
-`ctl/job_guard.py`); the check-then-fix installer idea; secret redaction;
+**What to keep:** the leased, resumable job queue (`ctl/tasks/jobs.py`,
+`ctl/tasks/job_guard.py`); the check-then-fix installer idea; secret redaction;
 the identity and CSRF model in `ctl/api/security.py`; atomic writes and file
-locks (`ctl/secret_file.py`); digest-pinned images and the approved-version
+locks (`ctl/store/secret_file.py`); digest-pinned images and the approved-version
 flow; the test rules in `tests/README.md`; ruff, mypy, ESLint, Prettier and
 the CI gates.
 
@@ -366,7 +366,7 @@ Read these before starting any task. They apply to every phase.
 5. A task is done only when its acceptance criteria are met and written in
    the pull request description as a checklist with evidence (command output
    or screenshot).
-6. Never print, log or commit a secret. Use `ctl.jobs.redact` (later
+6. Never print, log or commit a secret. Use `ctl.tasks.jobs.redact` (later
    `mu3lab.engine.redact`) for any text that may contain one.
 7. If a task turns out larger than described, or its instructions conflict
    with the code you find, stop and report instead of improvising.
@@ -479,7 +479,7 @@ Ubuntu 22.04 works.
 Files: `pyproject.toml`, new `uv.lock`, `install.sh`, `Makefile`,
 `.github/workflows/ci.yml`, delete `ctl/requirements.txt` and
 `requirements-dev.txt`, `ctl/install.py` (`_venv_check`, `_pip_check`,
-`fix_venv`, `fix_pip_deps`), `ctl/preflight.py` (Python check).
+`fix_venv`, `fix_pip_deps`), `ctl/status/preflight.py` (Python check).
 Steps:
 1. Move dependencies into `pyproject.toml` `[project.dependencies]` and a
    `[dependency-groups] dev` group. Drop `docker` (unused).
@@ -551,7 +551,7 @@ Dashboard test covers the migration path.
 Goal: every viewer sees the same state, and page loads stop running Docker
 commands.
 Files: new `ctl/status_reconciler.py` (moves to `mu3lab/status/` later),
-`ctl/worker.py`, `ctl/api/service_view.py`, `ctl/service_state.py`,
+`ctl/worker.py`, `ctl/api/service_view.py`, `ctl/engine/service_state.py`,
 `dashboard/src/state/dashboard.tsx`.
 Steps:
 1. Move the probing in `service_snapshot` into a reconciler function that
@@ -632,12 +632,12 @@ platform is chosen; it must follow these rules:
   `remove_assistant(app_id)`, `connect_tools(app_id, gateway_url, token)`,
   `list_assistants()`.
 - Assistant titles, descriptions and instructions move from
-  `ctl/lobehub_ops.py` `AGENTS` into each app's manifest (`chat.assistant`).
+  `ctl/chat/lobehub_ops.py` `AGENTS` into each app's manifest (`chat.assistant`).
 - No SQL against the chat app's database, no triggers, no `docker exec`.
   The only allowed direct database read is none; activity metadata
   (`ctl/mcp_chat_activity.py`) is replaced by the tool gateway's own call
   log, which Mu3Lab already controls.
-- Delete `ctl/lobehub_ops.py`'s SQL, the provider guard trigger (replace
+- Delete `ctl/chat/lobehub_ops.py`'s SQL, the provider guard trigger (replace
   with the chat app's own configuration for disabling user-supplied
   providers) and `ctl/mcp_chat_activity.py`.
 Acceptance: acceptance script steps 4 and 5 pass on laptop, phone web and
@@ -659,11 +659,11 @@ manifests (after 3.2) takes under 100 ms.
 
 **3.2 Convert every service to a manifest.**
 For each entry in `services.yaml` (16 services) create `apps/<id>/app.yaml`
-by moving facts from: `services.yaml`; `ctl/identity.py`
+by moving facts from: `services.yaml`; `ctl/household/identity.py`
 (`OIDC_CONTRACTS`, `OIDC_LAUNCH_PATHS`, `GATED_APPS`, `TRUSTED_HEADER`,
 `PROXY_GATE`); `ctl/lifecycle/materialize.py` (`GENERATED_SECRETS`,
-`SSO_ONLY`, `TAILNET_SETTINGS`); `ctl/routes.py` (special route blocks);
-`ctl/lobehub_ops.py` (`AGENTS`); `mcp-catalog.yaml` and `mcp-reviews/`
+`SSO_ONLY`, `TAILNET_SETTINGS`); `ctl/catalog/routes.py` (special route blocks);
+`ctl/chat/lobehub_ops.py` (`AGENTS`); `mcp-catalog.yaml` and `mcp-reviews/`
 (into `apps/<id>/connector/`); `catalog.yaml` (bundle membership becomes
 `tier: core`). Move `core/<id>/` contents into `apps/<id>/` and rename
 `docker-compose.yml` to `compose.yaml`.
@@ -704,8 +704,8 @@ Acceptance: the CI check "no app ID literals outside apps/" (add it now as
 
 **3.5 Delete the old sources of truth.**
 Delete `services.yaml`, `catalog.yaml`, `mcp-catalog.yaml`, `mcp-reviews/`,
-`ctl/registry.py`, `ctl/mcp_catalog.py`, `ctl/mcp_review.py`, the contract
-tables in `ctl/identity.py` and `ctl/lifecycle/materialize.py`. Update
+`ctl/catalog/registry.py`, `ctl/chat/mcp_catalog.py`, `ctl/chat/mcp_review.py`, the contract
+tables in `ctl/household/identity.py` and `ctl/lifecycle/materialize.py`. Update
 `tools/approve_release.py` to edit `apps/<id>/app.yaml` (`version`) and
 `compose.yaml`.
 Replace the CI "Validate Compose interpolation" placeholder list: a small
@@ -745,7 +745,7 @@ acceptance steps 3 and 6 pass on the host.
 **4.3 Port core services to the same pipeline.**
 Install Ollama, FreeLLMAPI, LiteLLM, LobeChat (or the chosen chat app) and
 Firecrawl with the same engine, from generated projects, in dependency order
-taken from manifests. Delete `ctl/core_setup.py`'s container handling (keep
+taken from manifests. Delete `ctl/engine/core_setup.py`'s container handling (keep
 only "queue the core install job" for the installer to call). Rename
 Authentik's project to `mu3lab-authentik` and stop hardcoding container
 names (`compose.py` resolves `service → container`).
@@ -787,7 +787,7 @@ after a fresh install; one `.db` file; all store tests pass.
 **5.2 Single encrypted secret store.**
 Files: new `mu3lab/store/secrets.py`; delete `provider_secrets.py`,
 `calendar_secrets.py`, `workflow_secrets.py`, `onboarding_state.py`,
-the repo-root `.env` handling in `ctl/secrets.py`.
+the repo-root `.env` handling in `ctl/store/env_secrets.py`.
 Steps: one Fernet key at `/srv/mu3lab/state/secrets.key` (0600, created
 once with `read_or_create_key`); a `secrets` table
 `(scope, name, ciphertext, updated_at, expires_at)`; API:
@@ -844,7 +844,7 @@ blueprint files from manifests, but apply them with
 Mu3Lab needs, instead of `ak shell`. Use the API for owner/group setup now
 done by `actions.authentik_set_owner` and password reset. Delete
 `ctl/authentik_apply.py`'s shell script and the `ak shell` calls in
-`ctl/actions.py`.
+`ctl/tasks/actions.py`.
 Acceptance: `grep -rn "ak shell\|ak\", \"shell" ctl mu3lab` is empty;
 integration test against the pinned Authentik image creates, updates and
 removes an OIDC application.
@@ -863,7 +863,7 @@ receives it; hand-written crypto is under 200 lines.
 
 **7.3 FreeLLMAPI through its HTTP API.** Replace `node -e` setup in
 `actions.freellmapi_local_setup` with its documented admin API (the same one
-`ctl/freellmapi_admin.py` already uses). If an operation has no API, record
+`ctl/ai/freellmapi_admin.py` already uses). If an operation has no API, record
 it in the app's `hooks.py` with an upstream issue link.
 Acceptance: no `docker exec` remains except inside `apps/<id>/hooks.py`
 files, each with a comment linking the upstream limitation.

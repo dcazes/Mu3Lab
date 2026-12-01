@@ -48,17 +48,17 @@ workspace "Mu3Lab" "A private home cloud: household apps, sign-in, passwords, AI
                 }
                 jobs = component "Worker and jobs" "Durable jobs with leases, locks, process tracking, cancellation and the upkeep loops." "Python" {
                     properties {
-                        "code" "ctl/worker.py,ctl/jobs.py,ctl/job_guard.py,ctl/job_processes.py,ctl/install_batches.py,ctl/resource_locks.py,ctl/history.py,ctl/actions.py,ctl/control_state.py"
+                        "code" "ctl/worker.py,ctl/tasks/*"
                     }
                 }
                 catalog = component "App catalog" "Loads and validates every app.yaml; ports, routes and typed app settings." "Pydantic" "Shared" {
                     properties {
-                        "code" "ctl/manifest/*,ctl/registry.py,ctl/platform_apps.py,ctl/app_settings.py,ctl/app_sizes.py,ctl/service_config.py,ctl/routes.py,ctl/ports.py"
+                        "code" "ctl/manifest/*,ctl/catalog/*"
                     }
                 }
                 engine = component "App engine" "Renders Compose projects, installs, starts, updates, restores and removes apps; reusable rules and per-app hooks." "Python, Docker Compose" {
                     properties {
-                        "code" "ctl/engine/*,ctl/rules/*,ctl/lifecycle/*,ctl/service_ops.py,ctl/service_state.py,ctl/provisioning.py,ctl/core_setup.py,ctl/core_wiring.py,ctl/compute.py,ctl/servarr.py,ctl/download_manager.py,ctl/image_downloads.py,ctl/image_fetch.py,ctl/update_downloads.py,ctl/update_guard.py"
+                        "code" "ctl/engine/*,ctl/rules/*,ctl/lifecycle/*"
                     }
                 }
                 apphooks = component "App hooks and connectors" "Trusted per-app code: setup hooks, widgets and connector provisioning under apps/." "Python, JavaScript, Ruby" {
@@ -68,52 +68,52 @@ workspace "Mu3Lab" "A private home cloud: household apps, sign-in, passwords, AI
                 }
                 status = component "Status and health" "Observes containers, routes and sign-in; projects the six app states; logs and resource use." "Python" {
                     properties {
-                        "code" "ctl/status/*,ctl/setup_checks.py,ctl/preflight.py,ctl/resource_usage.py,ctl/logs.py,ctl/dismissals.py"
+                        "code" "ctl/status/*"
                     }
                 }
                 store = component "State store" "SQLite with migrations, plus Fernet-encrypted scoped secrets." "SQLite, Fernet" "Shared" {
                     properties {
-                        "code" "ctl/store/*,ctl/secrets.py,ctl/secret_file.py"
+                        "code" "ctl/store/*"
                     }
                 }
                 identity = component "Identity and access" "People, roles and revocation holds in Authentik; vault setup and login sync; browser extension policies." "Python" {
                     properties {
-                        "code" "ctl/identity.py,ctl/access.py,ctl/people.py,ctl/authentik_blueprints.py,ctl/integrations/authentik.py,ctl/integrations/vaultwarden/*,ctl/vault_setup.py,ctl/vault_sync.py,ctl/browser_extension.py,ctl/recovery_sheet.py"
+                        "code" "ctl/household/*,ctl/integrations/authentik.py,ctl/integrations/vaultwarden/*"
                     }
                 }
                 ai = component "AI and chat" "Model providers and local models, chat apps and assistants, ContextForge tools, voice." "Python" {
                     properties {
-                        "code" "ctl/chat_*,ctl/contextforge*,ctl/mcp_*,ctl/local_models.py,ctl/model_fit.py,ctl/model_runners.py,ctl/provider_*,ctl/freellmapi_admin.py,ctl/librechat_ops.py,ctl/lobehub_ops.py,ctl/openwebui_ops.py,ctl/integrations/litellm.py,ctl/integrations/lobehub.py,ctl/integrations/librechat.py,ctl/integrations/openwebui*,ctl/agent_context.py,ctl/person_connectors.py,ctl/voice_*"
+                        "code" "ctl/ai/*,ctl/chat/*,ctl/integrations/litellm.py,ctl/integrations/lobehub.py,ctl/integrations/librechat.py,ctl/integrations/openwebui*"
                     }
                 }
                 home = component "Home board" "Per-person widget boards, household board, search, cameras and thermostat." "Python" {
                     properties {
-                        "code" "ctl/home_*,ctl/app_widgets.py,ctl/widget_fields.py,ctl/appearance.py,ctl/camera.py,ctl/thermostat.py"
+                        "code" "ctl/home/*"
                     }
                 }
                 calendar = component "Calendars" "Owner-scoped local calendars or Nextcloud CalDAV, and the calendar tools for chat." "Python" {
                     properties {
-                        "code" "ctl/local_calendar.py,ctl/nextcloud_calendar.py,ctl/calendar_tools.py"
+                        "code" "ctl/calendars/*"
                     }
                 }
-                backups = component "Backups and storage" "Kopia schedule and hooks, hot database dumps, drives and shared folders, disk cleanup." "Python" {
+                backups = component "Backups and storage" "Kopia schedule and hooks, hot database dumps, rebuilding from a backup, drives and shared folders, disk cleanup." "Python" {
                     properties {
-                        "code" "ctl/backups.py,ctl/backup_*,ctl/database_dumps.py,ctl/platform_backup.py,ctl/storage.py,ctl/disk_cleanup.py"
+                        "code" "ctl/backup/*,ctl/drives/*"
                     }
                 }
                 sharing = component "Outside sharing" "Nextcloud links for people outside the household, delivered as Tailscale machine shares." "Python" {
                     properties {
-                        "code" "ctl/outside_sharing.py,ctl/nextcloud_shares.py,ctl/tailscale_share.py,ctl/tailnet_relay.py"
+                        "code" "ctl/sharing/*"
                     }
                 }
-                updates = component "Updates and releases" "Mu3Lab's own tagged releases, self-update, rebuild and the dashboard build." "Python" {
+                updates = component "Updates and releases" "Mu3Lab's own tagged releases, self-update and its guard, and the dashboard build." "Python" {
                     properties {
-                        "code" "ctl/releases.py,ctl/platform_releases.py,ctl/self_update.py,ctl/rebuild.py,ctl/dashboard_build.py"
+                        "code" "ctl/updates/*,ctl/self_update.py,ctl/update_guard.py"
                     }
                 }
                 host = component "Host and platform" "Runtime paths, Docker daemon settings, host facts, power and wake, subprocess limits, toolchain." "Python" "Shared" {
                     properties {
-                        "code" "ctl/runtime.py,ctl/docker_config.py,ctl/hostinfo.py,ctl/power.py,ctl/power_wake.py,ctl/process.py,ctl/privilege.py,ctl/toolchain.py,ctl/bootstrap_state.py,ctl/__init__.py,ctl/integrations/__init__.py"
+                        "code" "ctl/host/*,ctl/power.py,ctl/power_wake.py,ctl/__init__.py,ctl/integrations/__init__.py"
                     }
                 }
                 installer = component "Installer" "The ordered check-and-fix install steps behind install.sh, and its terminal prompts." "Python" {

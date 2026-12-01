@@ -1,4 +1,4 @@
-"""Home widgets for Outline (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for Outline (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 Wiki: the household wiki's most recently updated pages and who changed them, through Outline's API
 with the viewer's own key (so it lists only the pages they can open).
@@ -12,7 +12,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from ctl.app_widgets import WidgetContext, WidgetError, ago
+from ctl.home.app_widgets import WidgetContext, WidgetError, ago
 
 CONNECTOR = "outline-builtin"
 KEY_ENV = "MCP_AUTH_TOKEN"

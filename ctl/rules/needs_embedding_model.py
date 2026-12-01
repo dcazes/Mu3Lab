@@ -2,8 +2,8 @@
 
 Checked before the app starts, so an install never ends with search that
 cannot index anything. The model runs in the model runner the owner chose
-(``ctl.model_runners``); it is downloaded through it when missing. The model
-is the one the owner chose for search (``ctl.local_models``). On a runner
+(``ctl.ai.model_runners``); it is downloaded through it when missing. The model
+is the one the owner chose for search (``ctl.ai.local_models``). On a runner
 itself (``at: after_healthy``) the check runs only while it is the chosen one.
 ``index_tied`` marks an app whose search index works only with the model it
 was built with, so that model cannot be changed while the app is installed.
@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from ctl import local_models, model_runners
+from ctl.ai import local_models, model_runners
 from ctl.engine.hooks import HookContext
 from ctl.rules import Params, Rule, register
 

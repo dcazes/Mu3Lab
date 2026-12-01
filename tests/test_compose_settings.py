@@ -7,9 +7,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from ctl.catalog.registry import load
+from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_control, compose_settings
-from ctl.registry import load
-from ctl.runtime import RuntimePaths
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -65,7 +65,7 @@ class ComposeSettingsTests(unittest.TestCase):
             patch.object(compose_settings, "RuntimePaths", return_value=self.paths),
             patch("ctl.lifecycle.app_control.actions.compose_up", return_value=(0, "")) as up,
             patch("ctl.lifecycle.app_control.wait_healthy", return_value=(True, "")),
-            patch("ctl.mcp_ops.sync_application", return_value=True),
+            patch("ctl.chat.mcp_ops.sync_application", return_value=True),
         ):
             started, _detail = app_control.start(service, ROOT, lambda _line: None)
         self.assertTrue(started)

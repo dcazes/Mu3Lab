@@ -21,8 +21,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from ctl.control_state import ControlState
 from ctl.engine.hooks import AppHooks, HookContext
+from ctl.tasks.control_state import ControlState
 
 # The currencies Wallos v5.11.2 gives every account (registration.php); others fall back to US dollars.
 CURRENCIES = frozenset(

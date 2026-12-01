@@ -11,10 +11,10 @@ from unittest.mock import MagicMock, patch
 from fastapi.testclient import TestClient
 
 from ctl.api import create_app
-from ctl.authentik_blueprints import render_removal_blueprint
+from ctl.catalog.registry import load
+from ctl.host.runtime import RuntimePaths
+from ctl.household.authentik_blueprints import render_removal_blueprint
 from ctl.lifecycle.uninstall import data_directories, uninstall_application
-from ctl.registry import load
-from ctl.runtime import RuntimePaths
 from tests.support import runtime_paths
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,7 +42,7 @@ class UninstallTests(unittest.TestCase):
             stack.enter_context(
                 patch("ctl.lifecycle.uninstall.actions.compose_image_list", return_value=(0, ["nextcloud:33"]))
             )
-            withdraw = stack.enter_context(patch("ctl.routes.withdraw", return_value=(True, "removed")))
+            withdraw = stack.enter_context(patch("ctl.catalog.routes.withdraw", return_value=(True, "removed")))
             docker = stack.enter_context(
                 patch(
                     "ctl.lifecycle.uninstall.actions.docker_cmd", side_effect=docker_cmd or (lambda *_a, **_k: (0, ""))

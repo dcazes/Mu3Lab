@@ -12,12 +12,13 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 
-from ctl import app_widgets, chat_ops, chat_recent, home_board, home_search, home_widgets, thermostat
 from ctl.api import models, runtime
 from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
 from ctl.api.security import IdentityData, Member, MemberMutation, Operator, OperatorMutation, Owner, OwnerMutation
-from ctl.runtime import RuntimePaths
+from ctl.chat import chat_ops, chat_recent
+from ctl.home import app_widgets, home_board, home_search, home_widgets, thermostat
+from ctl.host.runtime import RuntimePaths
 
 router = APIRouter(prefix="/api/v1/home", tags=["home"], route_class=ContractRoute)
 

@@ -8,15 +8,15 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from ctl import access, people
 from ctl.api import models
 from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
 from ctl.api.security import Operator, OperatorMutation
-from ctl.jobs import JobStore
-from ctl.platform_apps import by_capability
-from ctl.registry import load as load_registry
-from ctl.service_state import tailnet_dns_name
+from ctl.catalog.platform_apps import by_capability
+from ctl.catalog.registry import load as load_registry
+from ctl.engine.service_state import tailnet_dns_name
+from ctl.household import access, people
+from ctl.tasks.jobs import JobStore
 
 router = APIRouter(prefix="/api/v1/people", tags=["people"], route_class=ContractRoute)
 # Invite links sign someone in; never let a browser or proxy keep a copy.

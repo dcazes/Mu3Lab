@@ -1,4 +1,4 @@
-"""Home widgets for Immich (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for Immich (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 * Photos: the viewer's own library: how many photos and videos, "on this day" memories and their
   newest albums, with their own Immich key (``aioimmich``, the client Home Assistant uses).
@@ -18,7 +18,7 @@ import httpx
 from aioimmich import Immich
 from aioimmich.exceptions import ImmichError
 
-from ctl.app_widgets import WidgetContext, WidgetError, ago, run
+from ctl.home.app_widgets import WidgetContext, WidgetError, ago, run
 
 CONNECTOR = "immich-photo-manager"
 KEY_ENV = "IMMICH_API_KEY"

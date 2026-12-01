@@ -7,13 +7,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ctl.authentik_blueprints import GatedApp, render_gate_blueprint
-from ctl.identity import mode_for
+from ctl.ai.provider_catalog import PROVIDERS, setup_progress
+from ctl.catalog.registry import load as load_registry
+from ctl.host.runtime import RuntimePaths
+from ctl.household.authentik_blueprints import GatedApp, render_gate_blueprint
+from ctl.household.identity import mode_for
+from ctl.household.vault_setup import desired_items
 from ctl.integrations.vaultwarden import bootstrap as vw
-from ctl.provider_catalog import PROVIDERS, setup_progress
-from ctl.registry import load as load_registry
-from ctl.runtime import RuntimePaths
-from ctl.vault_setup import desired_items
 
 EMAIL = "owner@example.test"
 KDF = {"kdf": vw.KDF_PBKDF2, "kdfIterations": 5000}
@@ -123,7 +123,7 @@ class FreeLlmApiGateTests(unittest.TestCase):
         self.assertIn("target: !KeyOf mu3lab-freellmapi-application", content)
 
     def test_caddy_forward_auths_the_freellmapi_route(self):
-        from ctl.routes import render
+        from ctl.catalog.routes import render
 
         caddy = render("", [load_registry().get("freellmapi")])
         block = caddy.split(":19472 {", 1)[1].split("\n}\n", 1)[0]
@@ -138,7 +138,7 @@ if __name__ == "__main__":
 
 class VaultSeededMarkerTests(unittest.TestCase):
     def test_marker_starts_unset_and_records_the_first_save(self):
-        from ctl.control_state import ControlState
+        from ctl.tasks.control_state import ControlState
 
         with tempfile.TemporaryDirectory() as tmp:
             state = ControlState(Path(tmp) / "state.sqlite3")

@@ -29,10 +29,10 @@ import urllib.parse
 import urllib.request
 from typing import TYPE_CHECKING, Any
 
-from ctl.docker_config import POOL
 from ctl.engine.hooks import AppHooks, HookContext
 from ctl.engine.loopback import LoopbackError
-from ctl.runtime import RuntimePaths
+from ctl.host.docker_config import POOL
+from ctl.host.runtime import RuntimePaths
 from ctl.store import onboarding as onboarding_state
 from ctl.store import person_logins
 

@@ -1,4 +1,4 @@
-"""The household's voice assistant settings and the file the agent reads (ctl/voice_settings.py)."""
+"""The household's voice assistant settings and the file the agent reads (ctl/ai/voice_settings.py)."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from ctl import voice_settings
-from ctl.runtime import RuntimePaths
+from ctl.ai import voice_settings
+from ctl.host.runtime import RuntimePaths
 from ctl.store import records
 
 
@@ -23,8 +23,8 @@ class VoiceSettingsTests(unittest.TestCase):
         (self.paths.projects / "livekit").mkdir(parents=True)
         self.folder = self.paths.projects / "livekit" / "voice-tools"
         for patcher in (
-            patch("ctl.voice_tools.app", return_value=SimpleNamespace(id="livekit")),
-            patch("ctl.voice_settings.search_installed", return_value=False),
+            patch("ctl.ai.voice_tools.app", return_value=SimpleNamespace(id="livekit")),
+            patch("ctl.ai.voice_settings.search_installed", return_value=False),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -109,7 +109,7 @@ class VoiceSettingsTests(unittest.TestCase):
     def test_web_search_needs_the_searxng_app_and_the_switch(self):
         voice_settings.write(lambda _line: None, self.paths)
         self.assertEqual(self.agent_file()["search_url"], "")
-        with patch("ctl.voice_settings.search_installed", return_value=True):
+        with patch("ctl.ai.voice_settings.search_installed", return_value=True):
             voice_settings.write(lambda _line: None, self.paths)
             self.assertEqual(self.agent_file()["search_url"], voice_settings.SEARCH_URL)
             voice_settings.save({"search": False}, "owner", lambda _line: None, self.paths)
@@ -139,10 +139,10 @@ class SpeechModelTests(unittest.TestCase):
             {"key": "tts_model", "value": self.TTS[0], "options": list(self.TTS)},
         ]
         for patcher in (
-            patch("ctl.voice_settings._speech_app", return_value=SimpleNamespace(id="speaches")),
-            patch("ctl.registry.load"),
-            patch("ctl.service_config.read", return_value=fields),
-            patch("ctl.chat_ops.installed", return_value=True),
+            patch("ctl.ai.voice_settings._speech_app", return_value=SimpleNamespace(id="speaches")),
+            patch("ctl.catalog.registry.load"),
+            patch("ctl.catalog.service_config.read", return_value=fields),
+            patch("ctl.chat.chat_ops.installed", return_value=True),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)

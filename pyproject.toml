@@ -55,7 +55,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.flake8-bugbear]
-extend-immutable-calls = ["ctl.runtime.RuntimePaths", "ctl.backups.Retention", "fastapi.Depends"]
+extend-immutable-calls = ["ctl.host.runtime.RuntimePaths", "ctl.backup.backups.Retention", "fastapi.Depends"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["ctl", "tests", "tools"]

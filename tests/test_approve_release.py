@@ -9,8 +9,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from ctl.catalog.registry import load
 from ctl.lifecycle import app_releases
-from ctl.registry import load
 from tools import approve_release
 
 ROOT = Path(__file__).resolve().parents[1]

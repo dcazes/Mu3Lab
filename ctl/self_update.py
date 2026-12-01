@@ -42,9 +42,11 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from ctl import job_guard, platform_releases, process, toolchain
-from ctl.jobs import JobStore
-from ctl.runtime import RuntimePaths
+from ctl.host import process, toolchain
+from ctl.host.runtime import RuntimePaths
+from ctl.tasks import job_guard
+from ctl.tasks.jobs import JobStore
+from ctl.updates import platform_releases
 
 if TYPE_CHECKING:
     from ctl.install import Step
@@ -445,7 +447,7 @@ def _restore(root: Path, before: str, packages_changed: bool, log: Log) -> str:
 
 def _copy_database(paths: RuntimePaths) -> Path:
     """A consistent copy of the control database while it is in use, to put back if the update fails."""
-    from ctl.platform_backup import _sqlite_copy
+    from ctl.backup.platform_backup import _sqlite_copy
 
     target = paths.state / DATABASE_COPY
     target.unlink(missing_ok=True)
@@ -458,7 +460,7 @@ def _start_guard(root: Path, mode: str, plan: dict[str, Any], log: Log, paths: R
     guard = paths.state / GUARD_COPY
     shutil.copy2(Path(__file__).with_name("update_guard.py"), guard)
     plan_file = paths.state / GUARD_PLAN
-    from ctl.secret_file import write_atomic
+    from ctl.store.secret_file import write_atomic
 
     write_atomic(plan_file, json.dumps(plan, indent=2).encode())
     interpreter = "/usr/bin/python3" if Path("/usr/bin/python3").is_file() else sys.executable
@@ -598,7 +600,7 @@ def rebuild_and_restart(root: Path, log: Log, failed: Callable[[str], None]) -> 
 
     A failed build still restarts, on the page built before; ``failed`` hears why.
     """
-    from ctl import dashboard_build
+    from ctl.updates import dashboard_build
 
     dist = root / "dashboard" / "dist"
     kept = root / "dashboard" / ".dist-before-restart"

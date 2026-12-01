@@ -1,7 +1,7 @@
 """Sharing: send files to people outside the household, over Tailscale and Nextcloud links.
 
 Everyone in the household sends files to the outside people on the list; administrators add and
-remove those people and connect Tailscale (``ctl.outside_sharing``).
+remove those people and connect Tailscale (``ctl.sharing.outside_sharing``).
 """
 
 from __future__ import annotations
@@ -9,12 +9,12 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 from starlette.concurrency import run_in_threadpool
 
-from ctl import nextcloud_shares, outside_sharing, tailscale_share
 from ctl.api import models
 from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
 from ctl.api.security import Operator, OperatorMutation, Owner, OwnerMutation
-from ctl.jobs import JobStore
+from ctl.sharing import nextcloud_shares, outside_sharing, tailscale_share
+from ctl.tasks.jobs import JobStore
 
 router = APIRouter(prefix="/api/v1/sharing", tags=["sharing"], route_class=ContractRoute)
 

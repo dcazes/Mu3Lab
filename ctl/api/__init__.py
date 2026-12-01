@@ -14,8 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
-from ctl import __version__, resource_locks
-from ctl import camera as camera_stream
+from ctl import __version__
 from ctl.api import runtime
 from ctl.api.errors import (
     ApiError,
@@ -47,14 +46,16 @@ from ctl.api.routes import (
     vault,
     voice,
 )
-from ctl.identity import sync_sign_in
+from ctl.catalog.registry import RegistryError
+from ctl.catalog.registry import load as load_registry
+from ctl.engine.provisioning import ProvisioningStore
+from ctl.engine.service_state import tailnet_dns_name
+from ctl.home import camera as camera_stream
+from ctl.household.identity import sync_sign_in
 from ctl.integrations.authentik import Authentik, AuthentikError
-from ctl.jobs import JobConflict, redact
-from ctl.provisioning import ProvisioningStore
-from ctl.registry import RegistryError
-from ctl.registry import load as load_registry
-from ctl.service_state import tailnet_dns_name
 from ctl.status import signals
+from ctl.tasks import resource_locks
+from ctl.tasks.jobs import JobConflict, redact
 
 ROOT = Path(__file__).resolve().parents[2]
 DIST = ROOT / "dashboard" / "dist"

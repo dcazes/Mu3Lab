@@ -15,10 +15,10 @@ APP = ROOT / "apps/qbittorrent"
 
 class DropFolderTests(unittest.TestCase):
     def test_only_administrators_see_the_add_torrents_folder(self):
-        from ctl import storage
+        from ctl.drives import storage
         from ctl.engine.project import Facts
+        from ctl.host.runtime import RuntimePaths
         from ctl.manifest.catalog import load
-        from ctl.runtime import RuntimePaths
 
         paths = RuntimePaths(Path(tempfile.mkdtemp()))
         facts = Facts("box.test", paths, load())

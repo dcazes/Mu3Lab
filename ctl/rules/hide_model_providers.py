@@ -3,16 +3,16 @@
 The provider list is data in the app's folder (one provider id per line).
 Each listed provider gets ``<ID>_MODEL_LIST=-all`` and ``ENABLED_<ID>=0``; the
 kept provider is enabled with only Mu3Lab's own models: Mu3Lab chat, plus the
-private local model when the owner has chosen one (``ctl.local_models``).
+private local model when the owner has chosen one (``ctl.ai.local_models``).
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ctl import local_models
+from ctl.ai import local_models
+from ctl.host.runtime import RuntimePaths
 from ctl.rules import Params, Rule, RuleError, register
-from ctl.runtime import RuntimePaths
 from ctl.store.workflows import JobIdentity
 
 if TYPE_CHECKING:

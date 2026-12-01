@@ -3,7 +3,7 @@
 The file set is decided here and nowhere else: the app's ``docker-compose.yml``,
 the per-machine release record (``docker-compose.digest.yml``), the GPU override
 for this computer (``docker-compose.<nvidia|amd>.yml``) and any first-start
-overrides a rule adds. Commands go through ``ctl.actions`` so they share its
+overrides a rule adds. Commands go through ``ctl.tasks.actions`` so they share its
 Docker-group handling, logging and cancellation checks.
 """
 
@@ -13,8 +13,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ctl import actions
-from ctl.jobs import redact
+from ctl.tasks import actions
+from ctl.tasks.jobs import redact
 
 Log = Callable[[str], None]
 RELEASE_RECORD = "docker-compose.digest.yml"
@@ -33,7 +33,7 @@ def option_env(path: Path) -> str:
 
 def option_files(directory: Path) -> list[Path]:
     """The optional parts switched on in this project's settings (its ``.env``)."""
-    from ctl.secrets import read_runtime_env
+    from ctl.store.env_secrets import read_runtime_env
 
     candidates = sorted(directory.glob(OPTION_PREFIX + "*.yml"))
     if not candidates:

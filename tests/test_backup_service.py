@@ -13,12 +13,12 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from ctl import backup_service, backups, platform_backup
 from ctl.api import create_app
-from ctl.jobs import JobConflict, JobStore
+from ctl.backup import backup_service, backups, platform_backup
+from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import in_progress
-from ctl.runtime import RuntimePaths
 from ctl.store import records
+from ctl.tasks.jobs import JobConflict, JobStore
 
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN = "t" * 48

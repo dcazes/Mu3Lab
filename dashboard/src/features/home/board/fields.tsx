@@ -8,7 +8,7 @@ import { type ConvertSettings, UnitEditor } from './ConvertWidget';
 import { PlaceEditor } from './WeatherWidget';
 
 /**
- * A widget's settings, drawn from what its kind declares (ctl/widget_fields.py): the server checks the
+ * A widget's settings, drawn from what its kind declares (ctl/home/widget_fields.py): the server checks the
  * same list, so a setting is written down once. Choices, switches, text and lists look the same in
  * every widget; a place, time zones, links and units each have an editor of their own.
  */

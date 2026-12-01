@@ -4,13 +4,16 @@ from __future__ import annotations
 
 from fastapi import APIRouter
 
-from ctl import backup_service, bootstrap_state, dismissals, local_models, storage
+from ctl.ai import local_models
 from ctl.api import models
 from ctl.api.contracts import ContractRoute
 from ctl.api.routes import chat, jobs, system
 from ctl.api.security import Member, MemberMutation
 from ctl.api.service_view import service_snapshot
-from ctl.status import signals
+from ctl.backup import backup_service
+from ctl.drives import storage
+from ctl.host import bootstrap_state
+from ctl.status import dismissals, signals
 from ctl.store import db
 
 router = APIRouter(prefix="/api/v1", tags=["snapshot"], route_class=ContractRoute)

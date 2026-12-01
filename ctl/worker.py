@@ -27,34 +27,26 @@ import threading
 import time
 from pathlib import Path
 
-from ctl import (
-    access,
-    backup_location,
-    backup_service,
-    chat_ops,
-    disk_cleanup,
-    job_guard,
-    local_models,
-    logs,
-    rebuild,
-    resource_locks,
-    resource_usage,
-    self_update,
-    storage,
-)
-from ctl.chat_ops import sync_agents
-from ctl.control_state import ControlState
-from ctl.core_setup import execute_claimed
+from ctl import self_update
+from ctl.ai import local_models
+from ctl.ai.provider_ops import execute_claimed as execute_provider_claimed
+from ctl.backup import backup_location, backup_service, rebuild
+from ctl.catalog.registry import Registry, Service
+from ctl.chat import chat_ops
+from ctl.chat.chat_ops import sync_agents
+from ctl.chat.mcp_ops import execute_claimed as execute_mcp_claimed
+from ctl.drives import disk_cleanup, storage
+from ctl.engine.core_setup import execute_claimed
 from ctl.engine.install import run_periodic
-from ctl.job_processes import JobProcesses
-from ctl.jobs import JobStore
-from ctl.mcp_ops import execute_claimed as execute_mcp_claimed
-from ctl.provider_ops import execute_claimed as execute_provider_claimed
-from ctl.registry import Registry, Service
-from ctl.service_ops import execute_claimed as execute_service_claimed
-from ctl.status import reconciler, sign_in, signals
+from ctl.engine.service_ops import execute_claimed as execute_service_claimed
+from ctl.household import access
+from ctl.status import logs, reconciler, resource_usage, sign_in, signals
 from ctl.store import records
 from ctl.store import workflows as workflow_secrets
+from ctl.tasks import job_guard, resource_locks
+from ctl.tasks.control_state import ControlState
+from ctl.tasks.job_processes import JobProcesses
+from ctl.tasks.jobs import JobStore
 
 ROOT = Path(__file__).resolve().parent.parent
 POLL_SECONDS = 2  # while an earlier worker's command or the runtime layout is still settling
@@ -77,8 +69,8 @@ _upstream_checking = threading.Event()
 
 def _check_upstream() -> None:
     try:
+        from ctl.catalog.registry import load as load_registry
         from ctl.lifecycle import upstream
-        from ctl.registry import load as load_registry
 
         upstream.check_due(load_registry(), ROOT, log.info)
     except Exception as exc:
@@ -135,7 +127,7 @@ def _together(job: dict, running: list[dict]) -> bool:
     """Whether ``job`` may start while ``running`` jobs run: unrelated app updates, a few at once."""
     if not running or len(running) >= SIDE_BY_SIDE:
         return False
-    from ctl.registry import load as load_registry
+    from ctl.catalog.registry import load as load_registry
 
     try:
         registry = load_registry()
@@ -340,14 +332,14 @@ def run() -> int:
         # Installs, removals, updates, starts, stops and settings changes are the events
         # app upkeep follows (see EVENT_FOLLOW_UP_SECONDS).
         last_event = time.monotonic()
-        # Once nothing else runs, clear what its builds left (see ctl/disk_cleanup.py).
+        # Once nothing else runs, clear what its builds left (see ctl/drives/disk_cleanup.py).
         build_cache_due = build_cache_due or disk_cleanup.builds(job)
         if resource_usage.touches_disk(job):
             resource_usage.disk_stale.set()
         # A finished install may have created logins; save them within a minute.
         vault_sync_soon = vault_sync_soon or time.monotonic() + 30
         try:
-            from ctl.install_batches import InstallBatchStore
+            from ctl.tasks.install_batches import InstallBatchStore
 
             batches = InstallBatchStore.runtime()
             if batches:
@@ -394,7 +386,7 @@ def run() -> int:
                 time.sleep(POLL_SECONDS)
                 continue
             # Background work starts only once this is the one executing worker.
-            from ctl import download_manager
+            from ctl.engine import download_manager
 
             processes = JobProcesses(store.database)
             processes.install()
@@ -407,7 +399,7 @@ def run() -> int:
             resource_usage.start(downloads_stopping, ROOT, log.info)
             sign_in.start(downloads_stopping, log.info)
             access.start(downloads_stopping, log.info)
-        from ctl import backups
+        from ctl.backup import backups
 
         assert processes is not None
         leftovers = processes.settle(log.info)
@@ -473,7 +465,7 @@ def run() -> int:
                 log.warning(f"Mu3Lab app maintenance deferred safely: {exc}")
         # Logins are saved after each job, when the household changes, and while someone's logins
         # wait for their vault account; otherwise an hourly pass catches anything changed elsewhere.
-        from ctl import vault_sync
+        from ctl.household import vault_sync
 
         household_at = signals.household_changed_at()
         if upkeep and (
@@ -511,7 +503,7 @@ def run() -> int:
             threading.Thread(target=_check_upstream, name="upstream-releases", daemon=True).start()
         if due("history", 24 * 3600, 24 * 3600):
             try:
-                from ctl import history
+                from ctl.tasks import history
 
                 removed = history.prune(store.database)
                 if any(removed.values()):
@@ -520,23 +512,23 @@ def run() -> int:
                 log.warning(f"Mu3Lab history clean-up deferred: {exc}")
         if due("outside-sharing", 3600, 3600):
             try:
-                # People outside the household whose sharing time is up (ctl/outside_sharing.py).
+                # People outside the household whose sharing time is up (ctl/sharing/outside_sharing.py).
                 # It reads Mu3Lab's own list; Tailscale and Nextcloud are called only for someone due.
-                from ctl import outside_sharing
+                from ctl.sharing import outside_sharing
 
                 outside_sharing.expire(log.info)
             except Exception as exc:
                 log.warning(f"Mu3Lab could not end outside sharing yet: {exc}")
         if upkeep and not store.active_jobs() and event_due("storage"):
             try:
-                # Shared folders (ctl/storage.py): drives that came or went, people new to Nextcloud,
+                # Shared folders (ctl/drives/storage.py): drives that came or went, people new to Nextcloud,
                 # files Kopia wrote since, and Nextcloud's folders after it (re)started.
                 storage.reconcile(ROOT, log.info, store=store)
             except Exception as exc:
                 log.warning(f"Mu3Lab shared folders upkeep deferred safely: {exc}")
         if upkeep and event_due("mcp"):
             try:
-                from ctl.mcp_ops import reconcile_lifecycle
+                from ctl.chat.mcp_ops import reconcile_lifecycle
 
                 reconcile_lifecycle(ROOT, log.info)
             except Exception as exc:
@@ -549,7 +541,7 @@ def run() -> int:
                 log.warning(f"Mu3Lab chat assistant synchronization deferred: {exc}")
         batches = None
         try:
-            from ctl.install_batches import InstallBatchStore
+            from ctl.tasks.install_batches import InstallBatchStore
 
             batches = InstallBatchStore.runtime()
             if batches:
@@ -572,7 +564,7 @@ def run() -> int:
             wakeup.clear()
             continue
         try:
-            from ctl.registry import load as load_registry
+            from ctl.catalog.registry import load as load_registry
 
             alongside = _side_by_side(job, load_registry()) is not None
         except Exception:

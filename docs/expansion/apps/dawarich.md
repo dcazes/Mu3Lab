@@ -33,7 +33,7 @@ below favours privacy: no public geocoder, no telemetry, backups encrypted
 - App folder `apps/photon/`, `tier: optional`, `group: infrastructure`,
   capability `geocoder`, no route, `local_port: 2322` (loopback, health only).
 - `configuration:`: `countries` (comma-separated ISO codes). Default: the
-  country from the host time zone if derivable (helper in `ctl/hostinfo.py`
+  country from the host time zone if derivable (helper in `ctl/host/hostinfo.py`
   with a test), otherwise required input. This is open question **Q5**:
   confirm the default with the owner once.
 - **Index download** in a rule or `hooks.py` before first start: download each

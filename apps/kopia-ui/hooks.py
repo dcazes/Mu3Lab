@@ -10,8 +10,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from ctl.engine.hooks import AppHooks
-from ctl.runtime import RuntimePaths
-from ctl.secrets import read_runtime_env
+from ctl.host.runtime import RuntimePaths
+from ctl.store.env_secrets import read_runtime_env
 
 if TYPE_CHECKING:
     from ctl.manifest.catalog import App

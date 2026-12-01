@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from ctl import power, power_wake
-from ctl.runtime import RuntimePaths
+from ctl.host.runtime import RuntimePaths
 
 
 def _service(tier: str, capabilities: tuple[str, ...] = ()) -> SimpleNamespace:
@@ -108,7 +108,7 @@ class TurningTests(unittest.TestCase):
             patch.object(power, "_caddy_ports", return_value=[19460, 19461]),
             patch.object(power, "_systemctl", side_effect=self._systemctl),
             patch.object(power.actions, "docker_cmd", side_effect=docker or self._docker),
-            patch("ctl.registry.load", return_value=SimpleNamespace(services=())),
+            patch("ctl.catalog.registry.load", return_value=SimpleNamespace(services=())),
             patch.object(power, "_wait_until", side_effect=lambda check, _seconds: check()),
             patch.object(power.time, "sleep"),
         ):
@@ -201,7 +201,7 @@ class TurningTests(unittest.TestCase):
         }
         power._write(record, self.paths)
         with (
-            patch("ctl.registry.load", return_value=SimpleNamespace(services=())),
+            patch("ctl.catalog.registry.load", return_value=SimpleNamespace(services=())),
             patch.object(power, "_systemctl", side_effect=self._systemctl),
             patch.object(power.actions, "docker_cmd", side_effect=self._docker),
             patch.object(power, "_wait_until", return_value=True),

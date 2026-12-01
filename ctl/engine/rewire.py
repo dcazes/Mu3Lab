@@ -19,19 +19,19 @@ import hashlib
 from collections.abc import Callable
 from pathlib import Path
 
-from ctl import resource_locks
-from ctl.compute import app_mode
-from ctl.control_state import ControlState
 from ctl.engine.compose import Compose
+from ctl.engine.compute import app_mode
 from ctl.engine.hooks import HookContext, StepFailed
 from ctl.engine.project import Facts, installed
 from ctl.engine.runtime import render_rules
-from ctl.jobs import redact
+from ctl.engine.service_state import tailnet_dns_name
+from ctl.host.runtime import RuntimePaths
 from ctl.manifest.catalog import App, Catalog
 from ctl.rules import rules_for
-from ctl.runtime import RuntimePaths
-from ctl.service_state import tailnet_dns_name
 from ctl.store import onboarding as onboarding_state
+from ctl.tasks import resource_locks
+from ctl.tasks.control_state import ControlState
+from ctl.tasks.jobs import redact
 
 Log = Callable[[str], None]
 # How long re-wiring waits for a consumer that another job holds.
@@ -89,7 +89,7 @@ def rewire_consumers(provider: App, catalog: Catalog, log: Log, paths: RuntimePa
     paths = paths or RuntimePaths()
     facts = Facts(tailnet_dns_name(), paths, catalog)
     restarted: list[str] = []
-    from ctl import backup_service
+    from ctl.backup import backup_service
     from ctl.lifecycle import in_progress
 
     for app in consumers(provider, catalog, paths):

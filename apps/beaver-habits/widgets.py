@@ -1,4 +1,4 @@
-"""Home widgets for Beaver Habit Tracker (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for Beaver Habit Tracker (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 Habits: the viewer's own habits for today, ticked off right in the widget, with each one's current
 streak, through Beaver's API with their own token (the one Mu3Lab made for their chat connector).
@@ -10,7 +10,7 @@ from datetime import date, timedelta
 from typing import Any
 from urllib.parse import quote
 
-from ctl.app_widgets import WidgetContext
+from ctl.home.app_widgets import WidgetContext
 
 CONNECTOR = "beaver-adapter"
 TOKEN_ENV = "BEAVER_API_TOKEN"

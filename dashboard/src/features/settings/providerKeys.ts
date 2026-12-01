@@ -18,7 +18,7 @@ export function keyWarning(key: string): string {
   return '';
 }
 
-/** Guess the provider from the key itself; mirrors ctl/provider_catalog.py `detect`. */
+/** Guess the provider from the key itself; mirrors ctl/ai/provider_catalog.py `detect`. */
 export function detectProvider(key: string, catalog: ProviderCatalogItem[]): Detection | null {
   const value = key.trim();
   if (!value) return null;

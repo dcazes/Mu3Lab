@@ -8,11 +8,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from ctl import image_fetch, job_guard, update_downloads, worker
-from ctl.jobs import JobStore
+from ctl import worker
+from ctl.catalog.registry import load as load_registry
+from ctl.engine import image_fetch, update_downloads
+from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import builds, update
-from ctl.registry import load as load_registry
-from ctl.runtime import RuntimePaths
+from ctl.tasks import job_guard
+from ctl.tasks.jobs import JobStore
 
 
 def _job(service_id: str, action: str = "update") -> dict:
@@ -24,7 +26,7 @@ class SideBySideTests(unittest.TestCase):
         self.registry = load_registry()
 
     def together(self, candidate: dict, running: list[dict]) -> bool:
-        with patch("ctl.registry.load", return_value=self.registry):
+        with patch("ctl.catalog.registry.load", return_value=self.registry):
             return worker._together(candidate, running)
 
     def test_unrelated_catalog_apps_update_side_by_side(self):

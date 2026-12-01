@@ -13,8 +13,8 @@ from fastapi.testclient import TestClient
 
 from ctl import self_update
 from ctl.api import create_app
-from ctl.jobs import JobStore
-from ctl.runtime import RuntimePaths
+from ctl.host.runtime import RuntimePaths
+from ctl.tasks.jobs import JobStore
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -188,7 +188,7 @@ class UpdateTests(_Checkout):
         with (
             patch.object(self_update, "_new_code", side_effect=new_code),
             patch.object(self_update, "_python_packages", side_effect=python_packages),
-            patch("ctl.platform_releases.assets"),
+            patch("ctl.updates.platform_releases.assets"),
             patch.object(self_update, "restart") as restart,
         ):
             self_update.execute_claimed(store, store.get(job["id"]), "worker", self.copy)
@@ -394,7 +394,10 @@ class RebuildTests(unittest.TestCase):
 
     def rebuild(self, build):
         failures: list[str] = []
-        with patch("ctl.dashboard_build.build", side_effect=build), patch.object(self_update, "restart") as restart:
+        with (
+            patch("ctl.updates.dashboard_build.build", side_effect=build),
+            patch.object(self_update, "restart") as restart,
+        ):
             self_update.rebuild_and_restart(self.root, lambda _line: None, failures.append)
         self.assertFalse(self_update.restarting.locked())
         restart.assert_called_once()

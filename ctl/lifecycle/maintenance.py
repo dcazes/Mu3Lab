@@ -8,7 +8,7 @@
   in place, keep it if it starts healthy.
 - ``backup_prepare``: Kopia's backup service asks for a consistent copy of an
   app's databases just before its backup, while the app keeps running
-  (``ctl.backup_service``, ``ctl.database_dumps``); it runs here so only the
+  (``ctl.backup.backup_service``, ``ctl.backup.database_dumps``); it runs here so only the
   worker runs Docker. ``backup_start`` starts an app a backup stopped before
   Mu3Lab made those copies.
 
@@ -21,11 +21,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ctl import backup_service, database_dumps, job_guard
-from ctl.control_state import ControlState
-from ctl.jobs import JobStore, job_params, redact
+from ctl.backup import backup_service, database_dumps
+from ctl.catalog.registry import Service
 from ctl.lifecycle import app_control, app_releases, in_progress, restore, update
-from ctl.registry import Service
+from ctl.tasks import job_guard
+from ctl.tasks.control_state import ControlState
+from ctl.tasks.jobs import JobStore, job_params, redact
 
 MAINTENANCE_ACTIONS = frozenset({"restore", "update", "recover", "keep_update"})
 BACKUP_ACTIONS = frozenset({"backup_prepare", "backup_start"})

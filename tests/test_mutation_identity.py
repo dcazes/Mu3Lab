@@ -12,13 +12,13 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from ctl.api import create_app
-from ctl.control_state import ControlState
-from ctl.install_batches import InstallBatchStore
-from ctl.jobs import JobStore
-from ctl.registry import load
-from ctl.runtime import RuntimePaths
+from ctl.catalog.registry import load
+from ctl.host.runtime import RuntimePaths
 from ctl.store import db
 from ctl.store.secrets import SecretStore
+from ctl.tasks.control_state import ControlState
+from ctl.tasks.install_batches import InstallBatchStore
+from ctl.tasks.jobs import JobStore
 from tests.test_provider_onboarding import OPERATOR_WITH_CSRF
 
 
@@ -202,8 +202,8 @@ class MigrationAndBatchIdentityTests(unittest.TestCase):
     def test_batch_enqueue_rolls_back_item_and_job_when_desired_state_fails(self):
         with (
             tempfile.TemporaryDirectory() as tmp,
-            patch("ctl.install_batches.workflow_secrets.save_job_identity"),
-            patch("ctl.install_batches.workflow_secrets.job_identity", return_value=None),
+            patch("ctl.tasks.install_batches.workflow_secrets.save_job_identity"),
+            patch("ctl.tasks.install_batches.workflow_secrets.job_identity", return_value=None),
         ):
             path = Path(tmp) / "db.sqlite3"
             jobs, batches, control = JobStore(path), InstallBatchStore(path), ControlState(path)
@@ -218,7 +218,9 @@ class MigrationAndBatchIdentityTests(unittest.TestCase):
                 control=control,
             )
             with (
-                patch("ctl.install_batches.ControlState.set_installation", side_effect=RuntimeError("state failed")),
+                patch(
+                    "ctl.tasks.install_batches.ControlState.set_installation", side_effect=RuntimeError("state failed")
+                ),
                 self.assertRaisesRegex(RuntimeError, "state failed"),
             ):
                 batches._enqueue(batch["id"], 0, "owner", jobs)
@@ -227,7 +229,10 @@ class MigrationAndBatchIdentityTests(unittest.TestCase):
             self.assertEqual(restored, batch)
 
     def test_batch_key_is_scoped_and_binds_order_and_parallelism(self):
-        with tempfile.TemporaryDirectory() as tmp, patch("ctl.install_batches.workflow_secrets.save_job_identity"):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("ctl.tasks.install_batches.workflow_secrets.save_job_identity"),
+        ):
             path = Path(tmp) / "db.sqlite3"
             jobs, batches, control = JobStore(path), InstallBatchStore(path), ControlState(path)
             identity = {

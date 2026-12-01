@@ -8,7 +8,8 @@ from pathlib import Path
 
 import yaml
 
-from ctl import preflight, servarr
+from ctl.engine import servarr
+from ctl.status import preflight
 from tests.test_qbittorrent import _sorter
 
 ROOT = Path(__file__).resolve().parents[1]

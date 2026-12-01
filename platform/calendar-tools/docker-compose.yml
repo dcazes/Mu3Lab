@@ -1,4 +1,4 @@
-# Chat's calendar tools: each person's own Mu3Lab calendar (ctl/calendar_tools.py).
+# Chat's calendar tools: each person's own Mu3Lab calendar (ctl/calendars/calendar_tools.py).
 # It holds no secret: every call carries the caller's own calendar key, which Mu3Lab's
 # control plane checks. It runs on the host network to reach the control plane on
 # loopback, and listens on Docker's host address, which ContextForge reaches as

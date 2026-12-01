@@ -172,8 +172,8 @@ A–J are implemented; final real-device and release acceptance remains.
 | --- | --- |
 | `ed2be8c` | Authentik REST bootstrap, sign-in registration and household management (Task A) |
 | `8331653` | `docs/rebuild-plan.md` with the owner's decisions |
-| `ebe48ec` | uv toolchain (`tools/toolchain.sh`, `uv.lock`, `.python-version` 3.12.14), stale docs deleted, host timezone (`ctl/hostinfo.py`), lint/type fixes |
-| `c2bb415` | one folder per app: `apps/<id>/app.yaml` + `ctl/manifest/` (Pydantic models + catalog loader), connectors moved to `apps/<app>/connectors/<id>/`, `platform/` for Mu3Lab's own images, `ctl/registry.py` is now a thin projection of manifests, dashboard uses `group` and backend launch URLs |
+| `ebe48ec` | uv toolchain (`tools/toolchain.sh`, `uv.lock`, `.python-version` 3.12.14), stale docs deleted, host timezone (`ctl/host/hostinfo.py`), lint/type fixes |
+| `c2bb415` | one folder per app: `apps/<id>/app.yaml` + `ctl/manifest/` (Pydantic models + catalog loader), connectors moved to `apps/<app>/connectors/<id>/`, `platform/` for Mu3Lab's own images, `ctl/catalog/registry.py` is now a thin projection of manifests, dashboard uses `group` and backend launch URLs |
 
 ### Work in progress (uncommitted when this file was written; committed as a WIP commit right after)
 
@@ -194,7 +194,7 @@ The WIP commit message starts with `WIP:`. Tests are **not** fully green in it
 - `ctl/integrations/authentik.py` – Authentik REST client (API token, blueprints via the
   synchronous **import** endpoint, users, groups, set_password, recovery links,
   `password_hash()` for `AUTHENTIK_BOOTSTRAP_PASSWORD_HASH`).
-- `ctl/authentik_blueprints.py` – **rewritten** as pure renderers with no app ids:
+- `ctl/household/authentik_blueprints.py` – **rewritten** as pure renderers with no app ids:
   `render_gate_blueprint(host, dashboard_port, gated)`, `render_oidc_blueprint(host, OidcApp)`,
   `render_removal_blueprint(id, name, oidc=)`, `GatedApp`, `OidcApp`, blueprint name helpers,
   and `WELCOME_FLOW` (household invite links). The old functions
@@ -306,11 +306,11 @@ Run the full gate. Expected failures and their causes:
 
 1. **Imports of removed blueprint functions.** Callers to port to the new renderers +
    `Authentik.apply_blueprint`:
-   `ctl/identity.py` (`reconcile_blueprints`), `ctl/install.py` (lines near
+   `ctl/household/identity.py` (`reconcile_blueprints`), `ctl/install.py` (lines near
    `_dashboard_blueprint`, `fix_authentik`, `fix_dashboard_protection`),
    `ctl/lifecycle/materialize.py` (`_register_oidc_client`), `ctl/lifecycle/uninstall.py`
    (removal), `ctl/identity_reconcile.py`, `ctl/api/__init__.py` (startup reconcile),
-   `ctl/service_ops.py`; tests `tests/test_identity.py`, `tests/test_bootstrap_identity.py`,
+   `ctl/engine/service_ops.py`; tests `tests/test_identity.py`, `tests/test_bootstrap_identity.py`,
    `tests/test_uninstall.py`, `tests/test_vault_setup.py`, `tests/test_install.py`,
    `tests/test_app_onboarding.py`.
 2. **Integration test `tests/integration/test_authentik_live.py` failed on a fresh
@@ -340,7 +340,7 @@ the commit message.
 ### Task A — Finish Authentik on official interfaces (complete)
 
 1. Add `wait_for_defaults` (section 3.2) and make the integration test green.
-2. Rewrite `ctl/identity.py` to be manifest-driven, no app ids:
+2. Rewrite `ctl/household/identity.py` to be manifest-driven, no app ids:
    - `mode_for(service)`: map `manifest.sign_in.method` → `oidc→native_oidc`,
      `trusted_header→trusted_header`, `gate→proxy_gate`, `local→local`, `none→none`.
    - `authentik_only(app_id)`: method in {oidc, trusted_header}.
@@ -370,7 +370,7 @@ the commit message.
    `ctl/secrets.ensure_authentik_env` accordingly (keep `AUTHENTIK_SECRET_KEY` and
    `AUTHENTIK_POSTGRESQL__PASSWORD` generation; drop `AUTHENTIK_TAG`).
    Dashboard protection step: `sync_sign_in` instead of writing files.
-4. Rewrite `ctl/people.py` on the REST client: list = users in groups
+4. Rewrite `ctl/household/people.py` on the REST client: list = users in groups
    `mu3lab-operators`, `mu3lab-household`, `authentik Admins` (exclude usernames starting
    `ak-`); add = create user (username derived from email as today, suffix on clash), add to
    group, recovery link; role change, deactivate (`PATCH is_active=false`), reactivate,
@@ -388,7 +388,7 @@ that performs these steps in order, using `StepFailed` for every failure
 (`stage`, `code`, `message` — keep today's stage names and error codes, the dashboard shows them):
 
 1. `validate_service`: optional apps only (until Task C); required configuration present
-   (`ctl.service_config.missing_required`); owner identity present when
+   (`ctl.catalog.service_config.missing_required`); owner identity present when
    `account.mode in {environment_bootstrap, api_bootstrap}` or any rule's `needs_owner`.
 2. Remember owner (`onboarding_state.remember_owner`), set initialization/installation states
    exactly as `_install` does today.
@@ -422,7 +422,7 @@ that performs these steps in order, using `StepFailed` for every failure
 `identity.sync_sign_in`. Also run each rule's `periodic` for installed apps from the worker
 every 60 seconds (replaces `ctl/identity_reconcile.py`, delete it).
 
-Then delete from `ctl/service_ops.py`: `_install`, `_repair`, `_configure_identity`,
+Then delete from `ctl/engine/service_ops.py`: `_install`, `_repair`, `_configure_identity`,
 `reset_failed_application`'s app-specific env cleanup (keep a generic: remove
 `MU3LAB_BOOTSTRAP_*` keys), the `repair` and `configure_identity` actions (also remove
 `repair` from `dashboard/src/api/types.ts` and `useServiceActions.ts`), every
@@ -450,7 +450,7 @@ app catalog in a temp `apps/` folder covering: step order, `staged_first_start` 
   `project_path`'s lobehub special case, and the `MU3LAB_ENV_FILE`/`MU3LAB_LITELLM_CONFIG`
   env plumbing: compose files use `env_file: .env` and project-relative config files.
 - LiteLLM `config.yaml` and FreeLLMAPI `freellmapi.config.json` are produced by
-  `ctl/core_wiring.py`; call it from a rule `provider_routing` (new) in `prepare_env` or as an
+  `ctl/engine/core_wiring.py`; call it from a rule `provider_routing` (new) in `prepare_env` or as an
   app hook, writing into the app's project folder.
 - FreeLLMAPI's account bootstrap (`core_setup._provision_freellmapi`) becomes
   `apps/freellmapi/hooks.py` `bootstrap_account`, using its HTTP API only; delete
@@ -459,12 +459,12 @@ app catalog in a temp `apps/` folder covering: step order, `staged_first_start` 
   smallest possible fallback.
 - Allowed actions: `tier != optional` apps can start/stop/restart (if `service.stoppable`)
   but never uninstall.
-- Delete `ctl/provisioning.py` phases that only mirror install steps if nothing in the
+- Delete `ctl/engine/provisioning.py` phases that only mirror install steps if nothing in the
   dashboard needs them (check `SystemSettings.tsx` and `HomePage.tsx` first).
 
 ### Task D — Complete: Routes, sign-in checks and launchers from manifests
 
-- `ctl/routes.py`: generate every app route from `manifest.route` (skip `generated: false`):
+- `ctl/catalog/routes.py`: generate every app route from `manifest.route` (skip `generated: false`):
   `access` open → plain proxy; gate → Authentik forward_auth (+ `copy_identity_headers`);
   trusted_header → gate, then set `trusted_header` from `X-Authentik-Username`
   (keep the comment about Caddy applying deletes after sets); `token_bypass` → handle block
@@ -513,7 +513,7 @@ app catalog in a temp `apps/` folder covering: step order, `staged_first_start` 
    "Your assistants are ready".
 4. Worker: every 5 minutes and after each app install/uninstall, run `ensure_assistants`
    for every connected person.
-5. Delete from `ctl/lobehub_ops.py` all SQL (`_agent_sql`, `_mobile_sessions_sql`,
+5. Delete from `ctl/chat/lobehub_ops.py` all SQL (`_agent_sql`, `_mobile_sessions_sql`,
    `_sync_connector`, triggers, `PSQL`, `DATABASE_CONTAINER`) and `ctl/mcp_chat_activity.py`
    (use the tool gateway's own log). The provider guard trigger becomes LobeHub
    configuration: `hide_model_providers` rule already hides providers; also set
@@ -597,7 +597,7 @@ on the server (phone and laptop must agree).
   comments say why, every user-facing failure has a plain-language message and a code.
 - No function-level imports except the plugin loader in `ctl/rules/__init__.py`; fix
   cycles by moving code down a layer.
-- Never print or log secrets; use `ctl.jobs.redact` for any text that may contain one.
+- Never print or log secrets; use `ctl.tasks.jobs.redact` for any text that may contain one.
 - Never run `./uninstall.sh`, `./install.sh` or anything with `sudo` on the owner's
   computer; the owner runs those. Never stop or modify the owner's running containers
   (names without `-test-`).

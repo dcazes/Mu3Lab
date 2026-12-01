@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ctl.jobs import JobStore, redact
+from ctl.tasks.jobs import JobStore, redact
 
 
 class JobStoreTests(unittest.TestCase):

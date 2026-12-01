@@ -9,10 +9,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from ctl import mcp_ops, service_config
-from ctl.compute import compose_overrides
-from ctl.runtime import RuntimePaths
-from ctl.secrets import read_runtime_env
+from ctl.catalog import service_config
+from ctl.chat import mcp_ops
+from ctl.engine.compute import compose_overrides
+from ctl.host.runtime import RuntimePaths
+from ctl.store.env_secrets import read_runtime_env
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -29,8 +30,8 @@ class ServiceConfigurationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             paths = RuntimePaths(Path(tmp) / "runtime-root")
             with (
-                patch("ctl.service_config.RuntimePaths", return_value=paths),
-                patch("ctl.service_config.ControlState.runtime", return_value=None),
+                patch("ctl.catalog.service_config.RuntimePaths", return_value=paths),
+                patch("ctl.catalog.service_config.ControlState.runtime", return_value=None),
             ):
                 result = service_config.write(
                     service, {"admin_username": "operator", "admin_password": "private-value"}
@@ -70,8 +71,8 @@ class McpVerificationTests(unittest.TestCase):
             ),
         ]
         with (
-            patch("ctl.mcp_ops._rpc_request", side_effect=responses) as request,
-            patch("ctl.mcp_ops._rpc_notification") as notification,
+            patch("ctl.chat.mcp_ops._rpc_request", side_effect=responses) as request,
+            patch("ctl.chat.mcp_ops._rpc_notification") as notification,
         ):
             tools = mcp_ops._discover_tools(server, {})
         self.assertEqual(request.call_args_list[1].args[1], "tools/list")
@@ -92,8 +93,8 @@ class LobeChatIdentityTests(unittest.TestCase):
         compose = (ROOT / "apps/lobehub/docker-compose.yml").read_text(encoding="utf-8")
         caddy = (ROOT / "apps/ingress/Caddyfile.authenticated").read_text(encoding="utf-8")
         self.assertIn("AUTH_SSO_PROVIDERS", compose)
-        from ctl.registry import load
-        from ctl.routes import render
+        from ctl.catalog.registry import load
+        from ctl.catalog.routes import render
 
         self.assertIn(":19474 {", render(caddy, [load().get("lobehub")]))
         self.assertIn("frame-ancestors", caddy)
@@ -103,9 +104,9 @@ class LobeChatIdentityTests(unittest.TestCase):
 class ComputeOverrideTests(unittest.TestCase):
     def test_one_system_mode_selects_only_a_curated_override(self):
         project = ROOT / "apps/ollama"
-        with patch("ctl.compute.resolved_mode", return_value="nvidia"):
+        with patch("ctl.engine.compute.resolved_mode", return_value="nvidia"):
             self.assertEqual(compose_overrides("ollama", project), [project / "docker-compose.nvidia.yml"])
-        with patch("ctl.compute.resolved_mode", return_value="cpu"):
+        with patch("ctl.engine.compute.resolved_mode", return_value="cpu"):
             self.assertEqual(compose_overrides("ollama", project), [])
 
 

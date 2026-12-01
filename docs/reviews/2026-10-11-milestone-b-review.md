@@ -23,7 +23,7 @@ Code: branch `fix/review-milestone-c` at `967c4a4`. Live: `Mu3Lab-live` at `e74b
 - Read the code:
   - `ctl/operations.py`
   - `ctl/lifecycle/maintenance.py`
-  - `ctl/backups.py` (plan, stage, swap, undo, wipe, retention, protection)
+  - `ctl/backup/backups.py` (plan, stage, swap, undo, wipe, retention, protection)
   - `ctl/worker.py`
   - `ctl/lifecycle/app_releases.py`
   - `ctl/lifecycle/deployments.py`

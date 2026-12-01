@@ -1,5 +1,5 @@
 # Show Mu3Lab's shared folders, media libraries and backups in Nextcloud, each to exactly the people
-# Settings > Storage gives it to (sh in the app container, as root; ctl/storage.py sends the list).
+# Settings > Storage gives it to (sh in the app container, as root; ctl/drives/storage.py sends the list).
 #
 # $1 is a JSON list of {title, dir, users, present, media}: "users" null means everyone, [] nobody.
 # A folder's mount is found again by its folder (datadir), so changing who sees it never replaces it

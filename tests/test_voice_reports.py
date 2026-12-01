@@ -1,4 +1,4 @@
-"""Voice call reports (ctl/voice_reports.py): listed newest first, read as a transcript, deleted
+"""Voice call reports (ctl/ai/voice_reports.py): listed newest first, read as a transcript, deleted
 after the household's limit or on request, and nothing outside the reports folder is ever touched."""
 
 from __future__ import annotations
@@ -12,8 +12,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from ctl import voice_reports, voice_settings
-from ctl.runtime import RuntimePaths
+from ctl.ai import voice_reports, voice_settings
+from ctl.host.runtime import RuntimePaths
 
 
 class VoiceReportsTests(unittest.TestCase):
@@ -24,7 +24,7 @@ class VoiceReportsTests(unittest.TestCase):
         self.paths.state.mkdir(parents=True)
         self.base = self.paths.projects / "livekit" / voice_reports.FOLDER
         self.base.mkdir(parents=True)
-        patcher = patch("ctl.voice_tools.app", return_value=SimpleNamespace(id="livekit"))
+        patcher = patch("ctl.ai.voice_tools.app", return_value=SimpleNamespace(id="livekit"))
         patcher.start()
         self.addCleanup(patcher.stop)
 

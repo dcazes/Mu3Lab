@@ -1,4 +1,4 @@
-"""Home widgets for Nextcloud (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for Nextcloud (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 Storage (administrators): free space, files, shares and how many people used Nextcloud today, from
 Nextcloud's own server information, with the owner's (an administrator's) app password.
@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ctl.app_widgets import WidgetContext, WidgetError
+from ctl.home.app_widgets import WidgetContext, WidgetError
 
 CONNECTOR = "nextcloud-context-agent"
 GB = 1024**3

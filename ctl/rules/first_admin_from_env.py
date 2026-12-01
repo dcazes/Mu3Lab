@@ -25,8 +25,8 @@ from pydantic import Field
 
 from ctl.engine.hooks import HookContext, StartPlan
 from ctl.engine.project import token
+from ctl.host.runtime import RuntimePaths
 from ctl.rules import Params, Rule, RuleError, register
-from ctl.runtime import RuntimePaths
 
 if TYPE_CHECKING:
     from ctl.manifest.catalog import App

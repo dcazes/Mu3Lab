@@ -9,11 +9,12 @@ from unittest.mock import patch
 
 import yaml
 
-from ctl import install, tailnet_relay
-from ctl.app_settings import fixed_names
+from ctl import install
+from ctl.catalog.app_settings import fixed_names
 from ctl.engine.project import TAILNET_HOST, Facts, build_env
+from ctl.host.runtime import RuntimePaths
 from ctl.manifest.catalog import load
-from ctl.runtime import RuntimePaths
+from ctl.sharing import tailnet_relay
 
 ROOT = Path(__file__).resolve().parents[1]
 HOST = "mu3lab.example.ts.net"

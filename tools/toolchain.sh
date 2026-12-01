@@ -1,7 +1,7 @@
 # Mu3Lab :: tools/toolchain.sh
 # WHAT:  Installs the pinned uv release into .tools/ and syncs the Python
 #        environment (.venv) from uv.lock. Sourced by install.sh; the
-#        control plane calls the same commands through ctl/toolchain.py.
+#        control plane calls the same commands through ctl/host/toolchain.py.
 # WHY:   One exact Python build and one exact set of packages on every
 #        computer, independent of the host's own Python.
 # DEBUG: .tools/bin/uv --version; .tools/bin/uv sync --frozen --dry-run

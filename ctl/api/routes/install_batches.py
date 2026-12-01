@@ -20,13 +20,13 @@ from ctl.api.security import (
     VerifiedAccount,
     job_identity,
 )
-from ctl.app_sizes import AppSizeStore, summarize
-from ctl.download_manager import progress_key
-from ctl.image_downloads import ImageDownloadStore
-from ctl.install_batches import DEFAULT_PARALLEL_DOWNLOADS, InstallBatchStore
-from ctl.jobs import JobStore
-from ctl.registry import RegistryError
-from ctl.registry import load as load_registry
+from ctl.catalog.app_sizes import AppSizeStore, summarize
+from ctl.catalog.registry import RegistryError
+from ctl.catalog.registry import load as load_registry
+from ctl.engine.download_manager import progress_key
+from ctl.engine.image_downloads import ImageDownloadStore
+from ctl.tasks.install_batches import DEFAULT_PARALLEL_DOWNLOADS, InstallBatchStore
+from ctl.tasks.jobs import JobStore
 
 router = APIRouter(prefix="/api/v1", tags=["install-batches"], route_class=ContractRoute)
 

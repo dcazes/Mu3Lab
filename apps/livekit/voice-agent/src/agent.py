@@ -9,14 +9,14 @@ testing (localhost ports) and inside Mu3Lab (service names).
 The person talking is named in their room token (the voice page reads their sign-in). A main
 assistant talks with them and hands the conversation to an app's assistant, which has only that
 app's tools, reached through ContextForge with the person's own key, and hands it back when they
-are done. Mu3Lab writes each person's app assistants to MU3LAB_VOICE_TOOLS (ctl/voice_tools.py).
+are done. Mu3Lab writes each person's app assistants to MU3LAB_VOICE_TOOLS (ctl/ai/voice_tools.py).
 A tool that changes something only prepares it; it runs once the person has heard the details read
 back and agreed in a later turn (confirm_change), exactly as read back.
 
 The main assistant can also search the web privately, through the household's SearXNG app.
 
 The household's choices (Settings, Voice Assistant) reach the agent in MU3LAB_VOICE_TOOLS' sibling
-settings.json, read at each call's start, so a change needs no restart (ctl/voice_settings.py).
+settings.json, read at each call's start, so a change needs no restart (ctl/ai/voice_settings.py).
 
 Speed: the greeting waits until speech recognition, the voice and a local answer model are loaded
 (their services unload idle models), and the person hears what is happening while an app is checked.
@@ -81,7 +81,7 @@ def _env(name: str, default: str = "") -> str:
 
 AGENT_NAME = _env("MU3LAB_AGENT_NAME", "mu3lab-agent")
 # Mu3Lab's gateway holds the real chat model. Its routes, tried in order, set how much the model
-# thinks and when a late model hands over to the next (ctl/local_models.py).
+# thinks and when a late model hands over to the next (ctl/ai/local_models.py).
 LLM_BASE_URL = _env("MU3LAB_LLM_BASE_URL", "http://litellm:4000/v1")
 LLM_API_KEY = _env("MU3LAB_LLM_API_KEY", "not-needed")
 LLM_MODEL = _env("MU3LAB_LLM_MODEL", "mu3lab-voice")
@@ -98,7 +98,7 @@ STREAMING_STT_URL = _env("MU3LAB_STREAMING_STT_URL", "ws://livekit-stt:6006")
 STT_ENGINES = ("whisper", "kroko", "zipformer")
 
 VOICE_TOOLS = Path(_env("MU3LAB_VOICE_TOOLS", "voice-tools/people.json"))
-# The household's choices, beside the app tools (Settings, Voice Assistant; ctl/voice_settings.py).
+# The household's choices, beside the app tools (Settings, Voice Assistant; ctl/ai/voice_settings.py).
 VOICE_SETTINGS = VOICE_TOOLS.with_name("settings.json")
 # One line as each call starts and ends, for Mu3Lab's Home widget (apps/livekit/widgets.py): the
 # room, who called and when. Never anything said. Empty: calls are not noted (a desktop test).

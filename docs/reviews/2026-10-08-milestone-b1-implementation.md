@@ -27,7 +27,7 @@ Branch: `fix/review-milestone-b`, stacked on `fix/review-priority-a` (PR #3), so
 
 ## R35 — bounded command runner
 
-[`ctl/process.py`](../../ctl/process.py) is now the single runner behind `privilege._exec` (so every `docker_cmd`), the streaming, stdin and `docker load` helpers in `ctl/actions.py`, `self_update` (`_git`, `_run`, `_new_code`), `toolchain.sync_python`, the status probes in `service_state`, `status/host`, `hostinfo`, `compute`, `core_setup` and `preflight`.
+[`ctl/host/process.py`](../../ctl/host/process.py) is now the single runner behind `privilege._exec` (so every `docker_cmd`), the streaming, stdin and `docker load` helpers in `ctl/tasks/actions.py`, `self_update` (`_git`, `_run`, `_new_code`), `toolchain.sync_python`, the status probes in `service_state`, `status/host`, `hostinfo`, `compute`, `core_setup` and `preflight`.
 
 Guarantees, each covered in `tests/test_process.py`:
 

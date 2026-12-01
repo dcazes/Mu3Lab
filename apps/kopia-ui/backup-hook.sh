@@ -1,6 +1,6 @@
 #!/bin/sh
 # Kopia runs this just before and just after it backs up each source
-# (see ctl/backup_service.py). Before, Mu3Lab writes a consistent copy of the
+# (see ctl/backup/backup_service.py). Before, Mu3Lab writes a consistent copy of the
 # app's databases while the app keeps running; a failure makes Kopia skip that
 # backup. --max-time sits between Mu3Lab's wait (2 h 50 min) and Kopia's 3 h.
 exec curl --silent --show-error --fail --max-time 10500 \

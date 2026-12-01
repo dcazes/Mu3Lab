@@ -1,4 +1,4 @@
-"""Home widgets for LiteLLM (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for LiteLLM (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 AI usage (administrators): today's and this week's requests, tokens and cost through Mu3Lab's AI
 gateway, and the models used most, from LiteLLM's own usage figures (its Usage page's), with its
@@ -11,7 +11,7 @@ from collections import defaultdict
 from datetime import date, timedelta
 from typing import Any
 
-from ctl.app_widgets import WidgetContext, WidgetError
+from ctl.home.app_widgets import WidgetContext, WidgetError
 
 MASTER_KEY_ENV = "LITELLM_MASTER_KEY"
 

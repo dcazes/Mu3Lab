@@ -7,10 +7,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from ctl.control_state import ControlState
-from ctl.mcp_catalog import load as load_mcp_catalog
-from ctl.mcp_registry import snapshot
-from ctl.registry import load
+from ctl.catalog.registry import load
+from ctl.chat.mcp_catalog import load as load_mcp_catalog
+from ctl.chat.mcp_registry import snapshot
+from ctl.tasks.control_state import ControlState
 
 INFRASTRUCTURE = {"vaultwarden", "ingress", "ollama", "litellm", "freellmapi", "lobehub"}
 # Platform services whose connector only reads, for administrators only (catalog-enforced).
@@ -25,8 +25,8 @@ class McpRegistryTests(unittest.TestCase):
             for service_id, service_state in installed.items():
                 state.set_installation(service_id, service_state)
             with (
-                patch("ctl.mcp_registry.ControlState.runtime", return_value=state),
-                patch("ctl.mcp_registry.read_runtime_env", return_value=env or {}),
+                patch("ctl.chat.mcp_registry.ControlState.runtime", return_value=state),
+                patch("ctl.chat.mcp_registry.read_runtime_env", return_value=env or {}),
             ):
                 return snapshot(registry, installed)
 
@@ -40,7 +40,7 @@ class McpRegistryTests(unittest.TestCase):
         self.assertFalse(exposed & INFRASTRUCTURE)
 
     def test_platform_connectors_only_read_and_start_switched_off(self):
-        from ctl import mcp_review
+        from ctl.chat import mcp_review
 
         servers = [server for server in load_mcp_catalog(load()) if server.service_id in READ_ONLY_INFRASTRUCTURE]
         self.assertEqual({server.service_id for server in servers}, READ_ONLY_INFRASTRUCTURE)
@@ -52,7 +52,7 @@ class McpRegistryTests(unittest.TestCase):
 
     def test_uninstalled_application_mcp_cards_are_hidden(self):
         registry = load()
-        with patch("ctl.mcp_registry.ControlState.runtime", return_value=None):
+        with patch("ctl.chat.mcp_registry.ControlState.runtime", return_value=None):
             self.assertEqual(snapshot(registry, {})["servers"], [])
 
     def test_missing_credentials_explain_whether_mu3lab_can_create_them(self):

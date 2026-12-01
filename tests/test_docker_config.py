@@ -9,8 +9,9 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ctl import docker_config, install
+from ctl import install
 from ctl.engine import jobs as engine_jobs
+from ctl.host import docker_config
 
 GPU = {"runtimes": {"nvidia": {"args": [], "path": "nvidia-container-runtime"}}}
 

@@ -18,7 +18,7 @@ import { ModelChoices, useRemoveModel } from './ModelChoices';
 
 type Engine = NonNullable<VoicePage['settings']['stt_engine']>;
 
-// The choices match STT_ENGINES in ctl/voice_settings.py; streaming runs in LiveKit's own recognizer.
+// The choices match STT_ENGINES in ctl/ai/voice_settings.py; streaming runs in LiveKit's own recognizer.
 const HEARING: { id: Engine; label: string; hint: string }[] = [
   {
     id: 'whisper',

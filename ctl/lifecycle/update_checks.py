@@ -20,8 +20,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from ctl.jobs import redact
-from ctl.registry import Service
+from ctl.catalog.registry import Service
+from ctl.tasks.jobs import redact
 
 Log = Callable[[str], None]
 # One try: True passed, False failed, None does not apply here (nothing to compare).
@@ -36,8 +36,8 @@ def _sign_in(service: Service) -> Probe | None:
         return None
 
     def probe(patience: float) -> bool | None:
+        from ctl.engine.service_state import tailnet_dns_name
         from ctl.lifecycle.signin_check import verify_sign_in
-        from ctl.service_state import tailnet_dns_name
 
         host = tailnet_dns_name()
         if not host:
@@ -64,10 +64,10 @@ def _read_tool(tools: list[dict[str, Any]]) -> str:
 
 def _connector(server: Any) -> Probe:
     def probe(_patience: float) -> bool | None:
-        from ctl import mcp_ops
-        from ctl.control_state import ControlState
-        from ctl.mcp_registry import credential_path
-        from ctl.secrets import read_runtime_env
+        from ctl.chat import mcp_ops
+        from ctl.chat.mcp_registry import credential_path
+        from ctl.store.env_secrets import read_runtime_env
+        from ctl.tasks.control_state import ControlState
 
         state = ControlState.runtime()
         runtime = state.mcp_server(server.id) if state is not None else None
@@ -103,8 +103,9 @@ def _connector(server: Any) -> Probe:
 
 def _widget(app: Any, spec: Any) -> Probe:
     def probe(_patience: float) -> bool | None:
-        from ctl import app_widgets, person_connectors
-        from ctl.runtime import RuntimePaths
+        from ctl.chat import person_connectors
+        from ctl.home import app_widgets
+        from ctl.host.runtime import RuntimePaths
 
         context = app_widgets.WidgetContext(
             app, True, RuntimePaths(), uid="", email=person_connectors.owner_email(app.id), personal=spec.personal
@@ -127,9 +128,9 @@ def probes(service: Service, root: Path) -> dict[str, Probe]:
     if sign_in:
         found["sign-in"] = sign_in
     try:
-        from ctl.mcp_catalog import for_service
-        from ctl.mcp_catalog import load as load_connectors
-        from ctl.registry import load as load_registry
+        from ctl.catalog.registry import load as load_registry
+        from ctl.chat.mcp_catalog import for_service
+        from ctl.chat.mcp_catalog import load as load_connectors
 
         for server in for_service(load_connectors(load_registry()), service.id):
             found[f"chat connection {server.name}"] = _connector(server)

@@ -3,7 +3,7 @@
 id: outline-builtin
 name: Outline MCP
 preferred: true
-# The app keeps each person's data private: everyone gets their own copy (ctl/person_connectors.py).
+# The app keeps each person's data private: everyone gets their own copy (ctl/chat/person_connectors.py).
 per_person: true
 provenance: official
 repository: https://github.com/outline/outline

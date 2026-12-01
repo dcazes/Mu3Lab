@@ -6,21 +6,21 @@ the owner should open; only the AI gateway being down is a real failure.
 
 from __future__ import annotations
 
-from ctl import local_models, model_runners
+from ctl.ai import local_models, model_runners
+from ctl.ai.local_models import Model
+from ctl.catalog.platform_apps import by_capability
 from ctl.engine.hooks import HookContext
+from ctl.host.runtime import RuntimePaths
 from ctl.integrations.litellm import LiteLLM, LiteLLMError
-from ctl.local_models import Model
-from ctl.platform_apps import by_capability
 from ctl.rules.gateway_key import MASTER_KEY_ENV
-from ctl.runtime import RuntimePaths
-from ctl.secrets import read_runtime_env
+from ctl.store.env_secrets import read_runtime_env
 
 PROVIDERS_PLACE = "Settings, AI"
 
 
 def provider_connected(paths: RuntimePaths) -> bool:
     """Whether at least one outside provider is connected and allowed to answer."""
-    from ctl.core_wiring import _provider_keys
+    from ctl.engine.core_wiring import _provider_keys
 
     return any(item["enabled"] for item in _provider_keys(paths))
 

@@ -10,14 +10,14 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from ctl.control_state import ControlState
-from ctl.download_manager import DownloadManager, declared_images, progress_key
-from ctl.image_downloads import ImageDownloadStore
-from ctl.image_fetch import FetchError, Paused
-from ctl.install_batches import InstallBatchStore
-from ctl.jobs import JobStore
-from ctl.registry import load
-from ctl.runtime import RuntimePaths
+from ctl.catalog.registry import load
+from ctl.engine.download_manager import DownloadManager, declared_images, progress_key
+from ctl.engine.image_downloads import ImageDownloadStore
+from ctl.engine.image_fetch import FetchError, Paused
+from ctl.host.runtime import RuntimePaths
+from ctl.tasks.control_state import ControlState
+from ctl.tasks.install_batches import InstallBatchStore
+from ctl.tasks.jobs import JobStore
 
 IDENTITY = {"owner_uid": "uid", "email": "o@example.test", "username": "operator", "display_name": "Operator"}
 APPS = ["paperless-ngx", "adventurelog", "mealie"]
@@ -36,13 +36,13 @@ class BatchCase(unittest.TestCase):
         self.batches = InstallBatchStore(database)
         self.downloads = ImageDownloadStore(database)
         for target in (
-            "ctl.install_batches.workflow_secrets.save_job_identity",
-            "ctl.install_batches.workflow_secrets.delete_by_job",
+            "ctl.tasks.install_batches.workflow_secrets.save_job_identity",
+            "ctl.tasks.install_batches.workflow_secrets.delete_by_job",
         ):
             patcher = patch(target)
             patcher.start()
             self.addCleanup(patcher.stop)
-        patcher = patch("ctl.install_batches.workflow_secrets.job_identity", return_value=IDENTITY)
+        patcher = patch("ctl.tasks.install_batches.workflow_secrets.job_identity", return_value=IDENTITY)
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -339,7 +339,7 @@ class DeclaredImageTests(unittest.TestCase):
             self.assertEqual(declared_images(compose), ["ghcr.io/a/b:1", "postgres:16"])
 
     def test_every_curated_app_declares_downloadable_images(self):
-        from ctl.download_manager import service_images
+        from ctl.engine.download_manager import service_images
 
         for app in APPS:
             with self.subTest(app=app):
@@ -358,7 +358,7 @@ class AppSizeTests(unittest.TestCase):
         ]
 
     def test_a_selection_counts_shared_layers_once_and_skips_what_is_here(self):
-        from ctl.app_sizes import summarize
+        from ctl.catalog.app_sizes import summarize
 
         sizes = {
             "a": {"layers": self.layers(("sha256:base", 100, False), ("sha256:a", 50, False))},
@@ -375,7 +375,7 @@ class AppSizeTests(unittest.TestCase):
 
         import httpx
 
-        from ctl.app_sizes import unpacked_size
+        from ctl.catalog.app_sizes import unpacked_size
 
         data = gzip.compress(b"x" * 100_000)
 
@@ -395,7 +395,7 @@ class AppSizeTests(unittest.TestCase):
         from fastapi.testclient import TestClient
 
         from ctl.api import create_app
-        from ctl.app_sizes import AppSizeStore
+        from ctl.catalog.app_sizes import AppSizeStore
 
         with tempfile.TemporaryDirectory() as tmp:
             store = AppSizeStore(Path(tmp) / "db.sqlite3")

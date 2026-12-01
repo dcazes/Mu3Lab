@@ -8,12 +8,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from ctl.control_state import ControlState
-from ctl.core_wiring import configure
-from ctl.jobs import JobStore
-from ctl.provider_catalog import catalog, get, prefix_warning
-from ctl.runtime import RuntimePaths
+from ctl.ai.provider_catalog import catalog, get, prefix_warning
+from ctl.engine.core_wiring import configure
+from ctl.host.runtime import RuntimePaths
 from ctl.store.providers import save
+from ctl.tasks.control_state import ControlState
+from ctl.tasks.jobs import JobStore
 from tests.support import render_core_projects
 
 
@@ -59,7 +59,7 @@ class ProviderCatalogTests(unittest.TestCase):
             self.assertEqual([(key["platform"], key["enabled"]) for key in keys], [("groq", False)])
 
     def test_successful_provider_verification_queues_verification_only_job(self):
-        from ctl.provider_ops import execute_claimed
+        from ctl.ai.provider_ops import execute_claimed
 
         with tempfile.TemporaryDirectory() as tmp:
             database = Path(tmp) / "control.sqlite3"
@@ -71,15 +71,15 @@ class ProviderCatalogTests(unittest.TestCase):
             provider = store.create(kind="wiring", service_id="provider:groq", action="verify", actor="owner")
             claimed = store.claim("worker")
             self.assertEqual(claimed["id"], provider["id"])
-            from ctl.provider_ops import StreamProbe
+            from ctl.ai.provider_ops import StreamProbe
 
             with (
-                patch("ctl.provider_ops.ControlState.runtime", return_value=state),
+                patch("ctl.ai.provider_ops.ControlState.runtime", return_value=state),
                 patch(
-                    "ctl.provider_ops._verify",
+                    "ctl.ai.provider_ops._verify",
                     return_value=StreamProbe(True, 200, "groq/model-a", "model-a", "", "passed"),
                 ),
-                patch("ctl.provider_ops._reconcile", return_value=(True, "ready", [])),
+                patch("ctl.ai.provider_ops._reconcile", return_value=(True, "ready", [])),
             ):
                 execute_claimed(store, claimed, "worker", Path(tmp))
             jobs = store.jobs(limit=10)
@@ -94,20 +94,20 @@ class ProviderCatalogTests(unittest.TestCase):
 
 class ConnectorTokenTests(unittest.TestCase):
     def test_mcp_token_prefix_is_enforced_without_storing_password(self):
-        from ctl import mcp_config
-        from ctl.mcp_catalog import load as load_catalog
-        from ctl.registry import load
+        from ctl.catalog.registry import load
+        from ctl.chat import mcp_config
+        from ctl.chat.mcp_catalog import load as load_catalog
 
         server = next(item for item in load_catalog(load()) if item.id == "outline-builtin")
         with tempfile.TemporaryDirectory() as tmp:
             paths = RuntimePaths(Path(tmp))
-            with patch("ctl.mcp_registry.RuntimePaths", return_value=paths):
+            with patch("ctl.chat.mcp_registry.RuntimePaths", return_value=paths):
                 with self.assertRaisesRegex(ValueError, "ol_api_"):
                     mcp_config.write(server, {"api_key": "not-a-personal-token"})
                 token = "ol_" + "api_test-value"
                 mcp_config.write(server, {"api_key": token})
                 path = paths.projects / "mcp-outline-builtin" / ".env"
-                from ctl.secrets import read_runtime_env
+                from ctl.store.env_secrets import read_runtime_env
 
                 self.assertEqual(read_runtime_env(path)["MCP_AUTH_TOKEN"], token)
                 content = path.read_text()

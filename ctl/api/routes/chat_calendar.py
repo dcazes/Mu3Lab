@@ -1,7 +1,7 @@
 """Chat's calendar tools: one person's own calendar, reached with their calendar key.
 
 Only the calendar adapter on this computer calls these routes (``platform/calendar-tools``),
-passing on the caller's key (``ctl/calendar_tools.py``). Anything that came through Caddy is
+passing on the caller's key (``ctl/calendars/calendar_tools.py``). Anything that came through Caddy is
 refused, so the dashboard's browser sign-in can never reach them, and a key is refused once its
 person is removed from the household. The work itself is the dashboard calendar's own
 (``ctl/api/routes/calendar.py``), so chat and the dashboard always see the same events.
@@ -16,11 +16,13 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Body, Depends, Request
 from starlette.concurrency import run_in_threadpool
 
-from ctl import access, calendar_tools, hostinfo
 from ctl.api import models
 from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
 from ctl.api.routes import calendar
+from ctl.calendars import calendar_tools
+from ctl.host import hostinfo
+from ctl.household import access
 
 router = APIRouter(prefix="/api/v1/chat-tools/calendar", tags=["chat-tools"], route_class=ContractRoute)
 DEFAULT_DAYS = 30

@@ -5,8 +5,8 @@ from __future__ import annotations
 import re
 from datetime import UTC, datetime
 
-from ctl.provider_catalog import get
-from ctl.runtime import RuntimePaths
+from ctl.ai.provider_catalog import get
+from ctl.host.runtime import RuntimePaths
 from ctl.store import db
 from ctl.store.secrets import SecretError as ProviderSecretError
 from ctl.store.secrets import SecretStore

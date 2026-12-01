@@ -189,7 +189,7 @@ def _check_compose(compose: Path, project: str) -> None:
 
 def _check_read_only(connector: Connector, directory: Path) -> None:
     """An infrastructure connector is reviewed, and every tool its review offers only reads."""
-    from ctl.mcp_review import load as load_review
+    from ctl.chat.mcp_review import load as load_review
 
     if not connector.reviewed:
         raise CatalogError(f"{directory}: an infrastructure connector needs a review")

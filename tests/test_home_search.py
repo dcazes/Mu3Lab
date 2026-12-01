@@ -7,7 +7,7 @@ import socket
 import unittest
 from unittest.mock import patch
 
-from ctl import home_search
+from ctl.home import home_search
 
 
 def resolves_to(address: str):

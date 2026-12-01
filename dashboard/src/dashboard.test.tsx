@@ -42,7 +42,7 @@ const BOARD = {
     max_h: 8,
     w: 6,
     h: kind === 'ask' ? 4 : 2,
-    // The server declares each kind's settings; Stocks has its tickers (ctl/home_board.py).
+    // The server declares each kind's settings; Stocks has its tickers (ctl/home/home_board.py).
     fields:
       kind === 'stocks'
         ? [{ key: 'symbols', type: 'list' as const, label: 'Ticker symbol', upper: true, max_items: 12 }]

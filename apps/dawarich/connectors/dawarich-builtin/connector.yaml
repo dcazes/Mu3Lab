@@ -3,7 +3,7 @@
 id: dawarich-builtin
 name: Dawarich MCP
 preferred: true
-# Location history is private: everyone gets their own copy, acting as them (ctl/person_connectors.py).
+# Location history is private: everyone gets their own copy, acting as them (ctl/chat/person_connectors.py).
 per_person: true
 provenance: official
 repository: https://github.com/Freika/dawarich
