@@ -205,6 +205,7 @@ export type SharingPersonRequest = components['schemas']['SharingPersonRequest']
 export type SharingPersonResponse = components['schemas']['SharingPersonResponse'];
 export type SharingTailscale = components['schemas']['SharingTailscale'];
 export type SharingTailscaleResponse = components['schemas']['SharingTailscaleResponse'];
+export type SharingUploadResponse = components['schemas']['SharingUploadResponse'];
 export type SnapshotResponse = components['schemas']['SnapshotResponse'];
 export type SpeechModelChoice = components['schemas']['SpeechModelChoice'];
 export type SpeechModelOption = components['schemas']['SpeechModelOption'];

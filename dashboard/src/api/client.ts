@@ -106,7 +106,16 @@ function csrf(): Promise<string> {
   return csrfToken;
 }
 
-async function mutate<T>(method: string, path: string, body?: unknown, idempotent = true): Promise<T> {
+// A file from the person's device can be large and their connection slow.
+export const UPLOAD_TIMEOUT_MS = 2 * 60 * 60 * 1000;
+
+async function mutate<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  idempotent = true,
+  timeoutMs = CHANGE_TIMEOUT_MS,
+): Promise<T> {
   // One key for every attempt, so a retry after a token refresh cannot act twice.
   const idempotencyKey = idempotent ? crypto.randomUUID() : '';
   const send = async () => {
@@ -119,7 +128,7 @@ async function mutate<T>(method: string, path: string, body?: unknown, idempoten
     return request(
       path,
       { method, headers, body: body === undefined ? undefined : file ? body : JSON.stringify(body) },
-      CHANGE_TIMEOUT_MS,
+      timeoutMs,
     );
   };
   let res = await send();
@@ -138,5 +147,7 @@ async function mutate<T>(method: string, path: string, body?: unknown, idempoten
 export const postApi = <T>(path: string) => mutate<T>('POST', path);
 export const postJsonApi = <T>(path: string, body: unknown) => mutate<T>('POST', path, body);
 export const postFileApi = <T>(path: string, file: Blob) => mutate<T>('POST', path, file);
+/** A file of any size, sent as itself, with time for a slow connection. */
+export const uploadFileApi = <T>(path: string, file: Blob) => mutate<T>('POST', path, file, true, UPLOAD_TIMEOUT_MS);
 export const putJsonApi = <T>(path: string, body: unknown) => mutate<T>('PUT', path, body, false);
 export const deleteApi = <T>(path: string, body?: unknown) => mutate<T>('DELETE', path, body);

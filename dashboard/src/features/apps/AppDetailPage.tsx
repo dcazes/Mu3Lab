@@ -39,7 +39,7 @@ function HeaderActions({ service }: { service: Service }) {
     <>
       {service.id === 'freellmapi' && <LinkButton to="/settings/ai">Manage providers</LinkButton>}
       {service.id === 'nextcloud' && target && (
-        <LinkButton to="/sharing/send" icon={Share2}>
+        <LinkButton to="/people/send" icon={Share2}>
           Share outside…
         </LinkButton>
       )}

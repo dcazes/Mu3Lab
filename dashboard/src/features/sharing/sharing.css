@@ -104,9 +104,20 @@
   font-weight: 500;
 }
 
+.file-picker-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .file-search {
   margin-bottom: 0;
   width: 200px;
+}
+
+.file-list.dropping {
+  border-color: var(--accent);
+  background: var(--accent-soft);
 }
 
 .file-search input {
@@ -320,8 +331,13 @@
 }
 
 @media (max-width: 640px) {
+  .file-picker-tools,
   .file-search {
     width: 100%;
+  }
+
+  .file-search {
+    flex: 1;
   }
 
   .file-meta {

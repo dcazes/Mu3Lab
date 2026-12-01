@@ -8,7 +8,7 @@ import { AppDetailPage } from './features/apps/AppDetailPage';
 import { AppsPage } from './features/apps/AppsPage';
 import { ChatPage } from './features/chat/ChatPage';
 import { HomePage } from './features/home/HomePage';
-import { usePath } from './lib/router';
+import { navigate, usePath } from './lib/router';
 import { loadAppearance, useTheme } from './lib/theme';
 import { CommandPalette } from './shell/CommandPalette';
 import { PowerOverlay, useTurningOff } from './shell/PowerOverlay';
@@ -22,17 +22,31 @@ const STATUS_STALE_MS = 10 * 60 * 1000;
 // Heavier pages load after Home so it opens quickly; preloadPages fetches them soon after.
 const loadCalendar = () => import('./features/calendar/CalendarPage');
 const loadSettings = () => import('./features/settings/SettingsPage');
-const loadSharing = () => import('./features/sharing/SharingPage');
+const loadPeople = () => import('./features/people/PeoplePage');
 const CalendarPage = lazy(() => loadCalendar().then((m) => ({ default: m.CalendarPage })));
 const SettingsPage = lazy(() => loadSettings().then((m) => ({ default: m.SettingsPage })));
-const SharingPage = lazy(() => loadSharing().then((m) => ({ default: m.SharingPage })));
+const PeoplePage = lazy(() => loadPeople().then((m) => ({ default: m.PeoplePage })));
+
+// Pages that moved: Sharing and Settings, People are now the one People page.
+const MOVED: Record<string, string> = {
+  '/sharing': '/people',
+  '/sharing/send': '/people/send',
+  '/settings/people': '/people',
+};
+
+function Moved({ to }: { to: string }) {
+  useEffect(() => {
+    navigate(to, { replace: true });
+  }, [to]);
+  return null;
+}
 
 /** Fetch the lazy pages' code in the background, so opening one never flashes an empty page. */
 function preloadPages() {
   const timer = window.setTimeout(() => {
     void loadCalendar();
     void loadSettings();
-    void loadSharing();
+    void loadPeople();
   }, 2000);
   return () => window.clearTimeout(timer);
 }
@@ -47,7 +61,8 @@ export function Routes() {
     return <AppDetailPage id={app[1]} tab={app[2] || 'overview'} />;
   if (path === '/chat') return <ChatPage />;
   if (path === '/calendar') return <CalendarPage />;
-  if (path === '/sharing' || path === '/sharing/send') return <SharingPage />;
+  if (path === '/people' || path === '/people/send') return <PeoplePage />;
+  if (MOVED[path]) return <Moved to={MOVED[path]} />;
   const settings = path.match(/^\/settings\/([^/]+)$/);
   if (settings) return <SettingsPage section={settings[1]} />;
   return (

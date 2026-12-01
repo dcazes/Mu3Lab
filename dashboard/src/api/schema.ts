@@ -2036,6 +2036,29 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/sharing/files/upload': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Upload
+     * @description Save one file from your device into a folder of your Nextcloud, ready to send.
+     *
+     *     The body is the file itself, passed on to Nextcloud in pieces as it arrives; a name already in
+     *     the folder gets "(2)" added, so nothing there is replaced.
+     */
+    post: operations['upload_api_v1_sharing_files_upload_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/sharing/links': {
     parameters: {
       query?: never;
@@ -5986,6 +6009,12 @@ export interface components {
       /** Ok */
       ok: boolean;
       tailscale: components['schemas']['SharingTailscale'];
+    };
+    /** SharingUploadResponse */
+    SharingUploadResponse: {
+      item: components['schemas']['SharingFile'];
+      /** Ok */
+      ok: boolean;
     };
     /** SnapshotResponse */
     SnapshotResponse: {
@@ -18228,6 +18257,96 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['SharingFilesResponse'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  upload_api_v1_sharing_files_upload_post: {
+    parameters: {
+      query: {
+        name: string;
+        path?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/octet-stream': string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SharingUploadResponse'];
         };
       };
       /** @description Bad Request */

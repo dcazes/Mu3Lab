@@ -13,7 +13,6 @@ import {
   ServerCog,
   ShieldCheck,
   Sparkles,
-  Users,
 } from 'lucide-react';
 
 export interface SettingsSection {
@@ -37,7 +36,6 @@ export type SettingsGroup = 'You' | 'Household' | 'AI' | 'Server' | 'Help';
 export const SETTINGS_SECTIONS: SettingsSection[] = [
   { id: 'appearance', label: 'Appearance', icon: Palette, group: 'You' },
   { id: 'sign-in', label: 'Sign-in & passwords', icon: KeyRound, group: 'You' },
-  { id: 'people', label: 'People', icon: Users, adminOnly: true, group: 'Household' },
   { id: 'home-devices', label: 'Home devices', icon: House, adminOnly: true, group: 'Household' },
   { id: 'ai', label: 'AI', icon: Bot, group: 'AI' },
   { id: 'integrations', label: 'Chat integrations', icon: Plug, group: 'AI' },

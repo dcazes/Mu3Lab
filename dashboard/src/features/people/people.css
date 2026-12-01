@@ -1,0 +1,61 @@
+/* People: the Household and File sharing sections, and the Add person choice. */
+
+.people-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+
+.people-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.people-section > .section-title {
+  margin-bottom: 0;
+}
+
+.people-section-note {
+  margin: -4px 0 0;
+  font-size: var(--text-sm);
+}
+
+/* A removed household member stays listed, quieter, so they can be brought back. */
+.row-faded .row-text,
+.row-faded .share-avatar {
+  opacity: 0.6;
+}
+
+.people-add-choice {
+  margin: 0;
+}
+
+.people-add-choice .choice {
+  width: 100%;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+
+.people-add-choice .choice > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  color: var(--accent);
+}
+
+.people-add-choice .choice:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.people-add-choice .choice:disabled:hover {
+  background: transparent;
+}
+
+.people-add-back {
+  margin-top: 12px;
+}

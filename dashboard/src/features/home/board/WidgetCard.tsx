@@ -143,7 +143,7 @@ export function WidgetCard({
           : []),
         // Nextcloud's files go to people outside the household from Sharing.
         ...(open && info.appId === 'nextcloud'
-          ? [{ label: 'Share outside…', icon: Share2, onSelect: () => navigate('/sharing/send') }]
+          ? [{ label: 'Share outside…', icon: Share2, onSelect: () => navigate('/people/send') }]
           : []),
       ];
   // The person's own name for it, and its title bar left out outside edit mode.

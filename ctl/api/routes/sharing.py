@@ -6,7 +6,7 @@ remove those people and connect Tailscale (``ctl.outside_sharing``).
 
 from __future__ import annotations
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from starlette.concurrency import run_in_threadpool
 
 from ctl import nextcloud_shares, outside_sharing, tailscale_share
@@ -93,6 +93,38 @@ async def files(identity: Owner, path: str = "") -> models.SharingFilesResponse:
         return models.SharingFilesResponse.model_validate(await run_in_threadpool(browse))
     except _ERRORS as exc:
         raise _fail(exc) from exc
+
+
+@router.post(
+    "/files/upload",
+    response_model=models.SharingUploadResponse,
+    response_model_exclude_none=True,
+    openapi_extra={
+        "requestBody": {"required": True, "content": {"application/octet-stream": {"schema": {"type": "string"}}}}
+    },
+)
+async def upload(request: Request, identity: OwnerMutation, name: str, path: str = "") -> models.SharingUploadResponse:
+    """Save one file from your device into a folder of your Nextcloud, ready to send.
+
+    The body is the file itself, passed on to Nextcloud in pieces as it arrives; a name already in
+    the folder gets "(2)" added, so nothing there is replaced.
+    """
+    uid, username = _who(identity)
+
+    def prepare() -> tuple[nextcloud_shares.Session, str, str]:
+        session = nextcloud_shares.Session(uid, username)
+        return session, *session.upload_target(path, name)
+
+    try:
+        session, folder, saved = await run_in_threadpool(prepare)
+        await session.upload(folder, saved, request.stream())
+        items = await run_in_threadpool(session.browse, folder)
+    except _ERRORS as exc:
+        raise _fail(exc) from exc
+    item = next((entry for entry in items if entry["name"] == saved), None)
+    if not item:
+        raise ApiError(503, "Nextcloud saved the file but doesn’t list it yet. Look in the folder again.")
+    return models.SharingUploadResponse(ok=True, item=models.SharingFile.model_validate(item))
 
 
 @router.post("/links", response_model=models.SharingLinksResponse, response_model_exclude_none=True)

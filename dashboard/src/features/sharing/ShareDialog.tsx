@@ -177,7 +177,7 @@ function ShareFlow({ open, onClose, overview, personId, reload }: ShareDialogPro
           <div className="stack">
             {people.length === 0 && !admin ? (
               <Callout title="Nobody to send to yet">
-                An administrator adds the people outside the household first, under Sharing.
+                An administrator adds the people outside the household first, under People.
               </Callout>
             ) : (
               <fieldset className="choice-list">

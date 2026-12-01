@@ -2462,6 +2462,11 @@ class SharingFilesResponse(ApiModel):
     items: list[SharingFile]
 
 
+class SharingUploadResponse(ApiModel):
+    ok: bool
+    item: SharingFile
+
+
 class SharingPersonRequest(RequestModel):
     name: str = Field(min_length=1, max_length=80)
     days: int = 7

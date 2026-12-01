@@ -52,7 +52,6 @@ describe('dashboard refresh', () => {
   it('counts only pages that show app statuses', () => {
     for (const path of ['/', '/apps', '/apps/discover', '/apps/immich', '/settings/system', '/settings/security'])
       expect(showsStatus(path)).toBe(true);
-    for (const path of ['/chat', '/calendar', '/settings/people', '/settings/voice'])
-      expect(showsStatus(path)).toBe(false);
+    for (const path of ['/chat', '/calendar', '/people', '/settings/voice']) expect(showsStatus(path)).toBe(false);
   });
 });

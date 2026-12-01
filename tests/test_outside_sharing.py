@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import ClassVar
 from unittest.mock import patch
 
 from ctl import nextcloud_shares, outside_sharing, tailscale_share
@@ -68,7 +69,7 @@ class OutsidePeopleTests(unittest.TestCase):
         records.put(outside_sharing.SCOPE, outside_sharing.LINKS, links, self.paths)
 
         class Session:
-            deleted: list[str] = []
+            deleted: ClassVar[list[str]] = []
 
             def __init__(self, *_args):
                 pass
@@ -101,9 +102,24 @@ class PathTests(unittest.TestCase):
                 nextcloud_shares.clean_path(bad)
 
 
+class UploadNameTests(unittest.TestCase):
+    def test_a_name_already_in_the_folder_gets_a_number(self) -> None:
+        taken = ["Report.pdf", "report (2).pdf", "notes"]
+        self.assertEqual(nextcloud_shares.free_name(taken, "photo.jpg"), "photo.jpg")
+        self.assertEqual(nextcloud_shares.free_name(taken, "report.PDF"), "report (3).PDF")
+        self.assertEqual(nextcloud_shares.free_name(taken, "notes"), "notes (2)")
+        self.assertEqual(nextcloud_shares.free_name([".env"], ".env"), ".env (2)")
+
+    def test_names_nextcloud_cannot_save_are_refused(self) -> None:
+        self.assertEqual(nextcloud_shares.clean_name("  plan.txt "), "plan.txt")
+        for name in ("", "..", "a/b.txt", "a\\b.txt", "tab\there", "x" * 251):
+            with self.subTest(name=name), self.assertRaises(SharingError):
+                nextcloud_shares.clean_name(name)
+
+
 class TailscaleRuleTests(unittest.TestCase):
     ADDRESS = "100.64.0.5"
-    NEEDED = ["tcp:8453"]
+    NEEDED: ClassVar[list[str]] = ["tcp:8453"]
 
     def test_default_policy_lets_shared_users_reach_everything(self):
         policy = {"grants": [{"src": ["*"], "dst": ["*"], "ip": ["*"]}]}
