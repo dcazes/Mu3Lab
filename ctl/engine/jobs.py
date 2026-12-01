@@ -5,8 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from ctl.tasks import actions
-from ctl.tasks.control_state import ControlState
+from ctl.host import actions
+from ctl.store.control_state import ControlState
 from ctl.tasks.jobs import JobStore, redact
 
 

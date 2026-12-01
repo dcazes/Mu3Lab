@@ -43,7 +43,7 @@ class PoolTests(unittest.TestCase):
             path.write_text("{not json", encoding="utf-8")
             with (
                 patch.object(docker_config, "DAEMON_JSON", str(path)),
-                patch("ctl.tasks.actions.write_root_file") as write,
+                patch("ctl.host.actions.write_root_file") as write,
             ):
                 result = install_host.fix_address_pools({}, {"log_fn": lambda _s: lambda _l: None})
             self.assertFalse(result["ok"])
@@ -59,12 +59,12 @@ class StepTests(unittest.TestCase):
             written: list[str] = []
             with (
                 patch.object(docker_config, "DAEMON_JSON", str(path)),
-                patch("ctl.tasks.actions.privilege.run_privileged", return_value={"ok": True}),
+                patch("ctl.host.actions.privilege.run_privileged", return_value={"ok": True}),
                 patch(
-                    "ctl.tasks.actions.write_root_file",
+                    "ctl.host.actions.write_root_file",
                     side_effect=lambda p, c, log: written.append(c) or {"ok": True},
                 ),
-                patch("ctl.tasks.actions.systemctl_restart", return_value={"ok": True}) as restart,
+                patch("ctl.host.actions.systemctl_restart", return_value={"ok": True}) as restart,
             ):
                 self.assertEqual(install_host._address_pools_check(ctx)["state"], "missing")
                 self.assertTrue(install_host.fix_address_pools({}, ctx)["ok"])

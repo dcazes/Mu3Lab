@@ -81,7 +81,7 @@ def _saved(owner_uid: str, paths: RuntimePaths) -> dict[str, str]:
 
 def _make_key(owner_uid: str, username: str, paths: RuntimePaths) -> dict[str, str]:
     """A new "Mu3Lab Sharing" app password for this person, checked and saved."""
-    from ctl.tasks import actions
+    from ctl.host import actions
 
     if not installed(paths):
         raise SharingError("Nextcloud is not installed yet.", 409)

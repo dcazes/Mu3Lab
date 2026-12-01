@@ -105,7 +105,7 @@ def wake(jobs: JobStore) -> None:
     touch()
     if _answers():
         return
-    from ctl.tasks.control_state import ControlState
+    from ctl.store.control_state import ControlState
 
     state = ControlState.runtime()
     installation = state.app_installation(_app().id) if state else None

@@ -310,7 +310,7 @@ class HandOffTests(unittest.TestCase):
             patch.object(vault_setup, "seed", return_value=Mock(created=[1], updated=[])),
             patch("ctl.integrations.vaultwarden.VaultSession", return_value=session),
             patch("ctl.catalog.registry.load"),
-            patch("ctl.tasks.control_state.ControlState.runtime", return_value=state),
+            patch("ctl.store.control_state.ControlState.runtime", return_value=state),
         ):
             saved, _message = terminal.save_logins({"email": "a@test", "password": "pw"}, "host.ts.net")
         self.assertTrue(saved)

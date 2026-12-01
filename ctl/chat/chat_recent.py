@@ -96,8 +96,8 @@ LIBRE_QUERY = (
 
 def _librechat(app: App, email: str, origin: str) -> list[dict[str, Any]]:
     from ctl.chat import librechat_ops
+    from ctl.host import actions
     from ctl.integrations.librechat import ChatError
-    from ctl.tasks import actions
 
     try:
         with librechat_ops.client() as api:

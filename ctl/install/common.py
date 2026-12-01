@@ -8,9 +8,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
-from ctl.host import privilege
-from ctl.status import preflight
-from ctl.tasks import actions
+from ctl.host import actions, preflight, privilege
 
 ROOT = Path(__file__).resolve().parents[2]
 

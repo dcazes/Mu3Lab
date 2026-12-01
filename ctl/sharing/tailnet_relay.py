@@ -17,8 +17,8 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from ctl.host import actions
 from ctl.host.runtime import RuntimePaths
-from ctl.tasks import actions
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "platform" / "tailnet-relay"

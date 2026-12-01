@@ -14,7 +14,7 @@ from ctl.catalog.registry import load as load_registry
 from ctl.host.runtime import RuntimePaths
 from ctl.store import db
 from ctl.store import workflows as workflow_secrets
-from ctl.tasks.control_state import ControlState
+from ctl.store.control_state import ControlState
 from ctl.tasks.jobs import JobConflict, JobStore
 
 # Installs queued from Apps > Discover; each one finishes its setup, then waits stopped (engine.install).

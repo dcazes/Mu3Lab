@@ -20,17 +20,17 @@ from collections.abc import Callable
 from pathlib import Path
 
 from ctl.engine.compose import Compose
-from ctl.engine.compute import app_mode
 from ctl.engine.hooks import HookContext, StepFailed
 from ctl.engine.project import Facts, installed
 from ctl.engine.runtime import render_rules
 from ctl.engine.service_state import tailnet_dns_name
+from ctl.host import resource_locks
+from ctl.host.compute import app_mode
 from ctl.host.runtime import RuntimePaths
 from ctl.manifest.catalog import App, Catalog
 from ctl.rules import rules_for
 from ctl.store import onboarding as onboarding_state
-from ctl.tasks import resource_locks
-from ctl.tasks.control_state import ControlState
+from ctl.store.control_state import ControlState
 from ctl.tasks.jobs import redact
 
 Log = Callable[[str], None]

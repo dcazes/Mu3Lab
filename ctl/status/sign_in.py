@@ -22,7 +22,7 @@ from ctl.lifecycle.signin_check import SignInError, verify_sign_in
 from ctl.status import snapshots
 from ctl.status.checks import Check, sign_in_due
 from ctl.store import records
-from ctl.tasks.control_state import ControlState
+from ctl.store.control_state import ControlState
 from ctl.tasks.jobs import JobStore, redact
 
 INTERVAL = 60

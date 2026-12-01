@@ -31,8 +31,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from ctl.catalog.registry import Service, load  # noqa: E402
+from ctl.host import actions  # noqa: E402
 from ctl.lifecycle import app_releases  # noqa: E402
-from ctl.tasks import actions  # noqa: E402
 
 _RELEASE_TAG = re.compile(r"^[A-Za-z0-9._+@-]{1,80}$")
 

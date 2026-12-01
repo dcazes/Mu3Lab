@@ -199,7 +199,7 @@ def _gateway(subject: str, username: str) -> None:
     Open WebUI's tool calls carry their Authentik sign-in, which ends with their account.
     """
     from ctl.chat import contextforge, contextforge_ops
-    from ctl.tasks import resource_locks
+    from ctl.host import resource_locks
 
     if not (RuntimePaths().projects / contextforge.app().id / ".env").is_file():
         return

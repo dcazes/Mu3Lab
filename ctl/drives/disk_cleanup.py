@@ -37,8 +37,8 @@ from typing import Any
 import yaml
 
 from ctl.host import process
+from ctl.host.actions import docker_argv
 from ctl.host.runtime import RuntimePaths
-from ctl.tasks.actions import docker_argv
 
 SERVICE_ID = "system:cleanup"
 # Folders under the runtime root of features Mu3Lab no longer has, removed by "Free up space".

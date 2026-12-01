@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from ctl.catalog.registry import load
 from ctl.host.runtime import RuntimePaths
 from ctl.household.identity import launch_path, mode_for, projection
-from ctl.tasks.control_state import ControlState
+from ctl.store.control_state import ControlState
 
 
 class IdentityContractTests(unittest.TestCase):

@@ -25,7 +25,7 @@ from ctl.calendars.nextcloud_calendar import (
 )
 from ctl.host.runtime import RuntimePaths
 from ctl.store import calendars as calendar_secrets
-from ctl.tasks.control_state import ControlState
+from ctl.store.control_state import ControlState
 
 
 class CalendarSecretTests(unittest.TestCase):
@@ -339,7 +339,7 @@ class CalDavTests(unittest.TestCase):
             calendars = [{"id": "calendar", "name": "Personal", "href": "/remote.php/dav/calendars/akadmin/personal/"}]
             with (
                 patch(
-                    "ctl.tasks.actions.compose_exec",
+                    "ctl.host.actions.compose_exec",
                     return_value=(0, "No password provided.\napp password:\ncli-generated-secret-1234567890"),
                 ),
                 patch("ctl.calendars.nextcloud_calendar.discover", return_value=calendars),

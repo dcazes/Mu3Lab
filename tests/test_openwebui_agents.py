@@ -8,7 +8,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from ctl.chat import chat_ops, openwebui_ops
-from ctl.tasks.control_state import ControlState
+from ctl.store.control_state import ControlState
 
 
 class ClientTests(unittest.TestCase):

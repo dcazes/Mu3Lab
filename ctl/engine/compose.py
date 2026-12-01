@@ -3,7 +3,7 @@
 The file set is decided here and nowhere else: the app's ``docker-compose.yml``,
 the per-machine release record (``docker-compose.digest.yml``), the GPU override
 for this computer (``docker-compose.<nvidia|amd>.yml``) and any first-start
-overrides a rule adds. Commands go through ``ctl.tasks.actions`` so they share its
+overrides a rule adds. Commands go through ``ctl.host.actions`` so they share its
 Docker-group handling, logging and cancellation checks.
 """
 
@@ -13,7 +13,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ctl.tasks import actions
+from ctl.host import actions
 from ctl.tasks.jobs import redact
 
 Log = Callable[[str], None]

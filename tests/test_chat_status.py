@@ -290,7 +290,7 @@ class ChatFollowsLifecycleTests(unittest.TestCase):
     def test_taking_a_connector_down_updates_chat_even_when_contextforge_is_stopped(self):
         server = SimpleNamespace(per_person=False)
         with (
-            patch("ctl.tasks.job_guard.checkpoint"),
+            patch("ctl.host.job_guard.checkpoint"),
             patch("ctl.chat.contextforge_ops.disconnect", return_value=(False, "ContextForge could not be reached.")),
             patch("ctl.chat.chat_ops.sync_agents", return_value=(True, "ready")) as sync,
         ):

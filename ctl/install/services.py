@@ -11,9 +11,9 @@ from pathlib import Path
 import httpx
 
 from ctl.bootstrap import stamps
+from ctl.host import actions
 from ctl.host.runtime import RuntimePaths
 from ctl.install import common
-from ctl.tasks import actions
 from ctl.updates import dashboard_build, platform_releases
 
 

@@ -51,10 +51,10 @@ from ctl.catalog.registry import load as load_registry
 from ctl.engine.provisioning import ProvisioningStore
 from ctl.engine.service_state import tailnet_dns_name
 from ctl.home import camera as camera_stream
+from ctl.host import resource_locks
 from ctl.household.identity import sync_sign_in
 from ctl.integrations.authentik import Authentik, AuthentikError
 from ctl.status import signals
-from ctl.tasks import resource_locks
 from ctl.tasks.jobs import JobConflict, redact
 
 ROOT = Path(__file__).resolve().parents[2]

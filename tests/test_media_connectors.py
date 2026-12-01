@@ -13,9 +13,9 @@ from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
 from ctl.catalog.registry import load as load_registry
-from ctl.chat import mcp_review
 from ctl.chat.mcp_catalog import load as load_connectors
 from ctl.host.runtime import RuntimePaths
+from ctl.manifest import mcp_review
 
 ROOT = Path(__file__).resolve().parents[1]
 MODES = {

@@ -24,13 +24,13 @@ from ctl.backup.backups import readiness as backup_readiness
 from ctl.catalog.registry import RegistryError
 from ctl.catalog.registry import load as load_registry
 from ctl.drives import disk_cleanup
-from ctl.engine.compute import detect
 from ctl.engine.provisioning import ProvisioningStore
 from ctl.engine.service_state import tailnet_dns_name
+from ctl.host.compute import detect
 from ctl.host.runtime import RuntimePaths
 from ctl.household import recovery_sheet
 from ctl.store import records
-from ctl.tasks.control_state import COMPUTE_MODES, ControlState
+from ctl.store.control_state import COMPUTE_MODES, ControlState
 from ctl.tasks.jobs import redact
 
 ROOT = Path(__file__).resolve().parents[3]

@@ -15,7 +15,7 @@ from ctl.engine.download_manager import DownloadManager, declared_images, progre
 from ctl.engine.image_downloads import ImageDownloadStore
 from ctl.engine.image_fetch import FetchError, Paused
 from ctl.host.runtime import RuntimePaths
-from ctl.tasks.control_state import ControlState
+from ctl.store.control_state import ControlState
 from ctl.tasks.install_batches import InstallBatchStore
 from ctl.tasks.jobs import JobStore
 
@@ -358,7 +358,7 @@ class AppSizeTests(unittest.TestCase):
         ]
 
     def test_a_selection_counts_shared_layers_once_and_skips_what_is_here(self):
-        from ctl.catalog.app_sizes import summarize
+        from ctl.engine.app_sizes import summarize
 
         sizes = {
             "a": {"layers": self.layers(("sha256:base", 100, False), ("sha256:a", 50, False))},
@@ -375,7 +375,7 @@ class AppSizeTests(unittest.TestCase):
 
         import httpx
 
-        from ctl.catalog.app_sizes import unpacked_size
+        from ctl.engine.app_sizes import unpacked_size
 
         data = gzip.compress(b"x" * 100_000)
 
@@ -395,7 +395,7 @@ class AppSizeTests(unittest.TestCase):
         from fastapi.testclient import TestClient
 
         from ctl.api import create_app
-        from ctl.catalog.app_sizes import AppSizeStore
+        from ctl.engine.app_sizes import AppSizeStore
 
         with tempfile.TemporaryDirectory() as tmp:
             store = AppSizeStore(Path(tmp) / "db.sqlite3")

@@ -27,9 +27,9 @@ from pathlib import Path
 
 from ctl.engine import image_fetch
 from ctl.engine.image_downloads import ImageDownloadStore
+from ctl.host import actions, job_guard
 from ctl.host.runtime import RuntimePaths
 from ctl.status import signals
-from ctl.tasks import actions, job_guard
 from ctl.tasks.jobs import JobStore, redact
 
 Log = Callable[[str], None]

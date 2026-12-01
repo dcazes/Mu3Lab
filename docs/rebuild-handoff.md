@@ -464,7 +464,7 @@ app catalog in a temp `apps/` folder covering: step order, `staged_first_start` 
 
 ### Task D — Complete: Routes, sign-in checks and launchers from manifests
 
-- `ctl/catalog/routes.py`: generate every app route from `manifest.route` (skip `generated: false`):
+- `ctl/engine/routes.py`: generate every app route from `manifest.route` (skip `generated: false`):
   `access` open → plain proxy; gate → Authentik forward_auth (+ `copy_identity_headers`);
   trusted_header → gate, then set `trusted_header` from `X-Authentik-Username`
   (keep the comment about Caddy applying deletes after sets); `token_bypass` → handle block

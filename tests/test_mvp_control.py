@@ -7,10 +7,10 @@ import unittest
 from pathlib import Path
 
 from ctl.catalog.registry import load
-from ctl.catalog.routes import base_matches, rebase, render
 from ctl.chat.mcp_catalog import load as load_mcp_catalog
+from ctl.engine.routes import base_matches, rebase, render
 from ctl.engine.service_ops import allowed_actions
-from ctl.tasks.control_state import ControlState
+from ctl.store.control_state import ControlState
 
 ROOT = Path(__file__).resolve().parents[1]
 

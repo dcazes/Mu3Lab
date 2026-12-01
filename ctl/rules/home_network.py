@@ -13,9 +13,9 @@ follows. TVs and phones then need the new address typed in once.
 from __future__ import annotations
 
 from ctl.engine.hooks import HookContext, StepFailed, load_app_hooks
+from ctl.host import resource_locks
 from ctl.rules import Params, Rule, register
-from ctl.tasks import resource_locks
-from ctl.tasks.control_state import ControlState
+from ctl.store.control_state import ControlState
 
 ADDRESS_ENV = "MU3LAB_HOME_IP"
 NETWORK_ENV = "MU3LAB_HOME_NETWORK"

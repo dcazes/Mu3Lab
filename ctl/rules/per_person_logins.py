@@ -18,7 +18,7 @@ from ctl.engine.hooks import HookContext, StepFailed, load_app_hooks
 from ctl.household.people import PeopleError, list_people, people_for_upkeep
 from ctl.rules import Params, Rule, register
 from ctl.rules.per_person_accounts import digest
-from ctl.tasks.control_state import ControlState
+from ctl.store.control_state import ControlState
 
 # Kept in the app's private settings so a restart does not rerun an unchanged sync.
 DIGEST_ENV = "MU3LAB_PEOPLE_LOGINS_SYNCED"

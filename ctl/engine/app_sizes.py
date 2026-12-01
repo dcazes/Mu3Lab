@@ -27,9 +27,9 @@ from typing import Any
 import httpx
 
 from ctl.engine.image_fetch import FetchError, LocalLayers, Registry, parse_ref, plan_image
+from ctl.host import actions
 from ctl.host.runtime import RuntimePaths
 from ctl.store import db
-from ctl.tasks import actions
 
 Log = Callable[[str], None]
 # A tag can be moved to a new image; a digest never changes.

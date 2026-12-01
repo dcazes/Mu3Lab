@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from ctl.host.runtime import RuntimePaths
 from ctl.manifest.catalog import App, Catalog, cached
-from ctl.tasks.control_state import ControlState
+from ctl.store.control_state import ControlState
 
 if TYPE_CHECKING:
     from ctl.ai.local_models import Model
@@ -96,8 +96,8 @@ def awake(engine: Engine, root: Path, log: Log, *, lock_seconds: float = WAKE_LO
     Stop hold) is kept for the whole block, so a second task cannot stop it mid-answer.
     """
     from ctl.catalog.registry import load
+    from ctl.host import resource_locks
     from ctl.lifecycle import app_control
-    from ctl.tasks import resource_locks
 
     app = engine.app
     name = app.manifest.name

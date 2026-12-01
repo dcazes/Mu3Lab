@@ -15,7 +15,7 @@ from ctl.engine.service_state import status
 from ctl.status import checks, sign_in, snapshots
 from ctl.status.checks import Check, iso, route_check, sign_in_check, sign_in_due
 from ctl.store import db, records
-from ctl.tasks.control_state import ControlState
+from ctl.store.control_state import ControlState
 from tests.test_app_security import OPERATOR, PROXY_TOKEN
 
 ROOT = Path(__file__).resolve().parents[1]

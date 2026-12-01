@@ -123,7 +123,7 @@ class FreeLlmApiGateTests(unittest.TestCase):
         self.assertIn("target: !KeyOf mu3lab-freellmapi-application", content)
 
     def test_caddy_forward_auths_the_freellmapi_route(self):
-        from ctl.catalog.routes import render
+        from ctl.engine.routes import render
 
         caddy = render("", [load_registry().get("freellmapi")])
         block = caddy.split(":19472 {", 1)[1].split("\n}\n", 1)[0]
@@ -138,7 +138,7 @@ if __name__ == "__main__":
 
 class VaultSeededMarkerTests(unittest.TestCase):
     def test_marker_starts_unset_and_records_the_first_save(self):
-        from ctl.tasks.control_state import ControlState
+        from ctl.store.control_state import ControlState
 
         with tempfile.TemporaryDirectory() as tmp:
             state = ControlState(Path(tmp) / "state.sqlite3")

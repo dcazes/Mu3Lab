@@ -39,12 +39,12 @@ from ctl.drives import disk_cleanup, storage
 from ctl.engine.core_setup import execute_claimed
 from ctl.engine.install import run_periodic
 from ctl.engine.service_ops import execute_claimed as execute_service_claimed
+from ctl.host import job_guard, resource_locks
 from ctl.household import access
 from ctl.status import logs, reconciler, resource_usage, sign_in, signals
 from ctl.store import records
 from ctl.store import workflows as workflow_secrets
-from ctl.tasks import job_guard, resource_locks
-from ctl.tasks.control_state import ControlState
+from ctl.store.control_state import ControlState
 from ctl.tasks.job_processes import JobProcesses
 from ctl.tasks.jobs import JobStore
 

@@ -23,12 +23,12 @@ from ctl.api import create_app
 from ctl.backup import database_dumps
 from ctl.backup.backups import BackupError
 from ctl.catalog.registry import load
+from ctl.host import job_guard
 from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_releases, in_progress, maintenance, restore, update
 from ctl.lifecycle.app_releases import Release
 from ctl.manifest.models import BackupSpec
 from ctl.store import records
-from ctl.tasks import job_guard
 from ctl.tasks.jobs import JobStore, job_params
 
 ROOT = Path(__file__).resolve().parents[1]

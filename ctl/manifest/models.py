@@ -689,7 +689,7 @@ class AppManifest(Model):
     secrets: tuple[Secret, ...] = ()
     env: dict[str, str | dict[str, Any] | list[Any]] = Field(default_factory=dict)
     # Values assigned instead of ``env``'s while the app runs that build (a docker-compose.<mode>.yml,
-    # ctl/engine/compute.py), e.g. Immich converting videos on the NVIDIA card. Each name also has its CPU
+    # ctl/host/compute.py), e.g. Immich converting videos on the NVIDIA card. Each name also has its CPU
     # value in ``env``, so switching back to the CPU build puts it back.
     build_env: dict[str, dict[str, str]] = Field(default_factory=dict)
     configuration: tuple[ConfigField, ...] = ()

@@ -11,8 +11,8 @@ from ctl.catalog.registry import load as load_registry
 from ctl.chat import mcp_ops
 from ctl.chat.mcp_catalog import load as load_connectors
 from ctl.host.runtime import RuntimePaths
+from ctl.store.control_state import ControlState
 from ctl.store.secrets import SecretStore
-from ctl.tasks.control_state import ControlState
 
 BUILTIN = {
     "outline-builtin": ("outline", "http://outline:3000/mcp"),

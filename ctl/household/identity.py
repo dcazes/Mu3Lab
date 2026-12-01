@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 
 from ctl.catalog.registry import RegistryError, Service, load
 from ctl.engine.template import render
+from ctl.host import resource_locks
 from ctl.host.runtime import RuntimePaths
 from ctl.household.authentik_blueprints import (
     DASHBOARD_BLUEPRINT,
@@ -23,9 +24,8 @@ from ctl.integrations.authentik import Authentik
 from ctl.manifest.catalog import App, Catalog
 from ctl.manifest.models import AppManifest
 from ctl.store import records
+from ctl.store.control_state import ControlState
 from ctl.store.env_secrets import read_runtime_env
-from ctl.tasks import resource_locks
-from ctl.tasks.control_state import ControlState
 from ctl.tasks.jobs import JobStore
 
 # Every sign-in change goes through Authentik one at a time: the dashboard's

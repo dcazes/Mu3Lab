@@ -89,7 +89,7 @@ class MobileClientTests(unittest.TestCase):
 
 class BabyBuddyApiRouteTests(unittest.TestCase):
     def test_token_requests_skip_the_sign_in_gate_and_cannot_claim_an_identity(self):
-        from ctl.catalog.routes import _block
+        from ctl.engine.routes import _block
 
         block = _block(load().get("baby-buddy"))
         bypass = block.split("handle @api_token {", 1)[1].split("reverse_proxy /outpost", 1)[0]

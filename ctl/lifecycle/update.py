@@ -39,11 +39,11 @@ from ctl.catalog.registry import Service
 from ctl.chat import chat_ops
 from ctl.engine import update_downloads
 from ctl.engine.runtime import render_service
+from ctl.host import actions, job_guard
 from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_control, app_releases, builds, deployments, in_progress, restore, update_checks, upstream
 from ctl.lifecycle.app_releases import Release
 from ctl.lifecycle.uninstall import backed_up, data_directories
-from ctl.tasks import actions, job_guard
 from ctl.tasks.jobs import JobStore, redact
 
 Log = Callable[[str], None]
@@ -378,7 +378,7 @@ def _refresh_route(service: Service, root: Path, log: Log) -> None:
     if service.private_https_port is None:
         return
     from ctl.catalog.registry import load as load_registry
-    from ctl.catalog.routes import apply as apply_route
+    from ctl.engine.routes import apply as apply_route
 
     registry = load_registry()
     routed, detail = apply_route(registry, service, root, log, only_if_changed=True)

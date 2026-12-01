@@ -10,8 +10,8 @@ from unittest.mock import patch
 
 from ctl.host.runtime import RuntimePaths
 from ctl.store import db, owners
+from ctl.store.control_state import ControlState
 from ctl.store.secrets import SecretError, SecretStore
-from ctl.tasks.control_state import ControlState
 from ctl.tasks.jobs import JobStore
 
 

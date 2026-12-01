@@ -11,8 +11,8 @@ from unittest.mock import patch
 
 from ctl.catalog import service_config
 from ctl.chat import mcp_ops
-from ctl.engine.compute import compose_overrides
 from ctl.host.runtime import RuntimePaths
+from ctl.lifecycle.compose_settings import compose_overrides
 from ctl.store.env_secrets import read_runtime_env
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -94,7 +94,7 @@ class LobeChatIdentityTests(unittest.TestCase):
         caddy = (ROOT / "apps/ingress/Caddyfile.authenticated").read_text(encoding="utf-8")
         self.assertIn("AUTH_SSO_PROVIDERS", compose)
         from ctl.catalog.registry import load
-        from ctl.catalog.routes import render
+        from ctl.engine.routes import render
 
         self.assertIn(":19474 {", render(caddy, [load().get("lobehub")]))
         self.assertIn("frame-ancestors", caddy)
@@ -104,9 +104,9 @@ class LobeChatIdentityTests(unittest.TestCase):
 class ComputeOverrideTests(unittest.TestCase):
     def test_one_system_mode_selects_only_a_curated_override(self):
         project = ROOT / "apps/ollama"
-        with patch("ctl.engine.compute.resolved_mode", return_value="nvidia"):
+        with patch("ctl.host.compute.resolved_mode", return_value="nvidia"):
             self.assertEqual(compose_overrides("ollama", project), [project / "docker-compose.nvidia.yml"])
-        with patch("ctl.engine.compute.resolved_mode", return_value="cpu"):
+        with patch("ctl.host.compute.resolved_mode", return_value="cpu"):
             self.assertEqual(compose_overrides("ollama", project), [])
 
 

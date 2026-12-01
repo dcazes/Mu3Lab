@@ -42,7 +42,7 @@ class UninstallTests(unittest.TestCase):
             stack.enter_context(
                 patch("ctl.lifecycle.uninstall.actions.compose_image_list", return_value=(0, ["nextcloud:33"]))
             )
-            withdraw = stack.enter_context(patch("ctl.catalog.routes.withdraw", return_value=(True, "removed")))
+            withdraw = stack.enter_context(patch("ctl.engine.routes.withdraw", return_value=(True, "removed")))
             docker = stack.enter_context(
                 patch(
                     "ctl.lifecycle.uninstall.actions.docker_cmd", side_effect=docker_cmd or (lambda *_a, **_k: (0, ""))

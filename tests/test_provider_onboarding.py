@@ -135,8 +135,8 @@ class BrowserPolicyTests(unittest.TestCase):
             patch(
                 "ctl.household.browser_extension.plan", return_value={"ready": [], "to_write": [chrome], "conflict": []}
             ),
-            patch("ctl.tasks.actions.privilege.run_privileged", return_value={"ok": True}) as mkdir,
-            patch("ctl.tasks.actions.write_root_file", return_value={"ok": True}) as write,
+            patch("ctl.host.actions.privilege.run_privileged", return_value={"ok": True}) as mkdir,
+            patch("ctl.host.actions.write_root_file", return_value={"ok": True}) as write,
         ):
             result = install_identity.fix_browser_extension({}, {"log_fn": lambda _step: lambda _line: None})
         self.assertTrue(result["ok"])

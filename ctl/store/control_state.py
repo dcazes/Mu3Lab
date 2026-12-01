@@ -13,9 +13,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from ctl.host import job_guard
 from ctl.host.runtime import RuntimePaths
 from ctl.store import db, owners
-from ctl.tasks import job_guard
 
 COMPUTE_MODES = frozenset({"auto", "cpu", "nvidia", "amd"})
 INSTALL_STATES = frozenset(

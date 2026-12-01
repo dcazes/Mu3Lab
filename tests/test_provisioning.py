@@ -14,6 +14,7 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from ctl.ai.provider_ops import PROBE_MAX_TOKENS
+from ctl.ai.providers import records, save
 from ctl.catalog.registry import load
 from ctl.chat import mcp_ops
 from ctl.engine import core_setup
@@ -25,9 +26,8 @@ from ctl.engine.project import Facts
 from ctl.engine.provisioning import ProvisioningStore
 from ctl.host.runtime import RuntimePaths
 from ctl.rules import rules_for
+from ctl.store.control_state import ControlState
 from ctl.store.env_secrets import read_runtime_env
-from ctl.store.providers import records, save
-from ctl.tasks.control_state import ControlState
 from ctl.tasks.jobs import JobStore
 from tests.support import render_core_projects
 

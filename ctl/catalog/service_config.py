@@ -14,12 +14,12 @@ from typing import Any
 
 from ctl.catalog.app_settings import AppSettings, managed_names
 from ctl.catalog.registry import Service
-from ctl.engine.compute import gpu_build
+from ctl.host import resource_locks
+from ctl.host.compute import gpu_build
 from ctl.host.runtime import RuntimePaths
+from ctl.store.control_state import ControlState, RevisionConflict
 from ctl.store.env_secrets import read_runtime_env, runtime_env_text
 from ctl.store.secret_file import write_atomic
-from ctl.tasks import resource_locks
-from ctl.tasks.control_state import ControlState, RevisionConflict
 
 # A configuration change waits this long for a job working on the app.
 LOCK_SECONDS = 10

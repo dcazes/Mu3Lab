@@ -36,8 +36,8 @@ from ctl.integrations.librechat import ADMIN_EMAIL, BASE, PASSWORD_ENV, ChatErro
 from ctl.integrations.openwebui import connection_id, main_model, menu_name
 from ctl.manifest.catalog import App, cached
 from ctl.store import records
+from ctl.store.control_state import ControlState
 from ctl.store.env_secrets import read_runtime_env
-from ctl.tasks.control_state import ControlState
 
 Log = Callable[[str], None]
 SCOPE = "librechat-chat"
@@ -91,8 +91,8 @@ def client(paths: RuntimePaths | None = None) -> LibreChat:
 
 
 def sync_agents(log: Log) -> tuple[bool, str]:
+    from ctl.host import resource_locks
     from ctl.household import access
-    from ctl.tasks import resource_locks
 
     with resource_locks.hold(access.CHAT_LOCK):
         return _sync(log)
@@ -103,8 +103,8 @@ def revoke(subject: str) -> None:
 
     Their sign-in already ends with their Authentik account, so their tools stop working at once.
     """
+    from ctl.host import resource_locks
     from ctl.household import access
-    from ctl.tasks import resource_locks
 
     with resource_locks.hold(access.CHAT_LOCK):
         entry = records.get(SCOPE, subject)

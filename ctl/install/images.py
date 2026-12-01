@@ -10,8 +10,8 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from ctl.host import actions
 from ctl.install import common
-from ctl.tasks import actions
 
 # ---------------------------------------------------------------------------
 # Platform app images. Downloads start in the background as soon as Docker
@@ -33,7 +33,7 @@ _prefetch_thread: threading.Thread | None = None
 def core_images(root: Path = common.ROOT) -> list[tuple[str, str]]:
     """(app name, image) for the foundation and every installed core app, in catalog order."""
     from ctl.manifest.catalog import compose_images, load
-    from ctl.tasks.control_state import ControlState
+    from ctl.store.control_state import ControlState
 
     control = ControlState.runtime()
     return [

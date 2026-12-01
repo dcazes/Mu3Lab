@@ -8,8 +8,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from ctl.tasks import job_guard
-from ctl.tasks.control_state import ControlState
+from ctl.host import job_guard
+from ctl.store.control_state import ControlState
 from ctl.tasks.jobs import JobStore
 from ctl.worker import run_job
 

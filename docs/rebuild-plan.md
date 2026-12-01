@@ -106,7 +106,7 @@ working after a `git pull`:
 | Where | What it upgrades |
 | --- | --- |
 | `ctl/catalog/registry.py` (`legacy_proxy`, schema versions 2 and 3) | `services.yaml` files written before ports were declared per app |
-| `ctl/ai/provider_ops.py` `migrate_legacy`, the `unsupported_legacy` state in `ctl/tasks/control_state.py`, and its branches in `ctl/api/routes/providers.py` | AI provider keys saved in an older format |
+| `ctl/ai/provider_ops.py` `migrate_legacy`, the `unsupported_legacy` state in `ctl/store/control_state.py`, and its branches in `ctl/api/routes/providers.py` | AI provider keys saved in an older format |
 | `ctl/engine/provisioning.py` (the `legacy = {...}` phase map) | Setup progress saved under old phase names |
 | `ctl/household/vault_sync.py` (`Older installs recorded the person's email…`) | Vault records keyed by email instead of username |
 | `ctl/lifecycle/app_releases.py` `_infer_version` | Release records written before they stored a version |
@@ -167,7 +167,7 @@ in both `ctl/household/identity.py` (`OIDC_CONTRACTS`) and
 `ctl/lifecycle/materialize.py`. Image pins are written in both
 `services.yaml` and each compose file and already differ (Mealie has a
 digest in compose but not in `services.yaml`). Caddy routes are Python
-f-strings with three per-app special cases (`ctl/catalog/routes.py`). Chat assistant
+f-strings with three per-app special cases (`ctl/engine/routes.py`). Chat assistant
 text lives in `ctl/chat/lobehub_ops.py`. → Phase 3.
 
 **F2. Three container engines.** `ctl/install.py` starts Caddy, Vaultwarden
@@ -204,7 +204,7 @@ vocabulary has 19 `state` values plus `installation_state`,
 **F6. Reaching inside other apps.** LobeChat: string-built SQL and triggers in
 `ctl/chat/lobehub_ops.py` and `ctl/mcp_chat_activity.py`, hardcoded container
 `mu3lab-lobehub-postgres-1`. Authentik: Python piped into `ak shell`
-(`ctl/authentik_apply.py`, `ctl/tasks/actions.py`). FreeLLMAPI: `node -e` inside its
+(`ctl/authentik_apply.py`, `ctl/host/actions.py`). FreeLLMAPI: `node -e` inside its
 container (`actions.freellmapi_local_setup`). Vaultwarden: a hand-written
 Bitwarden protocol client including organization RSA keys
 (`ctl/vaultwarden_api.py`, `ctl/vault_org.py`). → Phases 2 and 7.
@@ -242,7 +242,7 @@ about 50 placeholder variables that every new app must extend. → Phases 3
 and 8.
 
 **What to keep:** the leased, resumable job queue (`ctl/tasks/jobs.py`,
-`ctl/tasks/job_guard.py`); the check-then-fix installer idea; secret redaction;
+`ctl/host/job_guard.py`); the check-then-fix installer idea; secret redaction;
 the identity and CSRF model in `ctl/api/security.py`; atomic writes and file
 locks (`ctl/store/secret_file.py`); digest-pinned images and the approved-version
 flow; the test rules in `tests/README.md`; ruff, mypy, ESLint, Prettier and
@@ -479,7 +479,7 @@ Ubuntu 22.04 works.
 Files: `pyproject.toml`, new `uv.lock`, `install.sh`, `Makefile`,
 `.github/workflows/ci.yml`, delete `ctl/requirements.txt` and
 `requirements-dev.txt`, `ctl/install.py` (`_venv_check`, `_pip_check`,
-`fix_venv`, `fix_pip_deps`), `ctl/status/preflight.py` (Python check).
+`fix_venv`, `fix_pip_deps`), `ctl/host/preflight.py` (Python check).
 Steps:
 1. Move dependencies into `pyproject.toml` `[project.dependencies]` and a
    `[dependency-groups] dev` group. Drop `docker` (unused).
@@ -662,7 +662,7 @@ For each entry in `services.yaml` (16 services) create `apps/<id>/app.yaml`
 by moving facts from: `services.yaml`; `ctl/household/identity.py`
 (`OIDC_CONTRACTS`, `OIDC_LAUNCH_PATHS`, `GATED_APPS`, `TRUSTED_HEADER`,
 `PROXY_GATE`); `ctl/lifecycle/materialize.py` (`GENERATED_SECRETS`,
-`SSO_ONLY`, `TAILNET_SETTINGS`); `ctl/catalog/routes.py` (special route blocks);
+`SSO_ONLY`, `TAILNET_SETTINGS`); `ctl/engine/routes.py` (special route blocks);
 `ctl/chat/lobehub_ops.py` (`AGENTS`); `mcp-catalog.yaml` and `mcp-reviews/`
 (into `apps/<id>/connector/`); `catalog.yaml` (bundle membership becomes
 `tier: core`). Move `core/<id>/` contents into `apps/<id>/` and rename
@@ -704,7 +704,7 @@ Acceptance: the CI check "no app ID literals outside apps/" (add it now as
 
 **3.5 Delete the old sources of truth.**
 Delete `services.yaml`, `catalog.yaml`, `mcp-catalog.yaml`, `mcp-reviews/`,
-`ctl/catalog/registry.py`, `ctl/chat/mcp_catalog.py`, `ctl/chat/mcp_review.py`, the contract
+`ctl/catalog/registry.py`, `ctl/chat/mcp_catalog.py`, `ctl/manifest/mcp_review.py`, the contract
 tables in `ctl/household/identity.py` and `ctl/lifecycle/materialize.py`. Update
 `tools/approve_release.py` to edit `apps/<id>/app.yaml` (`version`) and
 `compose.yaml`.
@@ -844,7 +844,7 @@ blueprint files from manifests, but apply them with
 Mu3Lab needs, instead of `ak shell`. Use the API for owner/group setup now
 done by `actions.authentik_set_owner` and password reset. Delete
 `ctl/authentik_apply.py`'s shell script and the `ak shell` calls in
-`ctl/tasks/actions.py`.
+`ctl/host/actions.py`.
 Acceptance: `grep -rn "ak shell\|ak\", \"shell" ctl mu3lab` is empty;
 integration test against the pinned Authentik image creates, updates and
 removes an OIDC application.

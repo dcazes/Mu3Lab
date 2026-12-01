@@ -17,7 +17,7 @@ from ctl.household import browser_extension, vault_sync
 from ctl.household.vault_setup import VAULTWARDEN_LOCAL_URL, SeedResult, desired_items, seed
 from ctl.integrations.vaultwarden import VaultError, VaultSession
 from ctl.store import onboarding as onboarding_state
-from ctl.tasks.control_state import ControlState
+from ctl.store.control_state import ControlState
 from ctl.tasks.jobs import JobStore
 
 router = APIRouter(prefix="/api/v1/vault", tags=["vault"], route_class=ContractRoute)

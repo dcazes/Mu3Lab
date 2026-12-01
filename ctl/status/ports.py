@@ -14,7 +14,7 @@ import yaml
 
 from ctl.engine.service_state import home_address, tailnet_dns_name, tailnet_ip
 from ctl.manifest.catalog import cached
-from ctl.tasks.control_state import ControlState
+from ctl.store.control_state import ControlState
 
 # "127.0.0.1:8479:8479", "${MU3LAB_HOME_IP:?...}:8096:8096/tcp", "7881:7881/udp": the published port, then the target.
 _PORT = re.compile(r"(\d+):(\d+)(?:/(tcp|udp))?$")

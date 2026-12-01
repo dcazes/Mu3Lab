@@ -35,8 +35,8 @@ from pathlib import Path
 from typing import Any
 
 from ctl.host import process
+from ctl.host.actions import docker_argv
 from ctl.host.runtime import RuntimePaths
-from ctl.tasks.actions import docker_argv
 
 CORE = "core"
 REMOVED = "removed"

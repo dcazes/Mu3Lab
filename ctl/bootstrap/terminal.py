@@ -296,7 +296,7 @@ def save_logins(account: dict[str, str], host: str) -> tuple[bool, str]:
     from ctl.catalog.registry import load
     from ctl.household import vault_setup
     from ctl.integrations import vaultwarden as vaultwarden_api
-    from ctl.tasks.control_state import ControlState
+    from ctl.store.control_state import ControlState
 
     items = vault_setup.desired_items(
         registry=load(),

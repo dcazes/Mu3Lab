@@ -31,13 +31,13 @@ from ctl.catalog.registry import Service
 from ctl.engine.service_ops import SUPPORTED_ACTIONS, UNINSTALL_ACTIONS, allowed_actions, project_path
 from ctl.engine.service_state import status as service_status
 from ctl.engine.service_state import tailnet_dns_name
+from ctl.host import actions
 from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_releases, compute_switch, in_progress, upstream
 from ctl.lifecycle import restore as app_restore
 from ctl.lifecycle.maintenance import MAINTENANCE_ACTIONS
 from ctl.rules import rules_for
-from ctl.tasks import actions
-from ctl.tasks.control_state import ControlState
+from ctl.store.control_state import ControlState
 from ctl.tasks.jobs import JobStore, redact
 
 ROOT = Path(__file__).resolve().parents[3]

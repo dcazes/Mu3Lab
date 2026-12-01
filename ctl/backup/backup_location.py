@@ -38,11 +38,10 @@ from pathlib import Path
 from typing import Any
 
 from ctl.catalog.registry import Service
-from ctl.host import process
+from ctl.host import actions, process
 from ctl.host.runtime import RuntimePaths
 from ctl.store import records
 from ctl.store.secret_file import write_atomic
-from ctl.tasks import actions
 
 SERVICE_ID = "system:backup-location"
 ACTION = "move"
@@ -311,8 +310,8 @@ def _backups_busy(paths: RuntimePaths) -> bool:
 def move(target_id: str, root: Path, log: Log, paths: RuntimePaths | None = None) -> dict[str, Any]:
     """Move the backups to the chosen place; returns where they went and how much was copied."""
     from ctl.backup import backups
+    from ctl.host import resource_locks
     from ctl.lifecycle import app_control
-    from ctl.tasks import resource_locks
 
     paths = paths or RuntimePaths()
     if problem(paths):

@@ -12,10 +12,9 @@ from collections.abc import Callable
 from pathlib import Path
 
 from ctl.catalog.platform_apps import by_capability
-from ctl.host import privilege
+from ctl.host import actions, privilege
 from ctl.host.runtime import RuntimePaths
 from ctl.install import common, identity
-from ctl.tasks import actions
 
 
 def fix_tailscale_pkg(check: dict, ctx: dict) -> dict:
@@ -318,7 +317,7 @@ def fix_serve(check: dict, ctx: dict) -> dict:
 
 def _tailscale_pkg_check(ctx: dict) -> dict:
     # Shared probe (same anti-drift contract as docker above).
-    from ctl.status import preflight as _pre
+    from ctl.host import preflight as _pre
 
     return _pre.gather_tailscale(exec_fn=actions.privilege._exec)
 

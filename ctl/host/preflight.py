@@ -1,4 +1,4 @@
-"""Mu3Lab :: ctl/status/preflight.py
+"""Mu3Lab :: ctl/host/preflight.py
 
 WHAT: Read-only host checks for Step 0 (bootstrap) and the dashboard Setup
       page. Every `check_*()` inspects the machine and reports; none of them
@@ -6,7 +6,7 @@ WHAT: Read-only host checks for Step 0 (bootstrap) and the dashboard Setup
 WHY:  The dashboard's first card ("is this host ready?") and install.sh's
       guard clauses both need the same answers. One module, two callers, so
       the shell script and the UI can never disagree about requirements.
-RUN:  `python3 -m ctl.status.preflight` from the repo root prints a human table.
+RUN:  `python3 -m ctl.host.preflight` from the repo root prints a human table.
       (Needs no .venv, no root, no network — stdlib only.)
 DEBUG: Each check returns a plain dict {name, status, detail, action} where
       status is one of "ok" | "missing" | "fail". A failing gate tells you
@@ -679,7 +679,7 @@ def run_host_checks() -> list[dict]:
 
 
 def run_all() -> dict:
-    """Every host fact, for `python -m ctl.status.preflight` diagnostics."""
+    """Every host fact, for `python -m ctl.host.preflight` diagnostics."""
     _, lspci_out = _run(["lspci", "-nn"])
     checks = [
         *run_host_checks(),

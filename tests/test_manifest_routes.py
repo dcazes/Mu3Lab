@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 
 from ctl.catalog.registry import load
-from ctl.catalog.routes import _block
+from ctl.engine.routes import _block
 from ctl.manifest.models import BlockedPath
 from tools.check_no_app_ids import violations
 

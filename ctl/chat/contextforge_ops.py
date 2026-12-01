@@ -16,8 +16,8 @@ from collections.abc import Callable
 from ctl.chat import person_connectors
 from ctl.chat.contextforge import KEY_PREFIX, ContextForge, ContextForgeError, client, safe_name, tool_ids
 from ctl.chat.mcp_registry import credential_path
-from ctl.chat.mcp_review import load as load_review
 from ctl.host.runtime import RuntimePaths
+from ctl.manifest.mcp_review import load as load_review
 from ctl.store import records
 from ctl.store.env_secrets import read_runtime_env
 from ctl.store.secrets import SecretStore
@@ -208,7 +208,7 @@ def remove_admin(email: str, paths: RuntimePaths | None = None) -> None:
 
 def retire_old_gateway(log: Log, paths: RuntimePaths | None = None) -> None:
     """Remove the tool gateway ContextForge replaced, on computers installed before it."""
-    from ctl.tasks import actions
+    from ctl.host import actions
 
     project = (paths or RuntimePaths()).projects / "mcp-gateway"
     if not (project / "docker-compose.yml").is_file():

@@ -111,9 +111,14 @@ workspace "Mu3Lab" "A private home cloud: household apps, sign-in, passwords, AI
                         "code" "ctl/updates/*,ctl/self_update.py,ctl/update_guard.py"
                     }
                 }
-                host = component "Host and platform" "Runtime paths, Docker daemon settings, host facts, power and wake, subprocess limits, toolchain." "Python" "Shared" {
+                power = component "Power" "Turns the whole of Mu3Lab off and on again, leaving only a small wake page while it is off." "Python" {
                     properties {
-                        "code" "ctl/host/*,ctl/power.py,ctl/power_wake.py,ctl/__init__.py,ctl/integrations/__init__.py"
+                        "code" "ctl/power.py,ctl/power_wake.py"
+                    }
+                }
+                host = component "Host and platform" "Runtime paths, Docker and systemctl commands, locks, job checkpoints, GPU and host facts, subprocess limits, toolchain." "Python" "Shared" {
+                    properties {
+                        "code" "ctl/host/*,ctl/__init__.py,ctl/integrations/__init__.py"
                     }
                 }
                 installer = component "Installer" "The ordered check-and-fix install steps behind install.sh, and its terminal prompts." "Python" {
@@ -176,6 +181,10 @@ workspace "Mu3Lab" "A private home cloud: household apps, sign-in, passwords, AI
         engine -> registries "Downloads images from" "HTTPS"
         status -> docker "Observes containers on"
         store -> db "Reads and writes" "SQLite"
+        power -> jobs "Refuses to turn off while a task runs, through"
+        power -> engine "Stops and starts every app with"
+        power -> installer "Rewrites the wake service with"
+        power -> status "Waits for health and logs through"
         identity -> authentik "Creates people and invitations in" "Authentik API"
         identity -> vaultwarden "Saves logins to" "Bitwarden CLI"
         ai -> litellm "Configures models and keys in"
@@ -219,21 +228,12 @@ workspace "Mu3Lab" "A private home cloud: household apps, sign-in, passwords, AI
         identity -> ai "Uses"
         identity -> engine "Uses"
         calendar -> ai "Uses"
-        calendar -> jobs "Uses"
         updates -> installer "Uses"
         updates -> jobs "Uses"
         updates -> backups "Uses"
         home -> ai "Uses"
 
         # Known places where a shared layer depends on a part above it (drawn red).
-        catalog -> engine "Reaches up into" "" "Reaches up"
-        catalog -> jobs "Reaches up into" "" "Reaches up"
-        catalog -> ai "Reaches up into" "" "Reaches up"
-        host -> jobs "Reaches up into" "" "Reaches up"
-        host -> status "Reaches up into" "" "Reaches up"
-        host -> installer "Reaches up into" "" "Reaches up"
-        host -> engine "Reaches up into" "" "Reaches up"
-        store -> ai "Reaches up into" "" "Reaches up"
 
         # AI path
         chats -> litellm "Asks models through" "OpenAI API"

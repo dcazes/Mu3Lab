@@ -1,4 +1,4 @@
-"""Mu3Lab :: ctl/tasks/actions.py
+"""Mu3Lab :: ctl/host/actions.py
 
 WHAT: Small privileged HOST verbs used by the installer: apt repos/packages,
       systemd enable+start, group membership, docker networks. Each function
@@ -27,8 +27,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import IO
 
-from ctl.host import privilege, process
-from ctl.tasks import job_guard
+from ctl.host import job_guard, privilege, process
 
 
 def _ok(log_lines: list[str], changed: bool = True, **extra) -> dict:
@@ -157,7 +156,7 @@ def _docker_invocation(argv: list[str]) -> list[str] | None:
     import getpass as _gp
     import shutil as _sh
 
-    from ctl.status import preflight as _pre
+    from ctl.host import preflight as _pre
 
     live_groups = _pre._live_group_names()
     if "docker" in live_groups:

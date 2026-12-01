@@ -45,8 +45,8 @@ from ctl.host.runtime import RuntimePaths
 from ctl.manifest.catalog import App, cached
 from ctl.manifest.models import HomeWidgetSpec
 from ctl.store import records
+from ctl.store.control_state import ControlState
 from ctl.store.env_secrets import read_runtime_env
-from ctl.tasks.control_state import ControlState
 
 LOG = logging.getLogger(__name__)
 SEPARATOR = ":"

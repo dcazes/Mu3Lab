@@ -37,13 +37,13 @@ import yaml
 from ctl.chat.contextforge import ContextForgeError, client, safe_name, tool_ids
 from ctl.chat.mcp_registry import credential_path
 from ctl.engine.compose import Compose
+from ctl.host import actions
 from ctl.host.runtime import RuntimePaths
 from ctl.manifest.catalog import cached
 from ctl.store import onboarding as onboarding_state
 from ctl.store import records
 from ctl.store.env_secrets import read_runtime_env, runtime_env_text
 from ctl.store.secrets import SecretStore
-from ctl.tasks import actions
 from ctl.tasks.jobs import redact
 from ctl.updates import platform_releases
 

@@ -732,7 +732,7 @@ def execute_claimed(store, job: dict, worker_id: str, root: Path) -> None:
     from ctl.engine.project import Facts
     from ctl.engine.rewire import LOCK_WAIT_SECONDS, rewire_one
     from ctl.engine.service_state import tailnet_dns_name
-    from ctl.tasks import resource_locks
+    from ctl.host import resource_locks
     from ctl.tasks.jobs import job_params, redact
 
     job_id = str(job["id"])

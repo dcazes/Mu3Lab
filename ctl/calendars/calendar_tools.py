@@ -27,10 +27,10 @@ from typing import Any
 import yaml
 
 from ctl.chat.contextforge import ContextForgeError, client, endpoint
+from ctl.host import actions
 from ctl.host.runtime import RuntimePaths
 from ctl.store import records
 from ctl.store.secrets import SecretStore
-from ctl.tasks import actions
 from ctl.updates import platform_releases
 
 Log = Callable[[str], None]
@@ -187,7 +187,7 @@ def sync(log: Log) -> bool:
 
 
 def _running(app_id: str) -> bool:
-    from ctl.tasks.control_state import ControlState
+    from ctl.store.control_state import ControlState
 
     state = ControlState.runtime()
     installation = state.installation(app_id) if state else None

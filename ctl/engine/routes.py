@@ -11,11 +11,11 @@ from ctl.catalog.registry import Registry, RouteTarget, Service
 from ctl.engine.launch import caddy_handler
 from ctl.engine.service_state import status as service_status
 from ctl.engine.service_state import tailnet_dns_name
+from ctl.host import actions
 from ctl.host.runtime import RuntimePaths
+from ctl.store.control_state import ControlState
 from ctl.store.env_secrets import platform_values, read_runtime_env
 from ctl.store.secret_file import write_atomic
-from ctl.tasks import actions
-from ctl.tasks.control_state import ControlState
 
 START = "# BEGIN MU3LAB GENERATED APP ROUTES"
 END = "# END MU3LAB GENERATED APP ROUTES"
@@ -273,7 +273,7 @@ def apply(registry: Registry, current: Service, root: Path, log, *, only_if_chan
     """
     if current.private_https_port is None or current.proxy_port is None:
         return True, "Service is internal-only; no private route is required."
-    from ctl.tasks import resource_locks
+    from ctl.host import resource_locks
 
     with resource_locks.hold(INGRESS_LOCK):
         try:

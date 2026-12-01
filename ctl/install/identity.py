@@ -12,13 +12,13 @@ from typing import Any
 
 from ctl.catalog.platform_apps import by_capability
 from ctl.engine.project import Facts, render
+from ctl.host import actions
 from ctl.host.runtime import RuntimePaths
 from ctl.install import common
 from ctl.integrations.authentik import Authentik, AuthentikError, password_hash
 from ctl.lifecycle import compose_settings
 from ctl.manifest.catalog import load as load_app_catalog
 from ctl.store.env_secrets import clear_authentik_bootstrap, ensure_authentik_env, read_runtime_env
-from ctl.tasks import actions
 
 
 def _authentik_containers(ctx: dict) -> list[dict]:

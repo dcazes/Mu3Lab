@@ -9,7 +9,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 from ctl.bootstrap import stamps
-from ctl.host import privilege
+from ctl.host import actions, privilege
 from ctl.install import common as install_common
 from ctl.install import dispatch as install_dispatch
 from ctl.install import host as install_host
@@ -19,7 +19,6 @@ from ctl.install import runner as install_runner
 from ctl.install import services as install_services
 from ctl.install import steps as install_steps
 from ctl.install import tailscale as install_tailscale
-from ctl.tasks import actions
 
 
 def _checkout(tmp: str) -> Path:
@@ -113,7 +112,7 @@ class NvidiaTests(unittest.TestCase):
 
 class CoreImageTests(unittest.TestCase):
     def test_a_new_install_downloads_only_the_foundation(self):
-        with patch("ctl.tasks.control_state.ControlState.runtime", return_value=None):
+        with patch("ctl.store.control_state.ControlState.runtime", return_value=None):
             names = {name for name, _image in install_images.core_images()}
         self.assertTrue({"Authentik", "Vaultwarden"} <= names)
         self.assertFalse(names & {"Ollama", "LiteLLM", "FreeLLMAPI", "Open WebUI", "Immich"})
@@ -121,14 +120,14 @@ class CoreImageTests(unittest.TestCase):
     def test_installed_core_apps_are_included_so_updates_have_their_images(self):
         control = Mock()
         control.installation.side_effect = lambda app_id: {"state": "running"} if app_id == "ollama" else None
-        with patch("ctl.tasks.control_state.ControlState.runtime", return_value=control):
+        with patch("ctl.store.control_state.ControlState.runtime", return_value=control):
             names = {name for name, _image in install_images.core_images()}
         self.assertIn("Ollama", names)
         self.assertNotIn("Open WebUI", names)
 
     def test_check_lists_what_is_still_downloading(self):
         with (
-            patch("ctl.tasks.control_state.ControlState.runtime", return_value=None),
+            patch("ctl.store.control_state.ControlState.runtime", return_value=None),
             patch.object(install_images, "_image_present", side_effect=lambda image: "vaultwarden" not in image),
         ):
             check = install_images._core_images_check({"root": install_common.ROOT})

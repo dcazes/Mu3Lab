@@ -11,9 +11,9 @@ import psutil
 from ctl.backup.backups import readiness as backup_readiness
 from ctl.engine.service_state import tailnet_serve_status, tailscale_status
 from ctl.host import process
+from ctl.host.actions import docker_argv
 from ctl.host.runtime import RuntimePaths
 from ctl.status import resource_usage
-from ctl.tasks.actions import docker_argv
 
 
 def _worker_state() -> str:

@@ -20,9 +20,9 @@ from ctl.api.security import (
     VerifiedAccount,
     job_identity,
 )
-from ctl.catalog.app_sizes import AppSizeStore, summarize
 from ctl.catalog.registry import RegistryError
 from ctl.catalog.registry import load as load_registry
+from ctl.engine.app_sizes import AppSizeStore, summarize
 from ctl.engine.download_manager import progress_key
 from ctl.engine.image_downloads import ImageDownloadStore
 from ctl.tasks.install_batches import DEFAULT_PARALLEL_DOWNLOADS, InstallBatchStore

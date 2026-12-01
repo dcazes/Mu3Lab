@@ -30,11 +30,11 @@ from typing import Any
 
 from ctl.backup import backups, database_dumps
 from ctl.catalog.registry import Service
+from ctl.host import job_guard
 from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_control, app_releases, deployments, in_progress
 from ctl.lifecycle.app_releases import Release
 from ctl.lifecycle.uninstall import backed_up, data_directories
-from ctl.tasks import job_guard
 from ctl.tasks.jobs import redact
 
 RESTORING, ORIGINAL, DISCARD = "restoring", "original", "discard"

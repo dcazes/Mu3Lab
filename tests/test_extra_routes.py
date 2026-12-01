@@ -16,8 +16,8 @@ from unittest import mock
 from pydantic import ValidationError
 
 from ctl.catalog.registry import load as load_registry
-from ctl.catalog.routes import _block, render, upstream_auth_name
 from ctl.engine.project import Facts, lookup_for
+from ctl.engine.routes import _block, render, upstream_auth_name
 from ctl.engine.service_state import tailnet_ip
 from ctl.host.runtime import RuntimePaths
 from ctl.household.identity import gate_blueprint

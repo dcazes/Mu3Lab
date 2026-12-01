@@ -66,8 +66,8 @@ def _connector(server: Any) -> Probe:
     def probe(_patience: float) -> bool | None:
         from ctl.chat import mcp_ops
         from ctl.chat.mcp_registry import credential_path
+        from ctl.store.control_state import ControlState
         from ctl.store.env_secrets import read_runtime_env
-        from ctl.tasks.control_state import ControlState
 
         state = ControlState.runtime()
         runtime = state.mcp_server(server.id) if state is not None else None

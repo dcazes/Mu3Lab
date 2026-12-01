@@ -12,8 +12,8 @@ from ctl.engine.runtime import render_service as materialize
 from ctl.engine.service_ops import reset_failed_application
 from ctl.host.runtime import RuntimePaths
 from ctl.store import workflows as workflow_secrets
+from ctl.store.control_state import ControlState
 from ctl.store.env_secrets import read_runtime_env
-from ctl.tasks.control_state import ControlState
 from ctl.tasks.install_batches import InstallBatchStore
 from ctl.tasks.jobs import JobStore
 from tests.support import runtime_paths

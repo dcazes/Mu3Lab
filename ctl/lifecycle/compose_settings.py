@@ -24,7 +24,8 @@ import re
 from pathlib import Path
 
 from ctl.catalog.registry import Service
-from ctl.engine.compute import compose_overrides
+from ctl.engine.compose import option_files
+from ctl.host import compute
 from ctl.host.runtime import RuntimePaths
 from ctl.store.env_secrets import read_runtime_env
 
@@ -89,3 +90,10 @@ def settings(service: Service, project: Path, paths: RuntimePaths | None = None)
         env, extra = vault_env(project, _tailnet_name(), paths)
         return env, [*extra, *compose_overrides(service.id, project)]
     return {}, compose_overrides(service.id, project)
+
+
+def compose_overrides(service_id: str, project: Path) -> list[Path]:
+    """Return only checked-in/runtime-materialized overrides, never browser paths."""
+    mode = compute.recorded_mode(project) or compute.resolved_mode()
+    candidate = project / f"docker-compose.{mode}.yml"
+    return [*([candidate] if mode != "cpu" and candidate.is_file() else []), *option_files(project)]

@@ -202,7 +202,7 @@ def _backup_password(paths: RuntimePaths) -> str:
 
 def _saved_personally(person: dict[str, Any], paths: RuntimePaths) -> bool:
     """Whether the older master-password flow already saved the FreeLLMAPI login to their personal vault."""
-    from ctl.tasks.control_state import ControlState
+    from ctl.store.control_state import ControlState
 
     state = ControlState.runtime(paths)
     seeded = state.vault_seeded() if state else {}

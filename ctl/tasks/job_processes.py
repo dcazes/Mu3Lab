@@ -23,10 +23,9 @@ from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
-from ctl.host import process
+from ctl.host import job_guard, process
 from ctl.host.process import group_alive, start_ticks
 from ctl.store import db
-from ctl.tasks import job_guard
 
 # A leftover past its deadline gets this long to be stopped by its own
 # runner before a new worker stops it.

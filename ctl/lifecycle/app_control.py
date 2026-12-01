@@ -12,10 +12,10 @@ from collections.abc import Callable
 from pathlib import Path
 
 from ctl.catalog.registry import Service
+from ctl.host import actions
 from ctl.lifecycle import compose_settings
 from ctl.lifecycle.health import wait_healthy
-from ctl.tasks import actions
-from ctl.tasks.control_state import ControlState
+from ctl.store.control_state import ControlState
 
 # Releases can migrate large databases on first start.
 START_TIMEOUT = 900

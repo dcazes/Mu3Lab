@@ -1,13 +1,13 @@
 """Mu3Lab :: tests/test_actions.py
 
-WHAT: Tests for ctl/tasks/actions.py with the privilege layer mocked — no apt,
+WHAT: Tests for ctl/host/actions.py with the privilege layer mocked — no apt,
       systemctl, usermod, or docker ever runs. What's pinned: exact argv
       handed to elevation, terminal-fallback propagation, and the ok/changed
       envelope shape.
 WHY:  Host mutations are the blast radius. Reviewing recorded argv in tests
       is how we audit "what would this run on my box" without running it.
 RUN:  `.venv/bin/python -m unittest tests.test_actions -v`.
-DEBUG: Patch target is `ctl.tasks.actions.privilege` (module attribute) so production
+DEBUG: Patch target is `ctl.host.actions.privilege` (module attribute) so production
       code paths stay identical; only the elevation backend is fake.
 """
 
@@ -19,7 +19,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ctl.tasks import actions
+from ctl.host import actions
 
 
 def _silent(message: str) -> None:
@@ -125,7 +125,7 @@ class SystemTests(unittest.TestCase):
             patch.object(actions.privilege, "_exec", fake),
             patch.object(actions.privilege, "run_privileged", _no_elevate),
             patch("shutil.which", return_value="/usr/bin/sg"),
-            patch("ctl.status.preflight._db_has_group", return_value=True),
+            patch("ctl.host.preflight._db_has_group", return_value=True),
         ):
             result = actions.docker_network_create("mu3lab_backend", _silent, internal=True)
         self.assertTrue(result["ok"])
@@ -140,7 +140,7 @@ class SystemTests(unittest.TestCase):
         with (
             patch("os.getgroups", return_value=[]),
             patch("shutil.which", return_value="/usr/bin/sg"),
-            patch("ctl.status.preflight._db_has_group", return_value=True),
+            patch("ctl.host.preflight._db_has_group", return_value=True),
         ):
             self.assertEqual(actions.docker_argv(["docker", "info"]), ["sg", "docker", "-c", "docker info"])
 
@@ -207,7 +207,7 @@ class DockerCmdTests(unittest.TestCase):
             patch.object(actions.privilege, "_exec", fake),
             patch("os.getgroups", return_value=[1000]),
             patch("shutil.which", return_value="/usr/bin/sg"),
-            patch("ctl.status.preflight._db_has_group", return_value=True),
+            patch("ctl.host.preflight._db_has_group", return_value=True),
         ):
             rc, _ = actions.docker_cmd(["docker", "network", "create", "net with space"], _silent)
         self.assertEqual(rc, 0)
@@ -221,7 +221,7 @@ class DockerCmdTests(unittest.TestCase):
         with (
             patch("os.getgroups", return_value=[1000]),
             patch("shutil.which", return_value=None),
-            patch("ctl.status.preflight._db_has_group", return_value=False),
+            patch("ctl.host.preflight._db_has_group", return_value=False),
         ):
             rc, out = actions.docker_cmd(["docker", "info"], _silent)
         self.assertNotEqual(rc, 0)
@@ -384,7 +384,7 @@ class StreamingTests(unittest.TestCase):
     def test_interrupting_log_lets_the_command_finish_and_reraises(self):
         import tempfile
 
-        from ctl.tasks import job_guard
+        from ctl.host import job_guard
 
         with tempfile.TemporaryDirectory() as directory:
             marker = Path(directory) / "finished"
@@ -401,7 +401,7 @@ class StreamingTests(unittest.TestCase):
                     raise job_guard.JobInterrupted(job_guard.CANCELLED)
 
             with (
-                patch("ctl.tasks.actions._docker_invocation", return_value=child),
+                patch("ctl.host.actions._docker_invocation", return_value=child),
                 self.assertRaises(job_guard.JobInterrupted),
             ):
                 actions.docker_cmd_stream(["docker", "pull", "x"], log, timeout=10)
@@ -410,5 +410,5 @@ class StreamingTests(unittest.TestCase):
 
     def test_stream_timeout_reports_124(self):
         child = [sys.executable, "-c", "import time; time.sleep(30)"]
-        with patch("ctl.tasks.actions._docker_invocation", return_value=child):
+        with patch("ctl.host.actions._docker_invocation", return_value=child):
             self.assertEqual(actions.docker_cmd_stream(["docker", "pull", "x"], _silent, timeout=1)[0], 124)

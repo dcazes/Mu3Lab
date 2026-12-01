@@ -18,8 +18,8 @@ from icalendar import Calendar, Event
 from ctl.catalog.platform_apps import by_capability
 from ctl.host.runtime import RuntimePaths
 from ctl.store import calendars as calendar_secrets
+from ctl.store.control_state import ControlState
 from ctl.store.env_secrets import read_runtime_env
-from ctl.tasks.control_state import ControlState
 
 BASE = "http://127.0.0.1:8085"
 DAV = "DAV:"
@@ -124,7 +124,7 @@ def _canonical_username(username: str, app_password: str) -> str:
 
 def _enforce_sso_only(paths: RuntimePaths) -> bool:
     """Disable browser password login only after owner/admin evidence exists."""
-    from ctl.tasks import actions
+    from ctl.host import actions
 
     project = paths.projects / by_capability("files_calendar").id
     if not (project / "docker-compose.yml").is_file():
@@ -428,7 +428,7 @@ def auto_connect(owner_uid: str, username: str, paths: RuntimePaths = RuntimePat
     project = paths.projects / by_capability("files_calendar").id
     if not (project / "docker-compose.yml").is_file():
         raise CalendarError("not_installed", "Nextcloud is not installed yet.")
-    from ctl.tasks import actions
+    from ctl.host import actions
 
     rc, output = actions.compose_exec(
         project,

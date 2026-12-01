@@ -10,7 +10,7 @@ from unittest.mock import patch
 from ctl.catalog.registry import load
 from ctl.chat.mcp_catalog import load as load_mcp_catalog
 from ctl.chat.mcp_registry import snapshot
-from ctl.tasks.control_state import ControlState
+from ctl.store.control_state import ControlState
 
 INFRASTRUCTURE = {"vaultwarden", "ingress", "ollama", "litellm", "freellmapi", "lobehub"}
 # Platform services whose connector only reads, for administrators only (catalog-enforced).
@@ -40,7 +40,7 @@ class McpRegistryTests(unittest.TestCase):
         self.assertFalse(exposed & INFRASTRUCTURE)
 
     def test_platform_connectors_only_read_and_start_switched_off(self):
-        from ctl.chat import mcp_review
+        from ctl.manifest import mcp_review
 
         servers = [server for server in load_mcp_catalog(load()) if server.service_id in READ_ONLY_INFRASTRUCTURE]
         self.assertEqual({server.service_id for server in servers}, READ_ONLY_INFRASTRUCTURE)

@@ -43,10 +43,10 @@ from pathlib import Path
 from typing import Any
 
 from ctl.backup import backups
+from ctl.host import actions
 from ctl.host.runtime import RuntimePaths
 from ctl.household.recovery_sheet import password_check
 from ctl.store.secret_file import write_atomic
-from ctl.tasks import actions
 
 Log = Callable[[str], None]
 MARKER = "rebuild.json"
@@ -546,7 +546,7 @@ def restore(source: Path, password: str, log: Log, paths: RuntimePaths | None = 
 def resume(store, root: Path, log: Log, paths: RuntimePaths | None = None) -> list[str]:
     """After core setup succeeds on the rebuilt computer, start each app that was running on the old one."""
     from ctl.catalog.registry import load
-    from ctl.tasks.control_state import ControlState
+    from ctl.store.control_state import ControlState
     from ctl.tasks.jobs import JobConflict
 
     paths = paths or RuntimePaths()

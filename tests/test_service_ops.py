@@ -12,7 +12,7 @@ from ctl.engine.hooks import SetupNeeded
 from ctl.engine.service_ops import allowed_actions, execute_claimed, project_path
 from ctl.host.runtime import RuntimePaths
 from ctl.status.setup_checks import waiting
-from ctl.tasks.control_state import ControlState
+from ctl.store.control_state import ControlState
 from ctl.tasks.jobs import JobStore
 from tests.support import runtime_paths
 

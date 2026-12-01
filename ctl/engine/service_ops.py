@@ -10,7 +10,6 @@ from ctl.catalog.registry import Registry, RegistryError, Service, load
 from ctl.chat.chat_ops import sync_agents
 from ctl.chat.mcp_ops import sync_application
 from ctl.engine.compose import Compose
-from ctl.engine.compute import app_mode
 from ctl.engine.hooks import StepFailed
 from ctl.engine.install import context as hook_context
 from ctl.engine.install import run_install
@@ -18,6 +17,8 @@ from ctl.engine.jobs import _event, _fail, _job_log
 from ctl.engine.project import Facts
 from ctl.engine.rewire import rewire_consumers
 from ctl.engine.service_state import tailnet_dns_name
+from ctl.host import actions, job_guard
+from ctl.host.compute import app_mode
 from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_control, compute_switch, maintenance
 from ctl.lifecycle.health import wait_healthy
@@ -26,10 +27,9 @@ from ctl.lifecycle.uninstall import uninstall_application
 from ctl.rules import rules_for
 from ctl.status import setup_checks
 from ctl.store import onboarding as onboarding_state
+from ctl.store.control_state import ControlState
 from ctl.store.env_secrets import read_runtime_env, runtime_env_text
 from ctl.store.secret_file import write_atomic
-from ctl.tasks import actions, job_guard
-from ctl.tasks.control_state import ControlState
 from ctl.tasks.jobs import JobStore, job_params, redact
 
 SUPPORTED_ACTIONS = frozenset(

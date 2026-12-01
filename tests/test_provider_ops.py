@@ -56,7 +56,7 @@ class ProviderRemovalTests(unittest.TestCase):
         from unittest.mock import MagicMock
 
         from ctl.ai import provider_ops
-        from ctl.tasks.control_state import ControlState
+        from ctl.store.control_state import ControlState
 
         with tempfile.TemporaryDirectory() as tmp:
             state = ControlState(Path(tmp) / "control.sqlite3")

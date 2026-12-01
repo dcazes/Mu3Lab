@@ -217,7 +217,7 @@ class JobStore:
         While a worker runs the job, only that worker's lease may move it, and
         a cancelled job cannot be moved on; both raise JobInterrupted.
         """
-        from ctl.tasks import job_guard
+        from ctl.host import job_guard
 
         if state not in _SAFE_STATES or not actor:
             raise ValueError("invalid job state transition")
@@ -346,7 +346,7 @@ class JobStore:
         return result.rowcount == 1
 
     def append_event(self, job_id: str, event: str, detail: str) -> None:
-        from ctl.tasks import job_guard
+        from ctl.host import job_guard
 
         # Steps log as they go; this is the most frequent safe place to stop.
         job_guard.checkpoint()
@@ -561,7 +561,7 @@ class JobStore:
 
     def interruption(self, job_id: str, worker_id: str) -> str:
         """Why the runner ``worker_id`` must stop this job now, or "" to carry on."""
-        from ctl.tasks import job_guard
+        from ctl.host import job_guard
 
         with self._connect() as conn:
             row = conn.execute(

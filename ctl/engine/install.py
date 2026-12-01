@@ -8,20 +8,21 @@ from pathlib import Path
 import yaml
 
 from ctl.catalog.registry import Registry, Service, load
-from ctl.catalog.routes import apply as apply_route
 from ctl.catalog.service_config import missing_required
 from ctl.chat.chat_ops import sync_agents
 from ctl.chat.mcp_ops import preenable, sync_application
 from ctl.engine import image_fetch
 from ctl.engine.compose import Compose
-from ctl.engine.compute import app_mode
 from ctl.engine.hooks import HookContext, StartPlan, StepFailed, load_app_hooks
 from ctl.engine.image_downloads import ImageDownloadStore
 from ctl.engine.jobs import _append_runtime_diagnostics, _event, _fail, _failure_code, _job_log, _start_failure_message
 from ctl.engine.project import Facts
 from ctl.engine.rewire import rewire_consumers
+from ctl.engine.routes import apply as apply_route
 from ctl.engine.runtime import render_rules
 from ctl.engine.service_state import tailnet_dns_name
+from ctl.host import actions
+from ctl.host.compute import app_mode
 from ctl.host.runtime import RuntimePaths
 from ctl.household.identity import installed, mode_for, sync_sign_in
 from ctl.integrations.authentik import Authentik, AuthentikError
@@ -33,9 +34,8 @@ from ctl.rules import Rule, rules_for
 from ctl.status import setup_checks
 from ctl.store import onboarding as onboarding_state
 from ctl.store import workflows as workflow_secrets
+from ctl.store.control_state import ControlState
 from ctl.store.workflows import JobIdentity
-from ctl.tasks import actions
-from ctl.tasks.control_state import ControlState
 from ctl.tasks.install_batches import NAMESPACE as BATCH_NAMESPACE
 from ctl.tasks.jobs import JobStore, redact
 

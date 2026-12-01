@@ -15,8 +15,8 @@ from ctl.api import create_app
 from ctl.catalog.registry import load
 from ctl.host.runtime import RuntimePaths
 from ctl.store import db
+from ctl.store.control_state import ControlState
 from ctl.store.secrets import SecretStore
-from ctl.tasks.control_state import ControlState
 from ctl.tasks.install_batches import InstallBatchStore
 from ctl.tasks.jobs import JobStore
 from tests.test_provider_onboarding import OPERATOR_WITH_CSRF

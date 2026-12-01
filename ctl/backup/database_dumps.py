@@ -42,10 +42,10 @@ from pathlib import Path
 import yaml
 
 from ctl.catalog.registry import Service
+from ctl.host import actions
 from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_control, compose_settings
 from ctl.lifecycle.uninstall import backed_up, data_directories
-from ctl.tasks import actions
 from ctl.tasks.jobs import redact
 
 FOLDER = ".mu3lab-backup"

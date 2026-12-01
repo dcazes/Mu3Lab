@@ -51,13 +51,13 @@ import yaml
 
 from ctl.backup import backups, database_dumps, platform_backup
 from ctl.catalog.registry import RegistryError, load
+from ctl.host import actions
 from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_releases, in_progress
 from ctl.lifecycle.uninstall import backed_up, data_directories
 from ctl.store import records
 from ctl.store.env_secrets import read_runtime_env
 from ctl.store.secret_file import write_atomic
-from ctl.tasks import actions
 from ctl.tasks.jobs import JobConflict, JobStore
 
 CAPABILITY = "backup_service"

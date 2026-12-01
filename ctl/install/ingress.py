@@ -9,14 +9,14 @@ from pathlib import Path
 from typing import Any
 
 from ctl.bootstrap import stamps
-from ctl.catalog import routes
 from ctl.catalog.platform_apps import by_capability
 from ctl.catalog.registry import load as load_registry
+from ctl.engine import routes
+from ctl.host import actions
 from ctl.host.runtime import RuntimePaths
 from ctl.household.identity import gate_applied, gate_blueprint, sync_sign_in
 from ctl.install import common, identity
 from ctl.integrations.authentik import Authentik, AuthentikError
-from ctl.tasks import actions
 
 
 def _ingress_boundary_digest(root: Path) -> str:

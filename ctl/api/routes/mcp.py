@@ -13,9 +13,9 @@ from ctl.api.security import IdentityData, Member, Operator, OperatorMutation
 from ctl.api.service_view import service_states
 from ctl.chat import mcp_config
 from ctl.chat.mcp_registry import snapshot as mcp_snapshot
+from ctl.host import actions
 from ctl.host.runtime import RuntimePaths
-from ctl.tasks import actions
-from ctl.tasks.control_state import ControlState
+from ctl.store.control_state import ControlState
 from ctl.tasks.jobs import JobStore, redact
 
 router = APIRouter(prefix="/api/v1/mcp/servers", tags=["mcp"], route_class=ContractRoute)

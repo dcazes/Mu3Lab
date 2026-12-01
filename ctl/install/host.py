@@ -7,11 +7,9 @@ import os
 import platform
 from pathlib import Path
 
-from ctl.host import docker_config
+from ctl.host import actions, docker_config, preflight
 from ctl.host.runtime import RuntimePaths
 from ctl.install import common
-from ctl.status import preflight
-from ctl.tasks import actions
 
 # ---------------------------------------------------------------------------
 # Fix implementations. Each takes (check, ctx) and returns a result dict:
@@ -305,7 +303,7 @@ def _docker_check(ctx: dict) -> dict:
     # Delegates to the SHARED probe (preflight.gather_docker) with the
     # installer's exec backend — the two can never disagree about docker
     # state again (that drift caused the denied-vs-down misdiagnosis).
-    from ctl.status import preflight as _pre
+    from ctl.host import preflight as _pre
 
     return _pre.gather_docker(exec_fn=actions.privilege._exec)
 

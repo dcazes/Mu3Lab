@@ -20,11 +20,11 @@ from ctl.chat.mcp_catalog import load as load_catalog
 from ctl.chat.mcp_credentials import ensure as ensure_credentials
 from ctl.chat.mcp_credentials import revoke as revoke_credentials
 from ctl.chat.mcp_registry import credential_path, missing_credentials
+from ctl.host import actions, job_guard
 from ctl.host.runtime import RuntimePaths
+from ctl.store.control_state import ControlState
 from ctl.store.env_secrets import read_runtime_env, runtime_env_text
 from ctl.store.secrets import SecretStore
-from ctl.tasks import actions, job_guard
-from ctl.tasks.control_state import ControlState
 from ctl.tasks.jobs import JobStore, redact
 from ctl.updates import platform_releases
 

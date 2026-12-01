@@ -42,9 +42,8 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from ctl.host import privilege, process, toolchain
+from ctl.host import job_guard, privilege, process, toolchain
 from ctl.host.runtime import RuntimePaths
-from ctl.tasks import job_guard
 from ctl.tasks.jobs import JobStore
 from ctl.updates import platform_releases
 

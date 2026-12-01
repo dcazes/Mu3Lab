@@ -56,7 +56,7 @@ def remember(by_owner: dict[str, int], gpu_by_owner: dict[str, int], paths: Runt
 
 def _installed(paths: RuntimePaths) -> list:
     from ctl.manifest.catalog import cached
-    from ctl.tasks.control_state import ControlState
+    from ctl.store.control_state import ControlState
 
     state = ControlState.runtime(paths)
     # Core apps are always installed, so a fresh install counts them before they exist.

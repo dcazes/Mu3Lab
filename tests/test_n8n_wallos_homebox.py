@@ -8,8 +8,8 @@ from pathlib import Path
 import yaml
 
 from ctl.catalog.registry import load
-from ctl.catalog.routes import _block
 from ctl.engine.launch import caddy_handler
+from ctl.engine.routes import _block
 from ctl.manifest.models import Oidc
 
 ROOT = Path(__file__).resolve().parents[1]

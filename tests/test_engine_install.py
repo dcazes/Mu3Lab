@@ -19,8 +19,8 @@ from ctl.manifest.catalog import Catalog
 from ctl.rules import Params, Rule, rules_for
 from ctl.status.setup_checks import waiting
 from ctl.store import onboarding as onboarding_state
+from ctl.store.control_state import ControlState
 from ctl.store.env_secrets import read_runtime_env
-from ctl.tasks.control_state import ControlState
 from ctl.tasks.jobs import JobStore
 
 OWNER = {"owner_uid": "owner", "username": "owner@test", "email": "owner@test", "display_name": "Owner"}

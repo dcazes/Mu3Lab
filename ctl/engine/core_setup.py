@@ -26,20 +26,19 @@ from ctl.catalog.platform_apps import by_capability
 from ctl.catalog.registry import Registry, RegistryError, Service, load
 from ctl.chat import chat_ops
 from ctl.engine import image_fetch
-from ctl.engine.compute import app_mode
 from ctl.engine.core_wiring import configure as configure_wiring
 from ctl.engine.image_downloads import ImageDownloadStore
 from ctl.engine.install import run_install
 from ctl.engine.provisioning import ProvisioningStore
 from ctl.engine.service_state import tailnet_dns_name, tailnet_serve_ports
-from ctl.host import process
+from ctl.host import actions, job_guard, process
+from ctl.host.compute import app_mode
 from ctl.host.runtime import RuntimePaths
 from ctl.household.people import owner_identity
 from ctl.lifecycle import app_releases
 from ctl.store import workflows as workflow_secrets
+from ctl.store.control_state import ControlState
 from ctl.store.env_secrets import read_runtime_env
-from ctl.tasks import actions, job_guard
-from ctl.tasks.control_state import ControlState
 from ctl.tasks.jobs import JobStore, redact
 
 

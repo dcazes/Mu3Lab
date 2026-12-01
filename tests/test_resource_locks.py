@@ -15,9 +15,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from ctl import worker
-from ctl.host import process
+from ctl.host import job_guard, process, resource_locks
 from ctl.host.runtime import RuntimePaths
-from ctl.tasks import job_guard, resource_locks
 from ctl.tasks.job_processes import JobProcesses, start_ticks
 from ctl.tasks.jobs import JobStore
 
@@ -37,7 +36,7 @@ def _hold_in_child(paths: RuntimePaths, code: str) -> subprocess.Popen:
         "import sys, time\n"
         f"sys.path.insert(0, {str(ROOT)!r})\n"
         "from pathlib import Path\n"
-        "from ctl.tasks import resource_locks\n"
+        "from ctl.host import resource_locks\n"
         "from ctl.host.runtime import RuntimePaths\n"
         f"paths = RuntimePaths(Path({str(paths.root)!r}))\n"
         f"{code}\n"

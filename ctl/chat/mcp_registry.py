@@ -7,8 +7,8 @@ from typing import Any
 from ctl.catalog.registry import Registry
 from ctl.chat.mcp_catalog import load as load_catalog
 from ctl.host.runtime import RuntimePaths
+from ctl.store.control_state import ControlState
 from ctl.store.env_secrets import read_runtime_env
-from ctl.tasks.control_state import ControlState
 
 
 def credential_path(server_id: str):

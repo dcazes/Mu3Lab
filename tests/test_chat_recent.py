@@ -30,7 +30,7 @@ class RecentChatTests(unittest.TestCase):
         rows = [{"id": "c-1", "title": "Dinner plans", "at": 1795540744.8}]
         with (
             patch("ctl.chat.librechat_ops.client", return_value=nullcontext(api)),
-            patch("ctl.tasks.actions.compose_exec", return_value=(0, "noise\n" + json.dumps(rows))) as run,
+            patch("ctl.host.actions.compose_exec", return_value=(0, "noise\n" + json.dumps(rows))) as run,
         ):
             chats = chat_recent.recent(app("libre"), uid="u1", email="sam@example.com")
         self.assertEqual(
@@ -44,7 +44,7 @@ class RecentChatTests(unittest.TestCase):
         api.users.return_value = [{"id": '"}); db.dropDatabase(); ({"', "email": "sam@example.com"}]
         with (
             patch("ctl.chat.librechat_ops.client", return_value=nullcontext(api)),
-            patch("ctl.tasks.actions.compose_exec", side_effect=AssertionError("must not run")),
+            patch("ctl.host.actions.compose_exec", side_effect=AssertionError("must not run")),
         ):
             self.assertEqual(chat_recent.recent(app("libre"), uid="u1", email="sam@example.com"), [])
 

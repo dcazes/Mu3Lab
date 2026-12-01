@@ -34,16 +34,15 @@ from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
 
 from ctl.catalog.app_settings import AppSettings, fixed_names
 from ctl.engine import template
-from ctl.engine.compute import build, gpu_build
 from ctl.engine.launch import caddy_handler
-from ctl.host import hostinfo, process
+from ctl.host import hostinfo, process, resource_locks
+from ctl.host.compute import build, gpu_build
 from ctl.host.runtime import RuntimePaths
 from ctl.manifest.catalog import App, Catalog
 from ctl.manifest.models import ConfigField, Secret
 from ctl.store.env_secrets import read_runtime_env, runtime_env_text
 from ctl.store.secret_file import write_atomic
 from ctl.store.secrets import SecretStore
-from ctl.tasks import resource_locks
 
 # Files that describe the app to Mu3Lab rather than run it.
 NOT_COPIED = frozenset({"app.yaml", "hooks.py", "connectors", "scripts", "__pycache__"})

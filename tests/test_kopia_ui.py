@@ -14,8 +14,8 @@ import yaml
 from pydantic import ValidationError
 
 from ctl.backup import backups
-from ctl.catalog import routes
 from ctl.catalog.registry import load
+from ctl.engine import routes
 from ctl.host.runtime import RuntimePaths
 from ctl.manifest.catalog import load as load_catalog
 from ctl.manifest.models import AppManifest
@@ -104,12 +104,12 @@ class UpstreamAuthTests(unittest.TestCase):
         compose = yaml.safe_load((ROOT / "apps/ingress/docker-compose.yml").read_text(encoding="utf-8"))
         env_file = compose["services"]["caddy"]["env_file"]
         self.assertEqual(env_file, [{"path": "${MU3LAB_INGRESS_SECRETS:-/dev/null}", "required": False}])
-        for source in (ROOT / "ctl/catalog/routes.py", *sorted((ROOT / "ctl/install").glob("*.py"))):
+        for source in (ROOT / "ctl/engine/routes.py", *sorted((ROOT / "ctl/install").glob("*.py"))):
             text = source.read_text(encoding="utf-8")
             self.assertNotIn('"MU3LAB_INGRESS_TOKEN": ingress_token}', text, f"{source.name} starts Caddy directly")
         with (
             tempfile.TemporaryDirectory() as tmp,
-            patch("ctl.catalog.routes.RuntimePaths", return_value=RuntimePaths(Path(tmp))),
+            patch("ctl.engine.routes.RuntimePaths", return_value=RuntimePaths(Path(tmp))),
         ):
             env = routes.ingress_env(Path("/Caddyfile"), "token", load())
         self.assertEqual(set(env), {"MU3LAB_CADDYFILE", "MU3LAB_INGRESS_TOKEN", "MU3LAB_INGRESS_SECRETS"})

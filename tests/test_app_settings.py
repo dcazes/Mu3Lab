@@ -15,11 +15,11 @@ from ctl.catalog.app_settings import AppSettings
 from ctl.catalog.registry import load
 from ctl.engine import project as project_module
 from ctl.engine.project import Facts, render
+from ctl.host import resource_locks
 from ctl.host.runtime import RuntimePaths
 from ctl.manifest.catalog import load as load_catalog
+from ctl.store.control_state import ControlState, RevisionConflict
 from ctl.store.env_secrets import read_runtime_env, runtime_env_text
-from ctl.tasks import resource_locks
-from ctl.tasks.control_state import ControlState, RevisionConflict
 
 
 class _Grocy(unittest.TestCase):

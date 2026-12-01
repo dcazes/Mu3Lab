@@ -18,7 +18,7 @@ from urllib.parse import quote
 
 from ctl.engine.service_state import tailnet_dns_name
 from ctl.manifest.catalog import App, Catalog, cached
-from ctl.tasks.control_state import ControlState
+from ctl.store.control_state import ControlState
 
 CAPABILITY = "chat"
 Log = Callable[[str], None]
@@ -201,7 +201,7 @@ def desired_assistants(
             live[connector.service_id] = connector.id
             connector_state[connector.service_id] = str(runtime["state"])
     from ctl.ai import agent_context
-    from ctl.chat.mcp_review import load as load_review
+    from ctl.manifest.mcp_review import load as load_review
 
     gateway = gateway_up() if gateway is None else gateway
     gateway_title = gateway_name()

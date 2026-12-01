@@ -23,7 +23,7 @@ from typing import Any
 from ctl.engine.compose import Compose
 from ctl.engine.loopback import LoopbackError
 from ctl.host.runtime import RuntimePaths
-from ctl.tasks.control_state import ControlState
+from ctl.store.control_state import ControlState
 
 # Sonarr and Radarr call these "Executables" and "Potentially Dangerous": a download holding
 # such a file is marked failed, blocked and searched for again (indexer setting failDownloads).

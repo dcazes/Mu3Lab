@@ -16,10 +16,14 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import Protocol
 
-if TYPE_CHECKING:
-    from ctl.tasks.jobs import JobStore
+
+class LeaseStore(Protocol):
+    """What the checkpoint asks of the job store (ctl/tasks/jobs.py ``JobStore``)."""
+
+    def interruption(self, job_id: str, worker_id: str) -> str: ...
+
 
 CANCELLED = "cancelled"
 LEASE_LOST = "lease_lost"
@@ -33,7 +37,7 @@ class JobInterrupted(BaseException):
 
 @dataclass
 class Execution:
-    store: JobStore
+    store: LeaseStore
     job_id: str
     worker_id: str
     # Set by the heartbeat thread when it can no longer renew the lease.
@@ -46,7 +50,7 @@ _local = threading.local()
 
 
 @contextmanager
-def executing(store: JobStore, job_id: str, worker_id: str) -> Iterator[Execution]:
+def executing(store: LeaseStore, job_id: str, worker_id: str) -> Iterator[Execution]:
     execution = Execution(store, job_id, worker_id)
     previous = getattr(_local, "execution", None)
     _local.execution = execution

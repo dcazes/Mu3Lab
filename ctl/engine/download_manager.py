@@ -164,7 +164,7 @@ class DownloadManager:
 
     def measure_sizes(self) -> None:
         """Re-measure app sizes for the Apps page (network only; never blocks downloads)."""
-        from ctl.catalog import app_sizes
+        from ctl.engine import app_sizes
 
         store = app_sizes.AppSizeStore(self.batches.database)
         try:

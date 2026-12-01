@@ -25,8 +25,8 @@ from actual.queries import get_budgets, get_transactions
 
 from ctl.chat import person_connectors
 from ctl.home.app_widgets import NeedsSetup, WidgetContext, WidgetError
+from ctl.host import actions
 from ctl.store.secrets import SecretStore
-from ctl.tasks import actions
 
 SERVICE = "actual-server"
 # Each person's Actual sign-in, by their Mu3Lab uid (encrypted with Mu3Lab's other secrets).

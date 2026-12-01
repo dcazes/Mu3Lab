@@ -8,7 +8,7 @@ from pathlib import Path
 import yaml
 
 from ctl.host import process
-from ctl.tasks.control_state import ControlState
+from ctl.store.control_state import ControlState
 
 
 def detect() -> str:
@@ -56,12 +56,3 @@ def build(folder: Path, project: Path, uses_gpu: bool) -> str:
 def gpu_build(folder: Path, project: Path, uses_gpu: bool) -> bool:
     """Whether the app runs (or would install) a GPU build."""
     return build(folder, project, uses_gpu) != "cpu"
-
-
-def compose_overrides(service_id: str, project: Path) -> list[Path]:
-    """Return only checked-in/runtime-materialized overrides, never browser paths."""
-    from ctl.engine.compose import option_files
-
-    mode = recorded_mode(project) or resolved_mode()
-    candidate = project / f"docker-compose.{mode}.yml"
-    return [*([candidate] if mode != "cpu" and candidate.is_file() else []), *option_files(project)]

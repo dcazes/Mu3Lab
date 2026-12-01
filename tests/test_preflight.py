@@ -1,6 +1,6 @@
 """Mu3Lab :: tests/test_preflight.py
 
-WHAT: Unit tests for ctl/status/preflight.py. Every test feeds FIXTURES (fake
+WHAT: Unit tests for ctl/host/preflight.py. Every test feeds FIXTURES (fake
       os-release text, fake version strings, stub connect functions) — no test
       touches the real host, needs root, or needs Docker/Node installed.
 WHY:  Preflight is the gate for everything downstream. Fixtures pin the
@@ -9,7 +9,7 @@ WHY:  Preflight is the gate for everything downstream. Fixtures pin the
       fixtures carry the detail via subTest.
 RUN:  `.venv/bin/python -m unittest tests.test_preflight -v` (or `make test`).
 DEBUG: A failing test prints the check dict; compare `status`/`blocking`/
-      `action` against ctl/status/preflight.py.
+      `action` against ctl/host/preflight.py.
 """
 
 import json
@@ -19,8 +19,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from ctl.host import preflight
 from ctl.host.runtime import RuntimePaths
-from ctl.status import preflight
 
 
 class TailscaleConnectionProbeTests(unittest.TestCase):
@@ -243,7 +243,7 @@ class PortTests(unittest.TestCase):
         # Deterministic: stub ss so the box's real listeners can't flip it.
         from unittest.mock import patch as _patch
 
-        with _patch("ctl.status.preflight._run", return_value=(1, "")):
+        with _patch("ctl.host.preflight._run", return_value=(1, "")):
             result = preflight.check_ports(connect_fn=lambda port: port == 8787)
         self.assertEqual(result["status"], "fail")
         self.assertIn("8787", result["detail"])
@@ -260,9 +260,9 @@ class PortTests(unittest.TestCase):
         fake_path = MagicMock()
         fake_path.return_value.read_bytes.return_value = b"/home/dak/Desktop/Mu3Lab/.venv/bin/python ctl.app:app"
         with (
-            _patch("ctl.status.preflight._run", return_value=(0, ss_out)),
-            _patch("ctl.status.preflight.Path", fake_path),
-            _patch("ctl.status.preflight.ROOT", Path("/home/dak/Desktop/Mu3Lab")),
+            _patch("ctl.host.preflight._run", return_value=(0, ss_out)),
+            _patch("ctl.host.preflight.Path", fake_path),
+            _patch("ctl.host.preflight.ROOT", Path("/home/dak/Desktop/Mu3Lab")),
         ):
             result = preflight.check_ports(connect_fn=lambda port: port == 8787)
         self.assertEqual(result["status"], "ok")
@@ -281,9 +281,9 @@ class PortTests(unittest.TestCase):
         fake_path = MagicMock()
         fake_path.return_value.read_bytes.return_value = b"/home/dak/Desktop/Mu3Lab/.venv/bin/python ctl.app:app"
         with (
-            _patch("ctl.status.preflight._run", return_value=(0, ss_out)),
-            _patch("ctl.status.preflight.Path", fake_path),
-            _patch("ctl.status.preflight.ROOT", Path("/home/dak/Desktop/Mu3Lab")),
+            _patch("ctl.host.preflight._run", return_value=(0, ss_out)),
+            _patch("ctl.host.preflight.Path", fake_path),
+            _patch("ctl.host.preflight.ROOT", Path("/home/dak/Desktop/Mu3Lab")),
         ):
             result = preflight.check_ports(connect_fn=lambda port: port == 8787)
         owner = result["owners"]["8787"]
@@ -301,8 +301,8 @@ class PortTests(unittest.TestCase):
         fake_path = MagicMock()
         fake_path.return_value.read_bytes.side_effect = OSError("denied")
         with (
-            _patch("ctl.status.preflight._run", return_value=(0, ss_out)),
-            _patch("ctl.status.preflight.Path", fake_path),
+            _patch("ctl.host.preflight._run", return_value=(0, ss_out)),
+            _patch("ctl.host.preflight.Path", fake_path),
         ):
             result = preflight.check_ports(connect_fn=lambda port: port == 8787)
         owner = result["owners"]["8787"]
@@ -332,11 +332,11 @@ class PortTests(unittest.TestCase):
         from unittest.mock import patch as _patch
 
         with (
-            _patch("ctl.status.preflight._run", side_effect=fake_run),
-            _patch("ctl.status.preflight._db_has_group", return_value=True),
-            _patch("ctl.status.preflight.getpass.getuser", return_value="dak"),
-            _patch("ctl.status.preflight.shutil.which", return_value="/usr/bin/sg"),
-            _patch("ctl.status.preflight.ROOT", root),
+            _patch("ctl.host.preflight._run", side_effect=fake_run),
+            _patch("ctl.host.preflight._db_has_group", return_value=True),
+            _patch("ctl.host.preflight.getpass.getuser", return_value="dak"),
+            _patch("ctl.host.preflight.shutil.which", return_value="/usr/bin/sg"),
+            _patch("ctl.host.preflight.ROOT", root),
         ):
             result = preflight.check_ports(connect_fn=lambda port: port == 8081)
         self.assertEqual(result["status"], "ok")
@@ -359,8 +359,8 @@ class PortTests(unittest.TestCase):
         from unittest.mock import patch as _patch
 
         with (
-            _patch("ctl.status.preflight._run", side_effect=fake_run),
-            _patch("ctl.status.preflight.RuntimePaths", return_value=RuntimePaths(Path("/srv/mu3lab"))),
+            _patch("ctl.host.preflight._run", side_effect=fake_run),
+            _patch("ctl.host.preflight.RuntimePaths", return_value=RuntimePaths(Path("/srv/mu3lab"))),
         ):
             result = preflight.check_ports(connect_fn=lambda port: port == 8081)
         self.assertEqual(result["status"], "ok")
@@ -383,7 +383,7 @@ class PortTests(unittest.TestCase):
 
         from unittest.mock import patch as _patch
 
-        with _patch("ctl.status.preflight._run", side_effect=fake_run), _patch("ctl.status.preflight.ROOT", root):
+        with _patch("ctl.host.preflight._run", side_effect=fake_run), _patch("ctl.host.preflight.ROOT", root):
             result = preflight.check_ports(connect_fn=lambda port: port == 9001)
         self.assertEqual(result["owners"]["9001"]["process"], "mu3lab-authentik-server-1")
         self.assertEqual(inspected, ["mu3lab-authentik-server-1"])
@@ -391,7 +391,7 @@ class PortTests(unittest.TestCase):
     def test_ss_missing_still_reports(self):
         from unittest.mock import patch as _patch
 
-        with _patch("ctl.status.preflight._run", return_value=(127, "no ss")):
+        with _patch("ctl.host.preflight._run", return_value=(127, "no ss")):
             result = preflight.check_ports(connect_fn=lambda port: True)
         self.assertEqual(result["status"], "fail")
         for owner in result["owners"].values():

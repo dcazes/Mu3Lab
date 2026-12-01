@@ -13,7 +13,7 @@ from ctl.catalog.registry import load as load_registry
 from ctl.chat.mcp_catalog import McpServer
 from ctl.chat.mcp_catalog import load as load_mcp_catalog
 from ctl.store import workflows as workflow_secrets
-from ctl.tasks.control_state import ControlState
+from ctl.store.control_state import ControlState
 from ctl.tasks.jobs import JobStore
 
 

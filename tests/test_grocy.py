@@ -10,14 +10,14 @@ from pathlib import Path
 import yaml
 
 from ctl.catalog.registry import load
-from ctl.catalog.routes import _block
 from ctl.chat import contextforge_ops
 from ctl.chat.mcp_catalog import load as load_mcp
-from ctl.chat.mcp_review import load as load_review
 from ctl.engine.project import Facts, render
+from ctl.engine.routes import _block
 from ctl.host.runtime import RuntimePaths
 from ctl.household.identity import gate_blueprint, mode_for
 from ctl.manifest.catalog import load as load_catalog
+from ctl.manifest.mcp_review import load as load_review
 from ctl.store.env_secrets import read_runtime_env
 
 ROOT = Path(__file__).resolve().parents[1]

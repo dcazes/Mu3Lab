@@ -20,7 +20,7 @@ from ctl.status import setup_checks, snapshots
 from ctl.status.checks import STATUS_MAX_AGE_SECONDS, Check, epoch, sign_in_check, stale
 from ctl.status.display import projection as display_projection
 from ctl.store import db, records
-from ctl.tasks.control_state import ControlState
+from ctl.store.control_state import ControlState
 from ctl.tasks.jobs import JobStore
 
 ROOT = Path(__file__).resolve().parents[2]

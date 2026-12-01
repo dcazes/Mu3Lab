@@ -98,7 +98,7 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual(check.call_args.args[0], RuntimePaths().root)
 
     def test_tailscale_serve_uses_privilege_boundary(self):
-        with patch("ctl.tasks.actions.tailscale_serve", return_value={"ok": True}) as run:
+        with patch("ctl.host.actions.tailscale_serve", return_value={"ok": True}) as run:
             result = install_tailscale.fix_serve({}, _ctx())
         self.assertTrue(result["ok"])
         run.assert_called_once_with(8446, 19460, unittest.mock.ANY)
@@ -107,7 +107,7 @@ class DispatchTests(unittest.TestCase):
         output = '{"OperatorUser":"dak"}'
         with (
             patch("getpass.getuser", return_value="dak"),
-            patch("ctl.tasks.actions.privilege._exec", return_value=(0, output)),
+            patch("ctl.host.actions.privilege._exec", return_value=(0, output)),
         ):
             result = install_tailscale._tailscale_operator_check(_ctx())
         self.assertEqual(result["state"], "ready")
@@ -178,7 +178,7 @@ class VaultwardenDomainTests(unittest.TestCase):
         ctx = _ctx()
         with (
             patch("ctl.install.identity._tailscale_dns_name_for_install", return_value="mu3lab-1.example.ts.net"),
-            patch("ctl.tasks.actions.compose_up", return_value=(0, "started")) as up,
+            patch("ctl.host.actions.compose_up", return_value=(0, "started")) as up,
             patch("ctl.host.privilege.run_privileged", return_value={"ok": True}),
         ):
             result = install_tailscale.fix_vaultwarden_serve({}, ctx)
@@ -195,10 +195,10 @@ class DockerFixTests(unittest.TestCase):
 
     def test_down_starts_never_reinstalls(self):
         with (
-            patch("ctl.tasks.actions.systemctl_enable_now", return_value=_ok()) as start,
-            patch("ctl.tasks.actions.apt_install") as apt,
-            patch("ctl.tasks.actions.ensure_system_group", return_value=_ok(changed=False)),
-            patch("ctl.tasks.actions.usermod_add_group", return_value=_ok()),
+            patch("ctl.host.actions.systemctl_enable_now", return_value=_ok()) as start,
+            patch("ctl.host.actions.apt_install") as apt,
+            patch("ctl.host.actions.ensure_system_group", return_value=_ok(changed=False)),
+            patch("ctl.host.actions.usermod_add_group", return_value=_ok()),
         ):
             result = install_host.fix_docker(self._check("daemon_down"), _ctx())
         self.assertTrue(result.get("ok"))
@@ -219,8 +219,8 @@ class DockerFixTests(unittest.TestCase):
 
         fake_grp = _types.SimpleNamespace(gr_name="docker")
         with (
-            patch("ctl.tasks.actions.docker_network_create", side_effect=fake_net),
-            patch("ctl.tasks.actions.privilege") as priv,
+            patch("ctl.host.actions.docker_network_create", side_effect=fake_net),
+            patch("ctl.host.actions.privilege") as priv,
             patch("ctl.install.host.preflight") as _pre,
             patch("os.getgroups", return_value=[999]),
             patch("grp.getgrgid", return_value=fake_grp),
@@ -236,9 +236,9 @@ class DockerFixTests(unittest.TestCase):
         # fix_docker ensures membership but NEVER judges liveness (that's the
         # checkpoint's job): no waiting here, just ok.
         with (
-            patch("ctl.tasks.actions.ensure_system_group", return_value=_ok(changed=False)),
-            patch("ctl.tasks.actions.systemctl_restart") as restart,
-            patch("ctl.tasks.actions.usermod_add_group", return_value=_ok()) as mod,
+            patch("ctl.host.actions.ensure_system_group", return_value=_ok(changed=False)),
+            patch("ctl.host.actions.systemctl_restart") as restart,
+            patch("ctl.host.actions.usermod_add_group", return_value=_ok()) as mod,
         ):
             result = install_host.fix_docker(self._check("no_group"), _ctx())
         self.assertTrue(result.get("ok"))
@@ -253,15 +253,15 @@ class DockerFixTests(unittest.TestCase):
         calls: list[str] = []
         with (
             patch(
-                "ctl.tasks.actions.ensure_system_group",
+                "ctl.host.actions.ensure_system_group",
                 side_effect=lambda g, log: calls.append("groupadd") or _ok(changed=True),
             ),
             patch(
-                "ctl.tasks.actions.systemctl_restart",
+                "ctl.host.actions.systemctl_restart",
                 side_effect=lambda units, log: calls.append("restart") or _ok(),
             ) as restart,
             patch(
-                "ctl.tasks.actions.usermod_add_group",
+                "ctl.host.actions.usermod_add_group",
                 side_effect=lambda u, g, log: calls.append("usermod") or _ok(),
             ),
         ):
@@ -285,9 +285,9 @@ class DockerFixTests(unittest.TestCase):
         import shutil as _sh
 
         with (
-            patch("ctl.tasks.actions.privilege") as priv,
+            patch("ctl.host.actions.privilege") as priv,
             patch.object(_sh, "which", return_value="/usr/bin/docker"),
-            patch("ctl.status.preflight._db_has_group", return_value=False),
+            patch("ctl.host.preflight._db_has_group", return_value=False),
         ):
             priv._exec.side_effect = fake_exec
             check = install_host._docker_check(_ctx())
@@ -350,7 +350,7 @@ class CaddyFixTests(unittest.TestCase):
                     return FakeResp()
 
             with (
-                patch("ctl.tasks.actions.compose_up", return_value=(0, "up")),
+                patch("ctl.host.actions.compose_up", return_value=(0, "up")),
                 patch(
                     "ctl.install.common._tcp_open",
                     side_effect=lambda port: calls.__setitem__("n", calls["n"] + 1) or calls["n"] >= 2,
@@ -369,7 +369,7 @@ class CaddyFixTests(unittest.TestCase):
             root = Path(tmp)
             self._projdir(root)
             with (
-                patch("ctl.tasks.actions.compose_up", return_value=(0, "up")),
+                patch("ctl.host.actions.compose_up", return_value=(0, "up")),
                 patch("ctl.install.common._tcp_open", return_value=False),
                 patch("time.sleep", return_value=None),
             ):
@@ -425,7 +425,7 @@ class AuthentikReadinessTests(unittest.TestCase):
         with (
             patch("ctl.install.identity._tailscale_dns_name_for_install", return_value="mu3lab.example.ts.net"),
             patch("ctl.install.identity._authentik_containers", return_value=[]),
-            patch("ctl.tasks.actions.compose_up", return_value=(0, "started")) as up,
+            patch("ctl.host.actions.compose_up", return_value=(0, "started")) as up,
             patch("time.sleep", return_value=None),
             # fix_authentik imports secrets and the blueprint writer locally
             # to avoid bootstrap-time dependency cycles.
@@ -491,7 +491,7 @@ class VaultwardenReadinessTests(unittest.TestCase):
         healthy = {"status": "ok", "state": "ready", "detail": "healthy"}
         with (
             patch("ctl.install.common._compose_health", return_value=healthy),
-            patch("ctl.tasks.actions.docker_cmd", side_effect=docker),
+            patch("ctl.host.actions.docker_cmd", side_effect=docker),
         ):
             self.assertEqual(install_identity._vaultwarden_check(ctx)["state"], "outdated")
             answers["inspect"] = (0, wanted + "\n")
@@ -726,7 +726,7 @@ class DockerSessionTests(unittest.TestCase):
             return 0, "created"
 
         with (
-            unittest.mock.patch("ctl.tasks.actions.docker_cmd", side_effect=fake_cmd),
+            unittest.mock.patch("ctl.host.actions.docker_cmd", side_effect=fake_cmd),
             unittest.mock.patch("ctl.install.host.preflight") as _pre,
         ):
             _pre.MU3LAB_NETWORKS = ["mu3lab_backend"]
@@ -746,7 +746,7 @@ class DockerSessionTests(unittest.TestCase):
                 return 0, "ok"
             return 0, ""
 
-        with unittest.mock.patch("ctl.tasks.actions.docker_cmd", side_effect=fake_cmd):
+        with unittest.mock.patch("ctl.host.actions.docker_cmd", side_effect=fake_cmd):
             check = install_host._networks_check(self._ctx())
         self.assertEqual((check["status"], check["state"]), ("ok", "ready"))
 

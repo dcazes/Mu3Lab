@@ -25,8 +25,8 @@ from ctl.household.people import PeopleError, chat_people
 from ctl.integrations.openwebui import ChatError, OpenWebUI
 from ctl.manifest.catalog import App, cached
 from ctl.store import records
+from ctl.store.control_state import ControlState
 from ctl.store.env_secrets import read_runtime_env
-from ctl.tasks.control_state import ControlState
 
 Log = Callable[[str], None]
 # Which apps have an assistant, and why the last sync failed.
@@ -49,8 +49,8 @@ def client(paths: RuntimePaths | None = None) -> OpenWebUI:
 
 
 def sync_agents(log: Log) -> tuple[bool, str]:
+    from ctl.host import resource_locks
     from ctl.household import access
-    from ctl.tasks import resource_locks
 
     with resource_locks.hold(access.CHAT_LOCK):
         return _sync(log)

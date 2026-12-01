@@ -17,7 +17,7 @@ from ctl.calendars import local_calendar
 from ctl.calendars import nextcloud_calendar as calendar
 from ctl.catalog.platform_apps import by_capability
 from ctl.status import snapshots
-from ctl.tasks.control_state import ControlState
+from ctl.store.control_state import ControlState
 
 router = APIRouter(prefix="/api/v1/calendar", tags=["calendar"], route_class=ContractRoute)
 

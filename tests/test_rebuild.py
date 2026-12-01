@@ -14,7 +14,7 @@ from ctl.bootstrap import terminal
 from ctl.host.runtime import RuntimePaths
 from ctl.install import restore as install_restore
 from ctl.install import steps as install_steps
-from ctl.tasks.control_state import ControlState
+from ctl.store.control_state import ControlState
 from ctl.tasks.jobs import JobStore
 
 PASSWORD = "correct-horse-battery-staple"

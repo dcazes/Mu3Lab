@@ -23,9 +23,9 @@ from pathlib import Path
 
 from ctl.backup import backup_service, database_dumps
 from ctl.catalog.registry import Service
+from ctl.host import job_guard
 from ctl.lifecycle import app_control, app_releases, in_progress, restore, update
-from ctl.tasks import job_guard
-from ctl.tasks.control_state import ControlState
+from ctl.store.control_state import ControlState
 from ctl.tasks.jobs import JobStore, job_params, redact
 
 MAINTENANCE_ACTIONS = frozenset({"restore", "update", "recover", "keep_update"})

@@ -10,7 +10,7 @@ from starlette.concurrency import run_in_threadpool
 from ctl.api import models
 from ctl.api.contracts import ContractRoute
 from ctl.api.security import Operator
-from ctl.catalog import ports
+from ctl.status import ports
 
 ROOT = Path(__file__).resolve().parents[3]
 router = APIRouter(prefix="/api/v1", tags=["ports"], route_class=ContractRoute)

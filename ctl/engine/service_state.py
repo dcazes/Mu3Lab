@@ -21,8 +21,8 @@ from urllib.parse import urlsplit
 
 from ctl.catalog.registry import Service
 from ctl.host import process
+from ctl.host.actions import docker_argv
 from ctl.host.runtime import RuntimePaths
-from ctl.tasks.actions import docker_argv
 
 
 def tailscale_status(run=process.completed) -> dict[str, object]:

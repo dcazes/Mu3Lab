@@ -42,11 +42,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from ctl.host import actions, resource_locks
 from ctl.host.runtime import RuntimePaths
 from ctl.store import records
 from ctl.store.secret_file import locked, write_atomic
 from ctl.store.secrets import SecretStore
-from ctl.tasks import actions, resource_locks
 
 KOPIA_IMAGE = "docker.io/kopia/kopia:0.23.1@sha256:89fd95ee2942880ca00eae964266958a394421ddbdf69bca62e38afc55f5900e"
 # Kopia records user@host; a container's hostname is random, which would split

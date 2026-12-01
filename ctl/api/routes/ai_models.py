@@ -281,7 +281,7 @@ def change_speech_models(payload: models.VoiceSpeechRequest, request: Request, o
     Setting up downloads and checks the new models, and points the AI gateway's speech names at them.
     """
     from ctl.catalog import service_config
-    from ctl.tasks.control_state import ControlState
+    from ctl.store.control_state import ControlState
 
     speech = voice_settings.speech_models()
     if not speech["installed"]:

@@ -11,9 +11,9 @@ from unittest.mock import patch
 from ctl import worker
 from ctl.catalog.registry import load as load_registry
 from ctl.engine import image_fetch, update_downloads
+from ctl.host import job_guard
 from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import builds, update
-from ctl.tasks import job_guard
 from ctl.tasks.jobs import JobStore
 
 

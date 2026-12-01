@@ -36,8 +36,8 @@ from typing import IO, Any
 
 import httpx
 
+from ctl.host import actions
 from ctl.store import db
-from ctl.tasks import actions
 
 Log = Callable[[str], None]
 

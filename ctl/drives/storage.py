@@ -603,7 +603,7 @@ def _nextcloud():
 
 
 def _running(service_id: str, paths: RuntimePaths) -> bool:
-    from ctl.tasks.control_state import ControlState
+    from ctl.store.control_state import ControlState
 
     state = ControlState.runtime(paths)
     installation = state.installation(service_id) if state else None
@@ -701,7 +701,7 @@ def reconcile(root: Path, log: Log, paths: RuntimePaths | None = None, store=Non
 
 def _sees_drives(service, project: Path, settings: dict[str, Any], paths: RuntimePaths, log: Log) -> bool:
     """Nextcloud's container sees each connected drive's marker; False means it needs a restart to."""
-    from ctl.tasks import actions
+    from ctl.host import actions
 
     checks = []
     for drive in _drives_in_use(settings):

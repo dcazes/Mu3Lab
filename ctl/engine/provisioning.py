@@ -231,7 +231,7 @@ class ProvisioningStore:
         self.initialize()
         current = {item["phase_id"]: item["actual_state"] for item in self.summary()["phases"]}
         try:
-            from ctl.tasks.control_state import ControlState
+            from ctl.store.control_state import ControlState
 
             control = ControlState.runtime(paths)
             providers = control.providers() if control else []

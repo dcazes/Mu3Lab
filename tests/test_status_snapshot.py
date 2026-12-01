@@ -14,7 +14,7 @@ from ctl.host import bootstrap_state
 from ctl.status import snapshots
 from ctl.status.display import projection
 from ctl.store import checklist, db
-from ctl.tasks.control_state import ControlState
+from ctl.store.control_state import ControlState
 from tests.test_app_security import OPERATOR, PROXY_TOKEN
 from tests.test_household_roles import MEMBER, MUTATION
 

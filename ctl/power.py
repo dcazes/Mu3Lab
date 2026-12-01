@@ -36,9 +36,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ctl.host import process
+from ctl.host import actions, process
 from ctl.host.runtime import RuntimePaths
-from ctl.tasks import actions
 
 ROOT = Path(__file__).resolve().parents[1]
 RECORD = "power.json"

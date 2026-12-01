@@ -92,7 +92,7 @@ def _reads() -> dict[str, list[str]]:
     """Per app, the tools its review marks as read-only, as ContextForge names their ends."""
     from ctl.catalog.registry import load as load_registry
     from ctl.chat.mcp_catalog import load as load_connectors
-    from ctl.chat.mcp_review import load as load_review
+    from ctl.manifest.mcp_review import load as load_review
 
     found: dict[str, list[str]] = {"calendar": list(CALENDAR_READS)}
     for connector in load_connectors(load_registry()):

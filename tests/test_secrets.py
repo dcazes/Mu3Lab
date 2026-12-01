@@ -85,8 +85,8 @@ class RootEnvTests(unittest.TestCase):
         "cryptography is installed by the control-plane requirements",
     )
     def test_provider_credentials_are_encrypted_and_write_only(self):
+        from ctl.ai.providers import metadata, save
         from ctl.host.runtime import RuntimePaths
-        from ctl.store.providers import metadata, save
 
         with tempfile.TemporaryDirectory() as tmp:
             paths = RuntimePaths(Path(tmp))

@@ -22,11 +22,11 @@ import yaml
 from ctl.catalog.platform_apps import by_capability
 from ctl.catalog.registry import Registry, Service
 from ctl.engine.service_state import tailnet_dns_name
+from ctl.host import actions
 from ctl.host.runtime import RuntimePaths
 from ctl.household.identity import remove_sign_in
 from ctl.integrations.authentik import Authentik, AuthentikError
 from ctl.lifecycle import app_releases
-from ctl.tasks import actions
 
 Log = Callable[[str], None]
 Stage = Callable[[str, str], None]
@@ -133,7 +133,7 @@ def _release_chat_connectors(service_id: str, root: Path, log: Log, *, forget: b
     from ctl.chat.mcp_catalog import load as load_catalog
     from ctl.chat.mcp_ops import sync_application
     from ctl.chat.mcp_registry import credential_path
-    from ctl.tasks.control_state import ControlState
+    from ctl.store.control_state import ControlState
 
     stopped = sync_application(service_id, running=False, root=root, log=log)
     servers = [server for server in load_catalog(load_registry()) if server.service_id == service_id]
@@ -191,7 +191,7 @@ def _remove_images(images: list[str], log: Log) -> None:
 def _disconnect_calendars(log: Log) -> None:
     """Copy calendars into Mu3Lab and revoke app passwords while Nextcloud is still running."""
     from ctl.calendars import nextcloud_calendar
-    from ctl.tasks.control_state import ControlState
+    from ctl.store.control_state import ControlState
 
     state = ControlState.runtime()
     for owner_uid in state.calendar_owner_uids() if state else []:
@@ -227,7 +227,7 @@ def uninstall_application(
             return False, "remove_containers", output or "The app's containers could not be removed."
 
     stage("remove_route", "Removing the app's private web address.")
-    from ctl.catalog.routes import withdraw
+    from ctl.engine.routes import withdraw
 
     ok, detail = withdraw(registry, service, root, log)
     if not ok:

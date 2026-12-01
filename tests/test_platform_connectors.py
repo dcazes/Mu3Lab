@@ -37,15 +37,14 @@ class CatalogRuleTests(unittest.TestCase):
             catalog._load_connectors(app.manifest.model_copy(update={"chat": household}), app.folder)
 
     def test_a_platform_connector_may_only_read(self):
-        from ctl.chat import mcp_review
-        from ctl.manifest import catalog
+        from ctl.manifest import catalog, mcp_review
 
         app, connector = cached().connector("authentik-reader")
         review = mcp_review.load(connector.id, f"apps/authentik/connectors/{connector.id}/review.yaml")
         tools = dict(review.tools)
         tools["list_people"] = mcp_review.ReviewedTool("list_people", "people", "write", True)
         with (
-            patch("ctl.chat.mcp_review.load", return_value=review.__class__(**{**review.__dict__, "tools": tools})),
+            patch("ctl.manifest.mcp_review.load", return_value=review.__class__(**{**review.__dict__, "tools": tools})),
             self.assertRaisesRegex(CatalogError, "may only read; it offers list_people"),
         ):
             catalog._check_read_only(connector, app.connector_folder(connector.id))
@@ -74,7 +73,7 @@ class AudienceTests(unittest.TestCase):
         self.assertEqual((everyone["authentik"], everyone["mealie"]), ("operators", "household"))
 
     def test_foundation_services_count_as_installed_and_running(self):
-        from ctl.tasks.control_state import ControlState
+        from ctl.store.control_state import ControlState
 
         state = ControlState.__new__(ControlState)
         with patch.object(ControlState, "installation", return_value=None):

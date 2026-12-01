@@ -9,10 +9,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from ctl.ai.provider_catalog import catalog, get, prefix_warning
+from ctl.ai.providers import save
 from ctl.engine.core_wiring import configure
 from ctl.host.runtime import RuntimePaths
-from ctl.store.providers import save
-from ctl.tasks.control_state import ControlState
+from ctl.store.control_state import ControlState
 from ctl.tasks.jobs import JobStore
 from tests.support import render_core_projects
 

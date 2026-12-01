@@ -12,7 +12,7 @@ from ctl.host.runtime import RuntimePaths
 from ctl.household.people import PeopleError, chat_people
 from ctl.integrations.lobehub import AssistantSyncError, ChatError, LobeHub
 from ctl.manifest.catalog import cached
-from ctl.tasks.control_state import ControlState
+from ctl.store.control_state import ControlState
 
 # The main assistant, everyone's first chat: general help, their calendar, and the way to each app's.
 MAIN = "main"
@@ -112,8 +112,8 @@ def assistant_report(uid: str, *, operator: bool = False) -> list[dict[str, str]
 
 
 def sync_agents(log) -> tuple[bool, str]:
+    from ctl.host import resource_locks
     from ctl.household import access
-    from ctl.tasks import resource_locks
 
     # Revocation rewrites the same per-person records; never interleave with it.
     with resource_locks.hold(access.CHAT_LOCK):
@@ -179,8 +179,8 @@ def _sync_agents(log) -> tuple[bool, str]:
 
 def revoke(subject: str) -> None:
     """Detach every Mu3Lab assistant's tools from this person's LobeChat; conversations and agents stay."""
+    from ctl.host import resource_locks
     from ctl.household import access
-    from ctl.tasks import resource_locks
 
     # Chat synchronization rewrites the same records; never interleave with it.
     with resource_locks.hold(access.CHAT_LOCK):
