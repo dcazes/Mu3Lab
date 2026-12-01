@@ -125,7 +125,10 @@ class CheckTests(Runtime):
             {"id": "/mnt/storage", "name": "Storage", "size_bytes": 100e9, "free_bytes": 19e9, "state": "ok"},
             {"id": "/mnt/new", "name": "New", "size_bytes": 100e9, "free_bytes": 1e9, "state": "ok", "new": True},
         ]
-        with patch("ctl.alerts.checks.storage.drives", return_value=drives):
+        with (
+            patch("ctl.alerts.checks.storage.drives", return_value=drives),
+            patch("ctl.alerts.checks.libraries.catalog", return_value=[]),
+        ):
             found = checks.space(self.paths)
         self.assertEqual([alert.key for alert in found], ["storage:main", "storage:/mnt/storage"])
         self.assertIn("30 GB left of 500 GB", found[0].body)

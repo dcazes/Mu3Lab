@@ -34,6 +34,11 @@ widgets:
   start: [4, 4]
 version: "v3.4.2"
 upstream: immich-app/immich
+# A big library Settings > Storage can move to another drive (ctl/drives/libraries.py).
+libraries:
+- name: photos
+  title: Photos and videos
+  path: library
 service:
   uses_gpu: true
   local_port: 2283

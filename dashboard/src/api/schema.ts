@@ -2693,6 +2693,66 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/system/storage/libraries': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Library Status
+     * @description The big libraries, where each is, its size, its apps and any old copies kept after a move.
+     */
+    get: operations['library_status_api_v1_system_storage_libraries_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/system/storage/libraries/{library_id}/delete-old': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Delete Old Copy
+     * @description Delete an old copy kept after a move (only one on Mu3Lab's list, never the library in use).
+     */
+    post: operations['delete_old_copy_api_v1_system_storage_libraries__library_id__delete_old_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/system/storage/libraries/{library_id}/move': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Move Library
+     * @description Move a library to another drive: copy while its apps work, stop them for the last copy, check, switch.
+     */
+    post: operations['move_library_api_v1_system_storage_libraries__library_id__move_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/system/storage/people/{username}': {
     parameters: {
       query?: never;
@@ -4925,6 +4985,25 @@ export interface components {
       ok: boolean;
     };
     JsonValue: unknown;
+    /** LibraryDeleteRequest */
+    LibraryDeleteRequest: {
+      /** Path */
+      path: string;
+    };
+    /** LibraryMoveRequest */
+    LibraryMoveRequest: {
+      /** Drive */
+      drive: string;
+    };
+    /** LibraryOldCopy */
+    LibraryOldCopy: {
+      /** Drive Name */
+      drive_name: string;
+      /** Moved At */
+      moved_at: string;
+      /** Path */
+      path: string;
+    };
     /**
      * LocalModel
      * @description One reviewed local model. Sizes are Ollama's download sizes; memory is an estimate.
@@ -6659,6 +6738,59 @@ export interface components {
       drive: string;
       /** Name */
       name: string;
+    };
+    /** StorageLibraries */
+    StorageLibraries: {
+      /** Drives */
+      drives: components['schemas']['StorageLibraryDrive'][];
+      job?: components['schemas']['Job'] | null;
+      /** Libraries */
+      libraries: components['schemas']['StorageLibrary'][];
+      /**
+       * Measuring
+       * @default false
+       */
+      measuring?: boolean;
+      /**
+       * Ok
+       * @default true
+       */
+      ok?: boolean;
+    };
+    /**
+     * StorageLibrary
+     * @description A big library (Immich's photos, a media library, Nextcloud's files) and where it is.
+     */
+    StorageLibrary: {
+      /** Apps */
+      apps: string[];
+      /** Bytes */
+      bytes: number;
+      /** Drive */
+      drive: string;
+      /** Drive Name */
+      drive_name: string;
+      /** Id */
+      id: string;
+      /** Missing */
+      missing: boolean;
+      /** Old */
+      old: components['schemas']['LibraryOldCopy'][];
+      /** Path */
+      path: string;
+      /** Title */
+      title: string;
+    };
+    /** StorageLibraryDrive */
+    StorageLibraryDrive: {
+      /** Free Bytes */
+      free_bytes: number;
+      /** Id */
+      id: string;
+      /** Name */
+      name: string;
+      /** Size Bytes */
+      size_bytes: number;
     };
     /** StoragePerson */
     StoragePerson: {
@@ -22283,6 +22415,267 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['StorageStatus'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  library_status_api_v1_system_storage_libraries_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StorageLibraries'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  delete_old_copy_api_v1_system_storage_libraries__library_id__delete_old_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        library_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['LibraryDeleteRequest'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['JobResponse'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  move_library_api_v1_system_storage_libraries__library_id__move_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        library_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['LibraryMoveRequest'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['JobResponse'];
         };
       };
       /** @description Bad Request */

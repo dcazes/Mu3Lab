@@ -1,6 +1,7 @@
 # Storage plan: one page for every drive, folder and backup location
 
-Status: **shared folders built 2026-11-28** (uncommitted on feature/home-apps-layout): Settings →
+Status: **library moves built 2026-12-01** (Settings → Storage, Where your libraries are; ctl/drives/libraries.py).
+Earlier: **shared folders built 2026-11-28** (uncommitted on feature/home-apps-layout): Settings →
 Storage (drives, where things are, shared folders, media, backups), per-person access in People,
 Nextcloud mounts, read-only backups, new/missing-drive notices. **Not built yet:** the
 "Where things go" moves (shown read-only), Immich photos in Nextcloud, restore/uninstall layout

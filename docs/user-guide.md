@@ -225,6 +225,10 @@ The media libraries (Movies, Shows, Audiobooks and the others) are listed too: e
 
 The computer's own desktop login can always open these folders, and files either side adds stay usable by the other. Windows-formatted drives (NTFS, exFAT) are not offered. When a new drive appears, Home says so. If a drive with shared folders is unplugged, Home says so and those folders show as unavailable in Nextcloud until it is back; Nextcloud keeps working and never saves into the empty spot left behind. The first time a drive is used, Nextcloud restarts once (a minute or two) to reach it.
 
+### Moving a big library to another drive
+
+Under **Where your libraries are**, Settings → Storage lists the big libraries: Immich's photos and videos, Nextcloud's people's files, Navidrome's music and each media library, with the drive each is on, its size and the apps that use it. **Move** copies one to another drive while its apps keep working (a large library takes hours), stops those apps for a few minutes to copy the last changes, compares every file of the copy with the original, and then starts the apps again from the new drive. If anything fails, nothing is switched and the library stays where it was. The old copy is kept, listed under the library, until you press **Delete old copy**. A library on another drive is still backed up as before, under the same name. If that drive is missing when the computer starts, the apps that use the library stay stopped and Home says so, rather than starting with an empty library; connect the drive and start them again.
+
 Older backups are eventually removed according to the backup service's retention rules: the newest ten, plus daily, weekly and monthly history. They are not an unlimited permanent archive. Backup checks can find some damage but do not replace verifying that you can recover what matters to you.
 
 ## 13. Updates, interruptions and recovery

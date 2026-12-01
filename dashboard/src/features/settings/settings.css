@@ -740,3 +740,12 @@
 .activity-filter {
   margin-bottom: var(--space-4);
 }
+
+/* Settings > Storage: an old copy kept after a library moved, with its Delete button. */
+.library-old {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+}

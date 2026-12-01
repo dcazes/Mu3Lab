@@ -31,6 +31,10 @@ def option_env(path: Path) -> str:
     return "MU3LAB_OPTION_" + name.upper().replace("-", "_")
 
 
+# Libraries moved to another drive, bound where the app's own files expect them (ctl/drives/libraries.py).
+LIBRARIES_FILE = "docker-compose.libraries.yml"
+
+
 def option_files(directory: Path) -> list[Path]:
     """The optional parts switched on in this project's settings (its ``.env``)."""
     from ctl.store.env_secrets import read_runtime_env
@@ -83,6 +87,10 @@ class Compose:
         files.extend(option_files(self.directory))
         # A caller's extras may already name an optional part; Compose gets each file once.
         files.extend(path for path in extra if path not in files)
+        # Last, so a library on another drive wins over every file above (ctl/drives/libraries.py).
+        libraries = self.directory / LIBRARIES_FILE
+        if libraries.is_file() and libraries not in files:
+            files.append(libraries)
         return files
 
     def overrides(self, extra: Sequence[Path] = ()) -> list[Path]:

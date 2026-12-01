@@ -18,7 +18,7 @@ from ctl.alerts import push, store
 from ctl.alerts.store import Alert
 from ctl.backup import backup_service
 from ctl.catalog.registry import load
-from ctl.drives import storage
+from ctl.drives import libraries, storage
 from ctl.engine.service_state import tailscale_status
 from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_releases
@@ -95,6 +95,19 @@ def space(paths: RuntimePaths) -> list[Alert]:
                     f"{drive['name']} is almost full",
                     f"{_size(free)} left of {_size(total)}. Installs, updates and backups fail once it is full: "
                     "free up space or move a big library to another drive.",
+                    "/settings/storage",
+                )
+            )
+    for library in libraries.catalog(paths):
+        if libraries.missing(library, paths):
+            found.append(
+                Alert(
+                    f"storage:library:{library.id}",
+                    "storage",
+                    "problem",
+                    f"{library.title} is on a drive that isn't connected",
+                    "Its apps can't start until the drive is back (so nothing is written to the wrong drive). "
+                    "Connect the drive, then start them from Apps.",
                     "/settings/storage",
                 )
             )

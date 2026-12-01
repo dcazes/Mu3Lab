@@ -650,6 +650,17 @@ class Ui(Model):
 # --- The manifest -----------------------------------------------------------------------
 
 
+class LibrarySpec(Model):
+    """A big folder of people's own files inside the app's data (Immich's photos), which Settings >
+    Storage can move to another drive (ctl/drives/libraries.py). Media libraries (``media:``) move
+    the same way without being listed here."""
+
+    name: str = Field(pattern=r"^[a-z][a-z0-9-]{1,30}$")
+    title: str  # what people call it: "Photos and videos"
+    # Its folder inside the app's data folder (``data_dir``), for example "library".
+    path: str = Field(pattern=r"^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$")
+
+
 class ImportSpec(Model):
     """Data a person can bring in from another service (ctl/imports): an export they made there,
     which they put in their Nextcloud and the app's hooks read (``AppHooks.run_import``)."""
@@ -703,6 +714,7 @@ class AppManifest(Model):
     depends_on: tuple[str, ...] = ()
     data_dir: str = ""  # folder under /srv/mu3lab/data; defaults to the app id
     media: tuple[MediaFolder, ...] = ()
+    libraries: tuple[LibrarySpec, ...] = ()
     backup: BackupSpec = BackupSpec()
     service: ServiceSpec
     route: Route | None = None

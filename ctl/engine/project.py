@@ -33,6 +33,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
 
 from ctl.catalog.app_settings import AppSettings, fixed_names
+from ctl.drives import libraries
 from ctl.engine import template
 from ctl.engine.launch import caddy_handler
 from ctl.host import hostinfo, process, resource_locks
@@ -487,4 +488,6 @@ def render(app: App, facts: Facts, hooks: list[EnvHook] | None = None, *, copy_f
             _copy_folder(app.folder, target)
         for path, text in outputs.items():
             _write_private(path, text)
+        # A library already on another drive is bound where this app expects it from its first start.
+        libraries.write_override(target, facts.paths)
     return target

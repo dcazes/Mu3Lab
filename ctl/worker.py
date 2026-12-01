@@ -36,7 +36,7 @@ from ctl.catalog.registry import Registry, Service
 from ctl.chat import chat_ops
 from ctl.chat.chat_ops import sync_agents
 from ctl.chat.mcp_ops import execute_claimed as execute_mcp_claimed
-from ctl.drives import disk_cleanup, storage
+from ctl.drives import disk_cleanup, libraries, storage
 from ctl.engine.core_setup import execute_claimed
 from ctl.engine.install import run_periodic
 from ctl.engine.service_ops import execute_claimed as execute_service_claimed
@@ -195,6 +195,8 @@ def _dispatch(store: JobStore, job: dict, worker_id: str) -> None:
         backup_location.execute_claimed(store, job, worker_id, ROOT)
     elif job.get("service_id") == storage.SERVICE_ID:
         storage.execute_claimed(store, job, worker_id, ROOT)
+    elif job.get("service_id") == libraries.SERVICE_ID:
+        libraries.execute_claimed(store, job, worker_id, ROOT)
     elif job.get("service_id") == local_models.SERVICE_ID:
         local_models.execute_claimed(store, job, worker_id, ROOT)
     elif str(job.get("service_id") or "").startswith("mcp:"):
@@ -208,7 +210,8 @@ def _dispatch(store: JobStore, job: dict, worker_id: str) -> None:
 def resources(job: dict) -> tuple[str, ...]:
     """The lock keys a job holds while it runs: its app, connector, provider or the platform."""
     service_id = str(job.get("service_id") or "")
-    if service_id == self_update.SERVICE_ID:
+    if service_id in {self_update.SERVICE_ID, libraries.SERVICE_ID}:
+        # A library move stops and starts several apps and rewrites their settings.
         return ("platform",)
     return (service_id if ":" in service_id else f"app:{service_id}",)
 

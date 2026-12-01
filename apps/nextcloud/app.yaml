@@ -18,6 +18,11 @@ widgets:
   start: [4, 2]
 version: "v35.0.3"
 upstream: nextcloud/server
+# A big library Settings > Storage can move to another drive (ctl/drives/libraries.py).
+libraries:
+- name: files
+  title: People's files
+  path: html/data
 service:
   local_port: 8085
   health:

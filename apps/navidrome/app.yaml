@@ -18,6 +18,11 @@ widgets:
   start: [4, 4]
 version: v0.64.2
 upstream: navidrome/navidrome
+# A big library Settings > Storage can move to another drive (ctl/drives/libraries.py).
+libraries:
+- name: music
+  title: Music
+  path: music
 service:
   local_port: 4533
   health:

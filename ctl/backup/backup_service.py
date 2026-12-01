@@ -51,6 +51,7 @@ import yaml
 
 from ctl.backup import backups, database_dumps, platform_backup
 from ctl.catalog.registry import RegistryError, load
+from ctl.drives import libraries
 from ctl.host import actions
 from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_releases, in_progress
@@ -256,6 +257,8 @@ def write_sources(found: dict[str, list[tuple[str, Path]]], paths: RuntimePaths 
     document = {"services": {CONTAINER: {"volumes": mounts(found)}}}
     write_atomic(target, yaml.safe_dump(document, sort_keys=True).encode())
     target.chmod(0o640)
+    # A source folder on another drive is backed up from there, under the same name as before.
+    libraries.write_override(target.parent, paths)
     return target
 
 

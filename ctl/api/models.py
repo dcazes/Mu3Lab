@@ -2114,6 +2114,55 @@ class PersonChatRequest(RequestModel):
     apps: list[str] = Field(max_length=200)
 
 
+class LibraryOldCopy(ApiModel):
+    path: str
+    drive_name: str
+    moved_at: str
+
+
+class StorageLibrary(ApiModel):
+    """A big library (Immich's photos, a media library, Nextcloud's files) and where it is."""
+
+    id: str
+    title: str
+    # The drive it is on ("main" or another drive's mount point) and that drive's name ("" for main).
+    drive: str
+    drive_name: str
+    path: str
+    # Its drive is not connected, so its apps can't start.
+    missing: bool
+    # 0 until measured.
+    bytes: int
+    apps: list[str]
+    # Copies left behind by moves, kept until an administrator deletes them.
+    old: list[LibraryOldCopy]
+
+
+class StorageLibraryDrive(ApiModel):
+    id: str
+    name: str
+    free_bytes: int
+    size_bytes: int
+
+
+class StorageLibraries(ApiModel):
+    ok: bool = True
+    libraries: list[StorageLibrary]
+    drives: list[StorageLibraryDrive]
+    # Sizes are being counted now; ask again in a minute.
+    measuring: bool = False
+    # The latest move or deletion, with its progress.
+    job: Job | None = None
+
+
+class LibraryMoveRequest(RequestModel):
+    drive: str = Field(min_length=1, max_length=512)
+
+
+class LibraryDeleteRequest(RequestModel):
+    path: str = Field(min_length=1, max_length=4096)
+
+
 class ClientErrorRequest(RequestModel):
     """A dashboard page that failed to show, for the server log (the error screen sends it once)."""
 

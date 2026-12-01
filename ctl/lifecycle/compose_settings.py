@@ -24,7 +24,7 @@ import re
 from pathlib import Path
 
 from ctl.catalog.registry import Service
-from ctl.engine.compose import option_files
+from ctl.engine.compose import LIBRARIES_FILE, option_files
 from ctl.host import compute
 from ctl.host.runtime import RuntimePaths
 from ctl.store.env_secrets import read_runtime_env
@@ -96,4 +96,10 @@ def compose_overrides(service_id: str, project: Path) -> list[Path]:
     """Return only checked-in/runtime-materialized overrides, never browser paths."""
     mode = compute.recorded_mode(project) or compute.resolved_mode()
     candidate = project / f"docker-compose.{mode}.yml"
-    return [*([candidate] if mode != "cpu" and candidate.is_file() else []), *option_files(project)]
+    libraries = project / LIBRARIES_FILE
+    return [
+        *([candidate] if mode != "cpu" and candidate.is_file() else []),
+        *option_files(project),
+        # Last: a library on another drive wins over every file above (ctl/drives/libraries.py).
+        *([libraries] if libraries.is_file() else []),
+    ]

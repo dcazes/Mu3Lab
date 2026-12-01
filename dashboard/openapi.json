@@ -5144,6 +5144,61 @@
         "type": "object"
       },
       "JsonValue": {},
+      "LibraryDeleteRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "maxLength": 4096,
+            "minLength": 1,
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "title": "LibraryDeleteRequest",
+        "type": "object"
+      },
+      "LibraryMoveRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "drive": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Drive",
+            "type": "string"
+          }
+        },
+        "required": [
+          "drive"
+        ],
+        "title": "LibraryMoveRequest",
+        "type": "object"
+      },
+      "LibraryOldCopy": {
+        "properties": {
+          "drive_name": {
+            "title": "Drive Name",
+            "type": "string"
+          },
+          "moved_at": {
+            "title": "Moved At",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "drive_name",
+          "moved_at"
+        ],
+        "title": "LibraryOldCopy",
+        "type": "object"
+      },
       "LocalModel": {
         "description": "One reviewed local model. Sizes are Ollama's download sizes; memory is an estimate.",
         "properties": {
@@ -10056,6 +10111,138 @@
           "name"
         ],
         "title": "StorageFolderRequest",
+        "type": "object"
+      },
+      "StorageLibraries": {
+        "properties": {
+          "drives": {
+            "items": {
+              "$ref": "#/components/schemas/StorageLibraryDrive"
+            },
+            "title": "Drives",
+            "type": "array"
+          },
+          "job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Job"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "libraries": {
+            "items": {
+              "$ref": "#/components/schemas/StorageLibrary"
+            },
+            "title": "Libraries",
+            "type": "array"
+          },
+          "measuring": {
+            "default": false,
+            "title": "Measuring",
+            "type": "boolean"
+          },
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "libraries",
+          "drives"
+        ],
+        "title": "StorageLibraries",
+        "type": "object"
+      },
+      "StorageLibrary": {
+        "description": "A big library (Immich's photos, a media library, Nextcloud's files) and where it is.",
+        "properties": {
+          "apps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Apps",
+            "type": "array"
+          },
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "drive": {
+            "title": "Drive",
+            "type": "string"
+          },
+          "drive_name": {
+            "title": "Drive Name",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "missing": {
+            "title": "Missing",
+            "type": "boolean"
+          },
+          "old": {
+            "items": {
+              "$ref": "#/components/schemas/LibraryOldCopy"
+            },
+            "title": "Old",
+            "type": "array"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "drive",
+          "drive_name",
+          "path",
+          "missing",
+          "bytes",
+          "apps",
+          "old"
+        ],
+        "title": "StorageLibrary",
+        "type": "object"
+      },
+      "StorageLibraryDrive": {
+        "properties": {
+          "free_bytes": {
+            "title": "Free Bytes",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "size_bytes": {
+            "title": "Size Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "free_bytes",
+          "size_bytes"
+        ],
+        "title": "StorageLibraryDrive",
         "type": "object"
       },
       "StoragePerson": {
@@ -29682,6 +29869,324 @@
           }
         },
         "summary": "Set Folder Access",
+        "tags": [
+          "storage"
+        ]
+      }
+    },
+    "/api/v1/system/storage/libraries": {
+      "get": {
+        "description": "The big libraries, where each is, its size, its apps and any old copies kept after a move.",
+        "operationId": "library_status_api_v1_system_storage_libraries_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StorageLibraries"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Library Status",
+        "tags": [
+          "storage"
+        ]
+      }
+    },
+    "/api/v1/system/storage/libraries/{library_id}/delete-old": {
+      "post": {
+        "description": "Delete an old copy kept after a move (only one on Mu3Lab's list, never the library in use).",
+        "operationId": "delete_old_copy_api_v1_system_storage_libraries__library_id__delete_old_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "library_id",
+            "required": true,
+            "schema": {
+              "title": "Library Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryDeleteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Delete Old Copy",
+        "tags": [
+          "storage"
+        ]
+      }
+    },
+    "/api/v1/system/storage/libraries/{library_id}/move": {
+      "post": {
+        "description": "Move a library to another drive: copy while its apps work, stop them for the last copy, check, switch.",
+        "operationId": "move_library_api_v1_system_storage_libraries__library_id__move_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "library_id",
+            "required": true,
+            "schema": {
+              "title": "Library Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LibraryMoveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Move Library",
         "tags": [
           "storage"
         ]

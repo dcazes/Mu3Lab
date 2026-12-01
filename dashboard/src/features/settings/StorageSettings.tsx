@@ -1,4 +1,5 @@
 import { FolderPlus, HardDrive, Users } from 'lucide-react';
+import { LibrariesCard } from './StorageLibraries';
 import { type FormEvent, useEffect, useState } from 'react';
 import type { StorageAccess, StorageDrive, StorageFolder, StorageStatus } from '../../api';
 import { postApi, postJsonApi, putJsonApi } from '../../api/client';
@@ -400,25 +401,10 @@ export function StorageSettings() {
           ))}
         </div>
       </Card>
-      <Card
-        title="Where things are"
-        description="Moving these to another drive comes in a later Mu3Lab version; backups can move today."
-        flush
-      >
-        <div className="rows">
-          <div className="row">
-            <span className="row-text">
-              <b>Apps, photos, documents and AI models</b>
-              <small>{driveName(data.drives, 'main')}</small>
-            </span>
-          </div>
-          <div className="row">
-            <span className="row-text">
-              <b>Movies, shows, music and other media</b>
-              <small>{driveName(data.drives, 'main')}</small>
-            </span>
-          </div>
-          {backups && (
+      <LibrariesCard />
+      {backups && (
+        <Card title="Backups location" flush>
+          <div className="rows">
             <div className="row">
               <span className="row-text">
                 <b>Backups</b>
@@ -427,9 +413,9 @@ export function StorageSettings() {
                 </small>
               </span>
             </div>
-          )}
-        </div>
-      </Card>
+          </div>
+        </Card>
+      )}
       <Card title="Shared folders" description="Folders at the top of each drive. Make new ones with New folder." flush>
         {onDrives.length ? (
           <div className="rows">{onDrives.map(row)}</div>
