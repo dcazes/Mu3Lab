@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import logging
+import threading
+import time
+from collections import deque
 from pathlib import Path
 from typing import Any
 
@@ -24,10 +27,11 @@ from ctl import (
 from ctl.api import models, runtime
 from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
-from ctl.api.security import IdentityData, Member, Operator, OperatorMutation
+from ctl.api.security import IdentityData, Member, MemberMutation, Operator, OperatorMutation
 from ctl.backups import readiness as backup_readiness
 from ctl.compute import detect
 from ctl.control_state import COMPUTE_MODES, ControlState
+from ctl.jobs import redact
 from ctl.provisioning import ProvisioningStore
 from ctl.registry import RegistryError
 from ctl.registry import load as load_registry
@@ -45,6 +49,40 @@ router = APIRouter(prefix="/api/v1", tags=["system"], route_class=ContractRoute)
 def health() -> models.Health:
     """Liveness probe used by Caddy, systemd, and the installer."""
     return models.Health.model_validate({"ok": True, "version": __version__})
+
+
+# A page that keeps failing re-renders; the log keeps the first few reports per person, not a flood.
+CLIENT_ERRORS_PER_PERSON = 10
+CLIENT_ERROR_WINDOW_S = 600
+_client_errors: dict[str, deque[float]] = {}
+_client_errors_lock = threading.Lock()
+client_log = logging.getLogger("mu3lab.dashboard")
+
+
+def _client_error_allowed(person: str, now: float) -> bool:
+    with _client_errors_lock:
+        recent = _client_errors.setdefault(person, deque())
+        while recent and now - recent[0] > CLIENT_ERROR_WINDOW_S:
+            recent.popleft()
+        if len(recent) >= CLIENT_ERRORS_PER_PERSON:
+            return False
+        recent.append(now)
+        return True
+
+
+@router.post("/client-errors", response_model=models.OkResponse, response_model_exclude_none=True)
+def client_error(payload: models.ClientErrorRequest, identity: MemberMutation) -> models.OkResponse:
+    """Record a dashboard page that failed to show, so the problem is in the server log, not only one browser."""
+    person = str(identity.get("username") or "someone")
+    if _client_error_allowed(person, time.monotonic()):
+        client_log.warning(
+            "Dashboard page %s failed for %s: %s\n%s",
+            redact(payload.page),
+            person,
+            redact(payload.message),
+            redact(payload.stack),
+        )
+    return models.OkResponse(ok=True)
 
 
 @router.get("/catalog", response_model=models.CatalogResponse, response_model_exclude_none=True)

@@ -50,13 +50,11 @@ describe('household member', () => {
           : { ok: true, providers: [] },
     );
     renderWithDashboard(<AiSettings />, member());
-    expect(await screen.findByText('Only an administrator can change AI providers')).toBeInTheDocument();
+    // Members see what the administrator chose, in a few lines, with nothing to change.
+    expect(await screen.findByText('Chosen by your administrator')).toBeInTheDocument();
     expect(await screen.findByText('Groq')).toBeInTheDocument();
+    expect(await screen.findByText(/^Through your outside providers/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Groq actions' })).not.toBeInTheDocument();
-    // The summary line says where chat goes; the choices themselves are read-only.
-    expect(
-      await screen.findByText(/^Through your outside providers/, { selector: '.model-where' }),
-    ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Save and apply' })).not.toBeInTheDocument();
   });
 });

@@ -11,6 +11,7 @@ import { HomePage } from './features/home/HomePage';
 import { navigate, usePath } from './lib/router';
 import { loadAppearance, useTheme } from './lib/theme';
 import { CommandPalette } from './shell/CommandPalette';
+import { PageBoundary } from './shell/PageBoundary';
 import { PowerOverlay, useTurningOff } from './shell/PowerOverlay';
 import { MobileBar, Sidebar, useSidebarCollapsed } from './shell/Sidebar';
 import { LoadingScreen, OfflineScreen, ServerErrorScreen, SignedOutScreen } from './shell/StatusScreens';
@@ -120,9 +121,12 @@ function Shell() {
               </button>
             </p>
           )}
-          <Suspense fallback={null}>
-            <Routes />
-          </Suspense>
+          {/* A page that fails shows its own problem screen; the sidebar and search keep working. */}
+          <PageBoundary path={path}>
+            <Suspense fallback={null}>
+              <Routes />
+            </Suspense>
+          </PageBoundary>
         </div>
       </main>
       <CommandPalette open={searchOpen} setOpen={setSearchOpen} setTheme={setPreference} />

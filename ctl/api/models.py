@@ -2025,6 +2025,14 @@ class StoragePersonRequest(RequestModel):
     folders: dict[str, StorageLevel] = Field(max_length=500)
 
 
+class ClientErrorRequest(RequestModel):
+    """A dashboard page that failed to show, for the server log (the error screen sends it once)."""
+
+    page: str = Field(max_length=200)
+    message: str = Field(max_length=1000)
+    stack: str = Field(default="", max_length=8000)
+
+
 class BackupScheduleRequest(RequestModel):
     frequency: BackupFrequency
     weekday: int = Field(ge=0, le=6)

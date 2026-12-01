@@ -63,8 +63,20 @@ class OutsidePeopleTests(unittest.TestCase):
         people[person["id"]]["invite"] = {"id": "12", "url": "u", "accepted_by": "sam@example.com", "created": ""}
         records.put(outside_sharing.SCOPE, outside_sharing.PEOPLE, people, self.paths)
         links = {
-            "uid-1:5": {"id": "5", "owner_uid": "uid-1", "owner_username": "dak", "person_id": person["id"], "name": "a"},
-            "uid-1:6": {"id": "6", "owner_uid": "uid-1", "owner_username": "dak", "person_id": other["id"], "name": "b"},
+            "uid-1:5": {
+                "id": "5",
+                "owner_uid": "uid-1",
+                "owner_username": "dak",
+                "person_id": person["id"],
+                "name": "a",
+            },
+            "uid-1:6": {
+                "id": "6",
+                "owner_uid": "uid-1",
+                "owner_username": "dak",
+                "person_id": other["id"],
+                "name": "b",
+            },
         }
         records.put(outside_sharing.SCOPE, outside_sharing.LINKS, links, self.paths)
 

@@ -2343,6 +2343,34 @@
         "title": "CleanupRequest",
         "type": "object"
       },
+      "ClientErrorRequest": {
+        "additionalProperties": false,
+        "description": "A dashboard page that failed to show, for the server log (the error screen sends it once).",
+        "properties": {
+          "message": {
+            "maxLength": 1000,
+            "title": "Message",
+            "type": "string"
+          },
+          "page": {
+            "maxLength": 200,
+            "title": "Page",
+            "type": "string"
+          },
+          "stack": {
+            "default": "",
+            "maxLength": 8000,
+            "title": "Stack",
+            "type": "string"
+          }
+        },
+        "required": [
+          "page",
+          "message"
+        ],
+        "title": "ClientErrorRequest",
+        "type": "object"
+      },
       "ComputeRequest": {
         "additionalProperties": false,
         "properties": {
@@ -16018,6 +16046,108 @@
         "summary": "Chat Status",
         "tags": [
           "chat"
+        ]
+      }
+    },
+    "/api/v1/client-errors": {
+      "post": {
+        "description": "Record a dashboard page that failed to show, so the problem is in the server log, not only one browser.",
+        "operationId": "client_error_api_v1_client_errors_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClientErrorRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Client Error",
+        "tags": [
+          "system"
         ]
       }
     },

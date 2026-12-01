@@ -4,6 +4,7 @@ import type { HomeWidget } from '../../../api';
 import { Menu, type MenuItem } from '../../../components/Menu';
 import { Link, navigate } from '../../../lib/router';
 import { launchTarget } from '../../../lib/services';
+import { reportClientError } from '../../../shell/PageBoundary';
 import { useDashboard } from '../../../state/dashboard';
 import { refreshWidget, useBoardData } from './boardData';
 import { heightOf, ONCE, useSpacing } from './cards';
@@ -21,6 +22,7 @@ export class WidgetBoundary extends Component<{ children: ReactNode }, { failed:
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('Home widget failed', error, info.componentStack);
+    reportClientError('/ (a Home widget)', error, info.componentStack || '');
   }
 
   render() {

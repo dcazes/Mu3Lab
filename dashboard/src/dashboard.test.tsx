@@ -42,6 +42,11 @@ const BOARD = {
     max_h: 8,
     w: 6,
     h: kind === 'ask' ? 4 : 2,
+    // The server declares each kind's settings; Stocks has its tickers (ctl/home_board.py).
+    fields:
+      kind === 'stocks'
+        ? [{ key: 'symbols', type: 'list' as const, label: 'Ticker symbol', upper: true, max_items: 12 }]
+        : [],
   })),
 };
 
@@ -77,7 +82,8 @@ describe('Home board', () => {
     fireEvent.click(within(panel).getByRole('button', { name: /^Stocks/ }));
     fireEvent.click(within(panel).getByRole('button', { name: 'Add to board' }));
     // A widget with settings opens them straight away.
-    const settings = screen.getByRole('dialog', { name: 'Stocks settings' });
+    // It drops down from the new widget's gear once the grid has drawn it.
+    const settings = await screen.findByRole('dialog', { name: 'Stocks settings' });
     fireEvent.change(within(settings).getByRole('textbox', { name: 'Ticker symbol' }), { target: { value: 'aapl' } });
     fireEvent.click(within(settings).getByRole('button', { name: 'Add' }));
     expect(within(settings).getByRole('button', { name: 'Remove AAPL' })).toBeInTheDocument();
@@ -339,7 +345,7 @@ describe('App stacks', () => {
     const strip = screen.getByRole('region', { name: 'Needs attention' });
     expect(within(strip).getByRole('link', { name: "Mu3Lab's last backup was 9 days ago." })).toHaveAttribute(
       'href',
-      '/settings/security',
+      '/settings/backups',
     );
   });
 });

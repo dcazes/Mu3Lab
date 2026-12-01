@@ -765,6 +765,13 @@ a.row-main:hover b,
   margin-top: 8px;
 }
 
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
 .collapsible {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
