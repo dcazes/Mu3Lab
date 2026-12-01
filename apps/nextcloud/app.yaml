@@ -23,6 +23,17 @@ libraries:
 - name: files
   title: People's files
   path: html/data
+# Data people bring in from another service (ctl/imports; done in hooks.py).
+imports:
+- id: files
+  title: Google Drive or Dropbox
+  summary: Your files from Google Drive or Dropbox arrive in a new folder in your Nextcloud, under Imported, with
+    their folders as they were.
+  how:
+  - 'Google Drive: go to takeout.google.com, choose Deselect all, tick only Drive, and Create export as .zip. Dropbox:
+    on dropbox.com, select everything in your files and choose Download.'
+  - Download the zip files when they are ready.
+  - Put them in your Nextcloud (or upload them below), then choose them here.
 service:
   local_port: 8085
   health:

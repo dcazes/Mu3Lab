@@ -27,7 +27,7 @@ import threading
 import time
 from pathlib import Path
 
-from ctl import self_update
+from ctl import imports, self_update
 from ctl.ai import local_models
 from ctl.ai.provider_ops import execute_claimed as execute_provider_claimed
 from ctl.alerts import checks as alert_checks
@@ -197,6 +197,8 @@ def _dispatch(store: JobStore, job: dict, worker_id: str) -> None:
         storage.execute_claimed(store, job, worker_id, ROOT)
     elif job.get("service_id") == libraries.SERVICE_ID:
         libraries.execute_claimed(store, job, worker_id, ROOT)
+    elif job.get("service_id") == imports.SERVICE_ID:
+        imports.execute_claimed(store, job, worker_id, ROOT)
     elif job.get("service_id") == local_models.SERVICE_ID:
         local_models.execute_claimed(store, job, worker_id, ROOT)
     elif str(job.get("service_id") or "").startswith("mcp:"):

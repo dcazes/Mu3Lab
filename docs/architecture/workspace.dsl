@@ -116,6 +116,11 @@ workspace "Mu3Lab" "A private home cloud: household apps, sign-in, passwords, AI
                         "code" "ctl/alerts/*"
                     }
                 }
+                imports = component "Move in" "Brings a person's export from Google or Dropbox (zips in their Nextcloud) into their own Immich or Nextcloud, as a worker job; the apps' hooks do the work." "Python" {
+                    properties {
+                        "code" "ctl/imports/*"
+                    }
+                }
                 power = component "Power" "Turns the whole of Mu3Lab off and on again, leaving only a small wake page while it is off." "Python" {
                     properties {
                         "code" "ctl/power.py,ctl/power_wake.py"
@@ -193,6 +198,13 @@ workspace "Mu3Lab" "A private home cloud: household apps, sign-in, passwords, AI
         alerts -> backups "Reads backup lateness and free space from"
         alerts -> identity "Finds the administrators to tell with"
         api -> power "Turns Mu3Lab off with"
+        api -> imports "Lists and starts a person's imports with"
+        imports -> jobs "Queues and runs each import as a job in"
+        imports -> engine "Runs the app's importer hook through"
+        imports -> sharing "Checks the export is in the person's Nextcloud with"
+        imports -> alerts "Tells the person when it is done with"
+        apphooks -> backups "Find a library's real place with"
+        sharing -> identity "Gives guests app sign-ins through"
         power -> jobs "Refuses to turn off while a task runs, through"
         power -> engine "Stops and starts every app with"
         power -> installer "Rewrites the wake service with"

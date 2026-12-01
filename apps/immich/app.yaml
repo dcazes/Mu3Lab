@@ -39,6 +39,18 @@ libraries:
 - name: photos
   title: Photos and videos
   path: library
+# Data people bring in from another service (ctl/imports; done in hooks.py).
+imports:
+- id: google-photos
+  title: Google Photos
+  summary: Your photos and videos from Google Photos arrive in your own Immich library, with their dates, places
+    and albums.
+  how:
+  - Go to takeout.google.com and sign in with the Google account that has your photos.
+  - Choose Deselect all, then tick only Google Photos.
+  - Choose Next step, keep .zip, choose the largest file size offered, and Create export.
+  - When Google emails you (hours or a day later), download every part.
+  - Put the zip files in your Nextcloud (or upload them below), then choose them here.
 service:
   uses_gpu: true
   local_port: 2283

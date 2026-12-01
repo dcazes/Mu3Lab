@@ -205,6 +205,15 @@ When their time is up (checked every hour), or when an administrator removes the
 
 **Voice on another device or program:** after Speech is installed, **Settings → Voice key** lets you create your own private access code. Copy it when shown; it is shown only once. Enter it and the displayed address in a compatible program, following that program's setup. Keep it private, and replace or remove it if lost. This does not automatically configure a microphone or another home-automation product.
 
+### Move in: photos and files from Google or Dropbox
+
+**Settings → Move in** brings your own data over. Mu3Lab never signs in to Google or Dropbox: you make an export there, and it brings the export into your apps here.
+
+- **Google Photos → Immich:** make a Google Takeout of Google Photos only, as .zip files. It keeps each photo's date, place and albums, and everything lands in your own Immich library. Sign in to Immich once first.
+- **Google Drive or Dropbox → Nextcloud:** make a Google Takeout of Drive, or download everything from Dropbox, as .zip files. The files arrive in a new folder, Imported, in your Nextcloud, with their folders as they were.
+
+Put the zip files in your Nextcloud (or upload them on the Move in page), choose them, and press Import. A large export takes hours; the page shows how it goes, and Mu3Lab tells you (in the bell, and on your phone if notifications are on) when it is done. Delete the zip files afterwards to free the space. Each import is yours alone: nobody else's files are read, and nothing lands in anyone else's library.
+
 ## 12. Protect your information
 
 Install **Kopia backups** from Discover to get scheduled backups. In **Settings → Security & backups**, choose a schedule: off, every six or twelve hours, daily or weekly. The default is Sunday at 03:30 in the server's local time. Confirm that the server clock and time zone are correct.

@@ -2163,6 +2163,44 @@ class LibraryDeleteRequest(RequestModel):
     path: str = Field(min_length=1, max_length=4096)
 
 
+class ImportKind(ApiModel):
+    """Something a person can bring in from another service."""
+
+    app: str
+    app_name: str
+    id: str
+    title: str
+    summary: str
+    # How to make the export there, one step each.
+    how: list[str]
+
+
+class ImportRun(ApiModel):
+    id: str
+    app: str
+    # Which of the app's imports (its id in app.yaml).
+    importer: str
+    state: str
+    detail: str
+    created_at: str
+    files: list[str]
+
+
+class ImportsResponse(ApiModel):
+    ok: bool = True
+    # Nextcloud is installed: imports read the export from the person's own files there.
+    files_app: bool
+    imports: list[ImportKind]
+    recent: list[ImportRun]
+
+
+class ImportRequest(RequestModel):
+    app: str = Field(min_length=1, max_length=64)
+    importer: str = Field(min_length=1, max_length=40)
+    # The export's files, as paths in the person's Nextcloud.
+    files: list[str] = Field(min_length=1, max_length=100)
+
+
 class ClientErrorRequest(RequestModel):
     """A dashboard page that failed to show, for the server log (the error screen sends it once)."""
 

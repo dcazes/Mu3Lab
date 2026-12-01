@@ -13,7 +13,17 @@ export type Picked = Pick<SharingFile, 'name' | 'path' | 'kind'>;
  * tick what to send. Ticks are kept while you move between folders. Files from this device
  * (Upload, or dropped on the list) are saved into the open folder first, then ticked.
  */
-export function FilePicker({ picked, onChange }: { picked: Picked[]; onChange: (picked: Picked[]) => void }) {
+export function FilePicker({
+  picked,
+  onChange,
+  verb = 'send',
+}: {
+  picked: Picked[];
+  onChange: (picked: Picked[]) => void;
+  /** What ticking does, for its labels: "send" (Sharing), "import" (Move in). */
+  verb?: 'send' | 'import';
+}) {
+  const Verb = verb === 'send' ? 'Send' : 'Import';
   const [path, setPath] = useState('');
   const [filter, setFilter] = useState('');
   const listing = useApi<SharingFilesResponse>(`/api/v1/sharing/files?path=${encodeURIComponent(path)}`);
@@ -148,7 +158,7 @@ export function FilePicker({ picked, onChange }: { picked: Picked[]; onChange: (
             <div className={`file-row${chosen.has(item.path) ? ' picked' : ''}`} role="listitem" key={item.path}>
               <input
                 type="checkbox"
-                aria-label={`Send ${item.name}`}
+                aria-label={`${Verb} ${item.name}`}
                 checked={chosen.has(item.path)}
                 disabled={!item.shareable}
                 onChange={(event) => toggle(item, event.target.checked)}
@@ -181,7 +191,7 @@ export function FilePicker({ picked, onChange }: { picked: Picked[]; onChange: (
         )}
       </div>
       {picked.length > 0 && (
-        <div className="file-picked" aria-label="Chosen to send">
+        <div className="file-picked" aria-label={`Chosen to ${verb}`}>
           {picked.map((item) => (
             <span className="chip" key={item.path} title={item.path}>
               {item.kind === 'folder' ? <Folder /> : <File />}
@@ -189,7 +199,7 @@ export function FilePicker({ picked, onChange }: { picked: Picked[]; onChange: (
               <button
                 type="button"
                 className="chip-remove"
-                aria-label={`Don’t send ${item.name}`}
+                aria-label={`Don’t ${verb} ${item.name}`}
                 onClick={() => onChange(picked.filter((p) => p.path !== item.path))}
               >
                 <X />

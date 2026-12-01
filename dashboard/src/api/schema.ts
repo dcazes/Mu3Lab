@@ -1216,6 +1216,30 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/imports': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Overview
+     * @description What can be brought in, and your own imports so far.
+     */
+    get: operations['overview_api_v1_imports_get'];
+    put?: never;
+    /**
+     * Start
+     * @description Import an export you put in your Nextcloud, into the app chosen. Runs as you, for you only.
+     */
+    post: operations['start_api_v1_imports_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/jobs': {
     parameters: {
       query?: never;
@@ -4788,6 +4812,64 @@ export interface components {
       total_bytes: number;
       /** Updated At */
       updated_at: string;
+    };
+    /**
+     * ImportKind
+     * @description Something a person can bring in from another service.
+     */
+    ImportKind: {
+      /** App */
+      app: string;
+      /** App Name */
+      app_name: string;
+      /** How */
+      how: string[];
+      /** Id */
+      id: string;
+      /** Summary */
+      summary: string;
+      /** Title */
+      title: string;
+    };
+    /** ImportRequest */
+    ImportRequest: {
+      /** App */
+      app: string;
+      /** Files */
+      files: string[];
+      /** Importer */
+      importer: string;
+    };
+    /** ImportRun */
+    ImportRun: {
+      /** App */
+      app: string;
+      /** Created At */
+      created_at: string;
+      /** Detail */
+      detail: string;
+      /** Files */
+      files: string[];
+      /** Id */
+      id: string;
+      /** Importer */
+      importer: string;
+      /** State */
+      state: string;
+    };
+    /** ImportsResponse */
+    ImportsResponse: {
+      /** Files App */
+      files_app: boolean;
+      /** Imports */
+      imports: components['schemas']['ImportKind'][];
+      /**
+       * Ok
+       * @default true
+       */
+      ok?: boolean;
+      /** Recent */
+      recent: components['schemas']['ImportRun'][];
     };
     /** InstallBatch */
     InstallBatch: {
@@ -14579,6 +14661,176 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['IdentityResponse'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  overview_api_v1_imports_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ImportsResponse'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  start_api_v1_imports_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ImportRequest'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['JobResponse'];
         };
       };
       /** @description Bad Request */

@@ -8,6 +8,7 @@ import { AppearanceSettings } from './AppearanceSettings';
 import { IntegrationsSettings } from './IntegrationsSettings';
 import { useIsAdmin } from '../../state/dashboard';
 import { HomeDevicesSettings } from './HomeDevicesSettings';
+import { MoveInSettings } from './MoveInSettings';
 import { NotificationsSettings } from './NotificationsSettings';
 import { PortsSettings } from './PortsSettings';
 import { settingsSectionsFor } from './sections';
@@ -24,6 +25,7 @@ const PAGES: Record<string, () => JSX.Element> = {
   integrations: IntegrationsSettings,
   'sign-in': SignInSettings,
   notifications: NotificationsSettings,
+  'move-in': MoveInSettings,
   voice: VoiceSettings,
   storage: StorageSettings,
   backups: BackupsSettings,

@@ -164,6 +164,22 @@ class AppHooks:
         """
         raise RuntimeError(f"{app.manifest.name} cannot create a personal chat credential.")
 
+    def person_folder(self, app: App, username: str, paths: RuntimePaths) -> Path | None:
+        """The files app only: where one person's own files are on the host, by their username there.
+
+        Importers read an export the person put in their files (ctl/imports). None: not a files app.
+        """
+        return None
+
+    def run_import(
+        self, ctx: HookContext, import_id: str, files: Path, names: list[str], person: dict[str, str]
+    ) -> str:
+        """Bring in an export declared in ``imports:``: ``names`` are the export's files, relative to
+        ``files`` (the person's own files on the host, as ``person_folder`` gives them). ``person`` has
+        ``email``, ``username`` (their files app username) and ``name``. Returns what arrived, in a
+        sentence; raise ``RuntimeError`` with a safe sentence when it cannot be done."""
+        raise RuntimeError(f"{ctx.app.manifest.name} has no importer called {import_id}.")
+
 
 def load_app_hooks(app: App) -> AppHooks:
     """Import ``apps/<id>/hooks.py`` by path; an app without one gets the empty defaults."""

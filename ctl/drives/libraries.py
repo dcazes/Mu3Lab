@@ -138,6 +138,16 @@ def missing(library: Library, paths: RuntimePaths) -> bool:
         return True
 
 
+def real(path: Path, paths: RuntimePaths | None = None) -> Path:
+    """Where a path under a library's default place really is now (the same path if it never moved)."""
+    paths = paths or RuntimePaths()
+    for library, place in _moved(paths).items():
+        inside = _within(path, library.default)
+        if inside is not None:
+            return place / inside
+    return path
+
+
 # ---------------------------------------------------------------- what each app binds
 
 
