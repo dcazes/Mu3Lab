@@ -58,6 +58,11 @@ def _size(count: float) -> str:
     return f"{count / GB:.0f} GB" if count >= 10 * GB else f"{count / GB:.1f} GB"
 
 
+def _version(tag: str) -> str:
+    """A release tag as people say it: "n8n@2.49.9" is 2.49.9."""
+    return tag.rpartition("@")[2] or tag
+
+
 def backups(paths: RuntimePaths) -> list[Alert]:
     """Backups that failed, fell behind, or cannot run. ("Backups are off" is a choice, not an alert.)"""
     return [
@@ -112,7 +117,7 @@ def updates(paths: RuntimePaths, root: Path = ROOT) -> list[Alert]:
                 f"updates:{service.id}",
                 "updates",
                 "info",
-                f"{service.name} {release['approved_version']} is ready",
+                f"{service.name} {_version(release['approved_version'])} is ready",
                 f"An update for {service.name} is ready to install from its page in Apps.",
                 f"/apps/{service.id}",
             )

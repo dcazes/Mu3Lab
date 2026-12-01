@@ -154,6 +154,10 @@ class CheckTests(Runtime):
         self.assertEqual(store.open_keys("apps:", self.paths), {"apps:immich"})
         self.assertEqual([alert.key for alert in deliver.call_args.args[0]], ["apps:immich"])
 
+    def test_release_tags_read_as_plain_versions(self):
+        self.assertEqual(checks._version("n8n@2.49.9"), "2.49.9")
+        self.assertEqual(checks._version("v1.111.1"), "v1.111.1")
+
     def test_a_personal_message_is_sent_once_and_listed_as_done(self):
         with patch("ctl.alerts.checks.push.deliver") as deliver:
             checks.tell("laura", "import", "Photos imported", "1,200 photos are in Immich.", "", self.paths)
