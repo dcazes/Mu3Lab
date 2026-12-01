@@ -25,6 +25,7 @@ import re
 import threading
 import time
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -251,6 +252,19 @@ class ContextForge:
             )
         return self.request("POST", "/v1/servers", json={"server": server, "visibility": "public"})
 
+    def server(self, server_id: str) -> dict[str, Any]:
+        return self.request("GET", f"/v1/servers/{server_id}")
+
+    def set_server_tools(self, server: dict[str, Any], tool_ids: list[str]) -> None:
+        """Give a virtual server exactly these tools (by ContextForge ID)."""
+        self.request("PUT", f"/v1/servers/{server['id']}", json={"associated_tools": tool_ids})
+
+    def make_server_public(self, server: dict[str, Any]) -> None:
+        """Let everyone in the household reach a virtual server."""
+        if _field(server, "visibility") == "public":
+            return
+        self.request("PUT", f"/v1/servers/{server['id']}", json={"visibility": "public"})
+
     def keep_server_to_team(self, server: dict[str, Any], team_id: str) -> None:
         """Make a virtual server reachable only by one team (and ContextForge's administrators)."""
         if _field(server, "team_id") == team_id and _field(server, "visibility") == "team":
@@ -262,8 +276,8 @@ class ContextForge:
 
     # --- Teams: one per person, for their own app tools -----------------------------
 
-    def ensure_team(self, name: str, email: str) -> str:
-        """A private team whose only household member is ``email``; returns its ID."""
+    def _team(self, name: str) -> str:
+        """A private team made by Mu3Lab (its account owns it); returns its ID."""
         name = safe_name(name)
         # ContextForge lists at most 500 teams per page, far more than a household has.
         data = self.request("GET", "/v1/teams/", params={"limit": 500})
@@ -272,10 +286,33 @@ class ContextForge:
             team = self.request(
                 "POST", "/v1/teams/", json={"name": name, "description": "Created by Mu3Lab", "visibility": "private"}
             )
-        team_id = str(team["id"])
+        return str(team["id"])
+
+    def _members(self, team_id: str) -> dict[str, str]:
+        """Each member's email and role (Mu3Lab's own account is the team's owner)."""
         members = _items(self.request("GET", f"/v1/teams/{team_id}/members"), "members")
-        if not any(str(member.get("user_email") or member.get("email")) == email for member in members):
+        return {
+            str(member.get("user_email") or member.get("email") or "").lower(): str(member.get("role") or "")
+            for member in members
+        }
+
+    def ensure_team(self, name: str, email: str) -> str:
+        """A private team whose only household member is ``email``; returns its ID."""
+        team_id = self._team(name)
+        if email.lower() not in self._members(team_id):
             self.request("POST", f"/v1/teams/{team_id}/members", json={"email": email, "role": "member"})
+        return team_id
+
+    def ensure_team_members(self, name: str, emails: set[str]) -> str:
+        """A private team whose household members are exactly ``emails``; returns its ID."""
+        team_id = self._team(name)
+        wanted = {email.lower() for email in emails if email}
+        current = self._members(team_id)
+        for email in sorted(wanted - set(current)):
+            self.request("POST", f"/v1/teams/{team_id}/members", json={"email": email, "role": "member"})
+        for email, role in sorted(current.items()):
+            if email and email not in wanted and role != "owner":
+                self._delete(f"/v1/teams/{team_id}/members/{quote(email, safe='')}")
         return team_id
 
     def delete_team(self, team_id: str) -> None:
@@ -438,10 +475,17 @@ def _chat_clients(dns_name: str) -> list[tuple[str, str]]:
     return found
 
 
+def chosen_tools(server: dict[str, Any], tools: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Which of a connector's ``tools`` a virtual server has (ContextForge lists them by ID or by name)."""
+    listed = {str(item) for item in (_field(server, "associated_tools") or [])}
+    return [tool for tool in tools if str(tool.get("id")) in listed or str(tool.get("name")) in listed]
+
+
+def own_name(tool: dict[str, Any]) -> str:
+    """A tool's name as its connector gives it (ContextForge prefixes its own)."""
+    return str(_field(tool, "original_name") or tool.get("name"))
+
+
 def tool_ids(tools: list[dict[str, Any]], wanted: set[str] | None) -> list[str]:
     """ContextForge IDs of a connector's tools by their own names; ``None`` means all of them."""
-    return [
-        str(tool["id"])
-        for tool in tools
-        if tool.get("id") and (wanted is None or str(_field(tool, "original_name") or tool.get("name")) in wanted)
-    ]
+    return [str(tool["id"]) for tool in tools if tool.get("id") and (wanted is None or own_name(tool) in wanted)]

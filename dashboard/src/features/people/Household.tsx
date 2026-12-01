@@ -13,6 +13,7 @@ import { useAction } from '../../lib/useAction';
 import { type ApiState, useApi } from '../../lib/useApi';
 import { useDashboard } from '../../state/dashboard';
 import { PersonFoldersDialog } from '../settings/StorageSettings';
+import { PersonChatDialog } from './ChatRights';
 
 type Role = 'admin' | 'member';
 
@@ -171,6 +172,7 @@ export function HouseholdSection({ household, add }: { household: Household; add
   const { run } = useAction();
   const [invite, setInvite] = useState<{ invite: Invite; name: string } | null>(null);
   const [folders, setFolders] = useState<{ username: string; name: string } | null>(null);
+  const [chat, setChat] = useState<{ username: string; name: string } | null>(null);
   const list = household.data?.people || [];
 
   const change = async (person: Person, action: 'role' | 'invite' | 'deactivate' | 'reactivate', role?: Role) => {
@@ -278,6 +280,10 @@ export function HouseholdSection({ household, add }: { household: Household; add
                               onSelect: () => setFolders({ username: person.username, name }),
                             },
                             {
+                              label: 'What chat may change',
+                              onSelect: () => setChat({ username: person.username, name }),
+                            },
+                            {
                               label: 'Remove',
                               danger: true,
                               disabled: self,
@@ -302,6 +308,7 @@ export function HouseholdSection({ household, add }: { household: Household; add
         </span>
       </p>
       <PersonFoldersDialog person={folders} onClose={() => setFolders(null)} />
+      <PersonChatDialog person={chat} onClose={() => setChat(null)} />
       <Dialog open={Boolean(invite)} onClose={() => setInvite(null)} title={`Invite for ${invite?.name || ''}`}>
         {invite && <InviteLink invite={invite.invite} name={invite.name} />}
       </Dialog>

@@ -178,10 +178,12 @@ def app_instructions(
     connector_state: str = "",
     operator: bool | None = None,
     now: str = "",
+    changes: bool = True,
 ) -> str:
     """One app assistant's full instructions; ``status`` is whether its tools are in reach now (``status_section``).
 
-    ``now`` is the chat app's own way of giving the date and time (``NOW`` for Open WebUI).
+    ``now`` is the chat app's own way of giving the date and time (``NOW`` for Open WebUI). Without
+    ``changes`` the person may only look things up in this shared app (``ctl.chat.chat_rights``).
     """
     manifest = app.manifest
     assistant = manifest.chat.assistant
@@ -197,6 +199,13 @@ def app_instructions(
             f"You act as the person you are talking to, through their own {name} account: you see exactly "
             f"what they see in {name} (their own things and anything shared with them) and nothing that is "
             "private to anyone else. Changes you make are made as them."
+        )
+    elif not changes:
+        whose = (
+            f"{name} is shared by the household: you see what everyone shares there. For this person you "
+            "can look things up but not change anything: your tools only read. When they ask for a change, "
+            f"say you cannot make it, tell them how to do it in {name} itself, and that an administrator can "
+            "let their chat make changes (People, in the Mu3Lab dashboard)."
         )
     else:
         whose = (

@@ -2096,6 +2096,24 @@ class PushUnsubscribeRequest(RequestModel):
     id: str = Field(default="", max_length=40)
 
 
+class PersonChatApp(ApiModel):
+    id: str
+    name: str
+    # Whether this person's chat may change the app's shared data (always, for an administrator).
+    changes: bool
+
+
+class PersonChatResponse(ApiModel):
+    ok: bool = True
+    admin: bool
+    apps: list[PersonChatApp]
+
+
+class PersonChatRequest(RequestModel):
+    # The shared apps this member's chat may change; everything else it only looks up.
+    apps: list[str] = Field(max_length=200)
+
+
 class ClientErrorRequest(RequestModel):
     """A dashboard page that failed to show, for the server log (the error screen sends it once)."""
 

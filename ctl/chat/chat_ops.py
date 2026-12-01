@@ -183,8 +183,9 @@ def desired_assistants(
     ``person_view`` says who the instructions serve (``operator``) even for the household's.
     """
     from ctl.catalog.registry import load as load_registry
-    from ctl.chat import contextforge, contextforge_ops, person_connectors
+    from ctl.chat import chat_rights, contextforge, contextforge_ops, person_connectors
     from ctl.chat.mcp_catalog import load as load_connectors
+    from ctl.household.people import chat_people
 
     state = ControlState.runtime()
     if state is None:
@@ -230,20 +231,27 @@ def desired_assistants(
         except (OSError, ValueError):
             review = None
         status = _status(str(installation["state"]), connector_state[app.id], gateway)
-        instructions = agent_context.app_instructions(
-            app,
-            per_person=connector.per_person,
-            review=review,
-            dns_name=dns_name,
-            others=[title for other, title in titles.items() if other != app.id],
-            status=status,
-            gateway=gateway_title,
-            connector_state=connector_state[app.id],
-            # One person's assistants (LobeChat) know who they serve; Open WebUI fills in each person's role,
-            # and the date and time from their browser.
-            operator=operator if uid or person_view else None,
-            now=now if now is not None else "" if uid else agent_context.NOW,
-        )
+
+        def instructions_for(
+            changes: bool = True, *, app=app, connector=connector, review=review, status=status
+        ) -> str:
+            return agent_context.app_instructions(
+                app,
+                per_person=connector.per_person,
+                review=review,
+                dns_name=dns_name,
+                others=[title for other, title in titles.items() if other != app.id],
+                status=status,
+                gateway=gateway_title,
+                connector_state=connector_state[app.id],
+                # One person's assistants (LobeChat) know who they serve; Open WebUI fills in each person's
+                # role, and the date and time from their browser.
+                operator=operator if uid or person_view else None,
+                now=now if now is not None else "" if uid else agent_context.NOW,
+                changes=changes,
+            )
+
+        instructions = instructions_for()
         item = {
             "id": app.id,
             "title": assistant.title,
@@ -270,10 +278,41 @@ def desired_assistants(
                 result.append(own)
             continue
         server_id = contextforge_ops.virtual_server(connector_id)
-        item["url"] = contextforge.endpoint(server_id)
-        if uid and email and item["active"]:
-            item["token"] = contextforge_ops.person_key(uid, email, connector_id, server_id)
-        result.append(item)
+        look_up = contextforge_ops.read_server(connector_id)
+        if assistant.audience == "operators" or not look_up:
+            # Administrators-only, or not yet split into "look up" and changes: the one server, as before.
+            item["url"] = contextforge.endpoint(server_id)
+            if uid and email and item["active"]:
+                item["token"] = contextforge_ops.person_key(uid, email, connector_id, server_id)
+            result.append(item)
+            continue
+        # A shared app: each person's assistant reaches the full server only if they may change things
+        # (``ctl.chat.chat_rights``); everyone else's looks things up. ContextForge enforces it.
+        team = contextforge_ops.changes_team(connector_id)
+        rights = chat_rights.everyone()
+        people = (
+            {uid: {"email": email, "operator": operator}}
+            if uid
+            else {person: info for person, info in chat_people().items() if info["email"]}
+        )
+        readable = contextforge_ops.look_up_tools(connector_id)
+        for person_uid, person in people.items():
+            changes = bool(person["operator"]) or app.id in rights.get(person_uid, set())
+            if not changes and not readable:
+                continue  # nothing here is known to only read, so this person's chat has no tools for it
+            chosen = server_id if changes else look_up
+            own = item | {
+                "url": contextforge.endpoint(chosen),
+                "instructions": instructions_for(changes),
+                "changes": changes,
+            }
+            if not uid:
+                own |= {"id": f"{app.id}--{person_connectors.tag(person_uid)}", "person": person["email"]}
+            if uid and email and own["active"]:
+                own["token"] = contextforge_ops.person_key(
+                    uid, email, connector_id, chosen, team_id=team if changes else ""
+                )
+            result.append(own)
     # Everyone's own calendar tools (ctl/calendars/calendar_tools.py).
     from ctl.calendars import calendar_tools
 

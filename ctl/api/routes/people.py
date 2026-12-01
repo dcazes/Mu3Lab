@@ -14,6 +14,7 @@ from ctl.api.errors import ApiError
 from ctl.api.security import Operator, OperatorMutation
 from ctl.catalog.platform_apps import by_capability
 from ctl.catalog.registry import load as load_registry
+from ctl.chat import chat_rights
 from ctl.engine.service_state import tailnet_dns_name
 from ctl.household import access, people
 from ctl.tasks.jobs import JobStore
@@ -66,6 +67,53 @@ async def add_person(
         models.PersonResponse.model_validate({"ok": True, **result}).model_dump(mode="json", exclude_none=True),
         headers=_NO_STORE,
     )
+
+
+def _person(username: str) -> dict:
+    found = next((person for person in people.list_people() if person["username"] == username), None)
+    if not found:
+        raise ApiError(404, "That person is not in the household.", code="person_not_found")
+    return found
+
+
+def _chat(username: str) -> models.PersonChatResponse:
+    person = _person(username)
+    admin = person.get("role") == "admin"
+    allowed = chat_rights.apps_for(str(person["uid"]))
+    apps = [
+        {"id": app_id, "name": name, "changes": admin or app_id in allowed}
+        for app_id, name in chat_rights.shared_apps()
+    ]
+    return models.PersonChatResponse.model_validate({"admin": admin, "apps": apps})
+
+
+@router.get("/{username}/chat", response_model=models.PersonChatResponse, response_model_exclude_none=True)
+async def person_chat(username: str, _admin: Operator) -> models.PersonChatResponse:
+    """Which shared apps this person's chat may change; everything else it can only look up."""
+    try:
+        return await run_in_threadpool(_chat, username)
+    except people.PeopleError as exc:
+        raise ApiError(503, str(exc)) from exc
+
+
+@router.put("/{username}/chat", response_model=models.PersonChatResponse, response_model_exclude_none=True)
+async def change_person_chat(
+    payload: models.PersonChatRequest, username: str, admin: OperatorMutation
+) -> models.PersonChatResponse:
+    """Let a household member's chat change some shared apps (administrators always may)."""
+    try:
+        person = await run_in_threadpool(_person, username)
+        known = {app_id for app_id, _name in await run_in_threadpool(chat_rights.shared_apps)}
+        unknown = set(payload.apps) - known
+        if unknown:
+            raise ApiError(422, "Choose from the apps listed.", code="unknown_app")
+        await run_in_threadpool(chat_rights.set_apps, str(person["uid"]), payload.apps)
+        _audit(
+            str(admin["username"]), f"Chat may change {', '.join(sorted(payload.apps)) or 'nothing'} for {username}."
+        )
+        return await run_in_threadpool(_chat, username)
+    except people.PeopleError as exc:
+        raise ApiError(503, str(exc)) from exc
 
 
 @router.post("/{username}/{action}", response_model=models.PersonResponse, response_model_exclude_none=True)

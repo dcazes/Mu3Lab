@@ -14,7 +14,16 @@ import time
 from collections.abc import Callable
 
 from ctl.chat import person_connectors
-from ctl.chat.contextforge import KEY_PREFIX, ContextForge, ContextForgeError, client, safe_name, tool_ids
+from ctl.chat.contextforge import (
+    KEY_PREFIX,
+    ContextForge,
+    ContextForgeError,
+    chosen_tools,
+    client,
+    own_name,
+    safe_name,
+    tool_ids,
+)
 from ctl.chat.mcp_registry import credential_path
 from ctl.host.runtime import RuntimePaths
 from ctl.manifest.mcp_review import load as load_review
@@ -40,6 +49,73 @@ def starting_tools(server) -> set[str] | None:
 
 def server_name(app_name: str, server) -> str:
     return safe_name(f"{app_name} - {server.name}")
+
+
+def read_tools(server, tools: list[dict] | None = None) -> set[str]:
+    """The tools that only read: as its review marks them, else as the tools themselves say (MCP's
+    ``readOnlyHint``). A tool that says nothing is not counted: only what is known to be safe is."""
+    if server.review:
+        review = load_review(server.id, server.review)
+        return {name for name, tool in review.tools.items() if tool.access == "read"}
+    return {
+        own_name(tool)
+        for tool in tools or []
+        if isinstance(tool.get("annotations"), dict) and tool["annotations"].get("readOnlyHint") is True
+    }
+
+
+def sync_access(server, app_name: str, changers: set[str], log: Log) -> bool:
+    """Keep a shared connector's two servers right: everyone may look things up, only ``changers`` may change.
+
+    The "look up" server has the full server's tools that only read (an administrator's choice of
+    tools in ContextForge carries over), open to the household. The full server is kept to a team of
+    the people who may change things: the administrators and anyone an administrator let
+    (``ctl.chat.chat_rights``). Returns whether anything changed, so chat can follow.
+    """
+    record = records.get(SCOPE, server.id)
+    if not record.get("server_id") or not record.get("gateway_id") or server.per_person:
+        return False
+    from ctl.engine.service_state import tailnet_dns_name
+
+    try:
+        with client() as api:
+            team_id = api.ensure_team_members(f"{app_name} changes", changers)
+            full = api.server(str(record["server_id"]))
+            api.keep_server_to_team(full, team_id)
+            tools = api.tools(str(record["gateway_id"]))
+            try:
+                readable = read_tools(server, tools)
+            except (OSError, ValueError) as exc:
+                log(f"{server.name}'s tool review could not be read, so chat looks nothing up there: {exc}")
+                readable = set()
+            wanted = [str(tool["id"]) for tool in chosen_tools(full, tools) if own_name(tool) in readable]
+            look_up = api.ensure_server(
+                safe_name(f"{server_name(app_name, server)} (look up)"),
+                f"{app_name}'s tools that only read, for everyone in the household.",
+                wanted,
+            )
+            api.make_server_public(look_up)
+            if sorted(str(tool["id"]) for tool in chosen_tools(look_up, tools)) != sorted(wanted):
+                api.set_server_tools(look_up, wanted)
+            dns_name = tailnet_dns_name()
+            if dns_name:
+                api.accept_chat_sign_ins(look_up, dns_name)
+    except ContextForgeError as exc:
+        log(f"Who may change {app_name} through chat was not updated in ContextForge: {exc}")
+        return False
+    # Who may change things is kept too, so someone gaining or losing the right brings chat in step.
+    updated = {
+        **record,
+        "read_server_id": str(look_up["id"]),
+        "changes_team_id": team_id,
+        "changers": sorted(email.lower() for email in changers),
+        # None that only read (no review, and the tools say nothing): members get no assistant here.
+        "read_tools": len(wanted),
+    }
+    if updated == record:
+        return False
+    records.put(SCOPE, server.id, updated)
+    return True
 
 
 def connect(server, app_name: str, log: Log) -> tuple[bool, str]:
@@ -85,8 +161,12 @@ def connect(server, app_name: str, log: Log) -> tuple[bool, str]:
     except ContextForgeError as exc:
         log(f"{server.name} was not registered in ContextForge: {exc}")
         return False, str(exc)
+    # Kept alongside: the "look up" server and the changes team (``sync_access``).
     records.put(
-        SCOPE, server.id, {"gateway_id": str(gateway["id"]), "server_id": str(virtual["id"]), "team_id": team_id}
+        SCOPE,
+        server.id,
+        records.get(SCOPE, server.id)
+        | {"gateway_id": str(gateway["id"]), "server_id": str(virtual["id"]), "team_id": team_id},
     )
     return True, f"{server.name} is connected through ContextForge."
 
@@ -103,6 +183,20 @@ def disconnect(server, log: Log) -> tuple[bool, str]:
         log(f"{server.name} was not switched off in ContextForge: {exc}")
         return False, str(exc)
     return True, f"{server.name} is switched off in ContextForge."
+
+
+def read_server(connector_id: str) -> str:
+    """A shared connector's "look up" virtual server, once ``sync_access`` made it."""
+    return str(records.get(SCOPE, connector_id).get("read_server_id") or "")
+
+
+def look_up_tools(connector_id: str) -> int:
+    """How many tools the "look up" server has (0: none known to be safe)."""
+    return int(records.get(SCOPE, connector_id).get("read_tools") or 0)
+
+
+def changes_team(connector_id: str) -> str:
+    return str(records.get(SCOPE, connector_id).get("changes_team_id") or "")
 
 
 def virtual_server(connector_id: str) -> str:

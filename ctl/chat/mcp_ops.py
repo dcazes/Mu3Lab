@@ -36,6 +36,34 @@ def _app_name(service_id: str) -> str:
     return next((service.name for service in load_registry().services if service.id == service_id), service_id)
 
 
+def changers(app_id: str) -> set[str]:
+    """Who may change a shared app's data through chat: administrators, and anyone they let (emails)."""
+    from ctl.chat import chat_rights
+    from ctl.household.people import chat_people
+
+    rights = chat_rights.everyone()
+    return {
+        person["email"]
+        for uid, person in chat_people().items()
+        if person["email"] and (person["operator"] or app_id in rights.get(uid, set()))
+    }
+
+
+def sync_access(server, log) -> bool:
+    """Keep a shared connector's "look up" server and its changes team right (``contextforge_ops.sync_access``)."""
+    from ctl.chat import contextforge_ops
+    from ctl.household.people import PeopleError
+
+    if server.per_person:
+        return False
+    try:
+        allowed = changers(server.service_id)
+    except PeopleError as exc:
+        log(f"Who may change {server.name} through chat was not checked: {exc}")
+        return False
+    return contextforge_ops.sync_access(server, _app_name(server.service_id), allowed, log)
+
+
 def bind(server, tools: list[dict[str, Any]], log) -> tuple[bool, str]:
     """Register a live connector in ContextForge, then give everyone its app's assistant."""
     job_guard.checkpoint()
@@ -50,6 +78,9 @@ def bind(server, tools: list[dict[str, Any]], log) -> tuple[bool, str]:
 
         # Everyone else's own copy, before chat is told which assistants exist.
         person_connectors.sync(server, ROOT, log)
+    else:
+        # Everyone may look things up; only administrators (and whom they let) may change things.
+        sync_access(server, log)
     return sync_agents(log)
 
 
@@ -508,6 +539,12 @@ def reconcile_lifecycle(root: Path, log) -> None:
             from ctl.chat.chat_ops import sync_agents
 
             if person_connectors.sync(server, root, log):
+                sync_agents(log)
+        elif app_healthy:
+            # People joining, leaving or changing role, or an administrator letting someone change things.
+            from ctl.chat.chat_ops import sync_agents
+
+            if sync_access(server, log):
                 sync_agents(log)
 
 
