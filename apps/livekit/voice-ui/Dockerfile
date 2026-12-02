@@ -20,14 +20,24 @@ COPY token-route.ts app/api/token/route.ts
 # Read it on every request, never once at build time when it is not set yet.
 RUN printf "\nexport const dynamic = 'force-dynamic';\n" >> app/page.tsx
 
+# Build a standalone server: only the files the running page needs, not the build tools (about
+# 0.2 GB instead of 2.6 GB). The build stops if the pinned commit's config no longer matches.
+RUN sed -i "s|const nextConfig: NextConfig = {|const nextConfig: NextConfig = {\n  output: 'standalone',|" next.config.ts \
+ && grep -q "output: 'standalone'" next.config.ts
+
 RUN corepack enable && pnpm install --frozen-lockfile && pnpm build
 
 FROM node:24-alpine@sha256:44fce696f38ba8c987c4db89954051000bbd05ffd8d8659ba15ed4a8602e937f AS runtime
 
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
+# The standalone server listens on HOSTNAME:PORT; Docker would otherwise set HOSTNAME to the container's name.
+ENV HOSTNAME=0.0.0.0
+ENV PORT=3000
 WORKDIR /app
-COPY --from=build --chown=node:node /app /app
+COPY --from=build --chown=node:node /app/.next/standalone ./
+COPY --from=build --chown=node:node /app/.next/static ./.next/static
+COPY --from=build --chown=node:node /app/public ./public
 USER node
 EXPOSE 3000
-CMD ["node_modules/.bin/next", "start", "-H", "0.0.0.0", "-p", "3000"]
+CMD ["node", "server.js"]
