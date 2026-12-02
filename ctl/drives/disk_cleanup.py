@@ -155,15 +155,15 @@ def reclaimable(registry, root: Path, paths: RuntimePaths) -> set[str]:
     return known - keep - _helpers()
 
 
-def _docker(argv: list[str], run, timeout: int = 300) -> tuple[int, str]:
+def _docker(argv: list[str], run, timeout: int = 300, *, context: str | None = None) -> tuple[int, str]:
     try:
-        proc = run(docker_argv(argv), capture_output=True, text=True, timeout=timeout)
+        proc = run(docker_argv(argv, context=context), capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError) as exc:
         return 1, str(exc)
     return proc.returncode, (proc.stdout or "") + (proc.stderr or "")
 
 
-def _removed_containers(registry, paths: RuntimePaths, run) -> list[str]:
+def _removed_containers(registry, paths: RuntimePaths, run, *, context: str | None = None) -> list[str]:
     folders = {
         str(folder.resolve()) for folder in [*removed_projects(registry, paths), *idle_connectors(registry, paths)]
     }
@@ -179,6 +179,7 @@ def _removed_containers(registry, paths: RuntimePaths, run) -> list[str]:
         ],
         run,
         30,
+        context=context,
     )
     if rc:
         return []
@@ -190,16 +191,17 @@ def _removed_containers(registry, paths: RuntimePaths, run) -> list[str]:
     return found
 
 
-def _unused_images(candidates: set[str], run) -> list[str]:
+def _unused_images(candidates: set[str], run, *, context: str | None = None) -> list[str]:
     """IDs of images in ``candidates`` that no container, running or stopped, uses."""
     rc, output = _docker(
         ["docker", "images", "--no-trunc", "--format", "{{.ID}}\t{{.Repository}}:{{.Tag}}"],
         run,
         30,
+        context=context,
     )
     if rc:
         return []
-    rc, used = _docker(["docker", "ps", "--all", "--no-trunc", "--format", "{{.Image}}"], run, 30)
+    rc, used = _docker(["docker", "ps", "--all", "--no-trunc", "--format", "{{.Image}}"], run, 30, context=context)
     if rc:
         return []
     in_use = {identity(line) for line in used.splitlines() if line}
@@ -213,9 +215,9 @@ def _unused_images(candidates: set[str], run) -> list[str]:
     return found
 
 
-def clear_build_cache(log: Log, run=process.completed) -> str:
+def clear_build_cache(log: Log, run=process.completed, *, context: str | None = None) -> str:
     """Remove all build cache no build is using now; returns what Docker reports it freed."""
-    rc, output = _docker(["docker", "builder", "prune", "--all", "--force"], run, 600)
+    rc, output = _docker(["docker", "builder", "prune", "--all", "--force"], run, 600, context=context)
     if rc:
         log(f"Kept the build cache: {output.strip()[-200:]}")
         return ""
@@ -256,25 +258,30 @@ def free_up(
     delete_data: bool = False,
     paths: RuntimePaths | None = None,
     run=process.completed,
+    context: str | None = None,
 ) -> dict[str, Any]:
-    """Remove removed apps' containers and every reclaimable unused image; with ``delete_data``, their folders too."""
+    """Remove removed apps' containers and every reclaimable unused image; with ``delete_data``, their folders too.
+
+    Containers, images and build cache are those of the ``context`` machine (None is home); the
+    folders are always the home machine's.
+    """
     from ctl.lifecycle.uninstall import delete_data as delete_folders
 
     paths = paths or RuntimePaths()
     candidates = reclaimable(registry, root, paths)
-    containers = _removed_containers(registry, paths, run)
+    containers = _removed_containers(registry, paths, run, context=context)
     if containers:
         log(f"Removing {len(containers)} container(s) of apps Mu3Lab no longer offers.")
-        _docker(["docker", "rm", "--force", *containers], run)
-    images = _unused_images(candidates, run)
+        _docker(["docker", "rm", "--force", *containers], run, context=context)
+    images = _unused_images(candidates, run, context=context)
     removed_images = 0
     for image in images:
         # One at a time, never forced: an image something still needs stays.
-        rc, output = _docker(["docker", "rmi", image], run)
+        rc, output = _docker(["docker", "rmi", image], run, context=context)
         removed_images += rc == 0
         if rc:
             log(f"Kept image {image[:19]}: {output.strip()[-200:]}")
-    build_cache = clear_build_cache(log, run)
+    build_cache = clear_build_cache(log, run, context=context)
     forgotten = [f"projects/{project.name}" for project in forgotten_connectors(registry, root, paths)]
     for name in forgotten:
         shutil.rmtree(paths.root / name)

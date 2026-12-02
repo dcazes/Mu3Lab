@@ -1,0 +1,419 @@
+"""Which machine an app may run on, and what moving it would take (docs/multi-machine-plan.md §5.3, §6).
+
+The catalog checks run on small app folders written here, and the placement rules on plain data:
+machine records, a catalog built in memory, sizes and jobs.
+"""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+
+import yaml
+from pydantic import ValidationError
+
+from ctl.machines import STATES, placement
+from ctl.machines.placement import Layout, allowed, group_of, plan_move, suggest_machine
+from ctl.machines.registry import Machine
+from ctl.manifest import catalog
+from ctl.manifest.catalog import App, Catalog, CatalogError
+from ctl.manifest.models import AppManifest
+
+ROOT = Path(__file__).resolve().parents[1]
+NOW = "2026-12-02T10:00:00+00:00"
+DIGEST = "sha256:" + "0" * 64
+GIB = 1024**3
+
+
+def manifest(app_id: str, name: str = "", port: int = 10000, **fields: Any) -> dict[str, Any]:
+    """The smallest valid app.yaml, plus ``fields``."""
+    return {
+        "id": app_id,
+        "name": name or app_id.capitalize(),
+        "tier": "optional",
+        "group": "apps",
+        "category": "media",
+        "tagline": "A test app",
+        "summary": "A test app.",
+        "version": "1.0",
+        "upstream": "example/example",
+        "service": {"local_port": port},
+        "sign_in": {"method": "none"},
+    } | fields
+
+
+def machine(machine_id: str, name: str, *, role: str = "helper", state: str = "on", **values: Any) -> Machine:
+    facts = values.pop("facts", {})
+    columns: dict[str, Any] = {
+        "icon": "server",
+        "power": "always_on",
+        "idle_minutes": 60,
+        "wake_for_backups": True,
+        "keep_awake_until": None,
+        "node_id": "",
+        "tailnet_ip": "",
+        "dns_name": "",
+        "ssh_user": "",
+        "lan_ip": "",
+        "lan_mac": "",
+        "lan_iface": "",
+        "lan_cidr": "",
+        "agent_version": "",
+        "state_since": NOW,
+        "last_seen": None,
+        "last_wake_seconds": None,
+        "created_at": NOW,
+        "updated_at": NOW,
+    }
+    return Machine(id=machine_id, name=name, role=role, state=state, facts_json=json.dumps(facts), **(columns | values))
+
+
+class CatalogPlacementTests(unittest.TestCase):
+    """The catalog reads placement from real app folders, the way ``catalog.load`` sees them."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.apps = Path(folder.name) / "apps"
+        (self.apps.parent / "platform").mkdir()
+        self.ports = iter(range(10001, 10100))
+
+    def add(self, app_id: str, networks: dict[str, Any] | None = None, **fields: Any) -> None:
+        """An app folder whose compose file joins ``networks`` (by key) and declares them."""
+        port = next(self.ports)
+        folder = self.apps / app_id
+        folder.mkdir(parents=True)
+        (folder / "app.yaml").write_text(yaml.safe_dump(manifest(app_id, port=port, **fields)))
+        service: dict[str, Any] = {"image": f"example/{app_id}:1@{DIGEST}", "ports": [f"127.0.0.1:{port}:80"]}
+        compose: dict[str, Any] = {"name": f"mu3lab-{app_id}", "services": {app_id: service}}
+        if networks:
+            service["networks"] = {"default": {}, **{name: {} for name in networks}}
+            compose["networks"] = {"default": {}, **networks}
+        (folder / "docker-compose.yml").write_text(yaml.safe_dump(compose))
+
+    def media_pair(self, *, linked: bool) -> None:
+        """Seerr joins Jellyfin's private network, as the real compose files do."""
+        self.add("jellyfin")
+        private = {"jellyfin": {"external": True, "name": "mu3lab-jellyfin_jellyfin"}}
+        self.add("seerr", private, placement={"with_apps": ["jellyfin"]} if linked else {})
+
+    def test_an_app_joining_another_apps_private_network_must_list_it(self):
+        self.media_pair(linked=True)
+        self.assertEqual(catalog.load(self.apps).group("jellyfin"), {"jellyfin", "seerr"})
+
+    def test_an_app_joining_another_apps_private_network_without_listing_it_is_refused(self):
+        self.media_pair(linked=False)
+        with self.assertRaisesRegex(CatalogError, "list jellyfin in seerr's placement.with_apps"):
+            catalog.load(self.apps)
+
+    def test_a_private_network_of_no_app_is_refused(self):
+        self.add("seerr", {"other": {"external": True, "name": "mu3lab-nothing_default"}})
+        with self.assertRaisesRegex(CatalogError, "private network of 'nothing', which is not an app"):
+            catalog.load(self.apps)
+
+    def test_shared_networks_tie_no_apps_together(self):
+        self.add("prowlarr", {"mu3lab_media": {"external": True}})
+        self.add("sonarr", {"mu3lab_media": {"external": True}, "mu3lab_backend": {"external": True}})
+        self.assertEqual(catalog.load(self.apps).group("sonarr"), {"sonarr"})
+
+    def test_the_real_connectors_join_only_their_own_apps_networks(self):
+        adapter = ROOT / "apps/jellyfin/connectors/jellyfin-adapter/docker-compose.yml"
+        self.assertEqual(catalog._private_networks(adapter), {"jellyfin"})
+        self.assertEqual(catalog._private_networks(ROOT / "apps/prowlarr/docker-compose.yml"), set())
+
+    def test_with_apps_must_name_known_apps(self):
+        self.add("sonarr", placement={"with_apps": ["missing"]})
+        with self.assertRaisesRegex(CatalogError, r"placement.with_apps names unknown apps \['missing'\]"):
+            catalog.load(self.apps)
+
+    def test_groups_are_symmetric_and_transitive(self):
+        self.add("qbittorrent")
+        self.add("sonarr", placement={"with_apps": ["qbittorrent"]})
+        self.add("prowlarr", placement={"with_apps": ["sonarr"]})
+        self.add("notes")
+        loaded = catalog.load(self.apps)
+        everyone = {"qbittorrent", "sonarr", "prowlarr"}
+        self.assertEqual({app_id: loaded.group(app_id) for app_id in everyone}, dict.fromkeys(everyone, everyone))
+        self.assertEqual(loaded.group("notes"), {"notes"})
+
+    def test_a_group_may_not_mix_home_apps_with_apps_that_move(self):
+        self.add("kopia", placement={"machine": "home"})
+        self.add("notes", placement={"with_apps": ["kopia"]})
+        with self.assertRaisesRegex(CatalogError, r"\['kopia'\] stay on the home machine and \['notes'\] may move"):
+            catalog.load(self.apps)
+
+    def test_a_group_of_home_apps_is_accepted(self):
+        self.add("kopia", placement={"machine": "home"})
+        self.add("notes", placement={"machine": "home", "with_apps": ["kopia"]})
+        self.assertEqual(catalog.load(self.apps).group("kopia"), {"kopia", "notes"})
+
+
+class ManifestPlacementTests(unittest.TestCase):
+    def test_placement_defaults_to_any_machine_alone(self):
+        placed = AppManifest.model_validate(manifest("notes")).placement
+        self.assertEqual((placed.machine, placed.with_apps, placed.move_note), ("any", (), ""))
+
+    def test_foundation_apps_stay_home_without_saying_so(self):
+        self.assertTrue(AppManifest.model_validate(manifest("ingress", tier="foundation")).home_only)
+        self.assertTrue(AppManifest.model_validate(manifest("kopia", placement={"machine": "home"})).home_only)
+        self.assertFalse(AppManifest.model_validate(manifest("notes")).home_only)
+
+    def test_a_foundation_app_may_not_ask_to_move(self):
+        with self.assertRaisesRegex(ValidationError, "a foundation app stays on the home machine"):
+            AppManifest.model_validate(manifest("ingress", tier="foundation", placement={"machine": "any"}))
+
+    def test_an_app_may_not_list_itself(self):
+        with self.assertRaisesRegex(ValidationError, "not the app itself"):
+            AppManifest.model_validate(manifest("sonarr", placement={"with_apps": ["sonarr"]}))
+
+    def test_with_apps_holds_app_ids(self):
+        with self.assertRaisesRegex(ValidationError, "with_apps holds app ids, not Sonarr"):
+            AppManifest.model_validate(manifest("radarr", placement={"with_apps": ["Sonarr"]}))
+
+
+class PlacementRulesTests(unittest.TestCase):
+    """The rules on a media group like the real one, a home-only app and some GPU apps."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        home_port = {"local_port": 8096, "extra_ports": [{"port": 8096, "purpose": "TVs", "listen": "home"}]}
+        apps = [
+            manifest("qbittorrent", "qBittorrent", 8080, media=[{"name": "downloads", "purpose": "Downloads"}]),
+            manifest(
+                "sonarr",
+                port=8989,
+                depends_on=["qbittorrent"],
+                media=[{"name": "shows", "purpose": "Shows"}],
+                placement={"with_apps": ["qbittorrent", "prowlarr", "seerr", "cleanuparr"]},
+            ),
+            manifest(
+                "radarr",
+                port=7878,
+                depends_on=["qbittorrent"],
+                media=[{"name": "movies", "purpose": "Films"}],
+                placement={"with_apps": ["qbittorrent", "prowlarr", "seerr", "cleanuparr"]},
+            ),
+            manifest("prowlarr", port=9696, placement={"with_apps": ["sonarr", "radarr"]}),
+            manifest("seerr", port=5056, depends_on=["jellyfin"], placement={"with_apps": ["jellyfin"]}),
+            manifest("cleanuparr", port=11011, depends_on=["qbittorrent"], placement={"with_apps": ["qbittorrent"]}),
+            manifest(
+                "jellyfin",
+                service={**home_port, "uses_gpu": True},
+                sign_in={"method": "local"},
+                media=[{"name": "movies", "purpose": "Films"}, {"name": "shows", "purpose": "Shows"}],
+                placement={"move_note": "Set the new address on each TV."},
+            ),
+            manifest("kopia", port=51515, placement={"machine": "home"}),
+            manifest("ollama", port=11434, service={"local_port": 11434, "uses_gpu": True}),
+            manifest("speaches", port=8092, service={"local_port": 8092, "uses_gpu": True}),
+            manifest("notes", port=3000),
+        ]
+        self.catalog = Catalog(
+            apps=tuple(App(AppManifest.model_validate(item), self.app_folder(item)) for item in apps)
+        )
+        for app_id, kinds in {"jellyfin": ["nvidia"], "ollama": ["nvidia", "amd"], "speaches": ["nvidia"]}.items():
+            for kind in kinds:
+                (self.folder / app_id / f"docker-compose.{kind}.yml").write_text("services: {}\n")
+        self.home = machine("box", "Little Box", role="home", lan_ip="192.168.1.20")
+        self.power = machine(
+            "power-pc", "Power PC", lan_ip="192.168.1.50", facts={"gpu_kind": "nvidia", "gpu_memory_bytes": 8 * GIB}
+        )
+        self.radeon = machine("radeon", "Radeon Box", facts={"gpu_kind": "amd", "gpu_memory_bytes": 16 * GIB})
+        self.media = ("qbittorrent", "sonarr", "radarr", "prowlarr", "seerr", "cleanuparr", "jellyfin")
+
+    def app_folder(self, item: dict[str, Any]) -> Path:
+        folder = self.folder / item["id"]
+        folder.mkdir()
+        return folder
+
+    def layout(self, **changes: Any) -> Layout:
+        values: dict[str, Any] = {
+            "catalog": self.catalog,
+            "machines": (self.home, self.power, self.radeon),
+            "installed": frozenset({*self.media, "kopia", "notes"}),
+            "placements": {},
+            "libraries": {"movies": "power-pc", "shows": "power-pc", "downloads": "power-pc"},
+            "versions": {"box": "v1", "power-pc": "v1", "radeon": "v1"},
+        }
+        return Layout(**(values | changes))
+
+    def plan(self, app_id: str = "sonarr", target: str = "power-pc", layout: Layout | None = None, **inputs: Any):
+        values: dict[str, Any] = {"sizes": {}, "free_bytes": 100 * GIB, "busy": {}, "builds": {}}
+        return plan_move(app_id, target, layout or self.layout(), **(values | inputs))
+
+    # ------------------------------------------------------------ groups
+
+    def test_group_of_lists_the_whole_group_after_what_each_depends_on(self):
+        group = group_of("prowlarr", self.catalog)
+        self.assertEqual(group, ("qbittorrent", "cleanuparr", "jellyfin", "prowlarr", "radarr", "seerr", "sonarr"))
+        for app_id in group:
+            for dependency in self.catalog.get(app_id).manifest.depends_on:
+                self.assertLess(group.index(dependency), group.index(app_id))
+        self.assertEqual(group_of("notes", self.catalog), ("notes",))
+
+    def test_group_of_orders_through_dependencies_outside_the_group(self):
+        apps = [
+            manifest("app-a", depends_on=["outside"], placement={"with_apps": ["app-b"]}),
+            manifest("outside", depends_on=["app-b"]),
+            manifest("app-b"),
+        ]
+        small = Catalog(apps=tuple(App(AppManifest.model_validate(item), self.folder) for item in apps))
+        self.assertEqual(group_of("app-a", small), ("app-b", "app-a"))
+
+    # ------------------------------------------------------------ a move that may go ahead
+
+    def test_a_clear_move_has_no_blockers_and_says_what_comes_along(self):
+        plan = self.plan(sizes={"sonarr": 2 * GIB, "jellyfin": 3 * GIB, "notes": 50 * GIB})
+        self.assertEqual(plan.blockers, ())
+        self.assertEqual(plan.group, group_of("sonarr", self.catalog))
+        self.assertEqual((plan.app_id, plan.target), ("sonarr", "power-pc"))
+        self.assertEqual((plan.total_bytes, plan.target_free_bytes), (5 * GIB, 100 * GIB))
+        self.assertEqual(plan.gpu_switch, "")
+        self.assertEqual(plan.home_port_changes, ("Jellyfin: http://192.168.1.20:8096 → http://192.168.1.50:8096",))
+        self.assertEqual(
+            plan.warnings,
+            (
+                "qBittorrent, Cleanuparr, Jellyfin, Prowlarr, Radarr and Seerr move with it.",
+                "Set the new address on each TV.",
+                "Jellyfin: http://192.168.1.20:8096 → http://192.168.1.50:8096",
+                "Nothing on Little Box is deleted. The old copy stays until you delete it.",
+            ),
+        )
+
+    def test_only_installed_group_apps_move(self):
+        layout = self.layout(installed=frozenset({"sonarr", "qbittorrent", "notes"}))
+        plan = self.plan(layout=layout)
+        self.assertEqual(plan.group, ("qbittorrent", "sonarr"))
+        self.assertEqual(plan.warnings[0], "qBittorrent moves with it.")
+        self.assertEqual(plan.home_port_changes, ())
+
+    def test_an_app_alone_has_no_group_sentence_and_names_its_old_machine(self):
+        layout = self.layout(placements={"notes": "power-pc"})
+        plan = self.plan("notes", "box", layout)
+        self.assertEqual(plan.group, ("notes",))
+        self.assertEqual(plan.warnings, ("Nothing on Power PC is deleted. The old copy stays until you delete it.",))
+
+    def test_a_gpu_build_without_a_matching_card_becomes_the_cpu_build(self):
+        libraries = {"movies": "radeon", "shows": "radeon", "downloads": "radeon"}
+        plan = self.plan(target="radeon", layout=self.layout(libraries=libraries), builds={"jellyfin": "nvidia"})
+        self.assertEqual(plan.blockers, ())
+        self.assertEqual(plan.gpu_switch, "cpu")
+        self.assertIn(
+            "Radeon Box has no NVIDIA graphics card, so Jellyfin will run its CPU version there.", plan.warnings
+        )
+
+    def test_a_matching_card_or_a_cpu_build_needs_no_switch(self):
+        self.assertEqual(self.plan(builds={"jellyfin": "nvidia"}).gpu_switch, "")
+        self.assertEqual(self.plan("ollama", "radeon", builds={"ollama": "nvidia"}).gpu_switch, "")
+        layout = self.layout(libraries={"movies": "radeon", "shows": "radeon", "downloads": "radeon"})
+        self.assertEqual(self.plan(target="radeon", layout=layout).gpu_switch, "")
+
+    # ------------------------------------------------------------ blockers
+
+    def test_a_home_app_stays_home(self):
+        self.assertEqual(
+            self.plan("kopia").blockers, ("Kopia stays on the home machine: everything else relies on it.",)
+        )
+        layout = self.layout(placements={"kopia": "power-pc"})
+        self.assertEqual(self.plan("kopia", "box", layout).blockers, ())
+
+    def test_the_target_must_be_on(self):
+        sentences = {
+            state: self.plan(
+                layout=self.layout(machines=(self.home, machine("power-pc", "Power PC", state=state)))
+            ).blockers
+            for state in STATES
+        }
+        self.assertEqual(sentences["on"], ())
+        for state in ("asleep", "going_to_sleep"):
+            self.assertEqual(sentences[state], ("Power PC is asleep. Wake it first.",))
+        self.assertEqual(sentences["waking"], ("Power PC is waking up. Try again in a moment.",))
+        self.assertEqual(sentences["offline"], ("Power PC isn't answering.",))
+        self.assertTrue(all(sentences[state] for state in STATES if state != "on"))
+
+    def test_every_state_but_on_has_a_sentence(self):
+        self.assertEqual(set(placement._NOT_ON) | {"on"}, set(STATES))
+
+    def test_the_target_needs_room_for_the_data_and_some_to_spare(self):
+        sizes = {"sonarr": 10**9}
+        self.assertEqual(self.plan(sizes=sizes, free_bytes=10**9 + 2 * GIB).blockers, ())
+        self.assertEqual(
+            self.plan(sizes=sizes, free_bytes=2 * 10**9).blockers, ("Power PC has 2.0 GB free; this needs 3.1 GB.",)
+        )
+
+    def test_media_libraries_must_be_on_the_target_first(self):
+        layout = self.layout(libraries={"downloads": "power-pc"})
+        self.assertEqual(
+            self.plan(layout=layout).blockers,
+            (
+                "Move the Movies library to Power PC first (Settings → Storage on Power PC).",
+                "Move the Shows library to Power PC first (Settings → Storage on Power PC).",
+            ),
+        )
+        # Back to home, where every library still is.
+        layout = self.layout(libraries={}, placements=dict.fromkeys(self.media, "power-pc"))
+        self.assertEqual(self.plan(target="box", layout=layout).blockers, ())
+
+    def test_an_app_cannot_move_to_the_machine_it_is_on(self):
+        self.assertEqual(self.plan("notes", "box").blockers, ("Notes already runs on Little Box.",))
+
+    def test_a_running_job_blocks_its_group(self):
+        self.assertEqual(
+            self.plan(busy={"radarr": "Updating", "notes": "Backing up"}).blockers,
+            ("Radarr is busy: Updating. Try again when it finishes.",),
+        )
+
+    def test_the_target_must_run_homes_version(self):
+        layout = self.layout(versions={"box": "v2", "power-pc": "v1"})
+        self.assertEqual(self.plan(layout=layout).blockers, ("Power PC needs updating first.",))
+
+    # ------------------------------------------------------------ allowed and suggest_machine
+
+    def test_allowed_gives_the_first_reason_and_ignores_sizes_and_jobs(self):
+        self.assertEqual(allowed("notes", "power-pc", self.layout()), (True, ""))
+        self.assertEqual(
+            allowed("kopia", "power-pc", self.layout()),
+            (False, "Kopia stays on the home machine: everything else relies on it."),
+        )
+        asleep = self.layout(machines=(self.home, machine("power-pc", "Power PC", state="asleep")))
+        self.assertEqual(allowed("notes", "power-pc", asleep), (False, "Power PC is asleep. Wake it first."))
+        self.assertEqual(
+            allowed("radarr", "radeon", self.layout(installed=frozenset())),
+            (False, "Move the Movies library to Radeon Box first (Settings → Storage on Radeon Box)."),
+        )
+
+    def test_a_new_install_joins_its_groups_machine(self):
+        layout = self.layout(installed=frozenset({"jellyfin"}), placements={"jellyfin": "power-pc"})
+        self.assertEqual(
+            allowed("seerr", "box", layout),
+            (False, "Seerr runs on the same machine as Jellyfin, which is on Power PC."),
+        )
+        self.assertEqual(allowed("seerr", "power-pc", layout), (True, ""))
+        self.assertEqual(suggest_machine("seerr", layout, selected="box"), "power-pc")
+
+    def test_a_home_app_is_suggested_home(self):
+        self.assertEqual(suggest_machine("kopia", self.layout(), selected="power-pc"), "box")
+
+    def test_a_gpu_app_goes_to_the_matching_card_with_the_most_memory(self):
+        self.assertEqual(suggest_machine("ollama", self.layout(), selected="box"), "radeon")
+        self.assertEqual(suggest_machine("speaches", self.layout(), selected="radeon"), "power-pc")
+        asleep = machine("power-pc", "Power PC", state="asleep", facts={"gpu_kind": "nvidia"})
+        self.assertEqual(
+            suggest_machine("speaches", self.layout(machines=(self.home, asleep)), selected="box"), "power-pc"
+        )
+
+    def test_otherwise_the_selected_machine_when_allowed_else_home(self):
+        cpu_only = self.layout(machines=(self.home, machine("small", "Small")), versions={})
+        self.assertEqual(suggest_machine("speaches", cpu_only, selected="small"), "small")
+        self.assertEqual(suggest_machine("notes", self.layout(), selected="power-pc"), "power-pc")
+        asleep = self.layout(machines=(self.home, machine("power-pc", "Power PC", state="asleep")))
+        self.assertEqual(suggest_machine("notes", asleep, selected="power-pc"), "box")
+
+
+if __name__ == "__main__":
+    unittest.main()

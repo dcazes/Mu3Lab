@@ -5136,6 +5136,44 @@ export interface components {
       /** Tag */
       tag: string;
     };
+    /**
+     * MachineSummary
+     * @description One computer Mu3Lab runs on, as the dashboard lists it (docs/multi-machine-plan.md).
+     */
+    MachineSummary: {
+      /** Apps */
+      apps: number;
+      /**
+       * Icon
+       * @enum {string}
+       */
+      icon: 'server' | 'desktop' | 'laptop' | 'box' | 'cpu';
+      /** Id */
+      id: string;
+      /** Is Home */
+      is_home: boolean;
+      /** Name */
+      name: string;
+      /**
+       * Power
+       * @enum {string}
+       */
+      power: 'always_on' | 'sleeps';
+      /**
+       * Role
+       * @enum {string}
+       */
+      role: 'home' | 'helper';
+      /**
+       * State
+       * @enum {string}
+       */
+      state: 'joining' | 'on' | 'going_to_sleep' | 'asleep' | 'waking' | 'offline' | 'updating' | 'leaving';
+      /** State Since */
+      state_since: string;
+      /** Wake Seconds */
+      wake_seconds?: number | null;
+    };
     /** McpJobsResponse */
     McpJobsResponse: {
       /** Jobs */
@@ -6056,7 +6094,7 @@ export interface components {
        * @enum {string}
        */
       display_state:
-        'running' | 'stopped' | 'working' | 'checking' | 'not_installed' | 'needs_setup' | 'needs_attention';
+        'running' | 'stopped' | 'working' | 'checking' | 'not_installed' | 'needs_setup' | 'needs_attention' | 'asleep';
       /** Extra Routes */
       extra_routes?: components['schemas']['ServiceExtraRoute'][];
       /** Group */
@@ -6096,6 +6134,16 @@ export interface components {
       lifecycle: 'always_on' | 'shared' | 'optional';
       /** Links */
       links?: components['schemas']['ServiceLink'][];
+      /**
+       * Machine
+       * @default
+       */
+      machine?: string;
+      /**
+       * Machine State
+       * @default
+       */
+      machine_state?: string;
       mobile?: components['schemas']['ServiceMobile0'] | null;
       /** Name */
       name: string;
@@ -6638,6 +6686,11 @@ export interface components {
       dismissed?: string[];
       identity: components['schemas']['IdentityResponse'];
       jobs: components['schemas']['JobsResponse'];
+      /**
+       * Machines
+       * @default []
+       */
+      machines?: components['schemas']['MachineSummary'][];
       /**
        * Model Runner
        * @default

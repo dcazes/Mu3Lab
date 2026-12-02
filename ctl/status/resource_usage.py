@@ -102,12 +102,12 @@ def owners(
 # ---------------------------------------------------------------- memory
 
 
-def _containers(run=process.completed) -> list[tuple[str, str, str]]:
-    """(id, name, Compose working directory) of each running container."""
+def _containers(run=process.completed, *, context: str | None = None) -> list[tuple[str, str, str]]:
+    """(id, name, Compose working directory) of each running container on one machine (``context``)."""
     argv = ["docker", "ps", "--no-trunc", "--format"]
     argv.append('{{.ID}}\t{{.Names}}\t{{.Label "com.docker.compose.project.working_dir"}}')
     try:
-        proc = run(docker_argv(argv), capture_output=True, text=True, timeout=8)
+        proc = run(docker_argv(argv, context=context), capture_output=True, text=True, timeout=8)
     except (OSError, subprocess.SubprocessError):
         return []
     if proc.returncode != 0:
@@ -121,7 +121,10 @@ def _containers(run=process.completed) -> list[tuple[str, str, str]]:
 
 
 def _cgroup_memory(folder: Path) -> int | None:
-    """Usage less inactive page cache, as ``docker stats`` reports it (cgroup v2)."""
+    """Usage less inactive page cache, as ``docker stats`` reports it (cgroup v2).
+
+    Home machine only, like every cgroup and ``/proc`` reader here: they see this computer alone.
+    """
     try:
         used = int((folder / "memory.current").read_text())
         stat = (folder / "memory.stat").read_text()
@@ -132,6 +135,7 @@ def _cgroup_memory(folder: Path) -> int | None:
 
 
 def _container_cgroup(container_id: str, base: Path = CGROUP_ROOT) -> Path | None:
+    """A container's cgroup folder on the home machine (this computer), or None."""
     # systemd's cgroup driver (the default) first, then Docker's own cgroupfs layout.
     for folder in (base / "system.slice" / f"docker-{container_id}.scope", base / "docker" / container_id):
         if folder.is_dir():
@@ -140,7 +144,10 @@ def _container_cgroup(container_id: str, base: Path = CGROUP_ROOT) -> Path | Non
 
 
 def _own_services(base: Path = CGROUP_ROOT) -> int:
-    """Memory of Mu3Lab's own services (dashboard and worker), siblings of this process's cgroup."""
+    """Memory of Mu3Lab's own services (dashboard and worker), siblings of this process's cgroup.
+
+    Home machine only: the dashboard and worker run nowhere else.
+    """
     try:
         line = Path("/proc/self/cgroup").read_text().strip().splitlines()[-1]
     except (OSError, IndexError):
@@ -156,7 +163,8 @@ def memory(
 ) -> tuple[dict, dict, dict]:
     """Memory per container name, per owner (apps, core, removed) and per core part.
 
-    Containers that are not Mu3Lab's are left out.
+    Containers that are not Mu3Lab's are left out. Home machine only: memory is read from this
+    computer's cgroups, so another machine's figures have to come from that machine.
     """
     owner = owners(registry, root, paths, split_core=True)
     by_name: dict[str, int] = {}
@@ -197,7 +205,10 @@ def _nvidia(argv: list[str], run) -> list[list[str]]:
 
 
 def _pid_container(pid: str, proc_root: Path = Path("/proc")) -> str:
-    """The id of the container a host process runs in, from its cgroup; "" when it is not in one."""
+    """The id of the container a host process runs in, from its cgroup; "" when it is not in one.
+
+    Home machine only: it reads this computer's ``/proc``.
+    """
     try:
         text = (proc_root / pid / "cgroup").read_text()
     except OSError:
@@ -212,7 +223,8 @@ def gpu_memory(
     """Graphics memory of NVIDIA GPUs (all cards added up), in bytes, and how much each owner uses.
 
     None without an NVIDIA GPU. Use that is not a Mu3Lab container (the desktop, other programs)
-    is left out of ``by_owner``, as for memory.
+    is left out of ``by_owner``, as for memory. Home machine only: ``nvidia-smi`` and ``/proc``
+    see this computer's cards and processes.
     """
     cards = _nvidia(["--query-gpu=name,memory.total,memory.used"], run)
     sizes = [row for row in cards if len(row) == 3 and row[1].isdigit() and row[2].isdigit()]
@@ -254,9 +266,9 @@ def _size(text: object) -> int:
     return int(float(match.group(1)) * _SIZE_UNITS.get(match.group(2), 1)) if match else 0
 
 
-def _docker_json(argv: list[str], run, timeout: int) -> list[dict]:
+def _docker_json(argv: list[str], run, timeout: int, *, context: str | None = None) -> list[dict]:
     try:
-        proc = run(docker_argv(argv), capture_output=True, text=True, timeout=timeout)
+        proc = run(docker_argv(argv, context=context), capture_output=True, text=True, timeout=timeout)
     except (OSError, subprocess.SubprocessError):
         return []
     if proc.returncode != 0:
@@ -289,17 +301,21 @@ def _name(reference: str) -> str:
 
 
 def docker_usage(
-    owner: Callable[[str], str], reclaimable: Set[str] = frozenset(), run=process.completed
+    owner: Callable[[str], str],
+    reclaimable: Set[str] = frozenset(),
+    run=process.completed,
+    *,
+    context: str | None = None,
 ) -> dict[str, dict[str, int]]:
-    """Program bytes (images, container layers) and volume bytes per owner.
+    """Program bytes (images, container layers) and volume bytes per owner, on one machine (``context``).
 
     A layer several images share is counted once overall: Docker's total for
     images, less every image's own unique bytes, is split by each owner's share.
     An image no container uses is ``unused`` when Mu3Lab may remove it, and
     otherwise not Mu3Lab's to count. The build cache is ``unused`` too. Owners "" (not Mu3Lab's) are left out.
     """
-    summary = _docker_json(["docker", "system", "df", "--format", "{{json .}}"], run, 60)
-    verbose = _docker_json(["docker", "system", "df", "-v", "--format", "{{json .}}"], run, 120)
+    summary = _docker_json(["docker", "system", "df", "--format", "{{json .}}"], run, 60, context=context)
+    verbose = _docker_json(["docker", "system", "df", "-v", "--format", "{{json .}}"], run, 120, context=context)
     if not verbose:
         return {}
     detail = verbose[0]
@@ -374,17 +390,18 @@ def folder_owners(registry, root: Path, paths: RuntimePaths, *, split_core: bool
     return result
 
 
-def folders(paths: RuntimePaths, image: str, run=process.completed) -> dict[str, int]:
+def folders(paths: RuntimePaths, image: str, run=process.completed, *, context: str | None = None) -> dict[str, int]:
     """Bytes of each folder under the data and media roots, plus backups, state and projects.
 
     App data belongs to container users (postgres, mysql), so ``du`` runs as root in a
-    short-lived container that sees the runtime root read-only, with networking off.
+    short-lived container that sees the runtime root read-only, with networking off. It
+    runs on the ``context`` machine, so it measures that machine's disk.
     """
     command = "cd /r && du -sk data/* media/* backups state projects 2>/dev/null; true"
     argv = ["docker", "run", "--rm", "--network", "none", "--user", "0:0", "--entrypoint", "sh"]
     argv += ["-v", f"{paths.root}:/r:ro", image, "-c", command]
     try:
-        proc = run(docker_argv(argv), capture_output=True, text=True, timeout=1800)
+        proc = run(docker_argv(argv, context=context), capture_output=True, text=True, timeout=1800)
     except (OSError, subprocess.SubprocessError):
         return {}
     result = {}

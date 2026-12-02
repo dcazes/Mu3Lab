@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from ctl.ai import local_models
-from ctl.api import models
+from ctl.api import machine_view, models
 from ctl.api.contracts import ContractRoute
 from ctl.api.routes import chat, jobs, system
 from ctl.api.security import Member, MemberMutation
@@ -28,8 +28,9 @@ def snapshot(person: Member, status: bool = False) -> models.SnapshotResponse:
         signals.status_wanted()
 
     def read() -> dict:
+        services = service_snapshot(person)
         return {
-            "services": service_snapshot(person),
+            "services": services,
             "system": system.system(person),
             "jobs": jobs.list_jobs(person),
             "identity": person,
@@ -42,6 +43,7 @@ def snapshot(person: Member, status: bool = False) -> models.SnapshotResponse:
             "storage_attention": storage.attention() if person.get("is_admin") else [],
             "model_runner": local_models.runner().id,
             "dismissed": dismissals.for_person(person),
+            "machines": machine_view.for_person(person, services.services),
         }
 
     path = db.database()

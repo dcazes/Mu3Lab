@@ -16,6 +16,7 @@ from ctl.engine.core_setup import plan as core_plan
 from ctl.engine.service_ops import project_path
 from ctl.engine.service_state import compose_snapshot, status, tailnet_dns_name, tailnet_serve_status
 from ctl.host.runtime import RuntimePaths
+from ctl.machines import registry as machine_registry
 from ctl.status import signals, snapshots
 from ctl.status.host import observe_system
 from ctl.store import db, records
@@ -32,16 +33,72 @@ BUSY_KINDS = frozenset({"lifecycle", "update", "restore"})
 EVERY_APP = "core-suite"
 
 
+def _machines(paths: RuntimePaths) -> list[machine_registry.Machine]:
+    """Every machine; none before the state folder exists."""
+    try:
+        return machine_registry.all_machines(paths)
+    except LookupError:
+        return []
+
+
+def _answering(machine: machine_registry.Machine) -> bool:
+    """Whether to ask the machine about its containers: home always, another machine only while on.
+
+    Asleep, waking, not answering, joining, updating or being removed: anything asked of it would
+    come back empty and make its apps look uninstalled, so its apps keep their last observation.
+    """
+    return machine.is_home or machine.state == "on"
+
+
+def _compose_projects(
+    machines: list[machine_registry.Machine], paths: RuntimePaths
+) -> tuple[dict[str, str], dict[str, list[dict[str, str]]]]:
+    """Compose states and containers by project folder, each read from the machine it runs on.
+
+    With one machine (or none recorded yet) that is a single Docker call, as before Mu3Lab knew
+    about machines. Otherwise every machine that answers is asked, and a folder counts only from the
+    machine the registry places it on: a moved app's old copy left on its old machine has the same
+    folder, and must never be taken for the app. Folders the registry doesn't place are home's.
+    """
+    if len(machines) <= 1:
+        return compose_snapshot()
+    owners: dict[str, str] = {}
+    states: dict[str, str] = {}
+    containers: dict[str, list[dict[str, str]]] = {}
+    for machine in machines:
+        if not _answering(machine):
+            continue
+        seen_states, seen_containers = compose_snapshot(context=machine.context)
+        for folder, state in seen_states.items():
+            if folder not in owners:
+                owners[folder] = machine_registry.context_for_project(Path(folder), paths)
+            if owners[folder] == machine.context:
+                states[folder] = state
+                containers[folder] = seen_containers.get(folder, [])
+    return states, containers
+
+
 def reconcile(paths: RuntimePaths = RuntimePaths(), only: set[str] | None = None) -> None:
-    """Check every app, or just the ``only`` ones (an action is under way for them)."""
+    """Check every app, or just the ``only`` ones (an action is under way for them).
+
+    Apps on another machine that isn't on (asleep, waking, not answering...) aren't checked: their
+    last observation stays as it was.
+    """
     registry = load()
-    services = [service for service in registry.services if only is None or service.id in only]
+    machines = _machines(paths)
+    away = {machine.id for machine in machines if not _answering(machine)}
+    services = [
+        service
+        for service in registry.services
+        if (only is None or service.id in only)
+        and not (away and machine_registry.machine_of(service.id, paths).id in away)
+    ]
     if not services:
         return
     dns_name = tailnet_dns_name()
     serve = tailnet_serve_status()
     ports = {int(port) for port in serve["ports"]} if isinstance(serve["ports"], list) else set()
-    states, containers = compose_snapshot()
+    states, containers = _compose_projects(machines, paths)
     # Route history (last success, consecutive misses) carries across cycles.
     previous = snapshots.read(paths)
 

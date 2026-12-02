@@ -29,6 +29,15 @@ from typing import IO
 
 from ctl.host import job_guard, privilege, process
 
+# The home machine's Docker context: commands for it carry no ``--context``. ``ctl.machines`` names
+# it HOME_CONTEXT, but this shared layer sits below ``ctl.machines`` and can't import it.
+_HOME_CONTEXT = "default"
+
+# The Docker context a project folder's commands run in, or None to run everything on this computer.
+# A hook rather than an import: ``ctl.host`` is the lowest shared layer and ``ctl.machines`` sits above
+# it (docs/architecture/workspace.dsl), so ``ctl.engine`` installs the machine registry's answer here.
+context_resolver: Callable[[Path], str] | None = None
+
 
 def _ok(log_lines: list[str], changed: bool = True, **extra) -> dict:
     """Success envelope (single constructor so the shape can't drift)."""
@@ -65,8 +74,32 @@ def _docker_config_env() -> dict[str, str]:
     return {"DOCKER_CONFIG": str(path)}
 
 
+def _on_machine(argv: list[str], context: str | None) -> list[str]:
+    """``argv`` with ``--context <name>`` right after ``docker``, so it runs on that machine's Docker.
+
+    The home machine (no context, or "default") gets no flag, so its commands stay exactly as they
+    were before Mu3Lab knew about machines.
+    """
+    if context is None or context == _HOME_CONTEXT:
+        return argv
+    return [argv[0], "--context", context, *argv[1:]]
+
+
+def project_context(projdir: Path) -> str | None:
+    """The Docker context of the machine a project folder's containers run on; None before the hook is set.
+
+    For code outside this module that observes a project with a Docker command of its own.
+    """
+    return context_resolver(projdir) if context_resolver else None
+
+
 def docker_cmd(
-    argv: list[str], log: Callable[[str], None], timeout: int = 300, env: dict[str, str] | None = None
+    argv: list[str],
+    log: Callable[[str], None],
+    timeout: int = 300,
+    env: dict[str, str] | None = None,
+    *,
+    context: str | None = None,
 ) -> tuple[int, str]:
     """Run a docker CLI command with whatever access exists. THE choke point:
     every installer docker invocation flows through here (never raw).
@@ -75,7 +108,10 @@ def docker_cmd(
     - DB-member-only → `sg docker -c` (group added on the fly, no logout;
       `sg` ships in stock Ubuntu's login package; probed, not assumed).
     - neither → (1, message) without executing anything.
+
+    ``context`` names the machine whose Docker runs it; None is this computer.
     """
+    argv = _on_machine(argv, context)
     log("$ docker " + " ".join(argv[1:] if argv[:1] == ["docker"] else argv))
     command_env = _docker_config_env()
     if env:
@@ -88,9 +124,12 @@ def docker_cmd(
     return privilege._exec(command, timeout=timeout, env=command_env)
 
 
-def docker_cmd_stdin(argv: list[str], data: str, log: Callable[[str], None], timeout: int = 60) -> tuple[int, str]:
+def docker_cmd_stdin(
+    argv: list[str], data: str, log: Callable[[str], None], timeout: int = 60, *, context: str | None = None
+) -> tuple[int, str]:
     """Send private SQL/configuration over stdin without logging its contents."""
     job_guard.checkpoint()
+    argv = _on_machine(argv, context)
     log("$ docker " + " ".join(argv[1:] if argv[:1] == ["docker"] else argv))
     command = _docker_invocation(argv)
     if command is None:
@@ -108,13 +147,16 @@ def docker_pipe(
     *,
     timeout: int = 3600,
     env: dict[str, str] | None = None,
+    context: str | None = None,
 ) -> tuple[int, str]:
     """Stream one Docker command's output into another's input, without logging what passes.
 
     For a database dump: from the database's container into a file only root may
     write, and back. Returns the first failure, else the consumer's own output.
+    Both sides run on the ``context`` machine, where the app and its data are.
     """
     job_guard.checkpoint()
+    producer, consumer = _on_machine(producer, context), _on_machine(consumer, context)
     first, second = _docker_invocation(producer), _docker_invocation(consumer)
     if first is None or second is None:
         return 1, "docker unavailable: no live group and no DB membership"
@@ -166,14 +208,16 @@ def _docker_invocation(argv: list[str]) -> list[str] | None:
     return None
 
 
-def docker_argv(argv: list[str]) -> list[str]:
+def docker_argv(argv: list[str], *, context: str | None = None) -> list[str]:
     """Return ``argv`` wrapped for a process that predates its docker group.
 
     For read-only probes that run their own subprocess (status snapshots,
     capacity checks). The user's systemd services start with the login
     session, so right after install they lack the docker group until the
     next login; ``sg docker`` bridges that gap exactly as ``docker_cmd`` does.
+    ``context`` names the machine whose Docker answers; None is this computer.
     """
+    argv = _on_machine(argv, context)
     return _docker_invocation(argv) or argv
 
 
@@ -184,6 +228,7 @@ def docker_cmd_stream(
     timeout: int = 300,
     env: dict[str, str] | None = None,
     on_output: Callable[[str], None] | None = None,
+    context: str | None = None,
 ) -> tuple[int, str]:
     """Run a Docker command while forwarding bounded, line-oriented output.
 
@@ -193,6 +238,7 @@ def docker_cmd_stream(
     keeps the same group and isolated-DOCKER_CONFIG rules as ``docker_cmd``.
     """
     job_guard.checkpoint()
+    argv = _on_machine(argv, context)
     log("$ docker " + " ".join(argv[1:] if argv[:1] == ["docker"] else argv))
     command = _docker_invocation(argv)
     if command is None:
@@ -229,6 +275,7 @@ def docker_pull(
     on_output: Callable[[str], None] | None = None,
     timeout: int = 6 * 3600,
     idle_timeout: int = 300,
+    context: str | None = None,
 ) -> tuple[int, str]:
     """Pull one image, stopping only when the download stalls.
 
@@ -239,7 +286,7 @@ def docker_pull(
     between layers, so only the backstop applies.
     """
     job_guard.checkpoint()
-    argv = ["docker", "pull", image]
+    argv = _on_machine(["docker", "pull", image], context)
     log("$ " + " ".join(argv))
     tty = _shutil.which("script") is not None
     inner = ["script", "-qfec", _shlex.join(argv), "/dev/null"] if tty else argv
@@ -277,7 +324,7 @@ def docker_pull(
 
 
 def docker_cmd_with_stdin(
-    argv: list[str], stdin_data: str, log: Callable[[str], None], *, timeout: int = 60
+    argv: list[str], stdin_data: str, log: Callable[[str], None], *, timeout: int = 60, context: str | None = None
 ) -> tuple[int, str]:
     """Run one installer-owned Docker command with private standard input.
 
@@ -287,6 +334,7 @@ def docker_cmd_with_stdin(
     whose supported interface reads the new value from standard input.
     """
     job_guard.checkpoint()
+    argv = _on_machine(argv, context)
     log("$ docker " + " ".join(argv[1:] if argv[:1] == ["docker"] else argv) + "  (private input supplied securely)")
     command = _docker_invocation(argv)
     if command is None:
@@ -302,13 +350,18 @@ def docker_cmd_with_stdin(
     return result.returncode, output
 
 
+def _compose(projdir: Path) -> list[str]:
+    """``docker compose`` on the machine the project's containers run on."""
+    return _on_machine(["docker", "compose"], project_context(projdir))
+
+
 def _compose_project_command(projdir: Path, extra_files: list[Path] | None = None) -> list[str]:
     files = [projdir / "docker-compose.yml"]
     record = projdir / "docker-compose.digest.yml"
     if record.is_file():
         files.append(record)
     files.extend(extra_files or [])
-    command = ["docker", "compose"]
+    command = _compose(projdir)
     for path in files:
         command.extend(["-f", str(path)])
     return [*command, "--project-directory", str(projdir)]
@@ -390,8 +443,7 @@ def compose_pull(
 def compose_images(projdir: Path, log: Callable[[str], None]) -> tuple[int, str]:
     """Return resolved image IDs for audit after a successful curated pull."""
     command = [
-        "docker",
-        "compose",
+        *_compose(projdir),
         "-f",
         str(projdir / "docker-compose.yml"),
         "--project-directory",
@@ -421,8 +473,7 @@ def compose_exec(
     if not service or not argv or any(not isinstance(value, str) for value in argv):
         return 2, "invalid reviewed compose exec request"
     command = [
-        "docker",
-        "compose",
+        *_compose(projdir),
         "-f",
         str(projdir / "docker-compose.yml"),
         "--project-directory",
@@ -457,7 +508,7 @@ def compose_action(
     if digest_override.is_file():
         files.append(digest_override)
     files += list(extra_files or [])
-    command = ["docker", "compose"]
+    command = _compose(projdir)
     for compose_file in files:
         command.extend(["-f", str(compose_file)])
     command.extend(["--project-directory", str(projdir), *verbs[action]])
@@ -477,7 +528,7 @@ def compose_down(
     digest_override = projdir / "docker-compose.digest.yml"
     if digest_override.is_file():
         files.append(digest_override)
-    command = ["docker", "compose"]
+    command = _compose(projdir)
     for compose_file in files:
         command.extend(["-f", str(compose_file)])
     command.extend(["--project-directory", str(projdir), "down", "--remove-orphans"])
@@ -487,7 +538,7 @@ def compose_down(
     # The file on disk can stop matching its settings (an app's wiring changed
     # after install); Docker still knows the containers by their project label.
     log("Compose file could not be read; removing the containers by project name.")
-    fallback = ["docker", "compose", "-p", _compose_project_name(projdir), "down", "--remove-orphans"]
+    fallback = [*_compose(projdir), "-p", _compose_project_name(projdir), "down", "--remove-orphans"]
     return docker_cmd(fallback, log, timeout=timeout, env=env)
 
 
@@ -507,7 +558,7 @@ def _compose_project_name(projdir: Path) -> str:
 def compose_logs(projdir: Path, log: Callable[[str], None], *, tail: int = 120, container: str = "") -> tuple[int, str]:
     """Return bounded logs without accepting paths or arbitrary arguments."""
     bounded = max(20, min(int(tail), 500))
-    command = ["docker", "compose", "-f", str(projdir / "docker-compose.yml")]
+    command = [*_compose(projdir), "-f", str(projdir / "docker-compose.yml")]
     digest_override = projdir / "docker-compose.digest.yml"
     if digest_override.is_file():
         command.extend(["-f", str(digest_override)])
@@ -517,12 +568,13 @@ def compose_logs(projdir: Path, log: Callable[[str], None], *, tail: int = 120, 
     return docker_cmd(command, log, timeout=30)
 
 
-def docker_container_statuses(project: str) -> tuple[int, str]:
+def docker_container_statuses(project: str, *, context: str | None = None) -> tuple[int, str]:
     """Return compact status lines for one Compose project, without logging.
 
     This is a read-only progress probe.  It deliberately uses Docker labels
     rather than re-evaluating a Compose file, so it works while the project is
     still starting and does not need to receive service environment values.
+    It names the project, not its folder, so the caller says which machine runs it.
     """
     return docker_cmd(
         [
@@ -536,6 +588,7 @@ def docker_container_statuses(project: str) -> tuple[int, str]:
         ],
         lambda _line: None,
         timeout=15,
+        context=context,
     )
 
 
@@ -564,22 +617,24 @@ def compose_image_list(
     return 0, list(dict.fromkeys(images))
 
 
-def docker_image_present(image: str) -> bool:
+def docker_image_present(image: str, *, context: str | None = None) -> bool:
     if not image or any(char.isspace() for char in image):
         return False
     rc, _output = docker_cmd(
-        ["docker", "image", "inspect", "--format", "{{.Id}}", image], lambda _line: None, timeout=30
+        ["docker", "image", "inspect", "--format", "{{.Id}}", image], lambda _line: None, timeout=30, context=context
     )
     return rc == 0
 
 
-def docker_image_remove(image: str, log: Callable[[str], None]) -> None:
-    docker_cmd(["docker", "image", "rm", "--force", image], log, timeout=60)
+def docker_image_remove(image: str, log: Callable[[str], None], *, context: str | None = None) -> None:
+    docker_cmd(["docker", "image", "rm", "--force", image], log, timeout=60, context=context)
 
 
-def docker_local_images() -> list[dict]:
-    """Registry digests and uncompressed layer ids of every local image."""
-    rc, ids = docker_cmd(["docker", "image", "ls", "--quiet", "--no-trunc"], lambda _line: None, timeout=30)
+def docker_local_images(*, context: str | None = None) -> list[dict]:
+    """Registry digests and uncompressed layer ids of every image on one machine."""
+    rc, ids = docker_cmd(
+        ["docker", "image", "ls", "--quiet", "--no-trunc"], lambda _line: None, timeout=30, context=context
+    )
     unique = list(dict.fromkeys(ids.split()))
     if rc or not unique:
         return []
@@ -587,6 +642,7 @@ def docker_local_images() -> list[dict]:
         ["docker", "image", "inspect", "--format", "{{json .RepoDigests}} {{json .RootFS.Layers}}", *unique],
         lambda _line: None,
         timeout=60,
+        context=context,
     )
     images = []
     for line in output.splitlines() if rc == 0 else []:
@@ -599,12 +655,13 @@ def docker_local_images() -> list[dict]:
 
 
 def docker_load_stream(
-    write: Callable[[IO[bytes]], None], log: Callable[[str], None], *, timeout: int = 1800
+    write: Callable[[IO[bytes]], None], log: Callable[[str], None], *, timeout: int = 1800, context: str | None = None
 ) -> tuple[int, str]:
-    """Stream an image archive into ``docker load`` without a temporary file."""
+    """Stream an image archive into ``docker load`` on one machine, without a temporary file."""
     job_guard.checkpoint()
-    log("$ docker load")
-    command = _docker_invocation(["docker", "load"])
+    argv = _on_machine(["docker", "load"], context)
+    log("$ " + " ".join(argv))
+    command = _docker_invocation(argv)
     if command is None:
         return 1, "docker unavailable: no live group and no DB membership"
     result = process.run(command, timeout=timeout, feed=write, env={**_os.environ, **_docker_config_env()})
@@ -615,7 +672,7 @@ def docker_load_stream(
     return result.returncode, result.output
 
 
-def docker_image_digest(image: str) -> tuple[int, str]:
+def docker_image_digest(image: str, *, context: str | None = None) -> tuple[int, str]:
     """Resolve one manifest-owned image reference to its immutable repo digest."""
     if not image or any(char.isspace() for char in image):
         return 2, "invalid curated image reference"
@@ -630,6 +687,7 @@ def docker_image_digest(image: str) -> tuple[int, str]:
         ],
         lambda _line: None,
         timeout=30,
+        context=context,
     )
 
 
@@ -817,14 +875,16 @@ def usermod_add_group(user: str, group: str, log: Callable[[str], None]) -> dict
     return _ok(lines, changed=True)
 
 
-def docker_network_create(name: str, log: Callable[[str], None], internal: bool = False) -> dict:
+def docker_network_create(
+    name: str, log: Callable[[str], None], internal: bool = False, *, context: str | None = None
+) -> dict:
     """`docker network create [--internal] <name>`, sg-aware via docker_cmd.
 
     Unprivileged by design (relies on group membership OR the sg fallback,
     both handled inside docker_cmd) — never needs the pkexec worker.
     """
     argv = ["docker", "network", "create"] + (["--internal"] if internal else []) + [name]
-    rc, out = docker_cmd(argv, log)
+    rc, out = docker_cmd(argv, log, context=context)
     lines = [out or f"(exit {rc})"]
     if rc != 0:
         return _fail(lines)

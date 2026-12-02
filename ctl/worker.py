@@ -23,6 +23,7 @@ import logging
 import os
 import signal
 import socket
+import sqlite3
 import threading
 import time
 from pathlib import Path
@@ -40,8 +41,10 @@ from ctl.drives import disk_cleanup, libraries, storage
 from ctl.engine.core_setup import execute_claimed
 from ctl.engine.install import run_periodic
 from ctl.engine.service_ops import execute_claimed as execute_service_claimed
+from ctl.engine.service_state import tailnet_dns_name, tailnet_ip
 from ctl.host import job_guard, resource_locks
 from ctl.household import access, people
+from ctl.machines import registry as machine_registry
 from ctl.status import logs, reconciler, resource_usage, sign_in, signals
 from ctl.store import records
 from ctl.store import workflows as workflow_secrets
@@ -398,6 +401,11 @@ def run() -> int:
 
             processes = JobProcesses(store.database)
             processes.install()
+            # Here rather than at the top of run(): on a fresh install the state folder only exists now.
+            try:
+                machine_registry.ensure_home(tailnet_ip=tailnet_ip(), dns_name=tailnet_dns_name())
+            except (sqlite3.Error, OSError, ValueError, LookupError) as exc:
+                log.warning(f"Mu3Lab could not record this computer as its home machine yet: {exc}")
             # Reading status, downloading images and revoking access never change a running app,
             # so they start at once. App images download in the background, several at once,
             # while setup jobs run one at a time below.

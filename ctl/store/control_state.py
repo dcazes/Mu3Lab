@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -72,6 +72,40 @@ IDENTITY_STATES = frozenset(
         "unsupported",
     }
 )
+# A machine's states, power habits and icons (docs/multi-machine-plan.md). They live here, the lower
+# layer, so validation needs no import from ctl.machines, which re-exports them. The states must match
+# the CHECK in migrations/0011_machines.sql.
+MACHINE_STATES = ("joining", "on", "going_to_sleep", "asleep", "waking", "offline", "updating", "leaving")
+MACHINE_POWER = ("always_on", "sleeps")
+MACHINE_ICONS = ("server", "desktop", "laptop", "box", "cpu")
+# The columns set_machine may change. Only these names are ever put into its SQL; id and role never
+# change there, and state has set_machine_state so state_since stays right.
+_MACHINE_FIELDS = frozenset(
+    {
+        "name",
+        "icon",
+        "power",
+        "idle_minutes",
+        "wake_for_backups",
+        "keep_awake_until",
+        "node_id",
+        "tailnet_ip",
+        "dns_name",
+        "ssh_user",
+        "lan_ip",
+        "lan_mac",
+        "lan_iface",
+        "lan_cidr",
+        "facts_json",
+        "agent_version",
+        "last_seen",
+        "last_wake_seconds",
+    }
+)
+# The values set_machine accepts for columns with a fixed list.
+_MACHINE_CHOICES = {"icon": MACHINE_ICONS, "power": MACHINE_POWER}
+# A member who asked to wake a machine can ask again after this long without an answer.
+WAKE_ASK_AGAIN = timedelta(minutes=15)
 
 
 def _now() -> str:
@@ -632,3 +666,242 @@ class ControlState:
                 ),
             )
         return self.mcp_server(server_id) or {}
+
+    def machines(self) -> list[dict[str, Any]]:
+        """Every machine Mu3Lab runs on, the home machine first, then by name."""
+        with self._connect() as conn:
+            rows = conn.execute("SELECT * FROM machines ORDER BY role != 'home', name").fetchall()
+        return [dict(row) for row in rows]
+
+    def machine(self, machine_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM machines WHERE id = ?", (machine_id,)).fetchone()
+        return dict(row) if row else None
+
+    def home_machine(self) -> dict[str, Any]:
+        """The home machine's row.
+
+        Raises LookupError until ``ensure_home_machine`` has run: every caller acts on a real
+        machine, and an empty answer would quietly stand in for one.
+        """
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM machines WHERE role = 'home'").fetchone()
+        if not row:
+            raise LookupError("Mu3Lab hasn't recorded its home machine yet.")
+        return dict(row)
+
+    def ensure_home_machine(self, name: str, slug: str) -> dict[str, Any]:
+        """Add the home machine's row when there is none, and return the home machine.
+
+        The API and the worker both call this at start-up, possibly at the same moment. The insert
+        does nothing when a unique index already holds the row (one home, one id), so whichever
+        comes first wins and the other reads its row.
+        """
+        if not name or not slug:
+            raise ValueError("the home machine needs a name and an id")
+        now = _now()
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO machines (id, name, role, power, state, state_since, created_at, updated_at)
+                VALUES (?, ?, 'home', 'always_on', 'on', ?, ?, ?)
+                ON CONFLICT DO NOTHING
+            """,
+                (slug, name, now, now, now),
+            )
+        return self.home_machine()
+
+    def set_machine(self, machine_id: str, **fields: Any) -> dict[str, Any]:
+        """Change some of a machine's columns and return the machine.
+
+        Field names become part of the SQL, so only names in ``_MACHINE_FIELDS`` are accepted;
+        anything else is refused before it gets near the query.
+        """
+        unknown = set(fields) - _MACHINE_FIELDS
+        if unknown:
+            raise ValueError(f"a machine has no changeable {', '.join(sorted(unknown))}")
+        for column, allowed in _MACHINE_CHOICES.items():
+            if column in fields and fields[column] not in allowed:
+                raise ValueError(f"a machine's {column} must be one of {', '.join(allowed)}")
+        assignments = "".join(f"{column} = ?, " for column in fields)
+        with self._connect() as conn:
+            changed = conn.execute(
+                f"UPDATE machines SET {assignments}updated_at = ? WHERE id = ?",
+                (*fields.values(), _now(), machine_id),
+            ).rowcount
+        if not changed:
+            raise LookupError(f"There is no machine {machine_id!r}.")
+        return self.machine(machine_id) or {}
+
+    def set_machine_state(self, machine_id: str, state: str, *, now: str) -> dict[str, Any]:
+        """Record a machine's state and return the machine.
+
+        ``state_since`` moves only when the state really changes, so seeing the same state again
+        keeps "Asleep since 02:10" true.
+        """
+        if state not in MACHINE_STATES:
+            raise ValueError(f"unknown machine state {state!r}")
+        with self._connect() as conn:
+            changed = conn.execute(
+                """
+                UPDATE machines SET state_since = CASE WHEN state = ? THEN state_since ELSE ? END,
+                    state = ?, updated_at = ?
+                WHERE id = ?
+            """,
+                (state, now, state, now, machine_id),
+            ).rowcount
+        if not changed:
+            raise LookupError(f"There is no machine {machine_id!r}.")
+        return self.machine(machine_id) or {}
+
+    def delete_machine(self, machine_id: str) -> None:
+        """Forget a machine and its wake requests.
+
+        The home machine is never deleted (there is always exactly one), and the foreign key
+        refuses while an app is still placed on the machine.
+        """
+        with self._connect() as conn:
+            row = conn.execute("SELECT role FROM machines WHERE id = ?", (machine_id,)).fetchone()
+            if row and row["role"] == "home":
+                raise ValueError("The home machine can't be removed.")
+            conn.execute("DELETE FROM machine_wake_requests WHERE machine_id = ?", (machine_id,))
+            conn.execute("DELETE FROM machines WHERE id = ?", (machine_id,))
+
+    def placed_on(self, app_id: str) -> dict[str, Any] | None:
+        """The machine an app was placed on, or None when it has no placement and runs on home.
+
+        One query, because the machine of every Docker Compose command comes from here.
+        """
+        with self._connect() as conn:
+            row = conn.execute(
+                """
+                SELECT machines.* FROM app_machines JOIN machines ON machines.id = app_machines.machine_id
+                WHERE app_machines.app_id = ?
+            """,
+                (app_id,),
+            ).fetchone()
+        return dict(row) if row else None
+
+    def app_machine(self, app_id: str) -> str:
+        """The id of the machine an app runs on: the home machine unless it was placed elsewhere."""
+        return str((self.placed_on(app_id) or self.home_machine())["id"])
+
+    def place_app(self, app_id: str, machine_id: str, old_copy: dict[str, Any] | None) -> None:
+        """Record that an app now runs on ``machine_id``.
+
+        ``old_copy`` describes the data a move left on the machine the app came from, kept until an
+        administrator deletes it; None means there is none.
+        """
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO app_machines (app_id, machine_id, since, old_copy_json) VALUES (?, ?, ?, ?)
+                ON CONFLICT(app_id) DO UPDATE SET machine_id = excluded.machine_id,
+                    since = excluded.since, old_copy_json = excluded.old_copy_json
+            """,
+                (app_id, machine_id, _now(), None if old_copy is None else json.dumps(old_copy, sort_keys=True)),
+            )
+
+    def old_copies(self) -> dict[str, dict[str, Any]]:
+        """Each moved app's old copy still on its previous machine, by app id.
+
+        Not tolerant of a garbled record on purpose: Mu3Lab writes these itself, and skipping one
+        would hide data left on a disk.
+        """
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT app_id, old_copy_json FROM app_machines WHERE old_copy_json IS NOT NULL"
+            ).fetchall()
+        return {str(row["app_id"]): json.loads(row["old_copy_json"]) for row in rows}
+
+    def clear_old_copy(self, app_id: str) -> None:
+        with self._connect() as conn:
+            conn.execute("UPDATE app_machines SET old_copy_json = NULL WHERE app_id = ?", (app_id,))
+
+    def create_join(
+        self, join_id: str, code_hash: str, created_by: str, *, now: str, expires_at: str
+    ) -> dict[str, Any]:
+        """Record a code that lets one computer join; only the code's hash is kept."""
+        if not join_id or not code_hash or not created_by:
+            raise ValueError("a join needs an id, a code hash and who created it")
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO machine_joins (id, code_hash, created_by, created_at, expires_at)
+                VALUES (?, ?, ?, ?, ?)
+            """,
+                (join_id, code_hash, created_by, now, expires_at),
+            )
+        return self.join(join_id) or {}
+
+    def use_join(self, code_hash: str, now: str) -> dict[str, Any] | None:
+        """Mark the unused, unexpired join with this code used and return it; None otherwise.
+
+        One UPDATE checks and marks together, so two computers sending the same code at once can't
+        both get in. Times compare as text, so ``now`` must be written like ``_now()``.
+        """
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                UPDATE machine_joins SET used_at = ?
+                WHERE code_hash = ? AND used_at IS NULL AND expires_at > ?
+                RETURNING *
+            """,
+                (now, code_hash, now),
+            ).fetchall()
+        return dict(rows[0]) if rows else None
+
+    def join(self, join_id: str) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM machine_joins WHERE id = ?", (join_id,)).fetchone()
+        return dict(row) if row else None
+
+    def ask_to_wake(self, machine_id: str, uid: str, app_id: str, now: str) -> bool:
+        """Record a person asking the administrators to wake a machine; False when it isn't news.
+
+        It isn't news when the same person asked in the last 15 minutes and nobody answered since,
+        so tapping "Ask to wake" again doesn't alert the administrators again. One statement decides
+        and records, so two taps at once count once. ``now`` is written like ``_now()``.
+        """
+        ask_again_from = (datetime.fromisoformat(now) - WAKE_ASK_AGAIN).isoformat(timespec="seconds")
+        with self._connect() as conn:
+            recorded = conn.execute(
+                """
+                INSERT INTO machine_wake_requests (machine_id, uid, app_id, asked_at) VALUES (?, ?, ?, ?)
+                ON CONFLICT(machine_id, uid) DO UPDATE SET app_id = excluded.app_id,
+                    asked_at = excluded.asked_at, answered_at = NULL
+                WHERE machine_wake_requests.answered_at IS NOT NULL
+                    OR machine_wake_requests.asked_at <= ?
+            """,
+                (machine_id, uid, app_id, now, ask_again_from),
+            ).rowcount
+        return recorded == 1
+
+    def wake_requests(self, machine_id: str) -> list[dict[str, Any]]:
+        """The requests to wake a machine nobody has answered yet, oldest first."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                """
+                SELECT * FROM machine_wake_requests
+                WHERE machine_id = ? AND answered_at IS NULL ORDER BY asked_at
+            """,
+                (machine_id,),
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def answer_wake_requests(self, machine_id: str, now: str) -> None:
+        """Mark every open request to wake a machine answered (it woke, or went back to sleep)."""
+        with self._connect() as conn:
+            conn.execute(
+                "UPDATE machine_wake_requests SET answered_at = ? WHERE machine_id = ? AND answered_at IS NULL",
+                (now, machine_id),
+            )
+
+    def placements(self) -> dict[str, str]:
+        """The machine id of every app placed on a machine, by app id; an app not listed runs on home.
+
+        One query for a whole app list, where ``placed_on`` would ask once per app.
+        """
+        with self._connect() as conn:
+            rows = conn.execute("SELECT app_id, machine_id FROM app_machines").fetchall()
+        return {str(row["app_id"]): str(row["machine_id"]) for row in rows}

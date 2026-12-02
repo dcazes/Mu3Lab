@@ -1,0 +1,83 @@
+"""Which machine each app runs on, and the machines a person may switch to (docs/multi-machine-plan.md §7.5)."""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Sequence
+from dataclasses import dataclass
+
+from ctl.api import models
+from ctl.api.security import IdentityData
+from ctl.machines import registry
+from ctl.machines.registry import Machine
+from ctl.store.control_state import ControlState
+
+
+@dataclass(frozen=True)
+class Placements:
+    """Every machine and where each app runs, read once for a whole app list."""
+
+    home: Machine
+    machines: dict[str, Machine]
+    placed: dict[str, str]  # app id -> machine id; an app not listed runs on home
+
+    def machine_of(self, app_id: str) -> Machine:
+        machine_id = self.placed.get(app_id)
+        return self.machines[machine_id] if machine_id else self.home
+
+
+def placements(control_state: ControlState | None) -> Placements | None:
+    """Where every app runs; None with no state database or before the home machine is recorded.
+
+    Until then apps carry no machine, exactly as before Mu3Lab knew about machines.
+    """
+    if control_state is None:
+        return None
+    machines = registry.all_machines()
+    home = next((machine for machine in machines if machine.is_home), None)
+    if home is None:
+        return None
+    return Placements(home, {machine.id: machine for machine in machines}, control_state.placements())
+
+
+def for_person(person: IdentityData, services: Sequence[models.Service]) -> list[models.MachineSummary]:
+    """The machines this person may switch to, from the app list they were given.
+
+    With no state database there are no machines yet.
+    """
+    try:
+        machines = registry.all_machines()
+    except LookupError:
+        return []
+    return summaries(machines, services, is_admin=bool(person.get("is_admin")))
+
+
+def summaries(
+    machines: Sequence[Machine], services: Sequence[models.Service], *, is_admin: bool
+) -> list[models.MachineSummary]:
+    """Administrators get every machine. Members get home and each machine holding an app of theirs.
+
+    ``services`` is the person's own app list, so a member's machines follow whatever that list lets
+    them see. An app counts while it is installed, as the dashboard counts it (``installed``).
+    """
+    apps = Counter(service.machine for service in services if service.installed)
+    return [
+        _summary(machine, apps[machine.id]) for machine in machines if is_admin or machine.is_home or apps[machine.id]
+    ]
+
+
+def _summary(machine: Machine, apps: int) -> models.MachineSummary:
+    return models.MachineSummary.model_validate(
+        {
+            "id": machine.id,
+            "name": machine.name,
+            "icon": machine.icon,
+            "role": machine.role,
+            "power": machine.power,
+            "state": machine.state,
+            "state_since": machine.state_since,
+            "apps": apps,
+            "is_home": machine.is_home,
+            "wake_seconds": machine.last_wake_seconds,
+        }
+    )

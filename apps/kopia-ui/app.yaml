@@ -28,6 +28,8 @@ upstream: kopia/kopia
 backup:
   include: false
   reason: It holds no data of its own; it makes the backups.
+placement:
+  machine: home
 service:
   local_port: 51515
   health:

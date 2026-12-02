@@ -5439,6 +5439,96 @@
         "title": "LocalModel",
         "type": "object"
       },
+      "MachineSummary": {
+        "description": "One computer Mu3Lab runs on, as the dashboard lists it (docs/multi-machine-plan.md).",
+        "properties": {
+          "apps": {
+            "title": "Apps",
+            "type": "integer"
+          },
+          "icon": {
+            "enum": [
+              "server",
+              "desktop",
+              "laptop",
+              "box",
+              "cpu"
+            ],
+            "title": "Icon",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_home": {
+            "title": "Is Home",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "power": {
+            "enum": [
+              "always_on",
+              "sleeps"
+            ],
+            "title": "Power",
+            "type": "string"
+          },
+          "role": {
+            "enum": [
+              "home",
+              "helper"
+            ],
+            "title": "Role",
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "joining",
+              "on",
+              "going_to_sleep",
+              "asleep",
+              "waking",
+              "offline",
+              "updating",
+              "leaving"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "state_since": {
+            "title": "State Since",
+            "type": "string"
+          },
+          "wake_seconds": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Wake Seconds"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "icon",
+          "role",
+          "power",
+          "state",
+          "state_since",
+          "apps",
+          "is_home"
+        ],
+        "title": "MachineSummary",
+        "type": "object"
+      },
       "McpJobsResponse": {
         "properties": {
           "jobs": {
@@ -8146,7 +8236,8 @@
               "checking",
               "not_installed",
               "needs_setup",
-              "needs_attention"
+              "needs_attention",
+              "asleep"
             ],
             "title": "Display State",
             "type": "string"
@@ -8276,6 +8367,16 @@
             },
             "title": "Links",
             "type": "array"
+          },
+          "machine": {
+            "default": "",
+            "title": "Machine",
+            "type": "string"
+          },
+          "machine_state": {
+            "default": "",
+            "title": "Machine State",
+            "type": "string"
           },
           "mobile": {
             "anyOf": [
@@ -9827,6 +9928,14 @@
           },
           "jobs": {
             "$ref": "#/components/schemas/JobsResponse"
+          },
+          "machines": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/MachineSummary"
+            },
+            "title": "Machines",
+            "type": "array"
           },
           "model_runner": {
             "default": "",

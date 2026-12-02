@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 
 from ctl.catalog.registry import Service
 from ctl.host import process
-from ctl.host.actions import docker_argv
+from ctl.host.actions import docker_argv, project_context
 from ctl.host.runtime import RuntimePaths
 
 
@@ -337,7 +337,7 @@ def tailnet_serve_ports() -> set[int]:
 
 
 def _compose_state(compose_file: Path, run=process.completed) -> str:
-    """Read containers by Compose labels without evaluating private env files."""
+    """Read containers by Compose labels without evaluating private env files, on the project's machine."""
     try:
         proc = run(
             docker_argv(
@@ -349,7 +349,8 @@ def _compose_state(compose_file: Path, run=process.completed) -> str:
                     f"label=com.docker.compose.project.working_dir={compose_file.parent.resolve()}",
                     "--format",
                     "{{json .}}",
-                ]
+                ],
+                context=project_context(compose_file.parent),
             ),
             capture_output=True,
             text=True,
@@ -386,8 +387,8 @@ def _compose_state(compose_file: Path, run=process.completed) -> str:
     return "stopped"
 
 
-def compose_states(run=process.completed) -> dict[str, str]:
-    """Inspect all Compose working directories with one bounded Docker call."""
+def compose_states(run=process.completed, context: str | None = None) -> dict[str, str]:
+    """Inspect all Compose working directories on one machine (``context``) with one bounded Docker call."""
     try:
         proc = run(
             docker_argv(
@@ -397,7 +398,8 @@ def compose_states(run=process.completed) -> dict[str, str]:
                     "--all",
                     "--format",
                     '{{.Label "com.docker.compose.project.working_dir"}}\t{{.State}}',
-                ]
+                ],
+                context=context,
             ),
             capture_output=True,
             text=True,
@@ -419,8 +421,10 @@ def compose_states(run=process.completed) -> dict[str, str]:
     }
 
 
-def compose_snapshot(run=process.completed) -> tuple[dict[str, str], dict[str, list[dict[str, str]]]]:
-    """Inspect all Compose projects and safe container fields in one Docker call."""
+def compose_snapshot(
+    run=process.completed, context: str | None = None
+) -> tuple[dict[str, str], dict[str, list[dict[str, str]]]]:
+    """Inspect all Compose projects and safe container fields on one machine (``context``) in one Docker call."""
     try:
         proc = run(
             docker_argv(
@@ -431,7 +435,8 @@ def compose_snapshot(run=process.completed) -> tuple[dict[str, str], dict[str, l
                     "--format",
                     '{{.Label "com.docker.compose.project.working_dir"}}\t'
                     '{{.Label "com.docker.compose.service"}}\t{{.Names}}\t{{.State}}\t{{.Status}}\t{{.Image}}',
-                ]
+                ],
+                context=context,
             ),
             capture_output=True,
             text=True,

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sqlite3
 import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -56,6 +57,7 @@ from ctl.home import camera as camera_stream
 from ctl.host import resource_locks
 from ctl.household.identity import sync_sign_in
 from ctl.integrations.authentik import Authentik, AuthentikError
+from ctl.machines import registry as machine_registry
 from ctl.status import signals
 from ctl.tasks.jobs import JobConflict, redact
 
@@ -68,6 +70,10 @@ def _reconcile_runtime_state() -> None:
     store = ProvisioningStore.runtime()
     if store:
         store.reconcile_runtime()
+    try:
+        machine_registry.ensure_home()  # the worker adds what Tailscale reports
+    except (sqlite3.Error, OSError, ValueError, LookupError) as exc:
+        logging.getLogger(__name__).warning("Recording this computer as the home machine deferred: %s", exc)
     # One Authentik import per app, tens of seconds each: answering only after
     # all of them kept the dashboard down for minutes after every restart, past
     # the installer's and the update guard's health checks.

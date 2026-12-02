@@ -50,6 +50,8 @@ it.
 | How does the dashboard show machines? | **A machine switcher.** A picker switches the dashboard between machines. Each machine has its own Home boards and Apps list. |
 | What happens when someone needs an app on a sleeping machine? | **Admins wake it.** Members see "Asleep" and can ask an administrator, who gets an alert with a Wake button. Nothing wakes a machine just because a request arrived. |
 | Sleep or shut down when idle? | **Sleep (suspend).** It wakes in about 5–15 seconds. |
+| Which apps may run on which machine? (2026-12-02) | **Any app on any machine; the person chooses.** The only exception is Mu3Lab's core (Caddy, Authentik, Vaultwarden, Kopia): those four make a machine the home machine, so they stay together and move only with "Make this the home machine" (Phase 8). Nothing is refused or warned about because a machine sleeps. |
+| Jellyfin and the downloading apps? (2026-12-02) | **One media group.** Seerr reaches Jellyfin over Jellyfin's private Docker network, so Jellyfin, Seerr, qBittorrent, Sonarr, Radarr, Prowlarr and Cleanuparr always run on the same machine and move together. |
 | Should the dashboard work when **either** machine is off? (2026-12-02) | **Yes, later: Phase 10 ("home follows the power").** It is built only after Phases 1–9 are done **and the owner has tested them**. Low energy: no background sync; the core is copied at a handover and when the standby is awake anyway for its backup. The address follows the home through Tailscale Services. |
 
 **Defaults chosen in this plan.** The owner can change any of these; each is a single setting or
@@ -354,8 +356,6 @@ class Placement(Model):
     # Apps that must run on the same machine as this one (they share a private network or files).
     # The relation is symmetric: the catalog adds the reverse side, and a move moves the whole group.
     with_apps: tuple[str, ...] = ()
-    # False: never on a machine that sleeps (people or other apps expect it at any hour).
-    may_sleep: bool = True
     # Shown in the move dialog when moving changes something people notice.
     move_note: str = ""
 ```
@@ -370,17 +370,13 @@ class Placement(Model):
 
 | App(s) | placement |
 | --- | --- |
-| ingress, authentik, vaultwarden, kopia-ui | `machine: home` (foundation and backups) |
-| litellm, contextforge, freellmapi | `machine: home`. Every chat path and assistant depends on them; they are small. |
-| open-webui, lobehub, librechat | `may_sleep: false` (people expect chat at any hour; the models behind them can sleep) |
-| qbittorrent, sonarr, radarr, prowlarr, seerr, cleanuparr | `with_apps` each other: they share the internal `mu3lab_media` network and the media folders |
-| nextcloud | `may_sleep: false`, `move_note: "Phones and computers syncing files keep the same address; Nextcloud only shows the media libraries on its own machine."` |
+| ingress, authentik, vaultwarden | `machine: home` (forced by tier `foundation`) |
+| kopia-ui | `machine: home` (the backup server is part of the core; owner's decision 2026-12-02) |
+| qbittorrent, sonarr, radarr, prowlarr, seerr, cleanuparr, jellyfin | one `with_apps` group: they share the internal `mu3lab_media` network and qBittorrent's private network, and Seerr joins Jellyfin's private network |
+| nextcloud | `move_note: "Phones and computers syncing files keep the same address; Nextcloud only shows the media libraries on its own machine."` |
 | immich | `move_note: "The Immich phone app keeps the same address."` |
 | jellyfin | `move_note: "TVs on the home network connect to the new machine's home address (shown after the move); set it again on each TV."` |
-| n8n, homebox, grocy, actual-budget, mealie, paperless-ngx, outline, baby-buddy, wallos, beaver-habits | `may_sleep: false` (household records and automations people expect at any hour) |
-| dawarich, go2rtc | `may_sleep: false` (phones send locations all the time; cameras are watched live) |
-| audiobookshelf, navidrome, adventurelog, searxng | `may_sleep: false` (listening and chat search happen at any hour); the two media apps also follow their media folders (section 6) |
-| ollama, speaches, surfsense, firecrawl, romm, livekit | default (`any`, may sleep): the "occasional" apps |
+| every other app | default (`machine: any`): the person chooses (owner's decision 2026-12-02) |
 
 Re-check this table against the catalog when implementing. Any app whose compose file joins an
 **app-private** network of another app must list that app in `with_apps`. Add a catalog check that
@@ -400,15 +396,15 @@ unit-test.
 class MovePlan:
     app_id: str
     target: str
-    group: tuple[str, ...]           # the app plus everything in its with_apps group, dependency order
-    blockers: tuple[str, ...]        # sentences; non-empty = the Move button stays disabled
-    warnings: tuple[str, ...]        # sentences shown before confirming
-    data: tuple[DataItem, ...]       # each folder / named volume / library that moves, with bytes
+    group: tuple[str, ...]  # the app plus everything in its with_apps group, dependency order
+    blockers: tuple[str, ...]  # sentences; non-empty = the Move button stays disabled
+    warnings: tuple[str, ...]  # sentences shown before confirming
+    data: tuple[DataItem, ...]  # each folder / named volume / library that moves, with bytes
     total_bytes: int
     target_free_bytes: int
-    gpu_switch: str                  # "" | "cpu" (target has no matching GPU; install the CPU build)
+    gpu_switch: str  # "" | "cpu" (target has no matching GPU; install the CPU build)
     home_port_changes: tuple[str, ...]  # "Jellyfin: http://192.168.1.20:8096 → http://192.168.1.50:8096"
-    downtime_seconds: int            # estimate: second copy pass + start
+    downtime_seconds: int  # estimate: second copy pass + start
 ```
 
 `plan_move(app_id, target_id, *, catalog, state, facts_by_machine, sizes) -> MovePlan`
@@ -418,14 +414,22 @@ class MovePlan:
 | Rule | Sentence |
 | --- | --- |
 | `placement.machine == "home"` and the target isn't home | "{App} stays on the home machine: everything else relies on it." |
-| The target's `state` isn't `on` | "{Machine} is asleep. Wake it first." (or "isn't answering") |
-| The target sleeps and an app in the group has `may_sleep: false` | "{App} needs to be reachable at any hour, and {Machine} sleeps when idle." |
+| The app already runs on the target | "{App} already runs on {Machine}." |
+| A new install whose group already has an installed app on another machine | "{App} runs on the same machine as {Other}, which is on {Machine}." |
+| The target's `state` isn't `on` | asleep / going to sleep: "{Machine} is asleep. Wake it first."; waking: "{Machine} is waking up. Try again in a moment."; offline: "{Machine} isn't answering."; joining: "{Machine} is still joining. Finish adding it first."; updating: "{Machine} is updating. Try again when it finishes."; leaving: "{Machine} is being removed." |
 | `total_bytes + 2 GiB > target_free_bytes` | "{Machine} has {free} free; this needs {need}." |
-| An app in the group uses a GPU build that the target doesn't have, and the app has no CPU build | "{App} needs an NVIDIA graphics card, and {Machine} has none." |
 | The app uses a media folder (`manifest.media`) | "Move the {Library} library to {Machine} first (Settings → Storage on {Machine})." This applies when the library isn't on the target, until cross-machine library moves exist (section 17). |
-| A `home` or `tailnet` extra port is already used on the target | "Port {port} is already used on {Machine} by {other}." |
 | A job is running for any app in the group | "{App} is busy: {job}. Try again when it finishes." |
 | The target's Mu3Lab version differs from home's | "{Machine} needs updating first." |
+
+Built in Phase 1 (`ctl/machines/placement.py`). Two rows of the first draft were dropped:
+- **GPU without a CPU build:** every GPU app also runs on the processor from its base compose file
+  (`ctl.host.compute.build`), so this becomes the CPU-build warning instead.
+- **Port already used on the target:** the catalog already keeps every app's ports unique across
+  all apps.
+
+Still open for Phase 4: an NVIDIA build moving to an AMD machine that has an AMD build needs a
+build switch (`gpu_switch` only knows `""` and `"cpu"`).
 
 **Warnings** (the admin can still confirm):
 
@@ -468,12 +472,12 @@ constants:
 
 ```python
 SERVICE_ID = "system:machines"
-HOME_CONTEXT = "default"            # the home machine's Docker context
-CONTEXT_PREFIX = "mu3lab-"           # other machines: "mu3lab-<id>"
-AGENT_PORT = 7731                    # on each other machine's tailnet address
-LINK_CONTROL_PORT = 7732             # on the home machine's tailnet address: join + backup hooks
+HOME_CONTEXT = "default"  # the home machine's Docker context
+CONTEXT_PREFIX = "mu3lab-"  # other machines: "mu3lab-<id>"
+AGENT_PORT = 7731  # on each other machine's tailnet address
+LINK_CONTROL_PORT = 7732  # on the home machine's tailnet address: join + backup hooks
 LINK_HEADER = "X-Mu3Lab-Link"
-RSYNC_PORT = 7733                    # a move's temporary rsync daemon, on the receiving machine's tailnet address
+RSYNC_PORT = 7733  # a move's temporary rsync daemon, on the receiving machine's tailnet address
 STATES = ("joining", "on", "going_to_sleep", "asleep", "waking", "offline", "updating", "leaving")
 ```
 
@@ -581,6 +585,21 @@ they observe, loop over machines that are `on`:
 - `make test`, `make lint`, `make typecheck`. Commit: "machines groundwork: every Docker command and
   observation knows its machine (still one machine)".
 - Live check for the owner: nothing looks different, and `docker context ls` shows only `default`.
+
+### 7.7 Notes from building Phase 1 (for later phases)
+
+- **Phase 2 (8.4):** record which machine used a join code: `machine_joins.machine_id` has no
+  setter yet; add one to `ControlState` when `accept` creates the machine.
+- **Phase 4 (10.2):** refuse a move while the app has an `old_copy`; `place_app` replaces the
+  record, so a second move would lose track of the first old copy on disk.
+- **Phase 9 (15.4):** "forget" can't leave `app_machines` rows pointing at a deleted machine:
+  `app_machines.machine_id` is a foreign key and `delete_machine` refuses. Keep the machine row
+  with a forgotten marker (a new state or column) instead of deleting it.
+- The Docker context hook (`actions.context_resolver`) is installed by `ctl/engine/__init__.py`,
+  so every process that runs the engine sends Compose commands to the right machine. A process
+  that forgot to install it would silently use the home machine. For the same reason
+  `ctl.machines.registry` stays below the engine (it imports only `ctl.host`, `ctl.store` and
+  `ctl.manifest`), and `ensure_home` takes the Tailscale values from its caller.
 
 ---
 
@@ -728,7 +747,7 @@ The Operator dependency is written `Admin` below; use the existing operator depe
 | --- | --- | --- |
 | `GET /api/v1/machines` | member | `MachinesResponse { machines: [MachineView], home: str }`. Members get the filtered list (7.5). |
 | `GET /api/v1/machines/{id}` | admin | `MachineDetail`: the view plus facts, drives, apps (id, name, state, data bytes), power settings, version, last backup, old copies kept on it |
-| `PATCH /api/v1/machines/{id}` | admin mutation | `{name?, icon?, power?, idle_minutes?, wake_for_backups?}`. Refuses `power=sleeps` for home, for `wol != enabled`, for a machine on a different LAN from home (`lan_cidr` differs), or one holding an app with `may_sleep: false`. Each refusal is a sentence. |
+| `PATCH /api/v1/machines/{id}` | admin mutation | `{name?, icon?, power?, idle_minutes?, wake_for_backups?}`. Refuses `power=sleeps` for home, for `wol != enabled`, or for a machine on a different LAN from home (`lan_cidr` differs). Each refusal is a sentence. (No refusal for the apps it holds: owner's decision 2026-12-02.) |
 | `POST /api/v1/machines/joins` | admin mutation | `JoinCode {id, code, command, expires_at}` |
 | `GET /api/v1/machines/joins/{id}` | admin | `{state: "waiting" \| "joined" \| "expired", machine?: MachineView}` |
 | `DELETE /api/v1/machines/joins/{id}` | admin mutation | cancels the code |
@@ -1476,8 +1495,8 @@ so it stays out of sight: it is only on a machine's page, for an Always-on machi
   - Kopia (server and repository);
   - every app with `placement.machine == "home"`;
   - the dashboard build (rebuilt there).
-- **Can come along** (checkboxes, default on for `may_sleep: false` apps on the old home): every
-  other app on the old home. For example, for this owner: Immich, Jellyfin, Nextcloud.
+- **Can come along** (checkboxes, all unticked: the person chooses): every other app on the old
+  home. For example, for this owner: Immich, Jellyfin, Nextcloud.
 - **Stays on the old machine**, which becomes an extra machine: everything not ticked. For example,
   Ollama, Speaches.
 - **Sizes:** each item, plus the target's free space per drive. The backup repository gets a drive

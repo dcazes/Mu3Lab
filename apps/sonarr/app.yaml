@@ -37,6 +37,8 @@ backup:
   - sonarr/config/logs
   - sonarr/config/MediaCover
   - sonarr/config/Backups
+placement:
+  with_apps: [qbittorrent, prowlarr, seerr, cleanuparr]
 service:
   local_port: 8989
   health:

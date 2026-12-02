@@ -136,6 +136,7 @@ export type LibraryDeleteRequest = components['schemas']['LibraryDeleteRequest']
 export type LibraryMoveRequest = components['schemas']['LibraryMoveRequest'];
 export type LibraryOldCopy = components['schemas']['LibraryOldCopy'];
 export type LocalModel = components['schemas']['LocalModel'];
+export type MachineSummary = components['schemas']['MachineSummary'];
 export type McpJobsResponse = components['schemas']['McpJobsResponse'];
 export type McpLogsResponse = components['schemas']['McpLogsResponse'];
 export type McpRegistryResponse = components['schemas']['McpRegistryResponse'];

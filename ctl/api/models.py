@@ -6,7 +6,10 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
-DisplayState = Literal["running", "stopped", "working", "checking", "not_installed", "needs_setup", "needs_attention"]
+# Keep in step with ctl.status.display.DisplayState.
+DisplayState = Literal[
+    "running", "stopped", "working", "checking", "not_installed", "needs_setup", "needs_attention", "asleep"
+]
 
 
 class ApiModel(BaseModel):
@@ -714,6 +717,10 @@ class Service(ApiModel):
     # Kopia's backup service is backing the app up right now (it keeps running).
     backing_up: bool = False
     blocking_check: Literal["process", "route", "sign_in"] | None = None
+    # The machine it runs on (MachineSummary.id) and that machine's state; both "" before Mu3Lab
+    # has recorded its home machine.
+    machine: str = ""
+    machine_state: str = ""
 
     display_state: DisplayState
     reason: str
@@ -2374,6 +2381,31 @@ class BackupAttention(ApiModel):
     message: str
 
 
+# Keep in step with ctl.store.control_state (MACHINE_ICONS, MACHINE_POWER, MACHINE_STATES and the
+# role CHECK in migrations/0011_machines.sql).
+MachineIcon = Literal["server", "desktop", "laptop", "box", "cpu"]
+MachineRole = Literal["home", "helper"]
+MachinePower = Literal["always_on", "sleeps"]
+MachineState = Literal["joining", "on", "going_to_sleep", "asleep", "waking", "offline", "updating", "leaving"]
+
+
+class MachineSummary(ApiModel):
+    """One computer Mu3Lab runs on, as the dashboard lists it (docs/multi-machine-plan.md)."""
+
+    id: str
+    name: str
+    icon: MachineIcon
+    role: MachineRole
+    power: MachinePower
+    state: MachineState
+    state_since: str
+    # Installed apps placed on it.
+    apps: int
+    is_home: bool
+    # How long its last wake took ("wakes in ~12 s"); None until it has woken once.
+    wake_seconds: float | None = None
+
+
 class SnapshotResponse(ApiModel):
     services: ServicesResponse
     system: SystemResponse
@@ -2391,6 +2423,8 @@ class SnapshotResponse(ApiModel):
     model_runner: str = ""
     # Home warnings this person dismissed (ctl/status/dismissals.py), on every device.
     dismissed: list[str] = []
+    # The machines this person may switch to, the home machine first (ctl/api/machine_view.py).
+    machines: list[MachineSummary] = []
 
 
 class DismissRequest(RequestModel):

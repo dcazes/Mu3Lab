@@ -51,6 +51,8 @@ imports:
   - Choose Next step, keep .zip, choose the largest file size offered, and Create export.
   - When Google emails you (hours or a day later), download every part.
   - Put the zip files in your Nextcloud (or upload them below), then choose them here.
+placement:
+  move_note: "The Immich phone app keeps the same address."
 service:
   uses_gpu: true
   local_port: 2283

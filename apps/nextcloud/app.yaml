@@ -34,6 +34,8 @@ imports:
     on dropbox.com, select everything in your files and choose Download.'
   - Download the zip files when they are ready.
   - Put them in your Nextcloud (or upload them below), then choose them here.
+placement:
+  move_note: "Phones and computers syncing files keep the same address; Nextcloud only shows the media libraries on its own machine."
 service:
   local_port: 8085
   health:

@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 from ctl import __version__
-from ctl.api import models
+from ctl.api import machine_view, models
 from ctl.api.security import IdentityData
 from ctl.backup import backup_service
 from ctl.catalog import service_config
@@ -57,6 +57,7 @@ def _service_snapshot(identity: IdentityData | None = None) -> object:
     queued = [job for job in reversed(jobs) if job["state"] == "queued"]
     turns = {str(job["id"]): turn for turn, job in enumerate(sorted(queued, key=lambda job: job["created_at"]), 1)}
     control_state = ControlState.runtime()
+    placements = machine_view.placements(control_state)
     active = {str(job["id"]) for job in jobs if job["state"] in {"queued", "running", "waiting_for_confirmation"}}
     interrupted = in_progress.all_interrupted(active)
     held = set(records.names(backup_service.HOLDS))
@@ -180,6 +181,10 @@ def _service_snapshot(identity: IdentityData | None = None) -> object:
         if latest and latest["state"] in {"queued", "running"}:
             item["state"] = "queued" if latest["state"] == "queued" else "verifying"
             item["detail"] = str(latest.get("detail") or "An operation is in progress.")
+        if placements:
+            # Before the display state: an app on a machine that is away shows that instead.
+            machine = placements.machine_of(service.id)
+            item |= {"machine": machine.id, "machine_state": machine.state, "machine_name": machine.name}
         item.update(display_projection(item))
         for legacy in (
             "state",

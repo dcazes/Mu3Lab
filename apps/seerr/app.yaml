@@ -29,6 +29,8 @@ backup:
   ignore:
   - seerr/config/logs
   - seerr/config/cache
+placement:
+  with_apps: [jellyfin, sonarr, radarr]
 service:
   local_port: 5055
   # People reach Seerr here at home (the compose file binds ${MU3LAB_HOME_IP}), and through the

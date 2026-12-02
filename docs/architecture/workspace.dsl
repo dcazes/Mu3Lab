@@ -126,6 +126,11 @@ workspace "Mu3Lab" "A private home cloud: household apps, sign-in, passwords, AI
                         "code" "ctl/power.py,ctl/power_wake.py"
                     }
                 }
+                machines = component "Machines" "Other computers: which machine each app runs on, and the Docker context its commands use." "Python" {
+                    properties {
+                        "code" "ctl/machines/*"
+                    }
+                }
                 host = component "Host and platform" "Runtime paths, Docker and systemctl commands, locks, job checkpoints, GPU and host facts, subprocess limits, toolchain." "Python" "Shared" {
                     properties {
                         "code" "ctl/host/*,ctl/__init__.py,ctl/integrations/__init__.py"
@@ -228,6 +233,10 @@ workspace "Mu3Lab" "A private home cloud: household apps, sign-in, passwords, AI
         apphooks -> home "Builds widgets with"
         apphooks -> ai "Uses"
         apphooks -> identity "Uses"
+        api -> machines "Records the home machine and lists machines through"
+        jobs -> machines "Records the home machine at start-up through"
+        engine -> machines "Sends each app's Docker commands to its machine through"
+        status -> machines "Reads machine states from"
         engine -> jobs "Reports progress and checks cancellation through"
         engine -> ai "Wires chat assistants and connectors through"
         engine -> identity "Registers sign-in and saves logins through"

@@ -634,6 +634,35 @@ class MediaFolder(Model):
     def env(self) -> str:
         return "MU3LAB_MEDIA_" + self.name.upper().replace("-", "_")
 
+    @property
+    def title(self) -> str:
+        """What people call the library: "add-torrents" is "Add torrents"."""
+        return self.name.replace("-", " ").capitalize()
+
+
+# --- Machines ---------------------------------------------------------------------------
+
+
+class Placement(Model):
+    """Where an app may run when Mu3Lab has more than one machine (docs/multi-machine-plan.md §6)."""
+
+    # "home": only on the home machine (sign-in, the vault, backups, what everything else calls).
+    # Tier foundation is always home whatever this says: read ``AppManifest.home_only``.
+    machine: Literal["home", "any"] = "any"
+    # Apps that must run on the same machine as this one (they share a private network or files).
+    # The relation is symmetric: the catalog adds the reverse side, and a move moves the whole group.
+    with_apps: tuple[str, ...] = ()
+    # Shown in the move dialog when moving changes something people notice.
+    move_note: str = ""
+
+    @field_validator("with_apps")
+    @classmethod
+    def _app_ids(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        bad = [app_id for app_id in value if not APP_ID.fullmatch(app_id)]
+        if bad:
+            raise ValueError(f"with_apps holds app ids, not {', '.join(bad)}")
+        return value
+
 
 # --- Display ---------------------------------------------------------------------------
 
@@ -716,6 +745,7 @@ class AppManifest(Model):
     media: tuple[MediaFolder, ...] = ()
     libraries: tuple[LibrarySpec, ...] = ()
     backup: BackupSpec = BackupSpec()
+    placement: Placement = Placement()
     service: ServiceSpec
     route: Route | None = None
     # More private addresses, each with its own tailnet port, Caddy listener and access rule.
@@ -823,6 +853,14 @@ class AppManifest(Model):
             raise ValueError(f"env values may not overwrite generated secrets: {', '.join(sorted(clash))}")
         if ("model_runner" in self.capabilities) != (self.model_runner is not None):
             raise ValueError("a model runner (capability model_runner) declares model_runner.engine, and only it")
+        if self.id in self.placement.with_apps:
+            raise ValueError("placement.with_apps lists other apps, not the app itself")
+        if (
+            self.tier == "foundation"
+            and self.placement.machine != "home"
+            and "machine" in self.placement.model_fields_set
+        ):
+            raise ValueError("a foundation app stays on the home machine (placement.machine home)")
         return self
 
     @property
@@ -841,3 +879,12 @@ class AppManifest(Model):
     @property
     def removable(self) -> bool:
         return self.tier == "optional"
+
+    @property
+    def home_only(self) -> bool:
+        """It never leaves the home machine.
+
+        Foundation apps (Caddy, Authentik, Vaultwarden) are what make a machine the home machine, so
+        their tier says it without each manifest repeating it; other apps say ``placement.machine``.
+        """
+        return self.tier == "foundation" or self.placement.machine == "home"

@@ -37,6 +37,8 @@ backup:
   - radarr/config/logs
   - radarr/config/MediaCover
   - radarr/config/Backups
+placement:
+  with_apps: [qbittorrent, prowlarr, seerr, cleanuparr]
 service:
   local_port: 7878
   health:

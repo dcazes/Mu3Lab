@@ -35,6 +35,8 @@ media:
   purpose: Drop .torrent files here (Add torrents in Nextcloud, administrators only); qBittorrent starts each one
     and removes the file. One it cannot read is renamed to end in .qbt_rejected.
   audience: operators
+placement:
+  with_apps: [sonarr, radarr, cleanuparr]
 service:
   local_port: 8097
   health:

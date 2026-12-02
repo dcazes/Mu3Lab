@@ -363,7 +363,7 @@ class ComposeTests(unittest.TestCase):
     def test_project_status_probe_uses_compose_label(self):
         seen: list[list[str]] = []
 
-        def fake(argv, log, timeout=300, env=None):
+        def fake(argv, log, timeout=300, env=None, context=None):
             seen.append(argv)
             return 0, "server\tUp 5 seconds"
 

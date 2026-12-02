@@ -1,0 +1,237 @@
+"""Which machines Mu3Lab has, and which machine each app and Docker project runs on.
+
+The ``machines`` and ``app_machines`` tables are tiny, so every question re-reads them (one SQLite
+query) rather than keep a cache that could miss a change made by the other process: the API and the
+worker both place apps and change machine states.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import socket
+from dataclasses import dataclass, fields
+from pathlib import Path
+from typing import Any
+
+from ctl.host.runtime import RuntimePaths
+from ctl.machines import CONTEXT_PREFIX, HOME_CONTEXT
+from ctl.manifest.catalog import CatalogError, cached
+from ctl.store.control_state import ControlState
+
+GPU_KINDS = ("cpu", "nvidia", "amd")
+WAKE_ON_LAN = ("supported", "enabled", "none")
+# Docker context names and URLs carry the id, so keep it short.
+_SLUG_LENGTH = 40
+
+
+@dataclass(frozen=True)
+class MachineFacts:
+    """What a machine last reported about its hardware; anything it didn't report is empty."""
+
+    cpu_model: str = ""
+    cores: int = 0
+    memory_bytes: int = 0
+    gpu_kind: str = "cpu"  # one of GPU_KINDS
+    gpu_name: str = ""
+    gpu_memory_bytes: int = 0
+    drives: tuple[dict[str, Any], ...] = ()
+    timezone: str = ""
+    wol: str = "none"  # Wake-on-LAN, one of WAKE_ON_LAN
+    os: str = ""
+    kernel: str = ""
+
+    @classmethod
+    def parse(cls, text: str) -> MachineFacts:
+        """Read ``facts_json``, keeping each value only when it has the expected shape.
+
+        The report comes from another computer, possibly an older Mu3Lab, so a missing or garbled
+        value becomes the empty default instead of breaking every page that shows the machine.
+        """
+        try:
+            data = json.loads(text)
+        except (TypeError, ValueError):
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        drives = data.get("drives")
+        return cls(
+            cpu_model=_text(data, "cpu_model"),
+            cores=_count(data, "cores"),
+            memory_bytes=_count(data, "memory_bytes"),
+            gpu_kind=_choice(data, "gpu_kind", GPU_KINDS, "cpu"),
+            gpu_name=_text(data, "gpu_name"),
+            gpu_memory_bytes=_count(data, "gpu_memory_bytes"),
+            drives=tuple(drive for drive in drives if isinstance(drive, dict)) if isinstance(drives, list) else (),
+            timezone=_text(data, "timezone"),
+            wol=_choice(data, "wol", WAKE_ON_LAN, "none"),
+            os=_text(data, "os"),
+            kernel=_text(data, "kernel"),
+        )
+
+
+def _text(data: dict[str, Any], key: str) -> str:
+    value = data.get(key)
+    return value if isinstance(value, str) else ""
+
+
+def _count(data: dict[str, Any], key: str) -> int:
+    value = data.get(key)
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
+
+
+def _choice(data: dict[str, Any], key: str, allowed: tuple[str, ...], default: str) -> str:
+    value = data.get(key)
+    return str(value) if value in allowed else default
+
+
+@dataclass(frozen=True)
+class Machine:
+    """One row of ``machines``."""
+
+    id: str
+    name: str
+    icon: str
+    role: str
+    power: str
+    idle_minutes: int
+    wake_for_backups: bool
+    keep_awake_until: str | None
+    node_id: str
+    tailnet_ip: str
+    dns_name: str
+    ssh_user: str
+    lan_ip: str
+    lan_mac: str
+    lan_iface: str
+    lan_cidr: str
+    facts_json: str
+    agent_version: str
+    state: str
+    state_since: str
+    last_seen: str | None
+    last_wake_seconds: float | None
+    created_at: str
+    updated_at: str
+
+    @classmethod
+    def from_row(cls, row: dict[str, Any]) -> Machine:
+        """Build from a ``machines`` row, ignoring columns a later migration may add."""
+        values = {field.name: row[field.name] for field in fields(cls)}
+        return cls(**(values | {"wake_for_backups": bool(row["wake_for_backups"])}))
+
+    @property
+    def is_home(self) -> bool:
+        return self.role == "home"
+
+    @property
+    def context(self) -> str:
+        """The Docker context its containers run in."""
+        return HOME_CONTEXT if self.is_home else f"{CONTEXT_PREFIX}{self.id}"
+
+    @property
+    def facts(self) -> MachineFacts:
+        return MachineFacts.parse(self.facts_json)
+
+    @property
+    def asleep(self) -> bool:
+        return self.state in {"asleep", "going_to_sleep"}
+
+
+def _state(paths: RuntimePaths) -> ControlState:
+    state = ControlState.runtime(paths)
+    if state is None:
+        raise LookupError("Mu3Lab isn't set up on this computer yet.")
+    return state
+
+
+def home(paths: RuntimePaths = RuntimePaths()) -> Machine:
+    """The home machine; LookupError before ``ensure_home`` has recorded it."""
+    return Machine.from_row(_state(paths).home_machine())
+
+
+def all_machines(paths: RuntimePaths = RuntimePaths()) -> list[Machine]:
+    """Every machine, the home machine first."""
+    return [Machine.from_row(row) for row in _state(paths).machines()]
+
+
+def get(machine_id: str, paths: RuntimePaths = RuntimePaths()) -> Machine:
+    """One machine by id; LookupError when there is no such machine."""
+    row = _state(paths).machine(machine_id)
+    if row is None:
+        raise LookupError(f"There is no machine {machine_id!r}.")
+    return Machine.from_row(row)
+
+
+def machine_of(app_id: str, paths: RuntimePaths = RuntimePaths()) -> Machine:
+    """The machine an app runs on: the home machine unless it was placed elsewhere."""
+    state = _state(paths)
+    return Machine.from_row(state.placed_on(app_id) or state.home_machine())
+
+
+def context_for_project(projdir: Path, paths: RuntimePaths = RuntimePaths()) -> str:
+    """The Docker context for a runtime project folder; it runs for every Compose command.
+
+    An app's project folder is named after the app, and a connector's project runs beside its app.
+    Any other folder (the tailnet relay, calendar tools, the file mover) has no placement and runs
+    on home. With no state database yet, everything is home. Unlike ``machine_of`` this needs no
+    home row, so Compose commands work before ``ensure_home`` has run.
+    """
+    state = ControlState.runtime(paths)
+    if state is None:
+        return HOME_CONTEXT
+    placed = state.placed_on(_connector_app(projdir.name) or projdir.name)
+    return Machine.from_row(placed).context if placed else HOME_CONTEXT
+
+
+def _connector_app(folder: str) -> str | None:
+    """The app whose connector runs in this project folder, or None when it isn't a connector's.
+
+    A connector's project is ``mcp-<connector>`` (``ctl.chat.mcp_registry.credential_path``), and
+    one person's copy of it is ``mcp-<connector>--<person>`` (``person_connectors.instance_id``).
+    A broken catalog raises rather than send the connector's commands to the wrong machine.
+    """
+    if not folder.startswith("mcp-"):
+        return None
+    try:
+        app, _connector = cached().connector(folder.removeprefix("mcp-").partition("--")[0])
+    except CatalogError:
+        return None
+    return app.id
+
+
+def _slug(hostname: str) -> str:
+    """A machine id from a hostname: lowercase letters, digits and single dashes."""
+    slug = re.sub(r"[^a-z0-9]+", "-", hostname.lower()).strip("-")
+    return slug[:_SLUG_LENGTH].rstrip("-") or "home"
+
+
+def _readable(hostname: str) -> str:
+    """A machine name from a hostname: "dak-desktop" becomes "Dak Desktop", "ROG-strix" "ROG Strix".
+
+    Words already holding a capital keep their case, so "ROG" and "G10DK" stay as written.
+    """
+    words = [word if word != word.lower() else word.capitalize() for word in re.split(r"[-_.]+", hostname) if word]
+    return " ".join(words) or "Home"
+
+
+def ensure_home(paths: RuntimePaths = RuntimePaths(), *, tailnet_ip: str = "", dns_name: str = "") -> None:
+    """Record this computer as the home machine when none is recorded, and refresh its tailnet address.
+
+    The API and the worker call this at start-up. The worker passes what Tailscale reports; the API
+    passes nothing, because asking Tailscale can take seconds and would hold up the dashboard's
+    start. Before the installer has made the state folder there is nothing to record. A tailnet
+    value is only overwritten with a real one: Tailscale may be briefly unavailable at boot, and a
+    blank address is worse than the last known one.
+
+    The lookups come from the caller so this module stays below the engine, which imports it to
+    send each Docker command to the right machine.
+    """
+    state = ControlState.runtime(paths)
+    if state is None:
+        return
+    hostname = socket.gethostname()
+    machine = state.ensure_home_machine(_readable(hostname), _slug(hostname))
+    known = {column: value for column, value in {"tailnet_ip": tailnet_ip, "dns_name": dns_name}.items() if value}
+    if known:
+        state.set_machine(machine["id"], **known)

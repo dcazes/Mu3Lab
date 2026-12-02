@@ -27,6 +27,8 @@ depends_on: [qbittorrent]
 backup:
   ignore:
   - cleanuparr/config/logs
+placement:
+  with_apps: [qbittorrent, sonarr, radarr]
 service:
   local_port: 11011
   health:

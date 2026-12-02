@@ -29,6 +29,8 @@ backup:
   ignore:
   - prowlarr/config/logs
   - prowlarr/config/Backups
+placement:
+  with_apps: [sonarr, radarr]
 service:
   local_port: 9696
   health:

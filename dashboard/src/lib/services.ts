@@ -18,6 +18,7 @@ export const stateLabel: Record<Service['display_state'], string> = {
   not_installed: 'Not installed',
   needs_setup: 'Needs setup',
   needs_attention: 'Needs attention',
+  asleep: 'Asleep',
 };
 
 /** What a working app is doing, from the job that made it busy. */
@@ -55,6 +56,7 @@ export function stateTone(state: string): Tone {
         not_installed: 'gray',
         needs_setup: 'amber',
         needs_attention: 'red',
+        asleep: 'gray',
       } as Record<string, Tone>
     )[state] || 'gray'
   );
