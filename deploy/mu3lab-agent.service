@@ -1,0 +1,25 @@
+# Mu3Lab :: deploy/mu3lab-agent.service
+# WHAT:  User-level systemd unit for the agent on a machine that joined Mu3Lab.
+# WHY:   The home machine sends this machine its apps' project folders and asks about its
+#        hardware through the agent, so it must be up whenever the machine is, and it must
+#        survive logout (linger) and crashes. Home never runs it: only joined machines do.
+# RUN:   Rendered to ~/.config/systemd/user/mu3lab-agent.service with @MU3LAB_ROOT@ replaced by
+#        the repo path, then daemon-reload + enable/start. It listens on this machine's own
+#        tailnet address (port 7731), which it looks up itself, waiting up to 2 minutes for
+#        Tailscale after a boot.
+# DEBUG: `systemctl --user status mu3lab-agent`; logs via
+#        `journalctl --user -u mu3lab-agent -n 100`.
+[Unit]
+Description=Mu3Lab Machine Agent
+After=network-online.target tailscaled.service docker.service
+Wants=network-online.target
+
+[Service]
+Type=exec
+WorkingDirectory=@MU3LAB_ROOT@
+ExecStart=@MU3LAB_ROOT@/.venv/bin/python -m ctl.machines.agent
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -27,6 +27,7 @@ CONTEXT_PREFIX = "mu3lab-"  # other machines: "mu3lab-<id>"
 AGENT_PORT = 7731  # on each other machine's tailnet address
 LINK_CONTROL_PORT = 7732  # on the home machine's tailnet address: join + backup hooks
 LINK_HEADER = "X-Mu3Lab-Link"
+HASH_HEADER = "X-Mu3Lab-Sha256"  # a project folder upload to the agent: the tar.gz's SHA-256
 RSYNC_PORT = 7733  # a move's temporary rsync daemon, on the receiving machine's tailnet address
 STATES = MACHINE_STATES
 POWER = MACHINE_POWER

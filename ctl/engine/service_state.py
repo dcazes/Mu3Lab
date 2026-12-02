@@ -134,6 +134,7 @@ class HomeAddress:
 
     ip: str
     network: str
+    device: str = ""  # the interface, so another machine can report its hardware address too
 
 
 def home_address(run=process.completed) -> HomeAddress | None:
@@ -161,7 +162,7 @@ def home_address(run=process.completed) -> HomeAddress | None:
                         continue
                     interface = ipaddress.IPv4Interface(f"{info['local']}/{info['prefixlen']}")
                     if interface.ip.is_private and interface.ip not in ipaddress.IPv4Network("100.64.0.0/10"):
-                        return HomeAddress(str(interface.ip), str(interface.network))
+                        return HomeAddress(str(interface.ip), str(interface.network), device)
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError):
         return None
     return None

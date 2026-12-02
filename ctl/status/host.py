@@ -29,8 +29,12 @@ def _worker_state() -> str:
     return state if state in {"active", "activating", "deactivating", "inactive", "failed"} else "unknown"
 
 
-def observe_system(registry=None, root: Path | None = None) -> dict:
-    """Read-only host capacity and private-network status for the dashboard."""
+def observe_machine(registry=None, root: Path | None = None) -> dict:
+    """What this computer's own hardware and containers show: CPU, memory, disk, GPU, Docker.
+
+    Shared by the home machine's ``observe_system`` and the agent on another machine, so both
+    report the same shape. Nothing here reads the state database.
+    """
     memory = psutil.virtual_memory()
     disk = psutil.disk_usage(str(RuntimePaths().root.parent))
     try:
@@ -45,32 +49,40 @@ def observe_system(registry=None, root: Path | None = None) -> dict:
     )
     # None without an NVIDIA GPU (nvidia-smi missing or not answering).
     gpu = resource_usage.gpu_memory(registry, root) if registry is not None and root else None
-    if by_owner:
+    return {
+        "cpu_percent": psutil.cpu_percent(interval=None),
+        "uptime_seconds": max(0, int(time.time() - psutil.boot_time())),
+        "memory": {"total": memory.total, "used": memory.used, "percent": memory.percent},
+        "disk": {"total": disk.total, "used": disk.used, "percent": disk.percent},
+        "docker_ready": docker,
+        "container_memory": by_name,
+        "memory_by_owner": by_owner,
+        "memory_by_core_part": core_parts,
+        "gpu": gpu,
+        "runtime_root": str(RuntimePaths().root),
+    }
+
+
+def observe_system(registry=None, root: Path | None = None) -> dict:
+    """Read-only host capacity and private-network status for the dashboard."""
+    machine = observe_machine(registry, root)
+    if machine["memory_by_owner"]:
         # Each app's highest use, so a local model is suggested with room left for it (ctl/ai/model_fit.py).
         from ctl.ai import model_fit
 
         try:
-            model_fit.remember(by_owner, (gpu or {}).get("by_owner") or {})
+            model_fit.remember(machine["memory_by_owner"], (machine["gpu"] or {}).get("by_owner") or {})
         except OSError:
             pass
     tailscale = tailscale_status()
     tailscale["serve"] = tailnet_serve_status()
     return {
         "ok": True,
-        "cpu_percent": psutil.cpu_percent(interval=None),
-        "uptime_seconds": max(0, int(time.time() - psutil.boot_time())),
-        "memory": {"total": memory.total, "used": memory.used, "percent": memory.percent},
-        "disk": {"total": disk.total, "used": disk.used, "percent": disk.percent},
+        **machine,
         "drives": resource_usage.other_drives(),
-        "docker_ready": docker,
-        "container_memory": by_name,
-        "memory_by_owner": by_owner,
-        "memory_by_core_part": core_parts,
         "disk_usage": resource_usage.stored_disk(),
-        "gpu": gpu,
         "worker_state": _worker_state(),
         "tailnet_dns_name": tailscale["dns_name"],
         "tailscale": tailscale,
-        "runtime_root": str(RuntimePaths().root),
         "backup": backup_readiness(),
     }

@@ -1,0 +1,373 @@
+from __future__ import annotations
+
+import hashlib
+import importlib
+import io
+import json
+import os
+import tarfile
+import tempfile
+import threading
+import unittest
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+from unittest.mock import patch
+
+import httpx
+
+from ctl.engine.service_state import HomeAddress
+from ctl.host.runtime import RuntimePaths
+from ctl.machines import HASH_HEADER, agent, agent_client, registry
+from ctl.store import db
+from ctl.store.control_state import ControlState
+from ctl.store.secrets import SecretStore
+
+NOW = "2026-12-02T10:00:00+00:00"
+TOKEN = "t" * 64
+
+
+class AgentServerCase(unittest.TestCase):
+    """The agent's real handler on a loopback port, with a temporary runtime root."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.paths = RuntimePaths(self.root / "mu3lab")
+        self.paths.state.mkdir(parents=True)
+        self.ssh = self.root / "ssh"
+        self.ssh.mkdir()
+        (self.paths.state / "agent.json").write_text(json.dumps({"home_tailnet_ip": "127.0.0.1", "wol": "enabled"}))
+        (self.paths.state / "agent.token").write_text(TOKEN + "\n")
+        self.agent = agent.Agent(self.paths, self.ssh)
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), agent.handler(self.agent))
+        self.server.daemon_threads = True
+        threading.Thread(target=self.server.serve_forever, args=(0.05,), daemon=True).start()
+        self.addCleanup(self.server.server_close)
+        self.addCleanup(self.server.shutdown)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}"
+
+    def call(self, method: str, path: str, *, token: str | None = TOKEN, **options) -> httpx.Response:
+        headers = {"Authorization": f"Bearer {token}"} if token is not None else {}
+        headers |= options.pop("headers", {})
+        return httpx.request(method, self.url + path, headers=headers, timeout=5, **options)
+
+    def upload(self, app_id: str, data: bytes, digest: str | None = None) -> httpx.Response:
+        return self.call(
+            "PUT",
+            f"/v1/projects/{app_id}",
+            content=data,
+            headers={HASH_HEADER: digest or hashlib.sha256(data).hexdigest()},
+        )
+
+
+def tarball(files: dict[str, bytes | tarfile.TarInfo], extra: list[tuple[tarfile.TarInfo, bytes | None]] = ()) -> bytes:
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as tar:
+        for name, content in files.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(content)
+            info.mode = 0o666
+            tar.addfile(info, io.BytesIO(content))
+        for info, content in extra:
+            tar.addfile(info, io.BytesIO(content) if content is not None else None)
+    return buffer.getvalue()
+
+
+class AuthTests(AgentServerCase):
+    def test_a_wrong_or_missing_token_gets_an_empty_403(self):
+        for token in ("wrong", "x", None):
+            response = self.call("GET", "/v1/health", token=token)
+            self.assertEqual((response.status_code, response.content), (403, b""))
+
+    def test_nothing_is_answered_before_the_check(self):
+        self.assertEqual(self.call("GET", "/v1/nothing", token="wrong").status_code, 403)
+        self.assertEqual(self.call("GET", "/v1/nothing").status_code, 404)
+
+    def test_missing_settings_files_refuse_everything(self):
+        (self.paths.state / "agent.token").unlink()
+        self.assertEqual(self.call("GET", "/v1/health").status_code, 403)
+        (self.paths.state / "agent.token").write_text(TOKEN)
+        (self.paths.state / "agent.json").unlink()
+        self.assertEqual(self.call("GET", "/v1/health").status_code, 403)
+
+    def test_only_homes_address_is_allowed(self):
+        self.assertTrue(self.agent.allows("127.0.0.1", f"Bearer {TOKEN}"))
+        self.assertFalse(self.agent.allows("100.64.0.9", f"Bearer {TOKEN}"))
+        self.assertFalse(self.agent.allows("127.0.0.1", TOKEN))
+
+    def test_an_empty_token_file_allows_nobody(self):
+        (self.paths.state / "agent.token").write_text("\n")
+        self.assertFalse(self.agent.allows("127.0.0.1", "Bearer"))
+        self.assertFalse(self.agent.allows("127.0.0.1", "Bearer "))
+
+
+class ReportTests(AgentServerCase):
+    def test_health(self):
+        body = self.call("GET", "/v1/health").json()
+        self.assertEqual(body["ok"], True)
+        self.assertEqual(body["protocol"], 1)
+        self.assertIn("version", body)
+        self.assertIn("T", body["booted_at"])
+
+    def test_facts_carry_the_machine_facts_fields_and_the_addresses(self):
+        lan = registry.MachineFacts  # the agent's keys must be ones MachineFacts reads
+        with (
+            patch("ctl.machines.agent.compute.detect", return_value="cpu"),
+            patch("ctl.machines.agent.home_address", return_value=HomeAddress("192.168.1.5", "192.168.1.0/24", "eth0")),
+            patch(
+                "ctl.machines.agent._read",
+                side_effect=lambda path: "02:00:00:00:00:01" if "net" in str(path) else "ssh-ed25519 AAA",
+            ),
+            patch("ctl.machines.agent.tailnet_ip", return_value="100.64.0.7"),
+            patch("ctl.machines.agent.tailnet_dns_name", return_value="box.ts.net"),
+            patch("ctl.machines.agent.hostinfo.timezone", return_value="Europe/Paris"),
+        ):
+            body = self.call("GET", "/v1/facts").json()
+        parsed = lan.parse(json.dumps(body))
+        self.assertEqual((parsed.gpu_kind, parsed.timezone, parsed.wol), ("cpu", "Europe/Paris", "enabled"))
+        self.assertGreater(parsed.cores, 0)
+        self.assertEqual(
+            body["lan"], {"ip": "192.168.1.5", "mac": "02:00:00:00:00:01", "iface": "eth0", "cidr": "192.168.1.0/24"}
+        )
+        self.assertEqual((body["tailnet_ip"], body["dns_name"]), ("100.64.0.7", "box.ts.net"))
+        self.assertEqual(body["ssh_host_key"], "ssh-ed25519 AAA")
+        self.assertTrue(body["ssh_user"])
+
+    def test_system_has_the_machine_figures_and_nothing_about_backups(self):
+        with (
+            patch("ctl.machines.agent.observe_machine", return_value={"cpu_percent": 1.0}),
+            patch("ctl.machines.agent.cached", return_value=object()),
+        ):
+            body = self.call("GET", "/v1/system").json()
+        self.assertEqual(body, {"ok": True, "cpu_percent": 1.0})
+
+
+class ProjectTests(AgentServerCase):
+    def project(self, name: str = "demo") -> Path:
+        return self.paths.projects / name
+
+    def test_upload_unpacks_with_the_right_modes(self):
+        data = tarball({"docker-compose.yml": b"services: {}", ".env": b"A=1", "conf/app.conf": b"x"})
+        self.assertEqual(self.upload("demo", data).status_code, 200)
+        folder = self.project()
+        self.assertEqual((folder / "docker-compose.yml").read_text(), "services: {}")
+        self.assertEqual(oct(folder.stat().st_mode & 0o777), "0o750")
+        self.assertEqual(oct((folder / "conf").stat().st_mode & 0o777), "0o750")
+        self.assertEqual(oct((folder / ".env").stat().st_mode & 0o777), "0o600")
+        self.assertEqual(oct((folder / "conf/app.conf").stat().st_mode & 0o777), "0o640")
+        self.assertFalse((self.paths.projects / "demo.incoming").exists())
+
+    def test_a_script_stays_executable(self):
+        script = tarfile.TarInfo("run.sh")
+        script.mode, script.size = 0o755, 1
+        self.upload("demo", tarball({}, [(script, b"x")]))
+        self.assertEqual(oct((self.project() / "run.sh").stat().st_mode & 0o777), "0o750")
+
+    def test_a_bad_hash_changes_nothing(self):
+        data = tarball({"a": b"1"})
+        self.assertEqual(self.upload("demo", data, digest="0" * 64).status_code, 400)
+        self.assertFalse(self.project().exists())
+
+    def test_a_missing_hash_is_refused(self):
+        response = self.call("PUT", "/v1/projects/demo", content=tarball({"a": b"1"}))
+        self.assertEqual(response.status_code, 400)
+
+    def test_unsafe_archives_are_refused_and_leave_the_old_project(self):
+        self.upload("demo", tarball({"keep": b"1"}))
+        links = []
+        escape = tarfile.TarInfo("link")
+        escape.type, escape.linkname = tarfile.SYMTYPE, "../../outside"
+        absolute = tarfile.TarInfo("abs")
+        absolute.type, absolute.linkname = tarfile.SYMTYPE, "/etc/passwd"
+        device = tarfile.TarInfo("dev")
+        device.type, device.devmajor, device.devminor = tarfile.CHRTYPE, 1, 3
+        fifo = tarfile.TarInfo("fifo")
+        fifo.type = tarfile.FIFOTYPE
+        hard = tarfile.TarInfo("hard")
+        hard.type, hard.linkname = tarfile.LNKTYPE, "../../outside"
+        for info in (escape, absolute, device, fifo, hard):
+            links.append(tarball({}, [(info, None)]))
+        links.append(tarball({"../escape": b"x"}))
+        links.append(tarball({"/tmp/mu3lab-absolute": b"x"}))
+        for data in links:
+            self.assertEqual(self.upload("demo", data).status_code, 400, data)
+        self.assertEqual((self.project() / "keep").read_text(), "1")
+        self.assertFalse((self.paths.projects.parent / "escape").exists())
+        self.assertEqual(sorted(path.name for path in self.paths.projects.iterdir()), ["demo"])
+
+    def test_a_link_that_stays_inside_is_fine(self):
+        link = tarfile.TarInfo("current")
+        link.type, link.linkname = tarfile.SYMTYPE, "real"
+        self.assertEqual(self.upload("demo", tarball({"real": b"1"}, [(link, None)])).status_code, 200)
+        self.assertTrue((self.project() / "current").is_symlink())
+
+    def test_the_old_project_is_kept_as_previous_until_the_next_sync(self):
+        self.upload("demo", tarball({"v": b"1"}))
+        self.upload("demo", tarball({"v": b"2"}))
+        self.assertEqual((self.project() / "v").read_text(), "2")
+        self.assertEqual((self.paths.projects / "demo.previous" / "v").read_text(), "1")
+        self.upload("demo", tarball({"v": b"3"}))
+        self.assertEqual((self.paths.projects / "demo.previous" / "v").read_text(), "2")
+
+    def test_names_must_be_an_app_or_a_connector_project(self):
+        data = tarball({"a": b"1"})
+        for name in ("..", "Demo", "a", "demo.previous", "x%2Fy"):
+            self.assertNotEqual(self.upload(name, data).status_code, 200, name)
+        for name in ("demo", "mcp-search", "mcp-search--p0123456789"):
+            self.assertEqual(self.upload(name, data).status_code, 200, name)
+
+    def test_too_large_a_body_is_refused(self):
+        with patch("ctl.machines.agent.MAX_UPLOAD", 10):
+            self.assertEqual(self.upload("demo", tarball({"a": b"1"})).status_code, 400)
+
+    def test_delete_removes_the_project_and_its_previous(self):
+        self.upload("demo", tarball({"v": b"1"}))
+        self.upload("demo", tarball({"v": b"2"}))
+        data = self.paths.data / "demo"
+        data.mkdir(parents=True)
+        self.assertEqual(self.call("DELETE", "/v1/projects/demo").status_code, 200)
+        self.assertEqual(list(self.paths.projects.iterdir()), [])
+        self.assertTrue(data.is_dir())
+
+
+class KeyTests(AgentServerCase):
+    def test_remove_takes_out_only_homes_lines(self):
+        keys = self.ssh / "authorized_keys"
+        keys.write_text(
+            "ssh-ed25519 AAA person@laptop\n"
+            'restrict,from="100.64.0.1",command="docker system dial-stdio" ssh-ed25519 BBB mu3lab-home\n'
+            "ssh-rsa CCC other\n"
+        )
+        self.assertEqual(self.call("POST", "/v1/authorized-key", json={"action": "remove"}).status_code, 200)
+        self.assertEqual(keys.read_text(), "ssh-ed25519 AAA person@laptop\nssh-rsa CCC other\n")
+        self.assertEqual(oct(keys.stat().st_mode & 0o777), "0o600")
+
+    def test_remove_without_the_file_is_fine_and_other_actions_are_refused(self):
+        self.assertEqual(self.call("POST", "/v1/authorized-key", json={"action": "remove"}).status_code, 200)
+        self.assertEqual(self.call("POST", "/v1/authorized-key", json={"action": "add"}).status_code, 400)
+        self.assertEqual(self.call("POST", "/v1/authorized-key", content=b"nope").status_code, 400)
+
+
+class NoStateTests(unittest.TestCase):
+    def test_the_agent_never_opens_the_state_database_or_the_secret_store(self):
+        def refuse(*args, **kwargs):
+            raise AssertionError("the agent opened Mu3Lab's state")
+
+        with (
+            patch.object(ControlState, "__init__", refuse),
+            patch.object(ControlState, "runtime", refuse),
+            patch.object(SecretStore, "__init__", refuse),
+        ):
+            module = importlib.reload(agent)
+            with tempfile.TemporaryDirectory() as folder:
+                paths = RuntimePaths(Path(folder))
+                (paths.state).mkdir()
+                (paths.state / "agent.json").write_text('{"home_tailnet_ip": "127.0.0.1"}')
+                (paths.state / "agent.token").write_text("x")
+                server = module.ThreadingHTTPServer(("127.0.0.1", 0), module.handler(module.Agent(paths)))
+                threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
+                try:
+                    url = f"http://127.0.0.1:{server.server_address[1]}"
+                    headers = {"Authorization": "Bearer x"}
+                    self.assertEqual(httpx.get(url + "/v1/health", headers=headers).status_code, 200)
+                    with (
+                        patch("ctl.machines.agent.observe_machine", return_value={}),
+                        patch("ctl.machines.agent.cached", return_value=object()),
+                    ):
+                        self.assertEqual(httpx.get(url + "/v1/system", headers=headers).status_code, 200)
+                    self.assertEqual(httpx.delete(url + "/v1/projects/demo", headers=headers).status_code, 200)
+                finally:
+                    server.shutdown()
+                    server.server_close()
+
+
+class ClientTests(AgentServerCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.state = ControlState(db.database(self.paths))
+        self.state.machines()
+        with db.connect(self.state.database) as conn:
+            for machine_id, role, state in (("home", "home", "on"), ("power-pc", "helper", "on")):
+                conn.execute(
+                    "INSERT INTO machines (id, name, role, state, state_since, tailnet_ip, created_at, updated_at)"
+                    " VALUES (?, ?, ?, ?, ?, '127.0.0.1', ?, ?)",
+                    (machine_id, machine_id.title(), role, state, NOW, NOW, NOW),
+                )
+        SecretStore(self.paths).put("machine:power-pc", "agent_token", TOKEN)
+        port = patch("ctl.machines.agent_client.AGENT_PORT", self.server.server_address[1])
+        port.start()
+        self.addCleanup(port.stop)
+        self.machine = registry.get("power-pc", self.paths)
+        self.client = agent_client.AgentClient(self.machine, self.paths)
+
+    def test_sync_does_nothing_for_an_app_on_home(self):
+        with patch.object(agent_client.AgentClient, "put_project") as put:
+            agent_client.sync_project("demo", self.paths)
+            self.state.place_app("demo", "home", None)
+            agent_client.sync_project("demo", self.paths)
+        put.assert_not_called()
+
+    def test_sync_with_no_state_database_does_nothing(self):
+        agent_client.sync_project("demo", RuntimePaths(self.root / "nowhere"))
+
+    def test_sync_refuses_a_machine_that_is_asleep(self):
+        self.state.place_app("demo", "power-pc", None)
+        for state in ("asleep", "going_to_sleep", "waking"):
+            self.state.set_machine_state("power-pc", state, now=NOW)
+            with self.assertRaises(agent_client.MachineAsleep) as caught:
+                agent_client.sync_project("demo", self.paths)
+            self.assertEqual(str(caught.exception), "Power-Pc is asleep.")
+
+    def test_sync_sends_the_project_to_its_machine(self):
+        self.state.place_app("demo", "power-pc", None)
+        source = self.paths.projects / "demo"
+        source.mkdir(parents=True)
+        (source / "docker-compose.yml").write_text("services: {}")
+        # The same runtime root plays both machines here; the agent swaps the folder with itself.
+        with patch.object(agent_client.AgentClient, "put_project") as put:
+            agent_client.sync_project("demo", self.paths)
+        put.assert_called_once_with("demo", source)
+
+    def test_put_project_round_trips_a_folder(self):
+        source = self.root / "source"
+        (source / "conf").mkdir(parents=True)
+        (source / "docker-compose.yml").write_text("services: {}")
+        (source / "conf" / "a.conf").write_text("a")
+        (source / ".env").write_text("A=1")
+        self.client.put_project("demo", source)
+        target = self.paths.projects / "demo"
+        self.assertEqual((target / "conf/a.conf").read_text(), "a")
+        self.assertEqual(oct((target / ".env").stat().st_mode & 0o777), "0o600")
+        self.client.delete_project("demo")
+        self.assertFalse(target.exists())
+
+    def test_a_big_folder_goes_through_a_temporary_file(self):
+        source = self.root / "big"
+        source.mkdir()
+        (source / "blob").write_bytes(os.urandom(4096))
+        with patch("ctl.machines.agent_client.IN_MEMORY_LIMIT", 64):
+            self.client.put_project("demo", source)
+        self.assertEqual(len((self.paths.projects / "demo" / "blob").read_bytes()), 4096)
+
+    def test_health_facts_and_key_removal_reach_the_agent(self):
+        self.assertTrue(self.client.health()["ok"])
+        self.client.remove_key()
+
+    def test_a_wrong_token_or_a_dead_machine_is_unreachable(self):
+        SecretStore(self.paths).put("machine:power-pc", "agent_token", "wrong")
+        with self.assertRaises(agent_client.MachineUnreachable) as caught:
+            self.client.health()
+        self.assertEqual(caught.exception.machine_name, "Power-Pc")
+        SecretStore(self.paths).delete("machine:power-pc", "agent_token")
+        with self.assertRaises(agent_client.MachineUnreachable):
+            self.client.health()
+        SecretStore(self.paths).put("machine:power-pc", "agent_token", TOKEN)
+        self.server.shutdown()
+        self.server.server_close()
+        with self.assertRaises(agent_client.MachineUnreachable):
+            self.client.health()
+
+
+if __name__ == "__main__":
+    unittest.main()

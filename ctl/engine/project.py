@@ -39,6 +39,7 @@ from ctl.engine.launch import caddy_handler
 from ctl.host import hostinfo, process, resource_locks
 from ctl.host.compute import build, gpu_build
 from ctl.host.runtime import RuntimePaths
+from ctl.machines import agent_client
 from ctl.manifest.catalog import App, Catalog
 from ctl.manifest.models import ConfigField, Secret
 from ctl.store.env_secrets import read_runtime_env, runtime_env_text
@@ -490,4 +491,6 @@ def render(app: App, facts: Facts, hooks: list[EnvHook] | None = None, *, copy_f
             _write_private(path, text)
         # A library already on another drive is bound where this app expects it from its first start.
         libraries.write_override(target, facts.paths)
+        # An app on another machine needs its project folder there too, under the same path.
+        agent_client.sync_project(app.id, facts.paths)
     return target

@@ -1,0 +1,148 @@
+"""Home's side of the agent on another machine (docs/multi-machine-plan.md, 8.2).
+
+``AgentClient`` asks one machine's agent (``ctl.machines.agent``) over the tailnet. The token it
+sends is in the secret store under the machine's own scope, written when the machine joined.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import tarfile
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import IO, Any
+
+import httpx
+
+from ctl.host.runtime import RuntimePaths
+from ctl.machines import AGENT_PORT, HASH_HEADER, registry
+from ctl.store.control_state import ControlState
+from ctl.store.secrets import SecretStore
+
+TIMEOUT = 5.0
+UPLOAD_TIMEOUT = 300.0
+IN_MEMORY_LIMIT = 50 * 1024 * 1024  # a bigger folder is tarred into a temporary file instead
+SECRET_NAME = "agent_token"
+
+
+class MachineUnreachable(Exception):
+    """The machine's agent didn't answer, or refused; ``detail`` says why in plain words."""
+
+    def __init__(self, machine_name: str, detail: str) -> None:
+        super().__init__(f"{machine_name} didn't answer: {detail}")
+        self.machine_name = machine_name
+        self.detail = detail
+
+
+class MachineAsleep(Exception):
+    """The machine is asleep or waking, so there is nothing to send to yet."""
+
+    def __init__(self, machine_name: str) -> None:
+        super().__init__(f"{machine_name} is asleep.")
+        self.machine_name = machine_name
+
+
+class AgentClient:
+    def __init__(
+        self,
+        machine: registry.Machine,
+        paths: RuntimePaths = RuntimePaths(),
+        *,
+        transport: httpx.BaseTransport | None = None,
+    ) -> None:
+        self.machine = machine
+        self.paths = paths
+        self._transport = transport
+
+    def health(self) -> dict[str, Any]:
+        return self._call("GET", "/v1/health")
+
+    def facts(self) -> dict[str, Any]:
+        return self._call("GET", "/v1/facts")
+
+    def system(self) -> dict[str, Any]:
+        return self._call("GET", "/v1/system")
+
+    def put_project(self, app_id: str, folder: Path) -> None:
+        """Send ``folder`` as the machine's ``projects/<app>``, which replaces what it had."""
+        with _archive(folder) as (blocks, size, digest):
+            # The size is sent up front: the agent's server doesn't read chunked bodies.
+            self._call(
+                "PUT",
+                f"/v1/projects/{app_id}",
+                content=blocks,
+                headers={HASH_HEADER: digest, "Content-Length": str(size)},
+                timeout=UPLOAD_TIMEOUT,
+            )
+
+    def delete_project(self, app_id: str) -> None:
+        self._call("DELETE", f"/v1/projects/{app_id}")
+
+    def remove_key(self) -> None:
+        """Ask the machine to take home's SSH key out of its ``authorized_keys``."""
+        self._call("POST", "/v1/authorized-key", json={"action": "remove"})
+
+    def _call(self, method: str, path: str, *, timeout: float = TIMEOUT, **options: Any) -> dict[str, Any]:
+        name = self.machine.name
+        token = SecretStore(self.paths).get(f"machine:{self.machine.id}", SECRET_NAME)
+        if not isinstance(token, str) or not token:
+            raise MachineUnreachable(name, "Mu3Lab has no sign-in for it.")
+        headers = {"Authorization": f"Bearer {token}", **options.pop("headers", {})}
+        url = f"http://{self.machine.tailnet_ip}:{AGENT_PORT}{path}"
+        try:
+            with httpx.Client(timeout=timeout, transport=self._transport) as client:
+                response = client.request(method, url, headers=headers, **options)
+        except httpx.HTTPError as exc:
+            raise MachineUnreachable(name, str(exc) or type(exc).__name__) from exc
+        if response.status_code == httpx.codes.FORBIDDEN:
+            raise MachineUnreachable(name, "It refused this computer's sign-in.")
+        try:
+            body = response.json()
+        except ValueError:
+            body = {}
+        if response.is_error:
+            raise MachineUnreachable(name, str(body.get("message") or f"it answered {response.status_code}"))
+        return body if isinstance(body, dict) else {}
+
+
+@contextmanager
+def _archive(folder: Path) -> Iterator[tuple[Iterator[bytes], int, str]]:
+    """A project folder as a tar.gz: its blocks, its size and its SHA-256.
+
+    In memory when small and in a temporary file otherwise, so a big project can't fill the memory.
+    """
+    with tempfile.SpooledTemporaryFile(max_size=IN_MEMORY_LIMIT) as file:
+        with tarfile.open(fileobj=file, mode="w:gz") as tar:
+            tar.add(folder, arcname=".")
+        size = file.tell()
+        file.seek(0)
+        digest = hashlib.sha256()
+        for block in _blocks(file):
+            digest.update(block)
+        file.seek(0)
+        yield _blocks(file), size, digest.hexdigest()
+
+
+def _blocks(file: IO[bytes]) -> Iterator[bytes]:
+    return iter(lambda: file.read(1024 * 1024), b"")
+
+
+def sync_project(app_id: str, paths: RuntimePaths = RuntimePaths(), *, client: AgentClient | None = None) -> None:
+    """Send an app's rendered project to the machine it runs on, after every render.
+
+    The remote Docker looks for the project's bind-mounted files on its own disk, so each render
+    is mirrored there. An app on the home machine needs nothing, and a machine that is asleep
+    can't take it: callers turn that into "<machine> is asleep". Home keeps the original.
+    """
+    state = ControlState.runtime(paths)
+    placed = state.placed_on(app_id) if state else None
+    if placed is None:
+        return
+    machine = registry.Machine.from_row(placed)
+    if machine.is_home:
+        return
+    if machine.state in {"asleep", "going_to_sleep", "waking"}:
+        raise MachineAsleep(machine.name)
+    (client or AgentClient(machine, paths)).put_project(app_id, paths.projects / app_id)

@@ -1,0 +1,407 @@
+"""The program on another machine that does what Docker can't (docs/multi-machine-plan.md, 8.1).
+
+Home calls it over the tailnet; it never calls home. It reports facts about this computer, receives
+the project folders home renders, and removes home's SSH key when the machine leaves. It accepts
+only home's tailnet address with the bearer token the installer wrote, so a phone or another
+computer on the tailnet gets nothing.
+
+It holds no Mu3Lab state: it never opens the state database or the secret store, and the only
+secret it knows is its own token (``state/agent.token``). Keep it that way: this machine has
+neither.
+
+Run by ``mu3lab-agent.service`` as ``python -m ctl.machines.agent``.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import getpass
+import hashlib
+import hmac
+import json
+import os
+import platform
+import re
+import shutil
+import sys
+import tarfile
+import tempfile
+import threading
+import time
+from datetime import UTC, datetime
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+import psutil
+
+from ctl import __version__
+from ctl.engine.service_state import home_address, tailnet_dns_name, tailnet_ip
+from ctl.host import compute, hostinfo
+from ctl.host.runtime import RuntimePaths
+from ctl.machines import AGENT_PORT, HASH_HEADER
+from ctl.manifest.catalog import cached
+from ctl.manifest.models import APP_ID
+from ctl.status import resource_usage
+from ctl.status.host import observe_machine
+
+PROTOCOL = 1
+KEY_MARKER = "mu3lab-home"  # the comment on home's line in authorized_keys; the installer writes it
+MAX_UPLOAD = 200 * 1024 * 1024
+MAX_UNPACKED = 2 * 1024**3  # a gzip bomb must not fill the disk
+BIND_WAIT_SECONDS = 120  # the tailnet address can appear late after a boot
+HOST_KEY = Path("/etc/ssh/ssh_host_ed25519_key.pub")
+ROOT = Path(__file__).resolve().parents[2]
+# An app's project, or a connector's: ``mcp-<connector>`` and one person's ``mcp-<connector>--<person>``.
+CONNECTOR_PROJECT = re.compile(r"mcp-[a-z0-9][a-z0-9-]{1,30}(--[a-z0-9]+)?")
+
+
+class BadRequest(Exception):
+    """A request the agent refuses; the message is safe to show home."""
+
+
+class Agent:
+    """One machine's answers, kept apart from HTTP so tests can call them directly."""
+
+    def __init__(self, paths: RuntimePaths, ssh_dir: Path | None = None) -> None:
+        self.paths = paths
+        self.ssh_dir = ssh_dir or Path.home() / ".ssh"
+        self.booted_at = datetime.fromtimestamp(psutil.boot_time(), UTC).isoformat(timespec="seconds")
+        self.swapping = threading.Lock()  # two syncs of one project must not interleave
+
+    # ------------------------------------------------------------ who may ask
+
+    def settings(self) -> dict[str, Any]:
+        """``state/agent.json``; empty while the installer hasn't written it."""
+        try:
+            value = json.loads((self.paths.state / "agent.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return value if isinstance(value, dict) else {}
+
+    def allows(self, client: str, authorization: str) -> bool:
+        """Whether this request comes from home's tailnet address with the right token."""
+        home = self.settings().get("home_tailnet_ip")
+        try:
+            token = (self.paths.state / "agent.token").read_text(encoding="utf-8").strip()
+        except OSError:
+            return False
+        if not token or not isinstance(home, str) or not home:
+            return False
+        sent = authorization.removeprefix("Bearer ") if authorization.startswith("Bearer ") else ""
+        # Both comparisons always run, so the answer's timing says nothing about which one failed.
+        right_address = hmac.compare_digest(client.encode(), home.encode())
+        right_token = hmac.compare_digest(sent.encode(), token.encode())
+        return right_address and right_token
+
+    # ------------------------------------------------------------ answers
+
+    def health(self) -> dict[str, Any]:
+        return {"ok": True, "version": __version__, "protocol": PROTOCOL, "booted_at": self.booted_at}
+
+    def facts(self) -> dict[str, Any]:
+        """Hardware and addresses, in the fields of ``MachineFacts`` plus what joining records."""
+        kind = compute.detect()
+        gpu = resource_usage.gpu_memory(cached(), ROOT) if kind == "nvidia" else None
+        memory = psutil.virtual_memory()
+        return {
+            "cpu_model": _cpu_model(),
+            "cores": psutil.cpu_count() or 0,
+            "memory_bytes": memory.total,
+            "gpu_kind": kind,
+            "gpu_name": (gpu or {}).get("name", ""),
+            "gpu_memory_bytes": (gpu or {}).get("total", 0),
+            "drives": _drives(),
+            "timezone": hostinfo.timezone(),
+            "wol": self.settings().get("wol", "none"),
+            "os": _os_name(),
+            "kernel": platform.release(),
+            "lan": _lan(),
+            "tailnet_ip": tailnet_ip(),
+            "dns_name": tailnet_dns_name(),
+            "ssh_user": getpass.getuser(),
+            "ssh_host_key": _read(HOST_KEY),
+        }
+
+    def system(self) -> dict[str, Any]:
+        """What home's ``observe_system`` shows for itself, less backups, Tailscale Serve and the worker."""
+        return {"ok": True, **observe_machine(cached(), ROOT)}
+
+    # ------------------------------------------------------------ project folders
+
+    def put_project(self, app_id: str, archive: Path, sha256: str) -> None:
+        """Replace ``projects/<app>`` with the folder in ``archive``, keeping the old one as ``.previous``."""
+        _check_project(app_id)
+        if not hmac.compare_digest(_sha256(archive), sha256.lower()):
+            raise BadRequest("The project folder arrived damaged.")
+        projects = self.paths.projects
+        incoming = projects / f"{app_id}.incoming"
+        with self.swapping:
+            shutil.rmtree(incoming, ignore_errors=True)
+            try:
+                _unpack(archive, incoming)
+                target, previous = projects / app_id, projects / f"{app_id}.previous"
+                if target.exists():
+                    shutil.rmtree(previous, ignore_errors=True)
+                    os.rename(target, previous)
+                os.rename(incoming, target)
+            finally:
+                shutil.rmtree(incoming, ignore_errors=True)
+
+    def delete_project(self, app_id: str) -> None:
+        """Remove the project folder and its ``.previous``; an app's data is never here."""
+        _check_project(app_id)
+        with self.swapping:
+            for suffix in ("", ".previous", ".incoming"):
+                shutil.rmtree(self.paths.projects / f"{app_id}{suffix}", ignore_errors=True)
+
+    def remove_key(self) -> None:
+        """Take home's line out of ``authorized_keys``, leaving every other key as it was."""
+        keys = self.ssh_dir / "authorized_keys"
+        try:
+            lines = keys.read_text(encoding="utf-8").splitlines(keepends=True)
+        except FileNotFoundError:
+            return
+        kept = [line for line in lines if line.split()[-1:] != [KEY_MARKER]]
+        if len(kept) == len(lines):
+            return
+        temporary = keys.with_name(f"{keys.name}.mu3lab")
+        temporary.write_text("".join(kept), encoding="utf-8")
+        temporary.chmod(0o600)
+        os.replace(temporary, keys)
+
+
+def _check_project(app_id: str) -> None:
+    if not (APP_ID.fullmatch(app_id) or CONNECTOR_PROJECT.fullmatch(app_id)):
+        raise BadRequest("That is not a project name.")
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _unpack(archive: Path, destination: Path) -> None:
+    """Unpack a project tarball, refusing anything that could write outside ``destination``.
+
+    Absolute paths are refused here, because the ``data`` filter would quietly strip the slash. The
+    filter refuses ``..``, links pointing outside and device or fifo files. Modes are then set the
+    way home keeps its own projects: private folders, files readable by the owner and group, and
+    ``.env`` for the owner alone. A file that was executable stays so (an entrypoint script a
+    container runs).
+    """
+    destination.mkdir(mode=0o750, parents=True)
+    try:
+        with tarfile.open(archive, "r:gz") as tar:
+            members = tar.getmembers()
+            if any(member.name.startswith("/") for member in members):
+                raise BadRequest("The project folder has an absolute path in it.")  # the filter would strip it
+            if sum(member.size for member in members) > MAX_UNPACKED:
+                raise BadRequest("The project folder is too large.")
+            tar.extractall(destination, filter="data")
+    except (tarfile.TarError, EOFError, OSError) as exc:
+        raise BadRequest(f"The project folder could not be unpacked: {exc}") from exc
+    for path in [destination, *destination.rglob("*")]:
+        if path.is_symlink():
+            continue
+        if path.is_dir():
+            path.chmod(0o750)
+        elif path.name == ".env":
+            path.chmod(0o600)
+        else:
+            path.chmod(0o750 if path.stat().st_mode & 0o100 else 0o640)
+
+
+# ---------------------------------------------------------------- facts
+
+
+def _read(path: Path) -> str:
+    try:
+        return path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+
+
+def _cpu_model() -> str:
+    for line in _read(Path("/proc/cpuinfo")).splitlines():
+        if line.startswith("model name"):
+            return line.partition(":")[2].strip()
+    return ""
+
+
+def _os_name() -> str:
+    try:
+        return platform.freedesktop_os_release().get("PRETTY_NAME", "")
+    except OSError:
+        return ""
+
+
+def _drives() -> list[dict[str, Any]]:
+    """Each real drive's mount point and size (not tmpfs, snaps or loop devices)."""
+    found = []
+    for part in psutil.disk_partitions(all=False):
+        if not part.device.startswith("/dev/") or part.device.startswith("/dev/loop"):
+            continue
+        try:
+            usage = psutil.disk_usage(part.mountpoint)
+        except OSError:
+            continue
+        found.append({"mount": part.mountpoint, "total": usage.total, "used": usage.used})
+    return found
+
+
+def _lan() -> dict[str, str]:
+    """The home-network address, hardware address, interface and network of the default route."""
+    address = home_address()
+    if address is None:
+        return {"ip": "", "mac": "", "iface": "", "cidr": ""}
+    mac = _read(Path("/sys/class/net") / address.device / "address")
+    return {"ip": address.ip, "mac": mac, "iface": address.device, "cidr": address.network}
+
+
+# ---------------------------------------------------------------- HTTP
+
+
+def handler(agent: Agent) -> type[BaseHTTPRequestHandler]:
+    class Handler(BaseHTTPRequestHandler):
+        server_version = "Mu3Lab"
+        sys_version = ""
+
+        def log_message(self, format: str, *args: Any) -> None:
+            pass  # home polls often; a journal line for each would bury real ones
+
+        def _send(self, status: int, value: dict[str, Any] | None = None) -> None:
+            body = json.dumps(value).encode() if value is not None else b""
+            self.send_response(status)
+            if value is not None:
+                self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _run(self, route: Any) -> None:
+            """Answer one request: the check comes first, so a stranger learns nothing, not even the paths."""
+            if not agent.allows(self.client_address[0], self.headers.get("Authorization", "")):
+                self._send(HTTPStatus.FORBIDDEN)
+                return
+            path = self.path.split("?", 1)[0]
+            try:
+                self._send(HTTPStatus.OK, route(path))
+            except BadRequest as exc:
+                self._send(HTTPStatus.BAD_REQUEST, {"ok": False, "message": str(exc)})
+            except LookupError:
+                self._send(HTTPStatus.NOT_FOUND, {"ok": False, "message": "No such address."})
+            except OSError as exc:
+                print(f"{self.command} {path} failed: {exc}", file=sys.stderr, flush=True)
+                self._send(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "message": "This machine couldn't do that."})
+
+        def do_GET(self) -> None:
+            def route(path: str) -> dict[str, Any]:
+                answers = {"/v1/health": agent.health, "/v1/facts": agent.facts, "/v1/system": agent.system}
+                if path not in answers:
+                    raise LookupError(path)
+                return answers[path]()
+
+            self._run(route)
+
+        def do_PUT(self) -> None:
+            def route(path: str) -> dict[str, Any]:
+                app_id = _project_of(path)
+                length = int(raw) if (raw := self.headers.get("Content-Length", "")).isdigit() else 0
+                if not 0 < length <= MAX_UPLOAD:
+                    raise BadRequest("The project folder is empty or too large.")
+                with tempfile.NamedTemporaryFile(dir=_scratch(agent.paths), prefix=".upload-") as upload:
+                    remaining = length
+                    while remaining:
+                        block = self.rfile.read(min(remaining, 1024 * 1024))
+                        if not block:
+                            raise BadRequest("The project folder ended early.")
+                        upload.write(block)
+                        remaining -= len(block)
+                    upload.flush()
+                    agent.put_project(app_id, Path(upload.name), self.headers.get(HASH_HEADER, ""))
+                return {"ok": True}
+
+            self._run(route)
+
+        def do_DELETE(self) -> None:
+            def route(path: str) -> dict[str, Any]:
+                agent.delete_project(_project_of(path))
+                return {"ok": True}
+
+            self._run(route)
+
+        def do_POST(self) -> None:
+            def route(path: str) -> dict[str, Any]:
+                if path != "/v1/authorized-key":
+                    raise LookupError(path)
+                try:
+                    body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 4096)))
+                except ValueError as exc:
+                    raise BadRequest("That is not a request.") from exc
+                if not isinstance(body, dict) or body.get("action") != "remove":
+                    raise BadRequest("That is not a request.")
+                agent.remove_key()
+                return {"ok": True}
+
+            self._run(route)
+
+    return Handler
+
+
+def _project_of(path: str) -> str:
+    prefix = "/v1/projects/"
+    if not path.startswith(prefix):
+        raise LookupError(path)
+    return path.removeprefix(prefix)
+
+
+def _scratch(paths: RuntimePaths) -> Path:
+    """Where uploads wait while they are checked: beside the projects, so the swap stays on one disk."""
+    paths.projects.mkdir(mode=0o750, parents=True, exist_ok=True)
+    return paths.projects
+
+
+def bind(address: str, agent: Agent, port: int = AGENT_PORT, wait: float = BIND_WAIT_SECONDS) -> ThreadingHTTPServer:
+    """Listen on ``address`` (this machine's tailnet address when empty), waiting for it to exist.
+
+    Tailscale can come up after this program on a boot, and until it does its address can't be
+    bound. The address is looked up again on every try for the same reason.
+    """
+    deadline = time.monotonic() + wait
+    while True:
+        host = address or tailnet_ip()
+        try:
+            if not host:
+                raise OSError("this machine has no tailnet address yet")
+            server = ThreadingHTTPServer((host, port), handler(agent))
+        except OSError as exc:
+            if time.monotonic() >= deadline:
+                raise
+            print(f"Waiting for the tailnet address: {exc}", file=sys.stderr, flush=True)
+            time.sleep(2)
+            continue
+        server.daemon_threads = True
+        return server
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--listen", default="", help="<ip>:<port>; default: this machine's tailnet address")
+    args = parser.parse_args(argv)
+    address, _, port = args.listen.partition(":")
+    server = bind(address, Agent(RuntimePaths()), int(port) if port else AGENT_PORT)
+    print(f"The agent answers on port {server.server_port}.", flush=True)
+    with contextlib.suppress(KeyboardInterrupt):
+        server.serve_forever()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
