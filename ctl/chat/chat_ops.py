@@ -47,6 +47,13 @@ def installed(app_id: str, state: ControlState | None = None) -> bool:
     return bool(record and record["state"] != "not_installed")
 
 
+def stopped(app_id: str, state: ControlState | None = None) -> bool:
+    """Whether the household stopped the app (it stays stopped until someone starts it)."""
+    state = state or ControlState.runtime()
+    record = state.installation(app_id) if state else None
+    return bool(record and record["state"] == "stopped")
+
+
 def selected(catalog: Catalog | None = None) -> App:
     """The owner's choice while it is installed, else the default."""
     state = ControlState.runtime()
@@ -389,8 +396,14 @@ def sync_agents(log: Log) -> tuple[bool, str]:
     calendar_tools.sync(log)
     household = selected()
     result = (True, "Assistants are prepared when chat is installed.")
+    state = ControlState.runtime()
     for app in chat_apps():
-        if not installed(app.id):
+        if not installed(app.id, state):
+            continue
+        if stopped(app.id, state):
+            # Nothing answers while it's stopped; starting it brings it in step (``app_control.refresh_chat``).
+            if app.id == household.id:
+                result = (True, f"{app.manifest.name} is stopped; its assistants are set up when it starts.")
             continue
         ok, detail = backend(app).sync_agents(log)
         if app.id == household.id:

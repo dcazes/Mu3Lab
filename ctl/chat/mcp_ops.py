@@ -518,8 +518,13 @@ def reconcile_lifecycle(root: Path, log) -> None:
 
     contextforge_ops.retire_old_gateway(log)
     registry = load_registry()
+    from ctl.catalog.platform_apps import by_capability
+    from ctl.chat import chat_ops
     from ctl.engine.service_state import _healthy
 
+    # Stopped on purpose: nothing can be registered in it, so don't start connectors only to fail.
+    # Starting it links every connector again (``app_control.refresh_chat``).
+    gateway_stopped = chat_ops.stopped(by_capability(chat_ops.GATEWAY).id, state)
     for server in load_catalog(registry):
         runtime = state.mcp_server(server.id)
         if not runtime or not runtime["enabled"] or server.status != "accepted":
@@ -528,6 +533,8 @@ def reconcile_lifecycle(root: Path, log) -> None:
         app_healthy = bool(
             installation and installation.get("state") == "running" and _healthy(registry.get(server.service_id))[0]
         )
+        if gateway_stopped and app_healthy:
+            continue
         mcp_healthy = _probe(server.local_health, server.headers)[0] if runtime["state"] == "live" else False
         if app_healthy and (runtime["state"] != "live" or not mcp_healthy):
             sync_application(server.service_id, running=True, root=root, log=log)

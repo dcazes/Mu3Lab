@@ -41,7 +41,7 @@ from ctl.engine.core_setup import execute_claimed
 from ctl.engine.install import run_periodic
 from ctl.engine.service_ops import execute_claimed as execute_service_claimed
 from ctl.host import job_guard, resource_locks
-from ctl.household import access
+from ctl.household import access, people
 from ctl.status import logs, reconciler, resource_usage, sign_in, signals
 from ctl.store import records
 from ctl.store import workflows as workflow_secrets
@@ -266,6 +266,8 @@ def run() -> int:
     logs.configure()
     worker_id = f"{socket.gethostname()}:{os.getpid()}"
     stopping = False
+    # Upkeep asks who the household is from many places at once; one reading answers them all.
+    people.reuse_readings()
     waiting_for_runtime_reported = False
     # Upkeep runs at its usual pace while someone uses Mu3Lab (``signals.active``), and
     # rarely while nobody does, so an idle Mu3Lab barely touches Authentik, Vaultwarden or Docker.

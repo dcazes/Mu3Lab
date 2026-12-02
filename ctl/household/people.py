@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import re
 import threading
 import time
@@ -65,11 +66,41 @@ def _effective_admin(user: dict[str, Any], held: dict[str, dict[str, Any]]) -> b
     return bool(user["is_active"]) and _role(user) == "admin" and str(user["uid"]) not in held
 
 
-def _people(client: Authentik) -> list[dict[str, Any]]:
+def _people(users: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return sorted(
-        (user for user in client.users() if _role(user) and not user["username"].startswith("ak-")),
+        (user for user in users if _role(user) and not user["username"].startswith("ak-")),
         key=lambda user: (user["name"], user["username"]),
     )
+
+
+# One pass of the worker's upkeep asks who the household is from many places within seconds: each
+# chat app's assistants, each shared connector's rights, the alerts. With ``reuse_readings`` on (the
+# worker turns it on) one reading of Authentik answers them all for a minute, and a change made
+# through Mu3Lab (``signals.household_changed``) is read again at once. The dashboard's own process
+# leaves it off, so the People page and every sign-in decision there always read Authentik live.
+READING_FRESH = 60
+_reading_lock = threading.Lock()
+_reading: dict[str, Any] = {"on": False, "at": 0.0, "users": None}
+
+
+def reuse_readings(on: bool = True) -> None:
+    """Let this process reuse one reading of Authentik's users for ``READING_FRESH`` seconds."""
+    with _reading_lock:
+        _reading.update(on=on, at=0.0, users=None)
+
+
+def _household_users() -> list[dict[str, Any]]:
+    """Every Authentik user with their groups, reused as ``reuse_readings`` allows."""
+    with _reading_lock:
+        if not _reading["on"]:
+            return Authentik.runtime().users()
+        now = time.time()
+        fetched, cached = _reading["at"], _reading["users"]
+        if cached is not None and now - fetched < READING_FRESH and signals.household_changed_at() < fetched:
+            return copy.deepcopy(cached)
+        users = Authentik.runtime().users()
+        _reading.update(at=now, users=users)
+        return copy.deepcopy(users)
 
 
 def _set_role(client: Authentik, user: dict[str, Any], role: str) -> dict[str, Any]:
@@ -97,7 +128,7 @@ def _invite(client: Authentik, user: dict[str, Any], origin: str) -> dict[str, A
 def list_people() -> list[dict[str, Any]]:
     try:
         held = access.holds()
-        return [_view(user, held.get(str(user["uid"]))) for user in _people(Authentik.runtime())]
+        return [_view(user, held.get(str(user["uid"]))) for user in _people(_household_users())]
     except AuthentikError as exc:
         raise PeopleError(str(exc)) from exc
 
@@ -167,7 +198,7 @@ def change(username: str, action: str, authentik_origin: str, role: str = "", ac
     try:
         with locked(RuntimePaths().runtime / "people.lock"):
             client = Authentik.runtime()
-            users = _people(client)
+            users = _people(client.users())
             user = next((person for person in users if person["username"] == username), None)
             if user is None:
                 raise PeopleError("That person is not part of this Mu3Lab.")
@@ -228,7 +259,7 @@ def operator_subjects() -> set[str]:
         held = access.holds()
         return {
             str(user["uid"])
-            for user in Authentik.runtime().users()
+            for user in _household_users()
             if user.get("is_active") and _role(user) == "admin" and str(user["uid"]) not in held
         }
     except AuthentikError:
@@ -244,7 +275,7 @@ def chat_people() -> dict[str, dict[str, Any]]:
                 "email": str(user.get("email") or "").strip().lower(),
                 "operator": _role(user) == "admin" and str(user["uid"]) not in held,
             }
-            for user in Authentik.runtime().users()
+            for user in _household_users()
             if user.get("is_active") and _role(user)
         }
     except AuthentikError:
@@ -256,7 +287,7 @@ def owner_identity() -> dict[str, str] | None:
     try:
         operators = [
             user
-            for user in Authentik.runtime().users()
+            for user in _household_users()
             if user.get("is_active")
             and _role(user) == "admin"
             and user.get("email")
