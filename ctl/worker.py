@@ -28,7 +28,7 @@ import threading
 import time
 from pathlib import Path
 
-from ctl import imports, self_update
+from ctl import imports, machines, self_update
 from ctl.ai import local_models
 from ctl.ai.provider_ops import execute_claimed as execute_provider_claimed
 from ctl.alerts import checks as alert_checks
@@ -44,7 +44,9 @@ from ctl.engine.service_ops import execute_claimed as execute_service_claimed
 from ctl.engine.service_state import tailnet_dns_name, tailnet_ip
 from ctl.host import job_guard, resource_locks
 from ctl.household import access, people
+from ctl.machines import jobs as machine_jobs
 from ctl.machines import registry as machine_registry
+from ctl.machines import upkeep as machine_upkeep
 from ctl.status import logs, reconciler, resource_usage, sign_in, signals
 from ctl.store import records
 from ctl.store import workflows as workflow_secrets
@@ -204,6 +206,8 @@ def _dispatch(store: JobStore, job: dict, worker_id: str) -> None:
         imports.execute_claimed(store, job, worker_id, ROOT)
     elif job.get("service_id") == local_models.SERVICE_ID:
         local_models.execute_claimed(store, job, worker_id, ROOT)
+    elif job.get("service_id") == machines.SERVICE_ID:
+        machine_jobs.execute_claimed(store, job, worker_id, ROOT)
     elif str(job.get("service_id") or "").startswith("mcp:"):
         execute_mcp_claimed(store, job, worker_id, ROOT)
     elif str(job.get("service_id") or "").startswith("provider:"):
@@ -218,6 +222,8 @@ def resources(job: dict) -> tuple[str, ...]:
     if service_id in {self_update.SERVICE_ID, libraries.SERVICE_ID}:
         # A library move stops and starts several apps and rewrites their settings.
         return ("platform",)
+    if service_id == machines.SERVICE_ID:
+        return machine_jobs.resources(job)
     return (service_id if ":" in service_id else f"app:{service_id}",)
 
 
@@ -413,6 +419,7 @@ def run() -> int:
             download_manager.start(log.info, downloads_stopping)
             # After each full status check, apps that stopped by themselves become alerts.
             status_thread = reconciler.start(downloads_stopping, after_full=alert_checks.apps)
+            machine_upkeep.start(downloads_stopping)
             resource_usage.start(downloads_stopping, ROOT, log.info)
             sign_in.start(downloads_stopping, log.info)
             access.start(downloads_stopping, log.info)

@@ -711,6 +711,26 @@ class ControlState:
             )
         return self.home_machine()
 
+    def add_machine(self, machine_id: str, name: str, now: str, **fields: Any) -> dict[str, Any]:
+        """Add a computer that is joining (a helper, state ``joining``) and return it.
+
+        ``fields`` are the columns joining records (``node_id``, ``tailnet_ip``, ``lan_cidr``…),
+        checked like ``set_machine``'s. A computer that is already part of Mu3Lab (same
+        ``node_id``) or an id already used raises ValueError.
+        """
+        unknown = set(fields) - _MACHINE_FIELDS
+        if unknown or not machine_id or not name:
+            raise ValueError("a joining machine needs an id, a name and only known columns")
+        columns = ["id", "name", "role", "state", "state_since", "created_at", "updated_at", *fields]
+        values = [machine_id, name, "helper", "joining", now, now, now, *fields.values()]
+        marks = ", ".join("?" for _ in columns)
+        try:
+            with self._connect() as conn:
+                conn.execute(f"INSERT INTO machines ({', '.join(columns)}) VALUES ({marks})", values)
+        except sqlite3.IntegrityError as exc:
+            raise ValueError("That machine id or computer is already recorded.") from exc
+        return self.machine(machine_id) or {}
+
     def set_machine(self, machine_id: str, **fields: Any) -> dict[str, Any]:
         """Change some of a machine's columns and return the machine.
 
@@ -851,10 +871,33 @@ class ControlState:
             ).fetchall()
         return dict(rows[0]) if rows else None
 
+    def open_joins(self, now: str) -> list[dict[str, Any]]:
+        """The codes that can still be used: not used, not cancelled, not expired."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT * FROM machine_joins WHERE used_at IS NULL AND expires_at > ?", (now,)
+            ).fetchall()
+        return [dict(row) for row in rows]
+
     def join(self, join_id: str) -> dict[str, Any] | None:
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM machine_joins WHERE id = ?", (join_id,)).fetchone()
         return dict(row) if row else None
+
+    def cancel_join(self, join_id: str, now: str) -> bool:
+        """End an unused code now (it then reads as expired); False when it was used or is gone."""
+        with self._connect() as conn:
+            return bool(
+                conn.execute(
+                    "UPDATE machine_joins SET expires_at = ? WHERE id = ? AND used_at IS NULL AND expires_at > ?",
+                    (now, join_id, now),
+                ).rowcount
+            )
+
+    def set_join_machine(self, join_id: str, machine_id: str) -> None:
+        """Record which machine used a join code."""
+        with self._connect() as conn:
+            conn.execute("UPDATE machine_joins SET machine_id = ? WHERE id = ?", (machine_id, join_id))
 
     def ask_to_wake(self, machine_id: str, uid: str, app_id: str, now: str) -> bool:
         """Record a person asking the administrators to wake a machine; False when it isn't news.

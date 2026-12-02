@@ -1,0 +1,192 @@
+"""The machines routes: who may call them, and the refusals in PATCH (plan 8.6)."""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from typing import ClassVar
+from unittest.mock import patch
+
+from fastapi.testclient import TestClient
+
+from ctl.api import create_app
+from ctl.host.runtime import RuntimePaths
+from ctl.machines import join, registry
+from ctl.store import records
+from ctl.store.control_state import ControlState
+from tests.test_app_security import HOUSEHOLD, OPERATOR, PROXY_TOKEN
+
+WRITE = OPERATOR | {"host": "testserver", "origin": "https://testserver", "x-mu3lab-csrf": "bound"}
+LAN = "192.168.1.0/24"
+# The registry reads the live state folder by default; these tests point it at a temporary one.
+GET, HOME, ALL = registry.get, registry.home, registry.all_machines
+RECORD = records.get
+CREATE, STATUS, CANCEL = join.create, join.status, join.cancel
+
+
+class MachineRoutesCase(unittest.TestCase):
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.paths = RuntimePaths(Path(folder.name) / "mu3lab")
+        self.paths.state.mkdir(parents=True)
+        self.state = ControlState(self.paths.state / "mu3lab.db")
+        self.state.ensure_home_machine("Home", "home")
+        self.state.set_machine("home", lan_cidr=LAN, dns_name="home.ts.net")
+        now = registry.now()
+        self.state.add_machine(
+            "box",
+            "Box",
+            now,
+            node_id="n1",
+            lan_cidr=LAN,
+            facts_json=json.dumps({"wol": "enabled", "cores": 8}),
+        )
+        patches = [
+            patch("ctl.api.security.ingress_token", return_value=PROXY_TOKEN),
+            patch("ctl.api.security.csrf_token", return_value="bound"),
+            patch("ctl.machines.registry.get", lambda machine_id, paths=None: GET(machine_id, self.paths)),
+            patch("ctl.machines.registry.home", lambda paths=None: HOME(self.paths)),
+            patch("ctl.machines.registry.all_machines", lambda paths=None: ALL(self.paths)),
+            patch("ctl.api.runtime.control_state", lambda: self.state),
+            patch("ctl.api.routes.machines.service_snapshot", lambda person: SimpleNamespace(services=[])),
+            patch("ctl.api.routes.machines.home_address", lambda: None),
+        ]
+        for item in patches:
+            item.start()
+            self.addCleanup(item.stop)
+        self.client = TestClient(create_app())
+
+    def patch(self, body: dict, machine: str = "box", headers: dict | None = None):
+        return self.client.patch(f"/api/v1/machines/{machine}", headers=headers or WRITE, json=body)
+
+
+class PatchTests(MachineRoutesCase):
+    def test_a_machine_that_can_wake_may_be_set_to_sleep(self) -> None:
+        response = self.patch({"power": "sleeps", "idle_minutes": 30, "name": "Big Box", "icon": "desktop"})
+        self.assertEqual(response.status_code, 200, response.text)
+        saved = registry.get("box", self.paths)
+        self.assertEqual(
+            (saved.power, saved.idle_minutes, saved.name, saved.icon), ("sleeps", 30, "Big Box", "desktop")
+        )
+
+    def test_the_home_machine_cannot_sleep(self) -> None:
+        response = self.patch({"power": "sleeps"}, machine="home")
+        self.assertEqual((response.status_code, response.json()["code"]), (409, "home_stays_on"))
+
+    def test_a_machine_that_cannot_wake_over_the_network_cannot_sleep(self) -> None:
+        self.state.set_machine("box", facts_json=json.dumps({"wol": "none"}))
+        response = self.patch({"power": "sleeps"})
+        self.assertEqual((response.status_code, response.json()["code"]), (409, "no_wake_on_lan"))
+
+    def test_a_machine_on_another_home_network_cannot_sleep(self) -> None:
+        self.state.set_machine("box", lan_cidr="10.0.0.0/24")
+        response = self.patch({"power": "sleeps"})
+        self.assertEqual((response.status_code, response.json()["code"]), (409, "different_network"))
+        self.assertEqual(registry.get("box", self.paths).power, "always_on")
+
+    def test_always_on_is_never_refused(self) -> None:
+        self.assertEqual(self.patch({"power": "always_on"}, machine="home").status_code, 200)
+
+    def test_bad_values_and_unknown_fields_are_refused(self) -> None:
+        for body in ({"idle_minutes": 5}, {"icon": "toaster"}, {"role": "home"}, {"name": ""}):
+            with self.subTest(body):
+                self.assertEqual(self.patch(body).status_code, 422)
+
+    def test_an_unknown_machine_is_not_found(self) -> None:
+        self.assertEqual(self.patch({"name": "x"}, machine="nope").status_code, 404)
+
+    def test_only_an_administrator_with_a_csrf_token_may_change_a_machine(self) -> None:
+        self.assertEqual(self.patch({"name": "x"}, headers=OPERATOR).status_code, 403)
+        self.assertEqual(
+            self.patch({"name": "x"}, headers=HOUSEHOLD | WRITE | {"x-authentik-groups": "household"}).status_code, 403
+        )
+
+
+class JoinRouteTests(MachineRoutesCase):
+    BODY: ClassVar[dict] = {
+        "code": "AAAA-AAAA-AAAA-AAAA",
+        "protocol": 1,
+        "version": "v1",
+        "node_id": "n9",
+        "agent_token": "a" * 64,
+        "facts": {},
+    }
+
+    def test_joining_is_refused_without_the_proxy_token(self) -> None:
+        with patch.object(join, "accept") as accept:
+            for headers in ({}, {"x-mu3lab-proxy-token": "wrong"}):
+                response = self.client.post("/api/v1/machines/join", headers=headers, json=self.BODY)
+                self.assertEqual(response.status_code, 401, response.text)
+        accept.assert_not_called()
+
+    def test_with_the_proxy_token_the_code_decides(self) -> None:
+        answer = {
+            "machine_id": "n9",
+            "home_ssh_key": "k",
+            "link_token": "t",
+            "home_tailnet_ip": "100.64.0.1",
+            "home_dns_name": "home.ts.net",
+        }
+        headers = {"x-mu3lab-proxy-token": PROXY_TOKEN}
+        with patch.object(join, "accept", return_value=answer) as accept:
+            response = self.client.post("/api/v1/machines/join", headers=headers, json=self.BODY)
+        self.assertEqual(response.json(), answer)
+        self.assertEqual(accept.call_args.args[0], self.BODY["code"])
+        refused = join.JoinRefused("That code isn't right.", 401)
+        with patch.object(join, "accept", side_effect=refused):
+            response = self.client.post("/api/v1/machines/join", headers=headers, json=self.BODY)
+        self.assertEqual((response.status_code, response.json()["message"]), (401, "That code isn't right."))
+
+    def test_codes_are_made_checked_and_cancelled_by_administrators_only(self) -> None:
+        with (
+            patch.object(join, "create", lambda actor: CREATE(actor, self.paths)),
+            patch.object(join, "status", lambda join_id: STATUS(join_id, self.paths)),
+            patch.object(join, "cancel", lambda join_id: CANCEL(join_id, self.paths)),
+            patch("ctl.machines.join.release", lambda root=None: "v1"),
+        ):
+            made = self.client.post("/api/v1/machines/joins", headers=WRITE)
+            self.assertEqual(made.status_code, 200, made.text)
+            join_id = made.json()["id"]
+            waiting = self.client.get(f"/api/v1/machines/joins/{join_id}", headers=OPERATOR)
+            self.assertEqual(waiting.json()["state"], "waiting")
+            self.assertEqual(self.client.get(f"/api/v1/machines/joins/{join_id}", headers=HOUSEHOLD).status_code, 403)
+            ended = self.client.delete(f"/api/v1/machines/joins/{join_id}", headers=WRITE)
+            self.assertEqual(ended.json()["state"], "expired")
+            self.assertEqual(self.client.get("/api/v1/machines/joins/nope", headers=OPERATOR).status_code, 404)
+
+
+class ReadTests(MachineRoutesCase):
+    def test_the_list_names_the_home_machine_first(self) -> None:
+        body = self.client.get("/api/v1/machines", headers=OPERATOR).json()
+        self.assertEqual(body["home"], "home")
+        self.assertEqual([m["id"] for m in body["machines"]], ["home", "box"])
+        self.assertEqual(body["machines"][1]["facts"]["cores"], 8)
+
+    def test_a_member_without_an_app_there_sees_only_home(self) -> None:
+        member = OPERATOR | {"x-authentik-groups": "mu3lab-household"}
+        body = self.client.get("/api/v1/machines", headers=member).json()
+        self.assertEqual([m["id"] for m in body["machines"]], ["home"])
+
+    def test_a_machine_page_is_for_administrators(self) -> None:
+        self.assertEqual(self.client.get("/api/v1/machines/box", headers=OPERATOR).json()["agent_version"], "")
+        self.assertEqual(self.client.get("/api/v1/machines/box", headers=HOUSEHOLD).status_code, 403)
+
+    def test_another_machines_system_is_its_last_stored_report(self) -> None:
+        self.assertEqual(self.client.get("/api/v1/machines/box/system", headers=OPERATOR).status_code, 404)
+        report = {
+            "ok": True,
+            "cpu_percent": 3.0,
+            "docker_ready": True,
+            "runtime_root": "/srv/mu3lab",
+            "memory": {"total": 8, "used": 4, "percent": 50.0},
+            "disk": {"total": 8, "used": 4, "percent": 50.0},
+            "observed_at": "2026-12-02T10:00:00+00:00",
+        }
+        records.put("status", "system:box", report, self.paths)
+        with patch("ctl.api.routes.machines.records.get", lambda scope, name: RECORD(scope, name, self.paths)):
+            body = self.client.get("/api/v1/machines/box/system", headers=OPERATOR).json()
+        self.assertEqual((body["cpu_percent"], body["observed_at"]), (3.0, report["observed_at"]))

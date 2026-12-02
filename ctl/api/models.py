@@ -2406,6 +2406,106 @@ class MachineSummary(ApiModel):
     wake_seconds: float | None = None
 
 
+class MachineFacts(ApiModel):
+    """What a computer reported about its hardware; empty values when it didn't report them."""
+
+    cpu_model: str = ""
+    cores: int = 0
+    memory_bytes: int = 0
+    gpu_kind: Literal["cpu", "nvidia", "amd"] = "cpu"
+    gpu_name: str = ""
+    gpu_memory_bytes: int = 0
+    drives: list[dict[str, JsonValue]] = []
+    timezone: str = ""
+    wol: Literal["supported", "enabled", "none"] = "none"
+    os: str = ""
+    kernel: str = ""
+
+
+class MachineView(MachineSummary):
+    """A machine as Settings lists it: the summary plus hardware and power settings."""
+
+    facts: MachineFacts
+    idle_minutes: int
+    wake_for_backups: bool
+    keep_awake_until: str | None = None
+    last_seen: str | None = None
+    # The home network it is on ("192.168.1.0/24"), "" when unknown.
+    lan_cidr: str = ""
+
+
+class MachinesResponse(ApiModel):
+    machines: list[MachineView]
+    # The home machine's id.
+    home: str
+
+
+class MachineApp(ApiModel):
+    id: str
+    name: str
+    state: str
+
+
+class MachineOldCopy(ApiModel):
+    """Data a move left on a machine until an administrator deletes it."""
+
+    app: str
+    bytes: int = 0
+    moved_at: str = ""
+
+
+class MachineDetail(MachineView):
+    """One machine's page: apps placed on it, the agent's version and old copies kept on it."""
+
+    # The installed apps placed on it (the view's ``apps`` is their number).
+    app_list: list[MachineApp] = []
+    agent_version: str = ""
+    old_copies: list[MachineOldCopy] = []
+
+
+class MachinePatch(RequestModel):
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    icon: MachineIcon | None = None
+    power: MachinePower | None = None
+    idle_minutes: int | None = Field(default=None, ge=10, le=1440)
+    wake_for_backups: bool | None = None
+
+
+class JoinCode(ApiModel):
+    """A code that lets one computer join, with the command to run on it."""
+
+    id: str
+    code: str
+    command: str
+    expires_at: str
+
+
+class JoinStatus(ApiModel):
+    state: Literal["waiting", "joined", "expired"]
+    machine: MachineView | None = None
+
+
+class JoinRequest(RequestModel):
+    """What a computer sends home to join (``ctl.machines.join.accept``)."""
+
+    code: str = Field(max_length=64)
+    protocol: int
+    version: str = Field(max_length=128)
+    node_id: str = Field(max_length=64)
+    hostname: str = Field(default="", max_length=253)
+    agent_token: str = Field(max_length=128)
+    # The agent's /v1/facts answer, which also carries addresses, user name and SSH host key.
+    facts: dict[str, JsonValue]
+
+
+class JoinAccepted(ApiModel):
+    machine_id: str
+    home_ssh_key: str
+    link_token: str
+    home_tailnet_ip: str
+    home_dns_name: str
+
+
 class SnapshotResponse(ApiModel):
     services: ServicesResponse
     system: SystemResponse

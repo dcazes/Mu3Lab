@@ -11,6 +11,7 @@ import json
 import re
 import socket
 from dataclasses import dataclass, fields
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -200,19 +201,24 @@ def _connector_app(folder: str) -> str | None:
     return app.id
 
 
-def _slug(hostname: str) -> str:
+def slug(hostname: str) -> str:
     """A machine id from a hostname: lowercase letters, digits and single dashes."""
     slug = re.sub(r"[^a-z0-9]+", "-", hostname.lower()).strip("-")
     return slug[:_SLUG_LENGTH].rstrip("-") or "home"
 
 
-def _readable(hostname: str) -> str:
+def readable(hostname: str) -> str:
     """A machine name from a hostname: "dak-desktop" becomes "Dak Desktop", "ROG-strix" "ROG Strix".
 
     Words already holding a capital keep their case, so "ROG" and "G10DK" stay as written.
     """
     words = [word if word != word.lower() else word.capitalize() for word in re.split(r"[-_.]+", hostname) if word]
     return " ".join(words) or "Home"
+
+
+def now() -> str:
+    """The time as machine rows and joins write it, so times compare as text."""
+    return datetime.now(UTC).isoformat(timespec="seconds")
 
 
 def ensure_home(paths: RuntimePaths = RuntimePaths(), *, tailnet_ip: str = "", dns_name: str = "") -> None:
@@ -231,7 +237,7 @@ def ensure_home(paths: RuntimePaths = RuntimePaths(), *, tailnet_ip: str = "", d
     if state is None:
         return
     hostname = socket.gethostname()
-    machine = state.ensure_home_machine(_readable(hostname), _slug(hostname))
+    machine = state.ensure_home_machine(readable(hostname), slug(hostname))
     known = {column: value for column, value in {"tailnet_ip": tailnet_ip, "dns_name": dns_name}.items() if value}
     if known:
         state.set_machine(machine["id"], **known)

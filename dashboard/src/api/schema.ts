@@ -1365,6 +1365,116 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/machines': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Machines
+     * @description Every computer, home first. Members see home and the computers holding an app of theirs.
+     */
+    get: operations['machines_api_v1_machines_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/machines/joins': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Create Join
+     * @description A code, valid for 30 minutes and one computer, and the command to run on that computer.
+     */
+    post: operations['create_join_api_v1_machines_joins_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/machines/joins/{join_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Join Status
+     * @description Whether the code is still waiting for a computer, has been used, or has expired.
+     */
+    get: operations['join_status_api_v1_machines_joins__join_id__get'];
+    put?: never;
+    post?: never;
+    /**
+     * Cancel Join
+     * @description End a code that nobody has used.
+     */
+    delete: operations['cancel_join_api_v1_machines_joins__join_id__delete'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/machines/{machine_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Machine Detail
+     * @description One computer: its settings, the apps on it and the old copies a move left on it.
+     *
+     *     Not here yet: the last backup (Phase 9).
+     */
+    get: operations['machine_detail_api_v1_machines__machine_id__get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Change Machine
+     * @description Rename a machine, change its icon, or set how it uses power.
+     */
+    patch: operations['change_machine_api_v1_machines__machine_id__patch'];
+    trace?: never;
+  };
+  '/api/v1/machines/{machine_id}/system': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Machine System
+     * @description How a machine is doing. Home's is the live observation, another machine's the last report stored.
+     */
+    get: operations['machine_system_api_v1_machines__machine_id__system_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/mcp/servers': {
     parameters: {
       query?: never;
@@ -5066,6 +5176,29 @@ export interface components {
       /** Ok */
       ok: boolean;
     };
+    /**
+     * JoinCode
+     * @description A code that lets one computer join, with the command to run on it.
+     */
+    JoinCode: {
+      /** Code */
+      code: string;
+      /** Command */
+      command: string;
+      /** Expires At */
+      expires_at: string;
+      /** Id */
+      id: string;
+    };
+    /** JoinStatus */
+    JoinStatus: {
+      machine?: components['schemas']['MachineView'] | null;
+      /**
+       * State
+       * @enum {string}
+       */
+      state: 'waiting' | 'joined' | 'expired';
+    };
     JsonValue: unknown;
     /** LibraryDeleteRequest */
     LibraryDeleteRequest: {
@@ -5136,6 +5269,178 @@ export interface components {
       /** Tag */
       tag: string;
     };
+    /** MachineApp */
+    MachineApp: {
+      /** Id */
+      id: string;
+      /** Name */
+      name: string;
+      /** State */
+      state: string;
+    };
+    /**
+     * MachineDetail
+     * @description One machine's page: apps placed on it, the agent's version and old copies kept on it.
+     */
+    MachineDetail: {
+      /**
+       * Agent Version
+       * @default
+       */
+      agent_version?: string;
+      /**
+       * App List
+       * @default []
+       */
+      app_list?: components['schemas']['MachineApp'][];
+      /** Apps */
+      apps: number;
+      facts: components['schemas']['MachineFacts'];
+      /**
+       * Icon
+       * @enum {string}
+       */
+      icon: 'server' | 'desktop' | 'laptop' | 'box' | 'cpu';
+      /** Id */
+      id: string;
+      /** Idle Minutes */
+      idle_minutes: number;
+      /** Is Home */
+      is_home: boolean;
+      /** Keep Awake Until */
+      keep_awake_until?: string | null;
+      /**
+       * Lan Cidr
+       * @default
+       */
+      lan_cidr?: string;
+      /** Last Seen */
+      last_seen?: string | null;
+      /** Name */
+      name: string;
+      /**
+       * Old Copies
+       * @default []
+       */
+      old_copies?: components['schemas']['MachineOldCopy'][];
+      /**
+       * Power
+       * @enum {string}
+       */
+      power: 'always_on' | 'sleeps';
+      /**
+       * Role
+       * @enum {string}
+       */
+      role: 'home' | 'helper';
+      /**
+       * State
+       * @enum {string}
+       */
+      state: 'joining' | 'on' | 'going_to_sleep' | 'asleep' | 'waking' | 'offline' | 'updating' | 'leaving';
+      /** State Since */
+      state_since: string;
+      /** Wake For Backups */
+      wake_for_backups: boolean;
+      /** Wake Seconds */
+      wake_seconds?: number | null;
+    };
+    /**
+     * MachineFacts
+     * @description What a computer reported about its hardware; empty values when it didn't report them.
+     */
+    MachineFacts: {
+      /**
+       * Cores
+       * @default 0
+       */
+      cores?: number;
+      /**
+       * Cpu Model
+       * @default
+       */
+      cpu_model?: string;
+      /**
+       * Drives
+       * @default []
+       */
+      drives?: {
+        [key: string]: components['schemas']['JsonValue'];
+      }[];
+      /**
+       * Gpu Kind
+       * @default cpu
+       * @enum {string}
+       */
+      gpu_kind?: 'cpu' | 'nvidia' | 'amd';
+      /**
+       * Gpu Memory Bytes
+       * @default 0
+       */
+      gpu_memory_bytes?: number;
+      /**
+       * Gpu Name
+       * @default
+       */
+      gpu_name?: string;
+      /**
+       * Kernel
+       * @default
+       */
+      kernel?: string;
+      /**
+       * Memory Bytes
+       * @default 0
+       */
+      memory_bytes?: number;
+      /**
+       * Os
+       * @default
+       */
+      os?: string;
+      /**
+       * Timezone
+       * @default
+       */
+      timezone?: string;
+      /**
+       * Wol
+       * @default none
+       * @enum {string}
+       */
+      wol?: 'supported' | 'enabled' | 'none';
+    };
+    /**
+     * MachineOldCopy
+     * @description Data a move left on a machine until an administrator deletes it.
+     */
+    MachineOldCopy: {
+      /** App */
+      app: string;
+      /**
+       * Bytes
+       * @default 0
+       */
+      bytes?: number;
+      /**
+       * Moved At
+       * @default
+       */
+      moved_at?: string;
+    };
+    /** MachinePatch */
+    MachinePatch: {
+      /** Icon */
+      icon?: ('server' | 'desktop' | 'laptop' | 'box' | 'cpu') | null;
+      /** Idle Minutes */
+      idle_minutes?: number | null;
+      /** Name */
+      name?: string | null;
+      /** Power */
+      power?: ('always_on' | 'sleeps') | null;
+      /** Wake For Backups */
+      wake_for_backups?: boolean | null;
+    };
     /**
      * MachineSummary
      * @description One computer Mu3Lab runs on, as the dashboard lists it (docs/multi-machine-plan.md).
@@ -5173,6 +5478,65 @@ export interface components {
       state_since: string;
       /** Wake Seconds */
       wake_seconds?: number | null;
+    };
+    /**
+     * MachineView
+     * @description A machine as Settings lists it: the summary plus hardware and power settings.
+     */
+    MachineView: {
+      /** Apps */
+      apps: number;
+      facts: components['schemas']['MachineFacts'];
+      /**
+       * Icon
+       * @enum {string}
+       */
+      icon: 'server' | 'desktop' | 'laptop' | 'box' | 'cpu';
+      /** Id */
+      id: string;
+      /** Idle Minutes */
+      idle_minutes: number;
+      /** Is Home */
+      is_home: boolean;
+      /** Keep Awake Until */
+      keep_awake_until?: string | null;
+      /**
+       * Lan Cidr
+       * @default
+       */
+      lan_cidr?: string;
+      /** Last Seen */
+      last_seen?: string | null;
+      /** Name */
+      name: string;
+      /**
+       * Power
+       * @enum {string}
+       */
+      power: 'always_on' | 'sleeps';
+      /**
+       * Role
+       * @enum {string}
+       */
+      role: 'home' | 'helper';
+      /**
+       * State
+       * @enum {string}
+       */
+      state: 'joining' | 'on' | 'going_to_sleep' | 'asleep' | 'waking' | 'offline' | 'updating' | 'leaving';
+      /** State Since */
+      state_since: string;
+      /** Wake For Backups */
+      wake_for_backups: boolean;
+      /** Wake Seconds */
+      wake_seconds?: number | null;
+    };
+    /** MachinesResponse */
+    MachinesResponse: {
+      /** Home */
+      home: string;
+      /** Machines */
+      machines: components['schemas']['MachineView'][];
     };
     /** McpJobsResponse */
     McpJobsResponse: {
@@ -15473,6 +15837,601 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['JobResponse'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  machines_api_v1_machines_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MachinesResponse'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  create_join_api_v1_machines_joins_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['JoinCode'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  join_status_api_v1_machines_joins__join_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        join_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['JoinStatus'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  cancel_join_api_v1_machines_joins__join_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        join_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['JoinStatus'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  machine_detail_api_v1_machines__machine_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        machine_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MachineDetail'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  change_machine_api_v1_machines__machine_id__patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        machine_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['MachinePatch'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MachineView'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  machine_system_api_v1_machines__machine_id__system_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        machine_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SystemResponse'];
         };
       };
       /** @description Bad Request */

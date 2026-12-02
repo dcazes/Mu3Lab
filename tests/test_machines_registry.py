@@ -74,11 +74,11 @@ class MachineRegistryTests(unittest.TestCase):
         self.assertFalse((self.paths.root / "missing").exists())
 
     def test_slug_and_name_from_unusual_hostnames(self):
-        self.assertEqual(registry._slug("--Big__Box--"), "big-box")
-        self.assertEqual(registry._slug("..."), "home")
-        self.assertEqual(len(registry._slug("a" * 80)), 40)
-        self.assertEqual(registry._readable("power-pc"), "Power Pc")
-        self.assertEqual(registry._readable("Dak-ROG-Strix-G10DK"), "Dak ROG Strix G10DK")
+        self.assertEqual(registry.slug("--Big__Box--"), "big-box")
+        self.assertEqual(registry.slug("..."), "home")
+        self.assertEqual(len(registry.slug("a" * 80)), 40)
+        self.assertEqual(registry.readable("power-pc"), "Power Pc")
+        self.assertEqual(registry.readable("Dak-ROG-Strix-G10DK"), "Dak ROG Strix G10DK")
 
     def test_apps_run_on_home_until_placed(self):
         self.ensure_home()

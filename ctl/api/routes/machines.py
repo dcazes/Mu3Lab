@@ -1,0 +1,171 @@
+"""The computers Mu3Lab runs on: list them, add one, change how one is used (docs/multi-machine-plan.md, 8.6).
+
+Only joining, the list and the settings are here. Waking, sleeping, moving apps, removing a machine
+and making another machine home arrive with the phases that build them.
+"""
+
+from __future__ import annotations
+
+from fastapi import APIRouter, Request
+
+from ctl.api import machine_view, models, runtime
+from ctl.api.contracts import ContractRoute
+from ctl.api.errors import ApiError
+from ctl.api.security import IdentityData, Member, Operator, OperatorMutation, trusted_proxy
+from ctl.api.service_view import service_snapshot
+from ctl.engine.service_state import home_address
+from ctl.machines import join, registry
+from ctl.store import records
+
+router = APIRouter(prefix="/api/v1/machines", tags=["machines"], route_class=ContractRoute)
+
+
+def _machine(machine_id: str) -> registry.Machine:
+    try:
+        return registry.get(machine_id)
+    except LookupError:
+        raise ApiError(404, "There is no such machine.", code="machine_not_found") from None
+
+
+def _installed_on(machine_id: str, person: IdentityData) -> list[models.Service]:
+    """The installed apps placed on a machine."""
+    return [item for item in service_snapshot(person).services if item.installed and item.machine == machine_id]
+
+
+@router.get("", response_model=models.MachinesResponse, response_model_exclude_none=True)
+def machines(person: Member) -> models.MachinesResponse:
+    """Every computer, home first. Members see home and the computers holding an app of theirs."""
+    try:
+        everyone = registry.all_machines()
+        home = registry.home()
+    except LookupError:
+        return models.MachinesResponse(machines=[], home="")
+    shown = machine_view.views(everyone, service_snapshot(person).services, is_admin=bool(person.get("is_admin")))
+    return models.MachinesResponse(machines=shown, home=home.id)
+
+
+@router.post("/joins", response_model=models.JoinCode, response_model_exclude_none=True)
+def create_join(person: OperatorMutation) -> models.JoinCode:
+    """A code, valid for 30 minutes and one computer, and the command to run on that computer."""
+    try:
+        return models.JoinCode.model_validate(join.create(str(person.get("username") or "admin")))
+    except join.JoinRefused as exc:
+        raise ApiError(exc.status, exc.message, code="join_refused") from exc
+
+
+@router.get("/joins/{join_id}", response_model=models.JoinStatus, response_model_exclude_none=True)
+def join_status(join_id: str, _admin: Operator) -> models.JoinStatus:
+    """Whether the code is still waiting for a computer, has been used, or has expired."""
+    try:
+        state, machine = join.status(join_id)
+    except LookupError:
+        raise ApiError(404, "There is no such code.", code="join_not_found") from None
+    summary = machine_view.view(machine, 0) if machine else None
+    return models.JoinStatus(state=state, machine=summary)
+
+
+@router.delete("/joins/{join_id}", response_model=models.JoinStatus, response_model_exclude_none=True)
+def cancel_join(join_id: str, _admin: OperatorMutation) -> models.JoinStatus:
+    """End a code that nobody has used."""
+    try:
+        join.cancel(join_id)
+        state, machine = join.status(join_id)
+    except LookupError:
+        raise ApiError(404, "There is no such code.", code="join_not_found") from None
+    return models.JoinStatus(state=state, machine=machine_view.view(machine, 0) if machine else None)
+
+
+@router.post("/join", response_model=models.JoinAccepted, response_model_exclude_none=True, include_in_schema=False)
+def join_machine(payload: models.JoinRequest, request: Request) -> models.JoinAccepted:
+    """A new computer presents its code. Only reached through home's link control port.
+
+    The code is what lets it in; the proxy token only proves the request came through that port.
+    """
+    if not trusted_proxy(request):
+        raise ApiError(401, "Joining goes through the link control port on the home machine.", code="unauthorized")
+    source = request.headers.get("x-forwarded-for", "").split(",")[0].strip() or (
+        request.client.host if request.client else ""
+    )
+    try:
+        answer = join.accept(payload.code, payload.model_dump(exclude={"code"}), source)
+    except join.JoinRefused as exc:
+        raise ApiError(exc.status, exc.message, code="join_refused") from exc
+    return models.JoinAccepted.model_validate(answer)
+
+
+@router.get("/{machine_id}", response_model=models.MachineDetail, response_model_exclude_none=True)
+def machine_detail(machine_id: str, admin: Operator) -> models.MachineDetail:
+    """One computer: its settings, the apps on it and the old copies a move left on it.
+
+    Not here yet: the last backup (Phase 9).
+    """
+    machine = _machine(machine_id)
+    apps = _installed_on(machine.id, admin)
+    state = runtime.control_state()
+    old = [
+        {"app": app, "bytes": int(copy.get("bytes") or 0), "moved_at": str(copy.get("moved_at") or "")}
+        for app, copy in state.old_copies().items()
+        if copy.get("machine") == machine.id
+    ]
+    return models.MachineDetail.model_validate(
+        machine_view.view(machine, len(apps)).model_dump()
+        | {
+            "app_list": [{"id": app.id, "name": app.name, "state": app.display_state} for app in apps],
+            "agent_version": machine.agent_version,
+            "old_copies": old,
+        }
+    )
+
+
+def _home_network(home: registry.Machine) -> str:
+    """The home machine's own network: recorded, else read from its default route."""
+    if home.lan_cidr:
+        return home.lan_cidr
+    address = home_address()
+    return address.network if address else ""
+
+
+def _refuse_power(machine: registry.Machine) -> None:
+    """Why this machine can't be set to sleep, as a sentence; returns when it can."""
+    if machine.is_home:
+        raise ApiError(409, "The home machine has to stay on, so it can't sleep.", code="home_stays_on")
+    if machine.facts.wol != "enabled":
+        raise ApiError(
+            409, f"{machine.name} can't be woken over the network, so it can only be always on.", code="no_wake_on_lan"
+        )
+    home_network = _home_network(registry.home())
+    if not machine.lan_cidr or machine.lan_cidr != home_network:
+        raise ApiError(
+            409,
+            f"{machine.name} isn't on the same home network as the home machine, so it can't be woken. It can only be always on.",
+            code="different_network",
+        )
+
+
+@router.patch("/{machine_id}", response_model=models.MachineView, response_model_exclude_none=True)
+def change_machine(machine_id: str, payload: models.MachinePatch, admin: OperatorMutation) -> models.MachineView:
+    """Rename a machine, change its icon, or set how it uses power."""
+    machine = _machine(machine_id)
+    changes = payload.model_dump(exclude_none=True)
+    if changes.get("power") == "sleeps":
+        _refuse_power(machine)
+    if changes:
+        try:
+            runtime.control_state().set_machine(machine.id, **changes)
+        except ValueError as exc:
+            raise ApiError(422, str(exc), code="invalid_machine") from exc
+    return machine_view.view(_machine(machine_id), len(_installed_on(machine_id, admin)))
+
+
+@router.get("/{machine_id}/system", response_model=models.SystemResponse, response_model_exclude_none=True)
+def machine_system(machine_id: str, person: Member) -> models.SystemResponse:
+    """How a machine is doing. Home's is the live observation, another machine's the last report stored."""
+    from ctl.api.routes import system
+
+    machine = _machine(machine_id)
+    if machine.is_home:
+        return system.system(person)
+    report = records.get("status", f"system:{machine.id}")
+    if not report:
+        raise ApiError(404, f"{machine.name} hasn't reported yet.", code="no_report")
+    return models.SystemResponse.model_validate({"backup": {}, "tailnet_dns_name": machine.dns_name} | report)

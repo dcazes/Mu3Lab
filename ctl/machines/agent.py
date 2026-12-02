@@ -41,14 +41,12 @@ from ctl import __version__
 from ctl.engine.service_state import home_address, tailnet_dns_name, tailnet_ip
 from ctl.host import compute, hostinfo
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import AGENT_PORT, HASH_HEADER
+from ctl.machines import AGENT_PORT, HASH_HEADER, KEY_MARKER, PROTOCOL
 from ctl.manifest.catalog import cached
 from ctl.manifest.models import APP_ID
 from ctl.status import resource_usage
 from ctl.status.host import observe_machine
 
-PROTOCOL = 1
-KEY_MARKER = "mu3lab-home"  # the comment on home's line in authorized_keys; the installer writes it
 MAX_UPLOAD = 200 * 1024 * 1024
 MAX_UNPACKED = 2 * 1024**3  # a gzip bomb must not fill the disk
 BIND_WAIT_SECONDS = 120  # the tailnet address can appear late after a boot

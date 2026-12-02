@@ -892,6 +892,27 @@ Save name, icon and power with `PATCH` when leaving steps 3 and 4.
   3. on home, `docker context ls` shows `mu3lab-<id>` and `docker --context mu3lab-<id> ps` works;
   4. `ssh mu3lab-<id> ls` is refused (forced command).
 
+### 8.10 Notes from building Phase 2 (for later phases)
+
+- **Home side of joining (8.4, 8.6, 8.7) is built; setup step 5 is not.** `join.setup` does steps
+  1–4 and 6; it deploys neither machine-link nor the tailnet relay. Phase 3 adds that between
+  creating the networks and marking the machine `on`, and the link control port (8.5) with it.
+- **The "<Name> joined Mu3Lab" alert (8.4 step 7) is not raised yet.** `ctl/alerts/store.py` has no
+  category for machines; Phase 6 (12.7) adds the alert keys, and the join alert goes in with them.
+- **Hardware reports** are stored with `ctl.store.records` as `("status", "system:<id>")`, beside
+  home's `("status", "system")`, not in `status_snapshot`, whose rows are per-app projections.
+- **Docker contexts** are created twice: in Mu3Lab's own Docker settings folder (`docker_cmd`) and
+  in `~/.docker` (where `docker_argv` observations and the person's own `docker context ls` look).
+  The first lives in the temporary folder and is gone after a reboot.
+- **SSH settings** live in `state/ssh/config` (one `# BEGIN/# END mu3lab-<id>` block per machine)
+  and `state/ssh/known_hosts`; `~/.ssh/config` only gets one `Include` line at its top.
+- **`POST /api/v1/machines/join`** is left out of the OpenAPI schema, like the backup hooks: only
+  a computer joining calls it, through the link control port.
+- **One machine job at a time.** Jobs conflict per `service_id`, and every machine job shares
+  `system:machines`, so a second computer can't join while the first one's `setup` is queued or
+  running, and later wake or move jobs queue behind each other.
+- **Not in `MachineDetail` yet:** the last backup (Phase 9) and each app's data size.
+
 ---
 
 ## 9. Phase 3: running apps on another machine

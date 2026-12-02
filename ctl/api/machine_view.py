@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 from ctl.api import models
 from ctl.api.security import IdentityData
@@ -79,5 +79,31 @@ def _summary(machine: Machine, apps: int) -> models.MachineSummary:
             "apps": apps,
             "is_home": machine.is_home,
             "wake_seconds": machine.last_wake_seconds,
+        }
+    )
+
+
+def views(
+    machines: Sequence[Machine], services: Sequence[models.Service], *, is_admin: bool
+) -> list[models.MachineView]:
+    """The machines ``summaries`` lists, with their hardware and power settings."""
+    apps = Counter(service.machine for service in services if service.installed)
+    return [view(machine, apps[machine.id]) for machine in machines if is_admin or machine.is_home or apps[machine.id]]
+
+
+def view(machine: Machine, apps: int) -> models.MachineView:
+    """One machine with its hardware and power settings; ``apps`` counts its installed apps."""
+    summary = _summary(machine, apps).model_dump()
+    facts = asdict(machine.facts)
+    facts["drives"] = list(facts["drives"])
+    return models.MachineView.model_validate(
+        summary
+        | {
+            "facts": facts,
+            "idle_minutes": machine.idle_minutes,
+            "wake_for_backups": machine.wake_for_backups,
+            "keep_awake_until": machine.keep_awake_until,
+            "last_seen": machine.last_seen,
+            "lan_cidr": machine.lan_cidr,
         }
     )
