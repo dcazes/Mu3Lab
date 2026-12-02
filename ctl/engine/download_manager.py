@@ -25,6 +25,7 @@ from ctl.catalog.registry import ROOT, RegistryError
 from ctl.catalog.registry import load as load_registry
 from ctl.engine import image_fetch, update_downloads
 from ctl.engine.image_downloads import ImageDownloadStore
+from ctl.host import actions
 from ctl.host.runtime import RuntimePaths
 from ctl.status import signals
 from ctl.tasks.install_batches import InstallBatchStore
@@ -149,7 +150,8 @@ class DownloadManager:
             self.log(f"[{service_id}] {line}")
 
         try:
-            self.fetch(self.images_for(service_id), workdir, log, report=report, stop=stop)
+            context = actions.project_context(RuntimePaths().projects / service_id)
+            self.fetch(self.images_for(service_id), workdir, log, report=report, stop=stop, context=context)
             self.batches.set_download_state(batch_id, ordinal, "ready")
         except image_fetch.Paused:
             if self.batches.download_state(batch_id, ordinal) != "paused":

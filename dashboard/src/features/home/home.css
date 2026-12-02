@@ -425,6 +425,19 @@
   background: var(--surface);
 }
 
+/* Asleep: a moon in the same corner, on a disc so it reads against the icon. */
+.tile-icon .state-moon {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 13px;
+  height: 13px;
+  padding: 1px;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--surface);
+}
+
 /* Stopped: greyed, same size, so running apps stand out at a glance. */
 .is-off .app-icon {
   filter: grayscale(1);

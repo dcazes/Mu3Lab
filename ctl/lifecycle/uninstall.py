@@ -12,6 +12,7 @@ Deleting data removes both, plus the app's images and saved credentials.
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 from collections.abc import Callable
@@ -27,6 +28,7 @@ from ctl.host.runtime import RuntimePaths
 from ctl.household.identity import remove_sign_in
 from ctl.integrations.authentik import Authentik, AuthentikError
 from ctl.lifecycle import app_releases
+from ctl.machines import HOME_CONTEXT
 
 Log = Callable[[str], None]
 Stage = Callable[[str, str], None]
@@ -87,15 +89,26 @@ def _cleanup_image(root: Path) -> str:
     return str(next(iter(document["services"].values()))["image"])
 
 
-def delete_data(directories: list[Path], root: Path, log: Log) -> tuple[bool, str]:
+def _on_disk(directories: list[Path], context: str | None) -> tuple[Path, list[Path]]:
+    """The data root and the folders to delete, as the ``context`` machine's disk has them.
+
+    This computer's disk answers for home. Another machine's disk can't be looked at from here, so
+    its folders are taken as named, normalised so ``..`` can't climb out of the data root; every
+    machine has the same layout. ``rm -rf`` passes over a folder that isn't there.
+    """
+    if context in (None, HOME_CONTEXT):
+        return RuntimePaths().data.resolve(), [path.resolve() for path in directories if path.exists()]
+    return RuntimePaths().data, [Path(os.path.normpath(path)) for path in directories]
+
+
+def delete_data(directories: list[Path], root: Path, log: Log, *, context: str | None = None) -> tuple[bool, str]:
     """Delete data folders whose files belong to container users (postgres, www-data).
 
     Each may be an app's whole folder or one inside it (a downloaded speech model). The dashboard
     runs unprivileged, so the removal runs in a short-lived container that sees only the data
-    root, with networking off.
+    root, with networking off, on the machine that holds the folders (``context``; None is home).
     """
-    data = RuntimePaths().data.resolve()
-    present = [path.resolve() for path in directories if path.exists()]
+    data, present = _on_disk(directories, context)
     if not present:
         return True, "No application data was found."
     if any(data not in path.parents for path in present):
@@ -117,8 +130,9 @@ def delete_data(directories: list[Path], root: Path, log: Log) -> tuple[bool, st
         "--",
         *(f"/mu3lab-data/{path.relative_to(data)}" for path in present),
     ]
-    rc, output = actions.docker_cmd(command, log, timeout=1800)
-    remaining = [path.name for path in present if path.exists()]
+    rc, output = actions.docker_cmd(command, log, timeout=1800, context=context)
+    # Only this computer's folders can be checked again; another machine's answer is Docker's.
+    remaining = [path.name for path in present if path.exists()] if context in (None, HOME_CONTEXT) else []
     if rc or remaining:
         return False, output or "Some application data could not be deleted: " + ", ".join(remaining)
     return True, "Application data deleted."
@@ -180,10 +194,10 @@ def _remove_project(project: Path, *, keep_env: bool) -> None:
             item.unlink()
 
 
-def _remove_images(images: list[str], log: Log) -> None:
+def _remove_images(images: list[str], log: Log, context: str | None) -> None:
     """Best effort: Docker refuses to remove an image another stack still uses."""
     for image in images:
-        rc, _output = actions.docker_cmd(["docker", "image", "rm", image], log, timeout=300)
+        rc, _output = actions.docker_cmd(["docker", "image", "rm", image], log, timeout=300, context=context)
         if rc:
             log(f"Kept image {image}; another app may still use it.")
 
@@ -207,6 +221,8 @@ def uninstall_application(
     paths = RuntimePaths()
     project = paths.projects / service.id
     compose = project / "docker-compose.yml"
+    # The machine its containers, data and images are on, the one its Compose commands go to.
+    context = actions.project_context(project)
 
     stage("disconnect_chat", "Disconnecting the app from chat.")
     if not _release_chat_connectors(service.id, root, log, forget=delete):
@@ -244,10 +260,10 @@ def uninstall_application(
         return True, "", f"{service.name} uninstalled. Its data is kept; reinstalling picks up where you left off."
 
     stage("delete_data", "Deleting the app's data.")
-    ok, detail = delete_data(data_directories(service, root), root, log)
+    ok, detail = delete_data(data_directories(service, root), root, log, context=context)
     if not ok:
         return False, "delete_data", detail
-    _remove_images(images, log)
+    _remove_images(images, log, context)
     from ctl.store import onboarding as onboarding_state
 
     onboarding_state.forget(service.id, paths)

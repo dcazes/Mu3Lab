@@ -11,6 +11,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from ctl.host import actions
+from ctl.host.runtime import RuntimePaths
 from ctl.install import common
 
 # ---------------------------------------------------------------------------
@@ -30,14 +31,19 @@ _prefetch_lock = threading.Lock()
 _prefetch_thread: threading.Thread | None = None
 
 
-def core_images(root: Path = common.ROOT) -> list[tuple[str, str]]:
-    """(app name, image) for the foundation and every installed core app, in catalog order."""
+def core_images(root: Path = common.ROOT) -> list[tuple[str, str, str | None]]:
+    """(app name, image, Docker context) for the foundation and every installed core app, in catalog order.
+
+    The context is the machine the app runs on: the foundation is always on home, but an installed
+    core app (Ollama, LiteLLM...) may have been placed on another machine, which needs its images.
+    """
     from ctl.manifest.catalog import compose_images, load
     from ctl.store.control_state import ControlState
 
     control = ControlState.runtime()
+    projects = RuntimePaths().projects
     return [
-        (app.manifest.name, image)
+        (app.manifest.name, image, actions.project_context(projects / app.id))
         for app in load(root / "apps").apps
         if app.manifest.tier == "foundation"
         or (app.manifest.tier == "core" and control is not None and control.installation(app.id))
@@ -45,12 +51,15 @@ def core_images(root: Path = common.ROOT) -> list[tuple[str, str]]:
     ]
 
 
-def _image_present(image: str) -> bool:
-    return actions.docker_cmd(["docker", "image", "inspect", image], lambda _line: None, timeout=30)[0] == 0
+def _image_present(image: str, context: str | None) -> bool:
+    return (
+        actions.docker_cmd(["docker", "image", "inspect", image], lambda _line: None, timeout=30, context=context)[0]
+        == 0
+    )
 
 
-def _missing_images(root: Path) -> list[tuple[str, str]]:
-    return [(name, image) for name, image in core_images(root) if not _image_present(image)]
+def _missing_images(root: Path) -> list[tuple[str, str, str | None]]:
+    return [(name, image, context) for name, image, context in core_images(root) if not _image_present(image, context)]
 
 
 def _core_images_check(ctx: dict) -> dict:
@@ -59,7 +68,7 @@ def _core_images_check(ctx: dict) -> dict:
     except Exception as exc:  # registry or Docker unavailable: report, never crash
         return common._row("core_images", "missing", f"Could not check the app images yet: {exc}.", "missing")
     if missing:
-        names = sorted({name for name, _image in missing})
+        names = sorted({name for name, _image, _context in missing})
         return common._row("core_images", "missing", f"Still to download: {', '.join(names)}.", "missing")
     return common._row("core_images", "ok", "All core app images are downloaded.", "ready")
 
@@ -192,11 +201,11 @@ def _pull_missing(ctx: dict) -> list[str]:
         _download_activity = activity
         common._update_progress(ctx, "core_images", phase="downloading", activity=activity)
 
-    for index, (name, image) in enumerate(missing, start=1):
+    for index, (name, image, context) in enumerate(missing, start=1):
         label = f"{name} ({index} of {len(missing)})"
         show(f"{label} · starting")
         progress = _PullProgress(show, label, _layer_sizes(image))
-        rc, out = actions.docker_pull(image, log, on_output=progress, idle_timeout=PULL_STALL_SECONDS)
+        rc, out = actions.docker_pull(image, log, on_output=progress, idle_timeout=PULL_STALL_SECONDS, context=context)
         if rc != 0:
             log(out[-500:] if out else f"(exit {rc})")
             failed.append(image)

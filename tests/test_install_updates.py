@@ -113,22 +113,25 @@ class NvidiaTests(unittest.TestCase):
 class CoreImageTests(unittest.TestCase):
     def test_a_new_install_downloads_only_the_foundation(self):
         with patch("ctl.store.control_state.ControlState.runtime", return_value=None):
-            names = {name for name, _image in install_images.core_images()}
+            names = {name for name, _image, _context in install_images.core_images()}
         self.assertTrue({"Authentik", "Vaultwarden"} <= names)
         self.assertFalse(names & {"Ollama", "LiteLLM", "FreeLLMAPI", "Open WebUI", "Immich"})
 
     def test_installed_core_apps_are_included_so_updates_have_their_images(self):
         control = Mock()
         control.installation.side_effect = lambda app_id: {"state": "running"} if app_id == "ollama" else None
+        control.placed_on.return_value = None  # every app on the home machine
         with patch("ctl.store.control_state.ControlState.runtime", return_value=control):
-            names = {name for name, _image in install_images.core_images()}
+            names = {name for name, _image, _context in install_images.core_images()}
         self.assertIn("Ollama", names)
         self.assertNotIn("Open WebUI", names)
 
     def test_check_lists_what_is_still_downloading(self):
         with (
             patch("ctl.store.control_state.ControlState.runtime", return_value=None),
-            patch.object(install_images, "_image_present", side_effect=lambda image: "vaultwarden" not in image),
+            patch.object(
+                install_images, "_image_present", side_effect=lambda image, _context: "vaultwarden" not in image
+            ),
         ):
             check = install_images._core_images_check({"root": install_common.ROOT})
         self.assertEqual(check["state"], "missing")
@@ -137,7 +140,7 @@ class CoreImageTests(unittest.TestCase):
     def test_failed_downloads_are_named(self):
         ctx = {"root": install_common.ROOT, "log_fn": lambda _s: lambda _l: None}
         with (
-            patch.object(install_images, "_missing_images", return_value=[("Ollama", "ollama/ollama:1")]),
+            patch.object(install_images, "_missing_images", return_value=[("Ollama", "ollama/ollama:1", None)]),
             patch.object(actions, "docker_cmd", return_value=(1, "network down")),
             patch.object(actions, "docker_pull", return_value=(124, "no progress")) as pull,
         ):

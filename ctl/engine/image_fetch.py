@@ -646,16 +646,16 @@ def _write_archive(plan: ImagePlan, store: BlobStore, stream: IO[bytes]) -> None
                 archive.addfile(info, handle)
 
 
-def load_image(plan: ImagePlan, store: BlobStore, log: Log) -> bool:
-    """Load one image; False means Docker lacked a layer we assumed it had."""
-    rc, output = actions.docker_load_stream(lambda stream: _write_archive(plan, store, stream), log)
+def load_image(plan: ImagePlan, store: BlobStore, log: Log, *, context: str | None = None) -> bool:
+    """Load one image into the ``context`` machine's Docker; False means it lacked a layer we assumed it had."""
+    rc, output = actions.docker_load_stream(lambda stream: _write_archive(plan, store, stream), log, context=context)
     broken = "error unpacking" in output.lower() or "content digest" in output.lower()
     if rc != 0 or broken:
-        actions.docker_image_remove(plan.ref.name, log)
+        actions.docker_image_remove(plan.ref.name, log, context=context)
         if broken and plan.reused:
             return False
         raise FetchError(f"Docker could not load {plan.ref.original}: {output[-400:]}")
-    if not actions.docker_image_present(plan.ref.original):
+    if not actions.docker_image_present(plan.ref.original, context=context):
         raise FetchError(f"Docker did not register {plan.ref.original} after loading it")
     return True
 
@@ -679,8 +679,13 @@ def fetch_images(
     report: Callable[[dict[str, Any]], None] | None = None,
     stop: threading.Event | None = None,
     client: httpx.Client | None = None,
+    context: str | None = None,
 ) -> FetchResult:
     """Make every image present in Docker, downloading only what is missing.
+
+    The images are for the ``context`` machine (None is this computer): what it already holds is
+    asked of its Docker, and each finished image streams into its ``docker load``. The download
+    itself, and its cache, stay on this computer.
 
     Raises ``Paused`` when ``stop`` is set (finished ranges stay cached for a
     later call) and ``FetchError`` when the fast path cannot finish.
@@ -698,7 +703,7 @@ def fetch_images(
     try:
         refs = []
         for image in dict.fromkeys(images):
-            if actions.docker_image_present(image):
+            if actions.docker_image_present(image, context=context):
                 continue
             refs.append(parse_ref(image))
         if not refs:
@@ -707,7 +712,7 @@ def fetch_images(
             return FetchResult(0, 0, 0, time.monotonic() - began)
         registries = {(ref.registry, ref.repository): Registry(http, ref) for ref in refs}
         plans = [plan_image(registries[(ref.registry, ref.repository)], ref) for ref in refs]
-        local = LocalLayers(http, cache.parent / "mu3lab.db", actions.docker_local_images())
+        local = LocalLayers(http, cache.parent / "mu3lab.db", actions.docker_local_images(context=context))
         for plan in plans:
             plan.reused = local.reused(plan)
         blobs: dict[str, Blob] = {}
@@ -730,7 +735,7 @@ def fetch_images(
         progress.emit("loading", force=True)
         for plan in plans:
             log(f"Loading {plan.ref.original} into Docker.")
-            if not load_image(plan, store, log):
+            if not load_image(plan, store, log, context=context):
                 # A layer we believed was present was not: fetch it and load again.
                 log(f"Docker lacked a shared layer for {plan.ref.original}; downloading it too.")
                 extra = [
@@ -741,7 +746,7 @@ def fetch_images(
                 plan.reused = set()
                 progress.total += sum(blob.size for blob in extra)
                 Downloader(http, store, progress, stop, log).run(extra)
-                if not load_image(plan, store, log):
+                if not load_image(plan, store, log, context=context):
                     raise FetchError(f"Docker could not load {plan.ref.original}")
             progress.images_done += 1
             progress.emit("loading", force=True)

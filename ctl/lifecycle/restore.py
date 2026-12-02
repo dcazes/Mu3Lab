@@ -30,7 +30,7 @@ from typing import Any
 
 from ctl.backup import backups, database_dumps
 from ctl.catalog.registry import Service
-from ctl.host import job_guard
+from ctl.host import actions, job_guard
 from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_control, app_releases, deployments, in_progress
 from ctl.lifecycle.app_releases import Release
@@ -158,7 +158,7 @@ def _target(
             "release_unknown",
         )
     try:
-        app_releases.download(release.images, log)
+        app_releases.download(release.images, log, context=actions.project_context(paths.projects / service.id))
     except RuntimeError as exc:
         raise RestoreFailed(f"Nothing changed: {exc}", "image_pull_failed") from exc
     return release

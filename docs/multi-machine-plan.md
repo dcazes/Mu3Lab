@@ -595,6 +595,15 @@ they observe, loop over machines that are `on`:
 - **Phase 9 (15.4):** "forget" can't leave `app_machines` rows pointing at a deleted machine:
   `app_machines.machine_id` is a foreign key and `delete_machine` refuses. Keep the machine row
   with a forgotten marker (a new state or column) instead of deleting it.
+- **Phase 3 (9.4):** the tailnet relay isn't plumbed yet. `actions.compose_up` takes its machine
+  from the project folder, and the relay's folder is the same on every machine, so deploying it
+  to another machine needs an explicit `context` on the compose helpers first.
+- **Phase 3+ (libraries):** `ctl/drives/libraries.py` runs its file steps on the library's
+  machine (`machine` key in `library-locations`, missing = home), but `size`, `missing` and
+  `delete_old` still test folders on the home disk (`is_dir`). Those need the machine's own
+  answer once libraries live on other machines.
+- **Phase 2:** uninstall removes the project folder on home only; the mirrored copy on the app's
+  machine has to go too once mirroring exists.
 - The Docker context hook (`actions.context_resolver`) is installed by `ctl/engine/__init__.py`,
   so every process that runs the engine sends Compose commands to the right machine. A process
   that forgot to install it would silently use the home machine. For the same reason

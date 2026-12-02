@@ -107,7 +107,7 @@ class FakeDocker:
         self.unpack_error = False
         self.removed: list[str] = []
 
-    def load(self, write, _log):
+    def load(self, write, _log, *, context=None):
         buffer = io.BytesIO()
         write(buffer)
         buffer.seek(0)
@@ -128,11 +128,11 @@ class FakeDocker:
             patch("ctl.engine.image_fetch.actions.docker_load_stream", side_effect=self.load),
             patch(
                 "ctl.engine.image_fetch.actions.docker_image_remove",
-                side_effect=lambda name, _log: self.removed.append(name),
+                side_effect=lambda name, _log, context=None: self.removed.append(name),
             ),
         )
 
-    def is_present(self, image: str) -> bool:
+    def is_present(self, image: str, *, context: str | None = None) -> bool:
         ref = parse_ref(image)
         return image in self.present or ref.name in self.present
 

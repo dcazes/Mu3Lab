@@ -207,7 +207,7 @@ class FakeFetch:
         self.fail: set[str] = set()
         self.lock = threading.Lock()
 
-    def __call__(self, images, _cache, _log, *, report=None, stop=None):
+    def __call__(self, images, _cache, _log, *, report=None, stop=None, context=None):
         app = images[0]
         gate = self.release.setdefault(app, threading.Event())
         with self.lock:

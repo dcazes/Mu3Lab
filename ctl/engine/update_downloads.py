@@ -59,14 +59,20 @@ def _cache(job_id: str) -> Path:
     return RuntimePaths().runtime / "image-cache" / f"update-{job_id[:16]}"
 
 
-def _needed(images: tuple[str, ...]) -> list[str]:
-    """Images not here yet. A digest-pinned image already present is exactly the one needed."""
-    return [image for image in images if not ("@sha256:" in image and actions.docker_image_present(image))]
+def _needed(images: tuple[str, ...], context: str | None) -> list[str]:
+    """Images the ``context`` machine lacks. A digest-pinned image already present is exactly the one needed."""
+    return [
+        image for image in images if not ("@sha256:" in image and actions.docker_image_present(image, context=context))
+    ]
 
 
 def fetch(service_id: str, job_id: str, images: tuple[str, ...], log: Log, stop: threading.Event) -> None:
-    """Make every image present. Raises ``image_fetch.Paused`` when stopped, ``DownloadFailed`` on failure."""
-    missing = _needed(images)
+    """Make every image present on the app's machine.
+
+    Raises ``image_fetch.Paused`` when stopped, ``DownloadFailed`` on failure.
+    """
+    context = actions.project_context(RuntimePaths().projects / service_id)
+    missing = _needed(images, context)
     store = ImageDownloadStore.runtime()
 
     def report(snapshot: dict) -> None:
@@ -78,17 +84,17 @@ def fetch(service_id: str, job_id: str, images: tuple[str, ...], log: Log, stop:
         return
     cache = _cache(job_id)
     try:
-        image_fetch.fetch_images(missing, cache, log, report=report, stop=stop)
+        image_fetch.fetch_images(missing, cache, log, report=report, stop=stop, context=context)
     except image_fetch.Paused:
         raise
     except Exception as exc:  # the fast path could not finish: Docker's own pull gets the rest
         log(f"The fast download stopped ({redact(str(exc))[-200:]}); Docker downloads the rest.")
     finally:
         shutil.rmtree(cache, ignore_errors=True)
-    for image in _needed(tuple(missing)):
+    for image in _needed(tuple(missing), context):
         if stop.is_set():
             raise image_fetch.Paused()
-        rc, output = actions.docker_cmd(["docker", "pull", image], log, timeout=3600)
+        rc, output = actions.docker_cmd(["docker", "pull", image], log, timeout=3600, context=context)
         if rc:
             raise DownloadFailed(f"{image} could not be downloaded: {output[-300:]}")
     report({"state": "done", "images_total": len(images), "images_done": len(images)})

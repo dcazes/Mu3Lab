@@ -15,6 +15,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from ctl.catalog.registry import Service
+from ctl.host import actions
 from ctl.host.compute import resolved_mode
 from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_control, app_releases
@@ -77,7 +78,7 @@ def switch(
         )
     step("download_images", f"Downloading {service.name}'s {LABELS.get(variant, variant)} version.")
     try:
-        app_releases.download(target.images, log)
+        app_releases.download(target.images, log, context=actions.project_context(paths.projects / service.id))
     except RuntimeError as exc:
         raise SwitchFailed(f"Nothing changed: {exc}", "image_pull_failed") from exc
     app_releases.write(service.id, target, paths)

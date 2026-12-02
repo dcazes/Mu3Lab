@@ -235,7 +235,7 @@ class RestoreTests(_Workflow):
         self.assertEqual(job["state"], "succeeded", job["detail"])
         self.assertEqual(self.installed(), OLD)
         self.assertIn("back on v3.22.0", job["detail"])
-        self.download.assert_called_once_with(OLD.images, ANY)
+        self.download.assert_called_once_with(OLD.images, ANY, context="default")
 
     def test_a_backup_from_a_release_this_machine_never_ran_is_not_restored(self):
         self.backup("v3.10.0")

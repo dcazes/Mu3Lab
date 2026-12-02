@@ -12,7 +12,7 @@ import { type CSSProperties, type ReactNode, useEffect, useState } from 'react';
 import type { ChatAssistant, Service } from '../../api';
 import { AppIcon } from '../../components/AppIcon';
 import { Button } from '../../components/Button';
-import { Dot } from '../../components/Status';
+import { StateMark } from '../../components/Status';
 import {
   isRunning,
   isWorking,
@@ -102,7 +102,9 @@ function tileClass(base: string, { service, selecting, selected, current }: Tile
 /** Running needs no mark; anything else shows as a dot on the icon's corner, so every tile is the same size. */
 function StateDot({ service }: { service: Service }) {
   if (isRunning(service) && !service.backing_up) return null;
-  return <Dot tone={service.backing_up ? 'blue' : stateTone(service.display_state)} />;
+  return (
+    <StateMark state={service.display_state} tone={service.backing_up ? 'blue' : stateTone(service.display_state)} />
+  );
 }
 
 /** A tile opens the app's quick panel; the panel's Open button opens the app itself. */
