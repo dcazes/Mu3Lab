@@ -6,6 +6,7 @@ import { Callout, Card, EmptyState, PageHeader } from '../../components/Layout';
 import { errorText } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { useDashboard } from '../../state/dashboard';
+import { MakeHomeCard } from './MakeHomeDialog';
 import { AppsCard, HardwareCard, NetworkCard, OldCopiesCard } from './MachineCards';
 import { MachineSetupStatus } from './MachineSetup';
 import { factsLine, STATE } from './machineText';
@@ -229,6 +230,7 @@ export function MachinePage({ id }: { id?: string }) {
           <HardwareCard machine={detail} />
           <NetworkCard machine={detail} />
           <OldCopiesCard machine={detail} onChange={() => void machine.reload()} />
+          <MakeHomeCard machine={detail} />
         </>
       )}
     </>

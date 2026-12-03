@@ -2174,6 +2174,27 @@ first and final copies.
 follows `GET /api/v1/machines/make-home` while the old home answers, then the wake page's
 `/api/v1/power` (the wake page serves the record's step and detail), then waits for the address to answer.
 
+### 14.7 Notes from building Phase 8 (for later phases)
+
+- **Built as 14.6**, in three commits (A1 plan/core copy/address/target side, A2 job/rollback/moving page,
+  B dashboard). Nothing has run on real machines yet.
+- **Handover agent.** Before the target starts, the old home runs a temporary agent unit
+  `mu3lab-agent-handover` with `--state state.helper`, so the new home's `link.refresh_all` can reach it;
+  step 7 swaps `state.helper/` in and installs the normal agent unit. `PUT /v1/home` also accepts the
+  previous home address (`previous_home_tailnet_ip`), so a failed move can be told back.
+- **Other machines must be on**: `request` refuses while any other machine isn't, since an asleep one can't
+  be told the new home's address.
+- **Rename permission** can't be read from Tailscale: `allow_rename` proves it by renaming the old home to its
+  own name, and stores the answer; everything else counts as "cannot" (manual steps, the job polls).
+- **Records.** `make-home.json` and `become-home.json` are never copied with the state; the new home starts
+  with no move record (the overlay reloads once the wake page was seen and the record is empty).
+- **A `start` that times out is not rolled back** (the target may still finish): the record says to open the
+  new home's dashboard, or run `./start.sh` on the old one.
+- **"Start new backups"** clears the backup pointer on the new home, so Kopia creates its repository as a fresh
+  install does; the copied backup-status records still show the old times until the first new backup.
+- Not done: `state.previous-home/` isn't on the Old copies card (it is keyed by app; needs a record type of
+  its own, Phase 9). The wake page refuses Turn on while a move is paused.
+
 ---
 
 ## 15. Phase 9: backups, updates and the remaining places

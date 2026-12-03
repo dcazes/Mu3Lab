@@ -15,6 +15,7 @@ import { refreshSubscription } from './lib/push';
 import { loadAppearance, useTheme } from './lib/theme';
 import { CommandPalette } from './shell/CommandPalette';
 import { PageBoundary } from './shell/PageBoundary';
+import { MakeHomeOverlay, useMoveWatch, useMoving } from './shell/MakeHomeOverlay';
 import { PowerOverlay, useTurningOff } from './shell/PowerOverlay';
 import { MobileBar, Sidebar, useSidebarCollapsed } from './shell/Sidebar';
 import { LoadingScreen, OfflineScreen, ServerErrorScreen, SignedOutScreen } from './shell/StatusScreens';
@@ -95,6 +96,8 @@ function Shell() {
   const path = usePath();
   const [collapsed, toggleSidebar] = useSidebarCollapsed(path);
   const turningOff = useTurningOff();
+  const moving = useMoving();
+  useMoveWatch(connection === 'online');
   // The person's look, saved with them, once someone is signed in.
   useEffect(() => {
     if (connection !== 'online') return;
@@ -103,6 +106,7 @@ function Shell() {
     void refreshSubscription();
   }, [connection]);
   if (turningOff) return <PowerOverlay />;
+  if (moving) return <MakeHomeOverlay />;
   if (connection === 'connecting') return <LoadingScreen />;
   if (connection === 'offline') return <OfflineScreen retry={() => void refresh()} />;
   if (connection === 'server_error') return <ServerErrorScreen status={errorStatus} retry={() => void refresh()} />;
