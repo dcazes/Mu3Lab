@@ -48,6 +48,7 @@ def context(
     log: Callable[[str], None],
     stage: Callable[[str, str], None],
 ) -> HookContext:
+    facts = facts.for_app(app)  # callers share one Facts across apps; each app's own machine answers its settings
     project = facts.paths.projects / app.id
 
     def rerender() -> None:
@@ -59,7 +60,7 @@ def context(
     return HookContext(
         app,
         project,
-        Compose(project, gpu_mode=app_mode(project, app.manifest.service.uses_gpu)),
+        Compose(project, gpu_mode=app_mode(project, app.manifest.service.uses_gpu, facts.card)),
         log,
         stage,
         owner,

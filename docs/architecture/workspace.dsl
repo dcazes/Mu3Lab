@@ -237,6 +237,7 @@ workspace "Mu3Lab" "A private home cloud: household apps, sign-in, passwords, AI
         jobs -> machines "Records the home machine at start-up through"
         engine -> machines "Sends each app's Docker commands to its machine through"
         status -> machines "Reads machine states from"
+        machines -> jobs "Queues and runs its set-up jobs through"
         engine -> jobs "Reports progress and checks cancellation through"
         engine -> ai "Wires chat assistants and connectors through"
         engine -> identity "Registers sign-in and saves logins through"

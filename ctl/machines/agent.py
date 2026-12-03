@@ -54,6 +54,8 @@ HOST_KEY = Path("/etc/ssh/ssh_host_ed25519_key.pub")
 ROOT = Path(__file__).resolve().parents[2]
 # An app's project, or a connector's: ``mcp-<connector>`` and one person's ``mcp-<connector>--<person>``.
 CONNECTOR_PROJECT = re.compile(r"mcp-[a-z0-9][a-z0-9-]{1,30}(--[a-z0-9]+)?")
+# The machine-link and tailnet relay projects home mirrors here, named after this machine's id.
+PLATFORM_PROJECT = re.compile(r"(mu3lab-link|tailnet-relay)-[a-z0-9][a-z0-9-]{0,39}")
 
 
 class BadRequest(Exception):
@@ -112,6 +114,7 @@ class Agent:
             "gpu_name": (gpu or {}).get("name", ""),
             "gpu_memory_bytes": (gpu or {}).get("total", 0),
             "drives": _drives(),
+            "media": _media(self.paths),
             "timezone": hostinfo.timezone(),
             "wol": self.settings().get("wol", "none"),
             "os": _os_name(),
@@ -180,8 +183,16 @@ class Agent:
         (self.paths.state / "agent.json").unlink(missing_ok=True)
 
 
+def _media(paths: RuntimePaths) -> list[str]:
+    """The names of the library folders under this machine's media folder."""
+    try:
+        return sorted(item.name for item in paths.media.iterdir() if item.is_dir())
+    except OSError:
+        return []
+
+
 def _check_project(app_id: str) -> None:
-    if not (APP_ID.fullmatch(app_id) or CONNECTOR_PROJECT.fullmatch(app_id)):
+    if not (APP_ID.fullmatch(app_id) or CONNECTOR_PROJECT.fullmatch(app_id) or PLATFORM_PROJECT.fullmatch(app_id)):
         raise BadRequest("That is not a project name.")
 
 

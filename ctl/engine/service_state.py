@@ -23,6 +23,8 @@ from ctl.catalog.registry import Service
 from ctl.host import process
 from ctl.host.actions import docker_argv, project_context
 from ctl.host.runtime import RuntimePaths
+from ctl.machines import LINK_UNREACHABLE_HEADER
+from ctl.machines.registry import Machine
 
 
 def tailscale_status(run=process.completed) -> dict[str, object]:
@@ -183,17 +185,18 @@ def home_url(service: Service, address: HomeAddress | None) -> str:
 CONNECTOR_NETWORKS = ("mu3lab_mcp", "mu3lab_mcp_upstream")
 
 
-def connector_networks(run=process.completed) -> str:
+def connector_networks(run=process.completed, *, context: str | None = None) -> str:
     """ContextForge's SSRF allowlist as a JSON list of CIDRs, or "" when Docker cannot say.
 
     ContextForge refuses to register a connector at a private address unless it
     is listed. The list holds the connector networks' subnets (Docker picks them
     from its address pool) and this computer's address on Docker's default
     bridge, which ``host.docker.internal`` names (Kopia's connector listens there).
+    ``context`` names another machine's Docker, whose networks these are.
     """
     argv = ["docker", "network", "inspect", *CONNECTOR_NETWORKS, "bridge"]
     try:
-        proc = run(docker_argv(argv), capture_output=True, text=True, timeout=15)
+        proc = run(docker_argv(argv, context=context), capture_output=True, text=True, timeout=15)
         networks = json.loads(proc.stdout) if proc.returncode == 0 else []
     except (OSError, subprocess.SubprocessError, ValueError):
         return ""
@@ -234,17 +237,31 @@ def _tcp_open(port: int) -> bool:
         sock.close()
 
 
-def _healthy(service: Service) -> tuple[bool, str]:
-    """Probe declared loopback health targets; never raises to the API."""
+def _healthy(service: Service, machine: Machine | None = None) -> tuple[bool, str]:
+    """Probe declared loopback health targets; never raises to the API.
+
+    An app on another machine is reached through machine-link, whose listener on this machine's
+    loopback address accepts a connection whether or not the app answers, so only an HTTP request
+    says anything (``machine`` is that machine; None or home probes as always). A 502 that carries
+    ``X-Mu3Lab-Link-Unreachable`` is the link itself failing: the machine can't be reached.
+    """
     health = service.health
-    if health["kind"] == "tcp":
+    through_link = machine is not None and not machine.is_home
+    if health["kind"] == "tcp" and not through_link:
         port = int(health["port"])
         return _tcp_open(port), f"TCP port {port}"
-    url = str(health["url"])
+    # A TCP-only check through the link asks the loopback listener for ``/``: anything but a 5xx means the app answered.
+    url = str(health["url"]) if health["kind"] == "http" else f"http://127.0.0.1:{int(health['port'])}/"
     try:
         request = urllib.request.Request(url, headers=health.get("headers", {}))
         with urllib.request.urlopen(request, timeout=3) as response:
             return 200 <= response.status < 400, f"HTTP {response.status}"
+    except urllib.error.HTTPError as exc:
+        if through_link and machine is not None and exc.headers.get(LINK_UNREACHABLE_HEADER):
+            return False, f"{machine.name} isn't reachable"
+        if through_link and health["kind"] == "tcp" and exc.code < 500:
+            return True, f"HTTP {exc.code}"
+        return False, f"unreachable: {exc.reason}"
     except (urllib.error.URLError, OSError) as exc:
         return False, f"unreachable: {exc.reason if isinstance(exc, urllib.error.URLError) else exc}"
 
@@ -490,8 +507,11 @@ def status(
     serve_readable: bool = True,
     previous: dict | None = None,
     now: float | None = None,
+    machine: Machine | None = None,
 ) -> dict:
     """Return browser-safe service state without starting, stopping, or logging in.
+
+    ``machine`` is the machine the app runs on (None is home); see ``_healthy``.
 
     ``previous`` is this service's last observation; its checks carry route
     history (last success, consecutive failures) into this cycle.
@@ -517,7 +537,7 @@ def status(
                 if project_states is not None
                 else _compose_state(source_file)
             )
-        ok, detail = _healthy(service)
+        ok, detail = _healthy(service, machine)
         if ok and compose_state == "running":
             lifecycle_state = "ready"
         elif compose_state == "absent":

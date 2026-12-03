@@ -68,7 +68,7 @@ class ComposeTests(unittest.TestCase):
         text = (ROOT / "platform" / "machine-link" / "docker-compose.yml").read_text(encoding="utf-8")
         self.assertRegex(text, r"(?m)^name: mu3lab-link$")
         self.assertIn("network_mode: host", text)
-        self.assertEqual(re.findall(r"(?m)^  (\w+):\n    image:", text), ["link"])
+        self.assertEqual(re.findall(r"(?m)^  (\w+):\n    image:", text), ["link", "aliases"])
         self.assertIn("MU3LAB_INGRESS_TOKEN: ${MU3LAB_INGRESS_TOKEN:?", text)  # from the environment, not written here
 
 

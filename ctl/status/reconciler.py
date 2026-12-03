@@ -20,6 +20,7 @@ from ctl.machines import registry as machine_registry
 from ctl.status import signals, snapshots
 from ctl.status.host import observe_system
 from ctl.store import db, records
+from ctl.store.control_state import ControlState
 from ctl.tasks.jobs import JobStore, redact
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -50,6 +51,12 @@ def _answering(machine: machine_registry.Machine) -> bool:
     return machine.is_home or machine.state == "on"
 
 
+def _placements(paths: RuntimePaths) -> dict[str, str]:
+    """The machine id of every app placed on another machine; none before the state folder exists."""
+    state = ControlState.runtime(paths)
+    return state.placements() if state else {}
+
+
 def _compose_projects(
     machines: list[machine_registry.Machine], paths: RuntimePaths
 ) -> tuple[dict[str, str], dict[str, list[dict[str, str]]]]:
@@ -71,7 +78,10 @@ def _compose_projects(
         seen_states, seen_containers = compose_snapshot(context=machine.context)
         for folder, state in seen_states.items():
             if folder not in owners:
-                owners[folder] = machine_registry.context_for_project(Path(folder), paths)
+                try:
+                    owners[folder] = machine_registry.context_for_project(Path(folder), paths)
+                except LookupError:
+                    owners[folder] = ""  # a link or relay folder of a machine that is gone belongs to no one
             if owners[folder] == machine.context:
                 states[folder] = state
                 containers[folder] = seen_containers.get(folder, [])
@@ -102,6 +112,10 @@ def reconcile(paths: RuntimePaths = RuntimePaths(), only: set[str] | None = None
     # Route history (last success, consecutive misses) carries across cycles.
     previous = snapshots.read(paths)
 
+    placed = _placements(paths)
+    homes = [machine for machine in machines if machine.is_home]
+    by_id = {machine.id: machine for machine in machines}
+
     def observe(service):
         return status(
             service,
@@ -111,6 +125,7 @@ def reconcile(paths: RuntimePaths = RuntimePaths(), only: set[str] | None = None
             states,
             serve_readable=serve["state"] == "available",
             previous=previous.get(service.id),
+            machine=by_id.get(placed.get(service.id, ""), homes[0] if homes else None),
         )
 
     with ThreadPoolExecutor(max_workers=min(4, len(services))) as pool:

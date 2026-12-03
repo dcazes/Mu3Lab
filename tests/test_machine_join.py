@@ -268,6 +268,15 @@ class SetupTests(HomeCase):
         alert = patch("ctl.machines.join.alert_checks.machine_joined")
         self.alert = alert.start()
         self.addCleanup(alert.stop)
+        # Linking the machine and starting its relay are Docker and the agent's business (their own tests).
+        self.linked: list[str] = []
+        for target, name in (
+            ("ctl.machines.join.link.refresh_all", "links"),
+            ("ctl.machines.join.tailnet_relay.ensure", "relay"),
+        ):
+            patcher = patch(target, side_effect=lambda *a, _name=name, **k: self.linked.append(_name) or {})
+            patcher.start()
+            self.addCleanup(patcher.stop)
         self.accept(join.create("owner", self.paths)["code"])
         self.machine = registry.get("power-pc", self.paths)
         self.log: list[str] = []
@@ -353,10 +362,34 @@ class SetupTests(HomeCase):
             self.run_setup()
         self.alert.assert_not_called()
 
-    def test_the_machine_link_is_not_deployed_yet(self) -> None:
+    def test_the_links_and_the_relay_come_after_the_networks_and_before_the_machine_is_on(self) -> None:
         self.run_setup()
-        self.assertFalse([c for c in self.commands() if "compose" in c])
+        self.assertEqual(self.linked, ["links", "relay"])
         self.assertTrue(re.search(r"is ready", self.log[-1]))
+        self.assertEqual(registry.get("power-pc", self.paths).state, "on")
+
+    def test_a_link_or_relay_that_cannot_start_stops_the_setup_with_its_sentence(self) -> None:
+        broken = patch(
+            "ctl.machines.join.link.refresh_all", side_effect=join.link.LinkError("Power Pc's link is down.")
+        )
+        with broken, self.assertRaises(join.SetupFailed) as failed:
+            self.run_setup()
+        self.assertEqual(str(failed.exception), "Power Pc's link is down.")
+        self.assertEqual(registry.get("power-pc", self.paths).state, "joining")
+        no_relay = patch(
+            "ctl.machines.join.tailnet_relay.ensure", side_effect=join.tailnet_relay.RelayError("No relay.")
+        )
+        with no_relay, self.assertRaises(join.SetupFailed):
+            self.run_setup()
+        self.alert.assert_not_called()
+
+    def test_starting_over_deletes_homes_copies_of_the_machines_link_and_relay_folders(self) -> None:
+        for name in ("mu3lab-link-power-pc", "tailnet-relay-power-pc", "mu3lab-link"):
+            (self.paths.projects / name).mkdir(parents=True)
+        join.undo(self.machine, self.paths)
+        self.assertFalse((self.paths.projects / "mu3lab-link-power-pc").exists())
+        self.assertFalse((self.paths.projects / "tailnet-relay-power-pc").exists())
+        self.assertTrue((self.paths.projects / "mu3lab-link").exists())  # home's own is not its to delete
 
 
 class AlertTests(HomeCase):

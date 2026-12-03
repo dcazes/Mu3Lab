@@ -1,65 +1,149 @@
-"""machine-link on the home machine: the control port new computers join through
-(docs/multi-machine-plan.md, 8.5; Phase 3 builds the app links on top of this).
+"""machine-link: the control port new computers join through, and the links that make an app on
+another machine answer like a local one (docs/multi-machine-plan.md, 8.5 and 9.1).
 
-One Caddy container (``platform/machine-link``, Docker project ``mu3lab-link``) listens on the home
-machine's tailnet address, port 7732. It forwards a single request, ``POST /api/v1/machines/join``,
-to the dashboard's API with the key the API trusts from the ingress, and answers 404 to everything
-else. The join code is what lets a computer in.
+One Caddy container per machine (``platform/machine-link``, Docker project ``mu3lab-link``; home's
+folder is ``projects/mu3lab-link``, another machine's ``projects/mu3lab-link-<id>``, mirrored to it).
+It holds, in the same Caddyfile:
 
-The port is open only while it is needed: while a join code is open (or was just used, so the
-answer to that computer isn't cut off) and while any computer has finished joining. ``refresh`` makes
-it so; ``join.create`` and ``join.cancel`` call it, and so does the worker's upkeep loop, which is
-what closes it after a code expires.
+- on home only, the control port: it listens on the home machine's tailnet address, port 7732,
+  forwards a single request, ``POST /api/v1/machines/join``, to the dashboard's API with the key the
+  API trusts from the ingress, and answers 404 to everything else. The join code is what lets a
+  computer in. It is open only while it is needed: while a join code is open (or was just used, so
+  the answer to that computer isn't cut off) and while any computer has finished joining. ``refresh``
+  makes it so; ``join.create`` and ``join.cancel`` call it, and so does the worker's upkeep loop,
+  which is what closes it after a code expires;
+- **inbound** listeners on this machine's tailnet address for every app that runs here, which accept
+  only requests carrying this machine's link token;
+- **outbound** listeners on 127.0.0.1 for every app that runs on another machine, which forward to
+  that machine's inbound listener with its token.
+
+A second container in the project, ``aliases``, answers for the Docker service names of apps on other
+machines (``http://litellm:4000``) on the shared Docker networks and forwards the same way.
+``refresh_all`` brings every machine's link right and is the call to make whenever a machine joins or
+leaves or an app is installed, uninstalled or moved.
+
+Link tokens never go into a file: they reach Compose in the environment of the start command, as the
+ingress key does. The Caddyfiles hold ``{env.NAME}`` placeholders only.
 """
 
 from __future__ import annotations
 
+import contextlib
 import os
-from collections.abc import Callable
+import re
+import secrets
+import shutil
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import yaml
+
 from ctl.host import actions
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import LINK_CONTROL_PORT, registry
+from ctl.machines import LINK_CONTROL_PORT, LINK_HEADER, LINK_UNREACHABLE_HEADER, agent_client, registry
+from ctl.manifest.catalog import COMPOSE_FILE, App, Catalog, cached, shared_services
 from ctl.store import env_secrets
 from ctl.store.control_state import ControlState
+from ctl.store.secrets import SecretStore
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "platform" / "machine-link"
 PROJECT = "mu3lab-link"
 API = "127.0.0.1:8787"
 JOIN_PATH = "/api/v1/machines/join"
-# A code used this recently keeps the port open, so the answer to that computer gets through.
+# A code used this recently keeps the port open, so the answer to that computer isn't cut off.
 LINGER = timedelta(minutes=2)
+CADDYFILE = "Caddyfile"
+ALIASES = "aliases.Caddyfile"
+PEERS = "docker-compose.peers.yml"
+SECRET_NAME = "link_token"
+PEER_ENV = "MU3LAB_LINK_PEER_"
+DIAL_TIMEOUT = "2s"
+# Machines whose Docker can't answer now: nothing is sent to them until they are back (``refresh_all``).
+UNAVAILABLE = frozenset({"asleep", "going_to_sleep", "waking", "offline", "updating", "leaving"})
 Log = Callable[[str], None]
+
+_HEADER = """# Written by Mu3Lab (ctl/machines/link.py); changes are replaced.
+{
+	auto_https off
+	admin off
+}
+"""
 
 
 class LinkError(RuntimeError):
     """The link couldn't be started or stopped; the message is safe to show."""
 
 
-def project_dir(paths: RuntimePaths = RuntimePaths()) -> Path:
-    return paths.projects / PROJECT
+@dataclass(frozen=True, order=True)
+class Peer:
+    """Another machine, as a machine's link reaches its apps."""
+
+    id: str
+    name: str
+    tailnet_ip: str
+
+    @property
+    def env(self) -> str:
+        """The environment variable that holds the machine's link token."""
+        return PEER_ENV + re.sub(r"[^A-Z0-9]", "_", self.id.upper())
+
+    @classmethod
+    def of(cls, machine: registry.Machine) -> Peer:
+        if not machine.tailnet_ip:
+            raise LinkError(f"{machine.name} doesn't have a private network address yet.")
+        return cls(machine.id, machine.name, machine.tailnet_ip)
+
+
+@dataclass(frozen=True, order=True)
+class Alias:
+    """A Docker service name of an app on another machine, answered on the shared networks."""
+
+    name: str
+    container_port: int
+    peer: Peer
+    host_port: int
+
+
+@dataclass(frozen=True)
+class Plan:
+    """Everything one machine's link needs: its files, and the environment the start command carries."""
+
+    caddyfile: str
+    aliases: str
+    override: str
+    env: dict[str, str]  # holds the tokens: passed to Compose, never written
+
+    def files(self) -> dict[str, str]:
+        return {CADDYFILE: self.caddyfile, ALIASES: self.aliases, PEERS: self.override}
+
+
+def folder_name(machine: registry.Machine) -> str:
+    """The runtime project folder of a machine's link: home's has no suffix."""
+    return PROJECT if machine.is_home else f"{PROJECT}-{machine.id}"
+
+
+def project_dir(paths: RuntimePaths = RuntimePaths(), machine: registry.Machine | None = None) -> Path:
+    return paths.projects / (folder_name(machine) if machine else PROJECT)
 
 
 def caddyfile_path(paths: RuntimePaths = RuntimePaths()) -> Path:
-    return project_dir(paths) / "Caddyfile"
+    return project_dir(paths) / CADDYFILE
 
 
-def render(tailnet_ip: str) -> str:
-    """The control port's Caddyfile: the join request goes to the API, everything else is 404.
+# ---------------------------------------------------------------- Caddyfiles
+
+
+def _control(tailnet_ip: str) -> str:
+    """The control port: the join request goes to the API, everything else is 404.
 
     The key goes in from Caddy's environment (``MU3LAB_INGRESS_TOKEN``), never into this text, so
     the file holds nothing private. Client-supplied identity and key headers are dropped first, and
     the source address is the connection's own, which the API's rate limit reads.
     """
-    return f"""# Written by Mu3Lab (ctl/machines/link.py); changes are replaced.
-{{
-	auto_https off
-	admin off
-}}
-
+    return f"""
 http://{tailnet_ip}:{LINK_CONTROL_PORT} {{
 	bind {tailnet_ip}
 	@join {{
@@ -86,15 +170,241 @@ http://{tailnet_ip}:{LINK_CONTROL_PORT} {{
 """
 
 
-def _env(caddyfile: Path) -> dict[str, str]:
-    token = env_secrets.platform_values().get("MU3LAB_INGRESS_TOKEN", "")
-    if not token:
-        raise LinkError("Mu3Lab's private key for its own front door is missing.")
-    return {"MU3LAB_LINK_CADDYFILE": str(caddyfile), "MU3LAB_INGRESS_TOKEN": token}
+def _inbound(tailnet_ip: str, port: int) -> str:
+    """An app of this machine, for the other machines: only a request with this machine's token passes.
+
+    The site is ``:<port>`` bound to the address, not ``http://<address>:<port>``: that would match only
+    requests whose Host header is the address, and the callers' Host (the private name) is passed through.
+    """
+    return f"""
+:{port} {{
+	bind {tailnet_ip}
+	@link header {LINK_HEADER} {{env.MU3LAB_LINK_TOKEN}}
+	handle @link {{
+		request_header -{LINK_HEADER}
+		reverse_proxy 127.0.0.1:{port}
+	}}
+	handle {{
+		respond 403
+	}}
+}}
+"""
+
+
+def _words(name: str) -> str:
+    """A machine's name made safe to sit inside a quoted Caddyfile string."""
+    return re.sub(r'[\\"{}\x00-\x1f]', "", name).strip() or "That computer"
+
+
+def _upstream(peer: Peer, port: int) -> str:
+    """The proxy to another machine's inbound listener, and the answer when it can't be reached.
+
+    Only a failure of this hop carries ``X-Mu3Lab-Link-Unreachable``: an app that answers 502 itself
+    passes through untouched, so "the computer is off" and "the app is down" stay apart.
+    """
+    return f"""	reverse_proxy http://{peer.tailnet_ip}:{port} {{
+		header_up {LINK_HEADER} {{env.{peer.env}}}
+		transport http {{
+			dial_timeout {DIAL_TIMEOUT}
+		}}
+	}}
+	handle_errors {{
+		header {LINK_UNREACHABLE_HEADER} {peer.id}
+		respond "{_words(peer.name)} isn't reachable" 502
+	}}
+"""
+
+
+def _outbound(peer: Peer, port: int) -> str:
+    """An app of another machine, on this one's loopback address as if it ran here (any Host passes through)."""
+    return f"""
+:{port} {{
+	bind 127.0.0.1
+{_upstream(peer, port)}}}
+"""
+
+
+def render(
+    tailnet_ip: str,
+    *,
+    control: bool = True,
+    inbound: Iterable[int] = (),
+    outbound: Iterable[tuple[Peer, int]] = (),
+) -> str:
+    """A machine's link Caddyfile: the control port (home), then inbound and outbound listeners."""
+    parts = [_HEADER]
+    if control:
+        parts.append(_control(tailnet_ip))
+    parts.extend(_inbound(tailnet_ip, port) for port in sorted(set(inbound)))
+    parts.extend(_outbound(peer, port) for peer, port in sorted(set(outbound)))
+    return "".join(parts)
+
+
+def render_aliases(entries: Iterable[Alias]) -> str:
+    """The Caddyfile of the container that answers for remote apps' Docker service names.
+
+    A site per alias and container port, matched on the name the caller used, so two services that
+    share a container port don't collide. Each forwards straight to the other machine's inbound
+    listener on the published host port.
+    """
+    parts = [_HEADER]
+    for entry in sorted(entries):
+        parts.append(f"\nhttp://{entry.name}:{entry.container_port} {{\n{_upstream(entry.peer, entry.host_port)}}}\n")
+    return "".join(parts)
+
+
+def render_override(peers: Iterable[Peer], networks: dict[str, list[str]]) -> str:
+    """The Compose override: each peer's token as an environment variable, and the aliases per network.
+
+    Only variable names are written; Compose fills in the values from the start command's environment.
+    """
+    environment = {peer.env: f"${{{peer.env}:?link key missing}}" for peer in sorted(set(peers))}
+    services: dict[str, dict] = {}
+    if environment:
+        services["link"] = {"environment": dict(environment)}
+    if environment or networks:
+        services["aliases"] = {
+            **({"environment": dict(environment)} if environment else {}),
+            **(
+                {"networks": {name: {"aliases": names} for name, names in sorted(networks.items())}} if networks else {}
+            ),
+        }
+    document = {"services": services}
+    return "# Written by Mu3Lab (ctl/machines/link.py); changes are replaced.\n" + yaml.safe_dump(
+        document, sort_keys=False, default_flow_style=False
+    )
+
+
+# ---------------------------------------------------------------- what to link
+
+
+def installed(app: App, paths: RuntimePaths) -> bool:
+    """Core apps are always present; an optional app is installed while its project exists on home."""
+    return app.manifest.tier != "optional" or (paths.projects / app.id / COMPOSE_FILE).is_file()
+
+
+def apps_by_machine(paths: RuntimePaths, catalog: Catalog) -> dict[str, list[App]]:
+    """The installed apps on each machine (every machine has a key), by machine id."""
+    state = ControlState.runtime(paths)
+    if state is None:
+        raise LinkError("Mu3Lab isn't set up on this computer yet.")
+    machines = registry.all_machines(paths)
+    home_id = next(machine.id for machine in machines if machine.is_home)
+    placements = state.placements()
+    found: dict[str, list[App]] = {machine.id: [] for machine in machines}
+    for app in catalog.apps:
+        if installed(app, paths):
+            found.setdefault(placements.get(app.id, home_id), []).append(app)
+    return found
+
+
+def linked_ports(app: App) -> list[int]:
+    """The ports the home ingress and other apps reach an app on: its own and its extra routes'.
+
+    ``tailnet`` and ``home`` extra ports aren't linked: devices reach them on the app's own machine.
+    """
+    manifest = app.manifest
+    return sorted({manifest.service.local_port, *(route.local_port for route in manifest.extra_routes)})
+
+
+def alias_services(app: App) -> list[tuple[int, int, dict[str, tuple[str, ...]]]]:
+    """``(host port, container port, names by network)`` for each loopback port a shared-network service publishes.
+
+    The host port is what the app's machine listens on (and links to); the container port is what
+    another app's container calls the service on. They often differ (``127.0.0.1:9001:9000``).
+    A service that publishes nothing can't be linked and has no entry (``placement`` keeps its
+    callers on the same machine).
+    """
+    compose = app.folder / COMPOSE_FILE
+    if not compose.is_file():
+        return []
+    return [
+        (host, container, service.aliases)
+        for service in shared_services(compose)
+        for host, container in service.published
+    ]
+
+
+def link_token(machine: registry.Machine, paths: RuntimePaths = RuntimePaths()) -> str:
+    """A machine's link token (SecretStore ``machine:<id>`` / ``link_token``).
+
+    Another machine's was made when it joined. The home machine's is made the first time it is needed.
+    """
+    vault, scope = SecretStore(paths), f"machine:{machine.id}"
+    value = vault.get(scope, SECRET_NAME)
+    if isinstance(value, str) and value:
+        return value
+    if not machine.is_home:
+        raise LinkError(f"Mu3Lab has no link key for {machine.name}.")
+    value = secrets.token_hex(32)
+    vault.put(scope, SECRET_NAME, value)
+    return value
+
+
+def build(
+    machine: registry.Machine,
+    paths: RuntimePaths = RuntimePaths(),
+    catalog: Catalog | None = None,
+    *,
+    machines: list[registry.Machine] | None = None,
+) -> Plan:
+    """The link of one machine, from data: the apps installed on each machine and their compose files."""
+    apps = apps_by_machine(paths, catalog or cached())
+    everyone = machines if machines is not None else registry.all_machines(paths)
+    others = [other for other in everyone if other.id != machine.id]
+    folder = project_dir(paths, machine)
+    env = {
+        "MU3LAB_LINK_CADDYFILE": str(folder / CADDYFILE),
+        "MU3LAB_ALIASES_CADDYFILE": str(folder / ALIASES),
+        # Only the home machine's link forwards the join request, with the key the API trusts.
+        "MU3LAB_INGRESS_TOKEN": "unused",
+    }
+    if machine.is_home:
+        token = env_secrets.platform_values().get("MU3LAB_INGRESS_TOKEN", "")
+        if not token:
+            raise LinkError("Mu3Lab's private key for its own front door is missing.")
+        env["MU3LAB_INGRESS_TOKEN"] = token
+    if not machine.tailnet_ip:
+        raise LinkError(f"{machine.name} doesn't have a private network address yet.")
+    inbound: set[int] = set()
+    outbound: set[tuple[Peer, int]] = set()
+    aliases: dict[tuple[str, int], Alias] = {}
+    names: dict[str, set[str]] = {}
+    peers: set[Peer] = set()
+    if others:
+        for app in apps.get(machine.id, []):
+            inbound.update(linked_ports(app))
+            inbound.update(host for host, _container, _names in alias_services(app))
+    for other in others:
+        for app in apps.get(other.id, []):
+            ports, services = linked_ports(app), alias_services(app)
+            peer = Peer.of(other)
+            peers.add(peer)
+            outbound.update((peer, port) for port in ports)
+            for host, container, by_network in services:
+                for network, called_by in by_network.items():
+                    for name in called_by:
+                        # Two remote apps may use the same name and port: the first one (by app id) keeps it.
+                        kept = aliases.setdefault((name, container), Alias(name, container, peer, host))
+                        if kept.peer == peer and kept.host_port == host:
+                            names.setdefault(network, set()).add(name)
+    if peers:
+        tokens = {other.id: link_token(other, paths) for other in others if other.id in {peer.id for peer in peers}}
+        env.update({peer.env: tokens[peer.id] for peer in peers})
+    env["MU3LAB_LINK_TOKEN"] = link_token(machine, paths) if others else "unused"
+    return Plan(
+        caddyfile=render(machine.tailnet_ip, control=machine.is_home, inbound=inbound, outbound=outbound),
+        aliases=render_aliases(aliases.values()),
+        override=render_override(peers, {network: sorted(found) for network, found in names.items()}),
+        env=env,
+    )
+
+
+# ---------------------------------------------------------------- start, stop, keep right
 
 
 def wanted(paths: RuntimePaths = RuntimePaths(), *, now: datetime | None = None) -> bool:
-    """Whether the control port should be open: a code is open or was just used, or a computer has joined.
+    """Whether home's link should run: a code is open or was just used, or a computer has joined.
 
     A computer still ``joining`` doesn't count: it already has its answer, and a new join brings a
     new code, which opens the port again.
@@ -111,50 +421,88 @@ def wanted(paths: RuntimePaths = RuntimePaths(), *, now: datetime | None = None)
 
 
 def is_open(paths: RuntimePaths = RuntimePaths()) -> bool:
-    """Whether Mu3Lab has opened the port (its Caddyfile exists); ``stop`` removes the file."""
+    """Whether Mu3Lab has opened home's link (its Caddyfile exists); ``stop`` removes the files."""
     return caddyfile_path(paths).is_file()
 
 
-def apply(log: Log, paths: RuntimePaths = RuntimePaths()) -> None:
-    """Write the Caddyfile for home's current tailnet address and start (or restart) the link."""
+def _read(path: Path) -> str | None:
     try:
-        ip = registry.home(paths).tailnet_ip
+        return path.read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+
+def _write(folder: Path, files: dict[str, str]) -> bool:
+    """Write the files that differ, atomically; True when any did."""
+    folder.mkdir(mode=0o755, parents=True, exist_ok=True)
+    changed = False
+    for name, text in files.items():
+        target = folder / name
+        if _read(target) == text:
+            continue
+        changed = True
+        temporary = target.with_name(f"{target.name}.tmp")
+        temporary.write_text(text, encoding="utf-8")
+        temporary.chmod(0o644)  # read by Caddy inside the container; holds no secrets
+        os.replace(temporary, target)
+    return changed
+
+
+def _is_current(folder: Path, plan: Plan) -> bool:
+    return all(_read(folder / name) == text for name, text in plan.files().items())
+
+
+def _forget_files(folder: Path) -> None:
+    """Remove the written files, so the next ``refresh`` starts the link again."""
+    for name in (CADDYFILE, ALIASES, PEERS):
+        (folder / name).unlink(missing_ok=True)
+
+
+def _home(paths: RuntimePaths) -> registry.Machine:
+    try:
+        return registry.home(paths)
     except LookupError as exc:
         raise LinkError("Mu3Lab isn't set up on this computer yet.") from exc
-    if not ip:
+
+
+def apply(log: Log, paths: RuntimePaths = RuntimePaths(), catalog: Catalog | None = None) -> None:
+    """Write home's link files for its current state and start (or restart) the link."""
+    home = _home(paths)
+    if not home.tailnet_ip:
         raise LinkError("This computer doesn't know its private network address yet.")
-    target = caddyfile_path(paths)
-    text = render(ip)
-    changed = not target.is_file() or target.read_text(encoding="utf-8") != text
-    target.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
-    temporary = target.with_name(f"{target.name}.tmp")
-    temporary.write_text(text, encoding="utf-8")
-    temporary.chmod(0o644)  # read by Caddy inside the container; holds no secrets
-    os.replace(temporary, target)
-    code, output = actions.compose_up(SOURCE, log, timeout=300, env=_env(target), recreate=changed)
+    plan = build(home, paths, catalog)
+    folder = project_dir(paths, home)
+    changed = _write(folder, plan.files())
+    code, output = actions.compose_up(
+        SOURCE, log, timeout=300, env=plan.env, extra_files=[folder / PEERS], recreate=changed
+    )
     if code != 0:
+        _forget_files(folder)  # so the next pass tries again instead of finding everything "current"
         raise LinkError(f"The joining port couldn't be opened: {output.strip()[-200:]}")
 
 
 def stop(log: Log, paths: RuntimePaths = RuntimePaths()) -> None:
-    """Stop the link and remove its Caddyfile. Safe to run when it is already stopped."""
-    target = caddyfile_path(paths)
-    try:
-        env = _env(target)
-    except LinkError:
-        env = {"MU3LAB_LINK_CADDYFILE": str(target), "MU3LAB_INGRESS_TOKEN": "unused"}
+    """Stop home's link and remove its files. Safe to run when it is already stopped."""
+    folder = project_dir(paths)
+    # Compose reads the whole file, so every required name needs a value, though none is used here.
+    env = {
+        "MU3LAB_LINK_CADDYFILE": str(folder / CADDYFILE),
+        "MU3LAB_ALIASES_CADDYFILE": str(folder / ALIASES),
+        "MU3LAB_LINK_TOKEN": "unused",
+        "MU3LAB_INGRESS_TOKEN": "unused",
+    }
     code, output = actions.compose_down(SOURCE, log, env=env)
     if code != 0:
         raise LinkError(f"The joining port couldn't be closed: {output.strip()[-200:]}")
-    target.unlink(missing_ok=True)
+    _forget_files(folder)
 
 
 def refresh(log: Log = lambda _line: None, paths: RuntimePaths = RuntimePaths()) -> str:
-    """Open, update or close the port as needed; returns "opened", "closed" or "unchanged"."""
+    """Open, update or close home's link as needed; returns "opened", "closed" or "unchanged"."""
     if wanted(paths):
         try:
             current = target_is_current(paths)
-        except LookupError:
+        except (LookupError, LinkError):
             current = False
         if is_open(paths) and current:
             return "unchanged"
@@ -166,10 +514,89 @@ def refresh(log: Log = lambda _line: None, paths: RuntimePaths = RuntimePaths())
     return "unchanged"
 
 
-def target_is_current(paths: RuntimePaths = RuntimePaths()) -> bool:
-    """Whether the Caddyfile on disk matches home's current tailnet address."""
-    ip = registry.home(paths).tailnet_ip
+def target_is_current(paths: RuntimePaths = RuntimePaths(), catalog: Catalog | None = None) -> bool:
+    """Whether home's files on disk are what its current state would write."""
+    home = registry.home(paths)
+    return bool(home.tailnet_ip) and _is_current(project_dir(paths, home), build(home, paths, catalog))
+
+
+def refresh_remote(
+    machine: registry.Machine,
+    log: Log = lambda _line: None,
+    paths: RuntimePaths = RuntimePaths(),
+    catalog: Catalog | None = None,
+    *,
+    client: agent_client.AgentClient | None = None,
+) -> str:
+    """Bring another machine's link right: "unchanged", or "updated" after sending it and starting it again."""
+    plan = build(machine, paths, catalog)
+    folder = project_dir(paths, machine)
+    if _is_current(folder, plan):
+        return "unchanged"
+    changed = _write(folder, plan.files())
+    # The remote Docker reads the compose file and the Caddyfiles from its own disk, at this same path.
+    _copy_text(SOURCE / COMPOSE_FILE, folder / COMPOSE_FILE)
     try:
-        return bool(ip) and caddyfile_path(paths).read_text(encoding="utf-8") == render(ip)
-    except OSError:
-        return False
+        agent_client.sync_folder(machine, folder.name, paths, client=client)
+    except (agent_client.MachineUnreachable, agent_client.MachineAsleep):
+        _forget_files(folder)
+        raise
+    code, output = actions.compose_up(
+        folder, log, timeout=600, env=plan.env, extra_files=[folder / PEERS], recreate=changed
+    )
+    if code != 0:
+        _forget_files(folder)
+        raise LinkError(f"{machine.name}'s link couldn't be started: {output.strip()[-200:]}")
+    return "updated"
+
+
+def _copy_text(source: Path, target: Path) -> None:
+    text = source.read_text(encoding="utf-8")
+    if _read(target) != text:
+        target.write_text(text, encoding="utf-8")
+        target.chmod(0o644)
+
+
+def refresh_all(
+    log: Log = lambda _line: None,
+    paths: RuntimePaths = RuntimePaths(),
+    catalog: Catalog | None = None,
+    *,
+    client: Callable[[registry.Machine], agent_client.AgentClient] | None = None,
+) -> dict[str, str]:
+    """Bring every machine's link right; idempotent, and a machine whose files are current isn't touched.
+
+    Call it when a machine joins or leaves and when an app is installed, uninstalled or moved: each
+    machine's link then differs. Home's follows ``refresh`` (it closes with nothing to join or link).
+    A machine that can't be reached now is skipped and reported ("skipped"); the others are still
+    done, and the problems are raised together at the end as one ``LinkError``.
+    """
+    results: dict[str, str] = {}
+    problems: list[str] = []
+    try:
+        machines = registry.all_machines(paths)
+    except LookupError as exc:
+        raise LinkError("Mu3Lab isn't set up on this computer yet.") from exc
+    for machine in machines:
+        try:
+            if machine.is_home:
+                results[machine.id] = refresh(log, paths)
+            elif machine.state in UNAVAILABLE:
+                results[machine.id] = "skipped"
+            else:
+                results[machine.id] = refresh_remote(
+                    machine, log, paths, catalog, client=client(machine) if client else None
+                )
+        except (LinkError, agent_client.MachineUnreachable, agent_client.MachineAsleep) as exc:
+            results[machine.id] = "failed"
+            problems.append(str(exc))
+    if problems:
+        raise LinkError(" ".join(problems))
+    return results
+
+
+def forget(machine: registry.Machine, paths: RuntimePaths = RuntimePaths()) -> None:
+    """Delete home's copies of a machine's link and relay folders (it is being forgotten)."""
+    for prefix in registry.PER_MACHINE_PREFIXES:
+        with contextlib.suppress(OSError):
+            shutil.rmtree(paths.projects / f"{prefix}{machine.id}")

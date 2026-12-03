@@ -134,6 +134,22 @@ class ReportTests(AgentServerCase):
         self.assertEqual(body["ssh_host_key"], "ssh-ed25519 AAA")
         self.assertTrue(body["ssh_user"])
 
+    def test_facts_list_the_library_folders_under_the_media_folder(self):
+        (self.paths.media / "Movies").mkdir(parents=True)
+        (self.paths.media / "Shows").mkdir()
+        (self.paths.media / "stray-file").write_text("x")
+        self.assertEqual(agent._media(self.paths), ["Movies", "Shows"])
+        self.assertEqual(agent._media(RuntimePaths(self.root / "nowhere")), [])
+        # What joining stores of the report, read back by the machine record.
+        row = registry.Machine.from_row(
+            {
+                **{f.name: "" for f in registry.fields(registry.Machine)},
+                "wake_for_backups": 1,
+                "facts_json": json.dumps({"media": ["Movies", 3]}),
+            }
+        )
+        self.assertEqual(row.media, ("Movies",))
+
     def test_system_has_the_machine_figures_and_nothing_about_backups(self):
         with (
             patch("ctl.machines.agent.observe_machine", return_value={"cpu_percent": 1.0}),

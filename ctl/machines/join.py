@@ -31,6 +31,7 @@ from ctl.host.runtime import RuntimePaths
 from ctl.machines import KEY_MARKER, PROTOCOL, SERVICE_ID, link, registry
 from ctl.machines.agent_client import AgentClient, MachineUnreachable
 from ctl.machines.registry import Machine
+from ctl.sharing import tailnet_relay
 from ctl.store.control_state import ControlState
 from ctl.store.secrets import SecretStore
 from ctl.tasks.jobs import JobConflict, JobStore, redact
@@ -511,7 +512,8 @@ def setup(
 ) -> None:
     """Finish adding a computer that joined: reach its Docker over SSH, prepare it, mark it on.
 
-    The machine link and the tailnet relay (plan step 5) belong to Phase 3 and aren't here yet.
+    The machine link (every machine's, since the new one changes them all) and the tailnet relay on
+    the new machine are made after its Docker networks.
     """
     state = _state(paths)
     host_key = SecretStore(paths).get(f"machine:{machine.id}", "ssh_host_key")
@@ -530,6 +532,12 @@ def setup(
         raise SetupFailed(f"Mu3Lab can't reach Docker on {machine.name}: {redact(output)[-300:]}")
     log(f"Preparing {machine.name}'s Docker networks.")
     _create_networks(machine, log)
+    log(f"Linking {machine.name} to this computer.")
+    try:
+        link.refresh_all(log, paths)
+        tailnet_relay.ensure(machine, log, paths)
+    except (link.LinkError, tailnet_relay.RelayError) as exc:
+        raise SetupFailed(str(exc)) from exc
     now = registry.now()
     state.set_machine_state(machine.id, "on", now=now)
     state.set_machine(machine.id, last_seen=now)
@@ -555,6 +563,7 @@ def undo(
     _drop_known_host(folder, machine.tailnet_ip)
     _forget_secrets(SecretStore(paths), f"machine:{machine.id}")
     state.delete_machine(machine.id)
+    link.forget(machine, paths)  # home's copies of its link and relay folders
 
 
 def remove(

@@ -25,7 +25,7 @@ import secrets
 import shutil
 import subprocess
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache, cached_property
 from pathlib import Path
 
@@ -39,7 +39,7 @@ from ctl.engine.launch import caddy_handler
 from ctl.host import hostinfo, process, resource_locks
 from ctl.host.compute import build, gpu_build
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import agent_client
+from ctl.machines import agent_client, registry
 from ctl.manifest.catalog import App, Catalog
 from ctl.manifest.models import ConfigField, Secret
 from ctl.store.env_secrets import read_runtime_env, runtime_env_text
@@ -173,11 +173,34 @@ def _rendered_default(field: ConfigField, default: str, lookup: template.Lookup)
 
 @dataclass(frozen=True)
 class Facts:
-    """What generated settings may depend on, gathered once per render."""
+    """What generated settings may depend on, gathered once per render.
+
+    ``machine`` is the machine the app being rendered runs on; None is the home machine, which
+    needs no record. ``dns_name`` is always home's: every address people and apps open goes through it.
+    """
 
     dns_name: str
     paths: RuntimePaths
     catalog: Catalog
+    machine: registry.Machine | None = None
+
+    @property
+    def elsewhere(self) -> registry.Machine | None:
+        """The machine when it isn't home, else None."""
+        return self.machine if self.machine is not None and not self.machine.is_home else None
+
+    @property
+    def card(self) -> str | None:
+        """The graphics card of the machine when it isn't home (``ctl.host.compute``); None on home."""
+        return self.elsewhere.facts.gpu_kind if self.elsewhere else None
+
+    def for_app(self, app: App) -> Facts:
+        """These facts for the machine ``app`` runs on (home when there is no placement or no state yet)."""
+        try:
+            machine = registry.machine_of(app.id, self.paths)
+        except LookupError:
+            return self
+        return self if machine == self.machine else replace(self, machine=machine)
 
     def public_url(self, app: App) -> str:
         route = app.manifest.route
@@ -195,24 +218,42 @@ class Facts:
 
     @cached_property
     def tailnet_ip(self) -> str:
-        """Asked of Tailscale once per render, and only by an app whose settings name it."""
+        """The machine's tailnet address; asked of Tailscale once per render for home, and only by an app that names it."""
+        if self.elsewhere:
+            return self.elsewhere.tailnet_ip
         from ctl.engine.service_state import tailnet_ip
 
         return tailnet_ip()
 
     @cached_property
     def home_address(self):
-        """This server's home-network address, asked once per render and only by an app on the home network."""
+        """The machine's home-network address, asked once per render and only by an app on the home network."""
+        if self.elsewhere:
+            from ctl.engine.service_state import HomeAddress
+
+            other = self.elsewhere
+            return HomeAddress(other.lan_ip, other.lan_cidr, other.lan_iface) if other.lan_ip else None
         from ctl.engine.service_state import home_address
 
         return home_address()
 
     @cached_property
     def media_folders(self) -> str:
-        """The libraries under the media root, comma-separated; "none" while there are none."""
+        """The libraries under the machine's media root, comma-separated; "none" while there are none."""
+        other = self.elsewhere
+        if other:
+            return ",".join(self._other_media(other)) or "none"
         media = self.paths.media
         names = sorted(item.name for item in media.iterdir() if item.is_dir()) if media.is_dir() else []
         return ",".join(names) or "none"
+
+    def _other_media(self, machine: registry.Machine) -> tuple[str, ...]:
+        """The folders under another machine's media root: its agent's answer, else what it said when it joined."""
+        try:
+            listed = agent_client.AgentClient(machine, self.paths).facts().get("media")
+        except agent_client.MachineUnreachable:
+            return machine.media
+        return tuple(name for name in listed if isinstance(name, str)) if isinstance(listed, list) else machine.media
 
     @cached_property
     def media_admin_folders(self) -> str:
@@ -229,10 +270,10 @@ class Facts:
 
     @cached_property
     def connector_networks(self) -> str:
-        """Asked of Docker once per render, and only by an app whose settings name it (ContextForge)."""
+        """Asked of Docker (the machine's own) once per render, and only by an app whose settings name it (ContextForge)."""
         from ctl.engine.service_state import connector_networks
 
-        return connector_networks()
+        return connector_networks(context=self.elsewhere.context if self.elsewhere else None)
 
 
 def lookup_for(app: App, facts: Facts, env: dict[str, str]) -> template.Lookup:
@@ -317,7 +358,7 @@ def build_env(
             env[oidc.env.discovery_url] = discovery_url(facts.dns_name, app.id)
     # Asked only when a field has a GPU default: finding the build may ask the graphics driver.
     gpu = any(field.gpu_default is not None for field in manifest.configuration) and gpu_build(
-        app.folder, facts.paths.projects / app.id, manifest.service.uses_gpu
+        app.folder, facts.paths.projects / app.id, manifest.service.uses_gpu, facts.card
     )
     for field in manifest.configuration:
         chosen = (config or {}).get(field.key)
@@ -341,7 +382,7 @@ def build_env(
             # joined); keep any earlier value and fill it in on the next render.
             continue
     if manifest.build_env:
-        mode = build(app.folder, facts.paths.projects / app.id, manifest.service.uses_gpu)
+        mode = build(app.folder, facts.paths.projects / app.id, manifest.service.uses_gpu, facts.card)
         for name, value in manifest.build_env.get(mode, {}).items():
             env[name] = template.render(value, lookup)
     return env
@@ -461,6 +502,7 @@ def render(app: App, facts: Facts, hooks: list[EnvHook] | None = None, *, copy_f
     app for another app's arrival must not slip in newer deployment files
     from the checkout outside its own backed-up update (R12).
     """
+    facts = facts.for_app(app)  # one Facts serves several apps, each on its own machine
     target = facts.paths.projects / app.id
     with resource_locks.hold(f"app:{app.id}", timeout=RENDER_LOCK_SECONDS, paths=facts.paths):
         settings = AppSettings(app.id, facts.paths)

@@ -12,7 +12,7 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 
 from ctl.machines.registry import GPU_KINDS, Machine
-from ctl.manifest.catalog import App, Catalog
+from ctl.manifest.catalog import COMPOSE_FILE, App, Catalog, shared_services
 
 # Room left free on the target beyond the data itself, as a library move keeps (ctl.drives.libraries).
 HEADROOM = 2 * 1024**3
@@ -113,6 +113,7 @@ def allowed(app_id: str, machine_id: str, layout: Layout) -> tuple[bool, str]:
         *_group_elsewhere(app_id, target, layout),
         *_not_on(target),
         *_libraries_elsewhere((app_id,), target, layout),
+        *_unlinkable((app_id,), target, layout),
         *_out_of_date(target, layout),
     ]
     return not blockers, blockers[0] if blockers else ""
@@ -169,6 +170,7 @@ def plan_move(
         *_not_on(target),
         *_too_full(total, free_bytes, target),
         *_libraries_elsewhere(group, target, layout),
+        *_unlinkable(group, target, layout),
         *_busy(group, busy, layout),
         *_out_of_date(target, layout),
     ]
@@ -249,6 +251,42 @@ def _libraries_elsewhere(app_ids: tuple[str, ...], target: Machine, layout: Layo
     return [
         f"Move the {title} library to {target.name} first (Settings → Storage on {target.name})." for title in titles
     ]
+
+
+def _unpublished(app_id: str, layout: Layout) -> bool:
+    """Whether an app has a service on a shared Docker network that publishes no port on 127.0.0.1.
+
+    machine-link (docs/multi-machine-plan.md 9.1) carries another machine's calls to an app's
+    published ports only, so such a service can't be reached from another machine.
+    """
+    compose = layout.catalog.get(app_id).folder / COMPOSE_FILE
+    return compose.is_file() and any(not service.published for service in shared_services(compose))
+
+
+def _unlinkable(members: tuple[str, ...], target: Machine, layout: Layout) -> list[str]:
+    """Apps that call each other by Docker name can't be split when the called one has an unpublished service.
+
+    ``members`` are the apps that would run on ``target``; an installed app elsewhere that calls one of
+    them (``depends_on``), or that one of them calls, must stay on the same machine. Apps that stay on
+    the home machine are left out: others reach them through its private name, which is not a Docker name.
+    """
+    blockers: list[str] = []
+    for member in members:
+        for other in sorted(layout.installed - set(members)):
+            if layout.where(other).id == target.id:
+                continue
+            pairs = []
+            if member in layout.catalog.get(other).manifest.depends_on:
+                pairs.append((member, other))
+            if other in layout.catalog.get(member).manifest.depends_on:
+                pairs.append((other, member))
+            blockers.extend(
+                f"{_name(callee, layout)} is reached by {_name(caller, layout)} inside Docker without a "
+                "published port, so they must stay on the same machine."
+                for callee, caller in pairs
+                if not layout.catalog.get(callee).manifest.home_only and _unpublished(callee, layout)
+            )
+    return blockers
 
 
 def _busy(app_ids: tuple[str, ...], busy: Mapping[str, str], layout: Layout) -> list[str]:

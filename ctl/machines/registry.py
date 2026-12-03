@@ -24,6 +24,9 @@ GPU_KINDS = ("cpu", "nvidia", "amd")
 WAKE_ON_LAN = ("supported", "enabled", "none")
 # Docker context names and URLs carry the id, so keep it short.
 _SLUG_LENGTH = 40
+# Platform projects that run once on every machine: home's folder has no suffix, another machine's
+# is named after it.
+PER_MACHINE_PREFIXES = ("mu3lab-link-", "tailnet-relay-")
 
 
 @dataclass(frozen=True)
@@ -135,6 +138,15 @@ class Machine:
         return MachineFacts.parse(self.facts_json)
 
     @property
+    def media(self) -> tuple[str, ...]:
+        """The library folders it reported when it joined (``Agent.facts`` ``media``); newer lists come from its agent."""
+        try:
+            names = json.loads(self.facts_json).get("media")
+        except (TypeError, ValueError, AttributeError):
+            return ()
+        return tuple(name for name in names if isinstance(name, str)) if isinstance(names, list) else ()
+
+    @property
     def asleep(self) -> bool:
         return self.state in {"asleep", "going_to_sleep"}
 
@@ -174,15 +186,31 @@ def context_for_project(projdir: Path, paths: RuntimePaths = RuntimePaths()) -> 
     """The Docker context for a runtime project folder; it runs for every Compose command.
 
     An app's project folder is named after the app, and a connector's project runs beside its app.
-    Any other folder (the tailnet relay, calendar tools, the file mover) has no placement and runs
-    on home. With no state database yet, everything is home. Unlike ``machine_of`` this needs no
+    The machine-link and tailnet relay folders of another machine are named after it
+    (``mu3lab-link-<id>``, ``tailnet-relay-<id>``). Any other folder (home's own link and relay,
+    calendar tools, the file mover) has no placement and runs on home. With no state database yet, everything is home. Unlike ``machine_of`` this needs no
     home row, so Compose commands work before ``ensure_home`` has run.
     """
     state = ControlState.runtime(paths)
     if state is None:
         return HOME_CONTEXT
+    machine_id = per_machine_folder(projdir.name)
+    if machine_id is not None:
+        row = state.machine(machine_id)
+        if row is None:
+            # Never guess: this folder's containers must not end up on home.
+            raise LookupError(f"There is no machine {machine_id!r} for the folder {projdir.name!r}.")
+        return Machine.from_row(row).context
     placed = state.placed_on(_connector_app(projdir.name) or projdir.name)
     return Machine.from_row(placed).context if placed else HOME_CONTEXT
+
+
+def per_machine_folder(folder: str) -> str | None:
+    """The machine id a platform project folder belongs to (``mu3lab-link-<id>``), or None."""
+    for prefix in PER_MACHINE_PREFIXES:
+        if folder.startswith(prefix) and len(folder) > len(prefix):
+            return folder.removeprefix(prefix)
+    return None
 
 
 def _connector_app(folder: str) -> str | None:

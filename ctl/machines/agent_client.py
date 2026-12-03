@@ -147,6 +147,17 @@ def sync_project(app_id: str, paths: RuntimePaths = RuntimePaths(), *, client: A
     machine = registry.Machine.from_row(placed)
     if machine.is_home:
         return
+    sync_folder(machine, app_id, paths, client=client)
+
+
+def sync_folder(
+    machine: registry.Machine, name: str, paths: RuntimePaths = RuntimePaths(), *, client: AgentClient | None = None
+) -> None:
+    """Send ``projects/<name>`` to another machine, which replaces what it had there.
+
+    For an app's project, and for the machine-link and tailnet relay folders home keeps per machine
+    (``mu3lab-link-<id>``, ``tailnet-relay-<id>``). A machine that is asleep can't take it.
+    """
     if machine.state in {"asleep", "going_to_sleep", "waking"}:
         raise MachineAsleep(machine.name)
-    (client or AgentClient(machine, paths)).put_project(app_id, paths.projects / app_id)
+    (client or AgentClient(machine, paths)).put_project(name, paths.projects / name)

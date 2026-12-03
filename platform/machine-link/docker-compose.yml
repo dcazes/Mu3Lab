@@ -1,8 +1,10 @@
 # machine-link: the one Caddy that joins Mu3Lab's computers (docs/multi-machine-plan.md, 8.5 and 9.1).
-# So far it holds only the link control port on the home machine's tailnet address: the single
-# door a new computer knocks on to join. Phase 3 adds the app links and the Docker-network aliases.
-# The Caddyfile is written by ctl/machines/link.py. The image is the ingress Caddy's, and a test
-# keeps the two the same.
+# `link` holds the join control port (home only), the inbound listeners for this machine's apps and the
+# outbound listeners for other machines' apps. `aliases` answers for the Docker service names of apps
+# on other machines, on the shared networks. Both Caddyfiles are written by ctl/machines/link.py, and
+# so is docker-compose.peers.yml: the other machines' link keys as environment names (values come from
+# the start command's environment, never a file) and the aliases per network. The image is the ingress
+# Caddy's, and a test keeps the two the same.
 name: mu3lab-link
 
 services:
@@ -12,8 +14,10 @@ services:
     network_mode: host
     environment:
       # The key the API trusts from the ingress (ctl/api/security.py); passed in the start command's
-      # environment and never written to a file.
+      # environment and never written to a file. Another machine's link gets a placeholder.
       MU3LAB_INGRESS_TOKEN: ${MU3LAB_INGRESS_TOKEN:?MU3LAB_INGRESS_TOKEN is required}
+      # What other machines must send to reach this machine's apps (inbound listeners).
+      MU3LAB_LINK_TOKEN: ${MU3LAB_LINK_TOKEN:?MU3LAB_LINK_TOKEN is required}
     volumes:
       - ${MU3LAB_LINK_CADDYFILE:?MU3LAB_LINK_CADDYFILE is required}:/etc/caddy/Caddyfile:ro
     healthcheck:
@@ -23,3 +27,31 @@ services:
       start_interval: 30s
       interval: 5m
       retries: 3
+
+  aliases:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    volumes:
+      - ${MU3LAB_ALIASES_CADDYFILE:?MU3LAB_ALIASES_CADDYFILE is required}:/etc/caddy/Caddyfile:ro
+    # The per-network `aliases:` lists are added by docker-compose.peers.yml.
+    networks:
+      mu3lab_frontend: {}
+      mu3lab_backend: {}
+      mu3lab_mcp: {}
+      mu3lab_mcp_upstream: {}
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]  # a service called on port 80 or 443 inside Docker
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "caddy", "validate", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+      timeout: 10s
+      start_period: 90s
+      start_interval: 30s
+      interval: 5m
+      retries: 3
+
+networks:
+  mu3lab_frontend: {external: true}
+  mu3lab_backend: {external: true}
+  mu3lab_mcp: {external: true}
+  mu3lab_mcp_upstream: {external: true}

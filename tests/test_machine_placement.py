@@ -417,3 +417,99 @@ class PlacementRulesTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UnpublishedServiceTests(unittest.TestCase):
+    """Apps that call each other by Docker name can't be split when the called one publishes no port (9.1)."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+        self.home = machine("box", "Little Box", role="home")
+        self.power = machine("power-pc", "Power PC")
+
+    def catalog(self, services: dict[str, dict], *, brain: dict[str, Any] | None = None) -> Catalog:
+        """ "brain" runs ``services`` and "client" depends on it."""
+        apps = []
+        for item, compose in (
+            (manifest("brain", "Brain", 10001, **(brain or {})), {"services": services}),
+            (manifest("client", "Client", 10002, depends_on=["brain"]), {"services": {"client": {}}}),
+        ):
+            directory = self.folder / item["id"]
+            directory.mkdir()
+            (directory / "docker-compose.yml").write_text(json.dumps(compose))  # JSON is YAML
+            apps.append(App(AppManifest.model_validate(item), directory))
+        return Catalog(apps=tuple(apps))
+
+    def layout(self, catalog: Catalog, installed: set[str], placements: dict[str, str] | None = None) -> Layout:
+        return Layout(
+            catalog=catalog,
+            machines=(self.home, self.power),
+            installed=frozenset(installed),
+            placements=placements or {},
+            libraries={},
+            versions={"box": "v1", "power-pc": "v1"},
+        )
+
+    @staticmethod
+    def silent() -> dict[str, dict]:
+        return {"brain": {"networks": ["mu3lab_backend"]}}
+
+    @staticmethod
+    def published() -> dict[str, dict]:
+        return {"brain": {"networks": ["mu3lab_backend"], "ports": ["127.0.0.1:10001:80"]}}
+
+    SENTENCE = (
+        "Brain is reached by Client inside Docker without a published port, so they must stay on the same machine."
+    )
+
+    def test_a_new_install_is_refused_on_another_machine_than_its_caller(self):
+        layout = self.layout(self.catalog(self.silent()), {"client"})
+        self.assertEqual(allowed("brain", "power-pc", layout), (False, self.SENTENCE))
+        self.assertEqual(allowed("brain", "box", layout), (True, ""))
+
+    def test_the_caller_is_refused_on_another_machine_than_the_unpublished_app(self):
+        layout = self.layout(self.catalog(self.silent()), {"brain"})
+        self.assertEqual(allowed("client", "power-pc", layout), (False, self.SENTENCE))
+        self.assertTrue(allowed("client", "box", layout)[0])
+
+    def test_following_the_app_it_calls_is_allowed(self):
+        layout = self.layout(self.catalog(self.silent()), {"client"}, {"client": "power-pc"})
+        self.assertEqual(allowed("brain", "power-pc", layout), (True, ""))
+
+    def test_a_move_names_the_same_blocker(self):
+        catalog = self.catalog(self.silent())
+        layout = self.layout(catalog, {"brain", "client"})
+        moved = plan_move("brain", "power-pc", layout, sizes={}, free_bytes=100 * GIB, busy={}, builds={})
+        self.assertEqual(moved.blockers, (self.SENTENCE,))
+        # Once the caller is there too, they are on one machine.
+        both = self.layout(catalog, {"brain", "client"}, {"client": "power-pc"})
+        self.assertEqual(
+            plan_move("brain", "power-pc", both, sizes={}, free_bytes=100 * GIB, busy={}, builds={}).blockers, ()
+        )
+
+    def test_a_published_port_lets_them_be_split(self):
+        layout = self.layout(self.catalog(self.published()), {"client"})
+        self.assertEqual(allowed("brain", "power-pc", layout), (True, ""))
+
+    def test_a_service_on_a_private_network_only_never_matters(self):
+        layout = self.layout(self.catalog({"brain": {"networks": ["brain_private"]}}), {"client"})
+        self.assertTrue(allowed("brain", "power-pc", layout)[0])
+
+    def test_an_app_that_stays_home_is_left_out_because_others_reach_it_by_its_private_name(self):
+        layout = self.layout(self.catalog(self.silent(), brain={"placement": {"machine": "home"}}), {"brain"})
+        self.assertTrue(allowed("client", "power-pc", layout)[0])
+
+    def test_the_real_catalog_has_no_such_pair_unless_it_is_listed_here(self):
+        from ctl.manifest.catalog import load
+
+        real = load()
+        pairs = {
+            (callee, app.id)
+            for app in real.apps
+            for callee in app.manifest.depends_on
+            if not real.get(callee).manifest.home_only
+            and any(not s.published for s in catalog.shared_services(real.get(callee).folder / "docker-compose.yml"))
+        }
+        self.assertEqual(pairs, set())

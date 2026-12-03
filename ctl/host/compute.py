@@ -24,7 +24,15 @@ def detect() -> str:
     return "amd" if "amd" in pci or "advanced micro devices" in pci else "cpu"
 
 
-def resolved_mode() -> str:
+def resolved_mode(card: str | None = None) -> str:
+    """The build new installs follow: the host-wide choice on home, a machine's own graphics card elsewhere.
+
+    ``card`` is another machine's graphics card as it reported it (``cpu``, ``nvidia``, ``amd``); that
+    machine has no choice of its own and runs what its card can run. ``None`` means the home machine.
+    (A kind rather than the machine: ``ctl.machines`` sits above this layer.)
+    """
+    if card is not None:
+        return card
     state = ControlState.runtime()
     selected = str((state.system_config() if state else {}).get("compute_mode", "auto"))
     return detect() if selected == "auto" else selected
@@ -39,20 +47,20 @@ def recorded_mode(project: Path) -> str:
     return str((document.get("x-mu3lab-release") or {}).get("variant") or "")
 
 
-def app_mode(project: Path, uses_gpu: bool) -> str:
+def app_mode(project: Path, uses_gpu: bool, card: str | None = None) -> str:
     """An installed app keeps the build it was installed with until the owner switches it
     (ctl.lifecycle.compute_switch); only a new install follows the compute mode."""
     if not uses_gpu:
         return "cpu"
-    return recorded_mode(project) or resolved_mode()
+    return recorded_mode(project) or resolved_mode(card)
 
 
-def build(folder: Path, project: Path, uses_gpu: bool) -> str:
+def build(folder: Path, project: Path, uses_gpu: bool, card: str | None = None) -> str:
     """The build the app runs (or would install): its mode where ``folder`` ships that build, else cpu."""
-    mode = app_mode(project, uses_gpu)
+    mode = app_mode(project, uses_gpu, card)
     return mode if mode != "cpu" and (folder / f"docker-compose.{mode}.yml").is_file() else "cpu"
 
 
-def gpu_build(folder: Path, project: Path, uses_gpu: bool) -> bool:
+def gpu_build(folder: Path, project: Path, uses_gpu: bool, card: str | None = None) -> bool:
     """Whether the app runs (or would install) a GPU build."""
-    return build(folder, project, uses_gpu) != "cpu"
+    return build(folder, project, uses_gpu, card) != "cpu"

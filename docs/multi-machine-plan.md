@@ -1116,6 +1116,63 @@ Save name, icon and power with `PATCH` when leaving steps 3 and 4.
   5. its logs show in Advanced;
   6. uninstall it.
 
+### 9.8 Notes from building Phase 3 (for later phases)
+
+Part A (9.1 to 9.4) is built; part B (9.5 install onto a chosen machine, 9.6 uninstall, update,
+restore and compute switch, the dialog's machine select) is not.
+
+- **One Caddy, one refresh.** `ctl/machines/link.py` renders each machine's `Plan` (Caddyfile,
+  `aliases.Caddyfile`, `docker-compose.peers.yml`, environment) from data: the installed apps on each
+  machine, their `service.local_port`, `extra_routes` and compose `ports:`. `refresh` (home) keeps
+  its old open/close rules; `refresh_all(log)` calls it and then `refresh_remote` for every other
+  machine that is `on` or `joining` (others are "skipped"). It compares every file's bytes and
+  restarts only on a change; a failed send or start deletes the files so the next call retries.
+  Part B and Phase 4 must call `link.refresh_all` after install, uninstall and move (9.1); it is
+  already called by `join.setup` (machine joins). `join.undo` only deletes home's per-machine
+  folders (`link.forget`): taking a machine's containers down belongs to Phase 9 (15.4).
+- **Listeners are `:<port>` plus `bind`, not `http://<address>:<port>`.** An address site matches the
+  Host header, and callers pass the private name through (checked with `caddy adapt`). Only the
+  control port keeps its address.
+- **Aliases forward straight to the other machine's inbound listener**, not to
+  `host.docker.internal` and the outbound loopback listener: a loopback listener can't be reached
+  from a container by the bridge address. The alias site is `http://<name>:<container port>`
+  (matched on the name, so two services with the same container port don't collide) and forwards to
+  `<peer ip>:<published host port>` with the token. Names come from the service name and the
+  `aliases:` of its shared-network entries. If two remote apps want the same name and port, the
+  first by app id keeps it. Inbound listeners also cover every published host port of an app's
+  shared-network services, not only `local_port` and extra routes. **Live check:** a container
+  reaches a tailnet address through the host; if the household's Tailscale refuses that, the alias
+  needs the host-gateway route after all.
+- **Tokens** travel in the environment of the compose command (as `MU3LAB_INGRESS_TOKEN` does):
+  `MU3LAB_LINK_TOKEN` (this machine's inbound token) and `MU3LAB_LINK_PEER_<ID>` for each machine
+  whose apps this machine calls. The override file lists the variable names only. Another machine
+  gets `MU3LAB_INGRESS_TOKEN=unused`. The home machine's own token is made on first need.
+- **Folders per machine.** Another machine's link is `projects/mu3lab-link-<id>` (a copy of
+  `docker-compose.yml`, the three generated files), its relay `projects/tailnet-relay-<id>`;
+  `registry.context_for_project` maps both to that machine, and the agent accepts both names
+  (`PLATFORM_PROJECT`). This is why the compose helpers needed no `context` parameter (7.7): the
+  folder says the machine. An unknown machine id raises `LookupError` instead of meaning home.
+  `agent_client.sync_folder(machine, name)` is the shared upload.
+- **Placement blocker** (`placement._unlinkable`, in `allowed` and `plan_move`): an app that calls
+  another by name (`depends_on`) can't be split from it when the called app has a service on a shared
+  network with no loopback `ports:` entry. Apps that stay on home are left out (others reach them
+  through home's private name). No app in the catalog matches today; a test lists the pairs.
+- **Probing:** `service_state._healthy(service, machine)`; the reconciler passes each app's machine.
+  A TCP check through the link asks `/` over HTTP and counts anything below 500 as up.
+- **`Facts.machine`** is `None` for home (no state needed). `Facts.for_app(app)` resolves the app's
+  machine and is called by `project.render` and `install.context`, so the callers that share one
+  `Facts` across apps (rewire, local models, periodic upkeep) need no change. `media_folders` asks
+  the machine's agent (falling back to what it reported at joining). The agent's facts now include
+  `media`. `compute.resolved_mode(machine)` gives another machine its own graphics card.
+- **Left for part B:** `app_mode`/`build` callers that run on installed apps (`service_ops`,
+  `rewire`, `imports`, `core_setup`, `compose_settings`, `libraries`, `service_config`) still use
+  home's compute mode where an app has no release record; `project._media_folders` still creates
+  libraries on home's disk; connector projects (`mcp-<id>`) are not in the link (their apps call
+  them on the machine they share).
+- **Live checks** to add for the owner: after joining, the small machine runs the link and relay
+  (`docker --context mu3lab-<id> ps`); an app there is reached through home's address and listed as
+  running; with the machine off the app shows "<Machine> isn't reachable".
+
 ---
 
 ## 10. Phase 4: moving an app to another machine
