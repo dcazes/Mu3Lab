@@ -124,6 +124,11 @@ export function VoiceSoundCard({ api, readOnly = false }: { api: ApiState<VoiceP
 
   return (
     <Card title={title} description={description}>
+      {speech.asleep && (
+        <Callout tone="info" title={`Speech runs on ${speech.machine}, which is asleep`}>
+          Voice calls and dictation work again once an administrator wakes {speech.machine}.
+        </Callout>
+      )}
       <div className="form">
         <label className="field">
           <span>The assistant’s voice</span>

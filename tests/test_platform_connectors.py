@@ -55,6 +55,7 @@ class AudienceTests(unittest.TestCase):
         from ctl.chat import chat_ops
 
         state = unittest.mock.Mock()
+        state.machines.return_value = []  # no machine asleep
         state.mcp_server.return_value = {"enabled": True, "state": "live"}
         state.app_installation.return_value = {"state": "running"}
         with (

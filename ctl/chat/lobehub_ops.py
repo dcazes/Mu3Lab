@@ -76,6 +76,7 @@ def assistant_report(uid: str, *, operator: bool = False) -> list[dict[str, str]
         return []
     record = chat_connections.records().get(uid, {})
     connectors = load_connectors(load_registry())
+    asleep = chat_ops.asleep_apps(state)
     report = []
     for app in cached().apps:
         installation = state.app_installation(app.id)
@@ -91,6 +92,11 @@ def assistant_report(uid: str, *, operator: bool = False) -> list[dict[str, str]
         check = (record.get("managed", {}).get(app.id) or {}).get("check") or {}
         if not own:
             status, detail = "needs_review", "This app has no chat connector yet."
+        elif app.id in asleep:
+            status, detail = (
+                "paused",
+                f"Switched off while {asleep[app.id]} is asleep; it comes back when {asleep[app.id]} wakes.",
+            )
         elif not live:
             current = next((runtime["state"] for runtime in runtimes if runtime), "not started")
             if current == "stopped" and check.get("status") == "paused":

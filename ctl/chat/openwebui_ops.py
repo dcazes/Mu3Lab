@@ -142,6 +142,7 @@ def _filter_entries(desired: list[dict], gateway: str) -> dict[str, dict]:
             gateway=gateway,
             connector_state=str(item.get("connector_state") or ""),
             person=str(item.get("person") or ""),
+            machine=str(item.get("machine") or ""),
         )
         for item in desired
     }
@@ -154,6 +155,7 @@ def assistant_report(uid: str, *, operator: bool = False) -> list[dict[str, str]
         return []
     record = records.get(SCOPE, RECORD, RuntimePaths())
     connectors = load_connectors(load_registry())
+    asleep = chat_ops.asleep_apps(state)
     report = []
     for app in cached().apps:
         installation = state.app_installation(app.id)
@@ -169,6 +171,8 @@ def assistant_report(uid: str, *, operator: bool = False) -> list[dict[str, str]
         check = checks.get(app.id) or checks.get(f"{app.id}--{person_connectors.tag(uid)}") or {}
         if not own:
             status, detail = "needs_review", "This app has no chat connector yet."
+        elif app.id in asleep:
+            status, detail = "paused", f"Shown in chat as asleep; its tools come back when {asleep[app.id]} wakes."
         elif check.get("status") == "failed":
             status, detail = "failed", str(check["detail"])
         elif not live:

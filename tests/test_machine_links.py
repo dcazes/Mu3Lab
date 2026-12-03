@@ -62,8 +62,10 @@ class LinkCase(unittest.TestCase):
     def sync(self, machine, name, paths, **options):
         self.sent.append((machine.id, name))
 
-    def add(self, app_id: str, *, port: int, services: dict[str, dict] | None = None, where: str = "home") -> None:
-        """An installed optional app whose compose file has ``services`` (default: one, on the frontend)."""
+    def add(
+        self, app_id: str, *, port: int, services: dict[str, dict] | None = None, where: str = "home", **fields: Any
+    ) -> None:
+        """An installed optional app whose compose file has ``services`` (default: one, on the frontend); ``fields`` go in its app.yaml."""
         folder = self.root / "apps" / app_id
         folder.mkdir(parents=True)
         services = services or {
@@ -81,7 +83,7 @@ class LinkCase(unittest.TestCase):
         runtime = self.paths.projects / app_id
         runtime.mkdir(parents=True)
         (runtime / "docker-compose.yml").write_text("services: {}\n")
-        self.apps.append(App(AppManifest.model_validate(manifest(app_id, port=port)), folder))
+        self.apps.append(App(AppManifest.model_validate(manifest(app_id, port=port, **fields)), folder))
         if where != "home":
             self.state.place_app(app_id, where, None)
 
@@ -101,7 +103,11 @@ class LinkCase(unittest.TestCase):
             where="power-pc",
         )
         self.add(
-            "speaches", port=8092, services={"speaches": _service("8092:8000", "mu3lab_frontend")}, where="power-pc"
+            "speaches",
+            port=8092,
+            services={"speaches": _service("8092:8000", "mu3lab_frontend")},
+            where="power-pc",
+            capabilities=["speech"],
         )
         self.add("litellm", port=4000, services={"litellm": _service("4000:4000", "mu3lab_frontend", "mu3lab_backend")})
 
@@ -202,6 +208,14 @@ class InboundOutboundTests(LinkCase):
 
 
 class AliasTests(LinkCase):
+    def test_chat_reaching_a_speech_or_model_app_counts_as_use_and_other_container_calls_do_not(self) -> None:
+        self.populate()
+        self.add("searxng", port=8095, services={"searxng": _service("8095:8080", "mu3lab_backend")}, where="power-pc")
+        sites = {site.split(" {", 1)[0]: site for site in self.plan("home").aliases.split("\nhttp://")[1:]}
+        self.assertIn("output file /var/log/mu3lab-link/power-pc.aliases.log", sites["speaches:8000"])
+        self.assertIn("log_skip @probe", sites["speaches:8000"])
+        self.assertNotIn("log", sites["searxng:8080"])  # some apps poll on a timer, which would keep it awake
+
     def test_a_service_is_answered_on_its_container_port_and_forwarded_to_its_published_host_port(self) -> None:
         self.populate()
         text = self.plan("home").aliases

@@ -18,9 +18,13 @@ from ctl.integrations.openwebui_filter import MARK, Filter
 from ctl.lifecycle import app_control
 
 
-def assistants(installation: str = "running", connector: str = "live", *, gateway: bool = True) -> dict:
-    """Everyone's Open WebUI assistants, by app, with Mealie in the given state."""
+def assistants(
+    installation: str = "running", connector: str = "live", *, gateway: bool = True, asleep: bool = False
+) -> dict:
+    """Everyone's Open WebUI assistants, by app, with Mealie in the given state (``asleep``: on a sleeping machine)."""
     state = Mock()
+    state.machines.return_value = [{"id": "big", "name": "Big PC", "state": "asleep"}] if asleep else []
+    state.placements.return_value = {"mealie": "big"}
     state.mcp_server.side_effect = lambda connector_id: (
         {"enabled": True, "state": connector} if connector_id.startswith("mealie") else None
     )
@@ -52,6 +56,15 @@ class AssistantStatusTests(unittest.TestCase):
         self.assertIn('the role "{{USER_ROLE}}"', instructions)
         self.assertLess(instructions.index("## Right now"), instructions.index("## Mealie"))
 
+    def test_an_app_on_a_sleeping_machine_is_asleep_with_who_wakes_it(self):
+        mealie = assistants(asleep=True)["mealie"]
+        self.assertEqual((mealie["status"], mealie["active"], mealie["machine"]), ("asleep", False, "Big PC"))
+        instructions = mealie["instructions"]
+        self.assertIn("## Right now: Mealie is out of reach\nMealie runs on Big PC, which is asleep", instructions)
+        self.assertIn("An administrator wakes Big PC in the Mu3Lab dashboard", instructions)
+        # A stopped app stays "stopped" wherever it runs: starting it is the fix.
+        self.assertEqual(assistants("stopped", "stopped", asleep=True)["mealie"]["status"], "stopped")
+
     def test_while_contextforge_is_down_no_assistant_is_ready(self):
         mealie = assistants(gateway=False)["mealie"]
         self.assertEqual((mealie["status"], mealie["active"]), ("gateway_down", False))
@@ -65,6 +78,7 @@ class AssistantStatusTests(unittest.TestCase):
 
     def test_one_persons_assistants_know_whether_they_can_fix_it(self):
         state = Mock()
+        state.machines.return_value = []  # no machine asleep
         state.mcp_server.side_effect = lambda connector_id: (
             {"enabled": True, "state": "stopped"} if connector_id.startswith("mealie") else None
         )
@@ -89,6 +103,7 @@ class OpenWebUiMenuTests(unittest.TestCase):
         self.assertEqual(openwebui.menu_name("Mealie", "stopped"), "Mealie (stopped)")
         self.assertEqual(openwebui.menu_name("Mealie", "gateway_down"), "Mealie (unavailable)")
         self.assertEqual(openwebui.menu_name("Mealie", "ready"), "Mealie")
+        self.assertEqual(openwebui.menu_name("Mealie", "asleep"), "Mealie (asleep)")
         # A title with a note of its own keeps one pair of brackets.
         self.assertEqual(openwebui.menu_name("qBittorrent (admins)", "stopped"), "qBittorrent (admins, stopped)")
 
@@ -144,6 +159,7 @@ class DateTests(unittest.TestCase):
         self.assertIn("{{CURRENT_DATE}}", assistants()["mealie"]["instructions"])
         self.assertIn("{{CURRENT_TIMEZONE}}", openwebui.main_model([])["params"]["system"])
         state = Mock()
+        state.machines.return_value = []  # no machine asleep
         state.mcp_server.return_value = {"enabled": True, "state": "live"}
         state.app_installation.return_value = {"state": "running"}
         with (

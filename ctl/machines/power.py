@@ -192,6 +192,7 @@ def sleep(
         raise SleepRefused(f"Sleep was refused by {machine.name}.")
     state.set_machine_state(machine.id, "asleep", now=registry.now())
     _answer_wake_requests(machine, state, paths)  # "asleep again": nobody is told
+    refresh_chat(machine, state, log)
     alert_checks.machine_fine("sleep-refused", machine.id, paths)
     log(f"{machine.name} is asleep.")
 
@@ -280,6 +281,25 @@ def wake(
     return seconds
 
 
+def refresh_chat(machine: registry.Machine, state: ControlState, log: Log) -> None:
+    """Mark the assistants of the machine's apps "(asleep)" in chat, or back, when it sleeps or wakes.
+
+    Only when an app with a chat assistant runs there. A convenience: chat's hourly sync catches up,
+    so a failure is logged and never fails the sleep or wake.
+    """
+    placed = {app for app, machine_id in state.placements().items() if machine_id == machine.id}
+    try:
+        if not any(app.id in placed and app.manifest.chat.assistant for app in cached().apps):
+            return
+        from ctl.chat.chat_ops import sync_agents
+
+        ok, detail = sync_agents(log)
+    except Exception as exc:  # any failure here must leave the sleep or wake standing
+        ok, detail = False, str(exc)
+    if not ok:
+        log(f"Chat assistants were not updated: {detail}")
+
+
 def after_waking(machine: registry.Machine, state: ControlState, paths: RuntimePaths) -> None:
     """Look at the machine's apps right away, then tell each person who asked that it is awake."""
     from ctl.status import reconciler
@@ -290,6 +310,7 @@ def after_waking(machine: registry.Machine, state: ControlState, paths: RuntimeP
             reconciler.reconcile(paths, only=apps)
     except (OSError, sqlite3.Error, LookupError, RuntimeError) as exc:
         LOG.warning("%s's apps weren't looked at after it woke: %s", machine.name, exc)
+    refresh_chat(machine, state, lambda line: LOG.info("%s", line))
     for item in _answer_wake_requests(machine, state, paths):
         try:
             app = cached().get(item["app_id"]).manifest.name if item["app_id"] else ""

@@ -396,6 +396,44 @@ def chat_list(paths: RuntimePaths | None = None) -> str:
     return f"{outside},+{LOCAL_ALIAS}={model.name} (private, on this server)"
 
 
+# A route to a model runner or speech app on another machine, which may be asleep or off: one fast failure
+# (the link refuses in under 2 s), then a minute's rest before trying it again, and never a background check
+# (LiteLLM's are off unless switched on; this keeps them off for these if anyone does).
+AWAY = {"allowed_fails": 1, "cooldown_time": 60, "disable_background_health_check": True}
+
+
+def machine_of(app_id: str, paths: RuntimePaths | None = None):
+    """The machine an app runs on; None before machines are recorded (it runs here)."""
+    from ctl.machines import registry
+
+    try:
+        return registry.machine_of(app_id, paths or RuntimePaths())
+    except LookupError:
+        return None
+
+
+def away(app_id: str, paths: RuntimePaths | None = None) -> bool:
+    """Whether an app runs on a machine other than home's, which may sleep or be switched off."""
+    machine = machine_of(app_id, paths)
+    return machine is not None and not machine.is_home
+
+
+def fallbacks(paths: RuntimePaths | None = None, catalog: Catalog | None = None) -> list[dict[str, list[str]]]:
+    """LiteLLM fallbacks while the runner is on another machine: chat goes to outside providers when it is asleep.
+
+    Only when the household chose local first and still allows outside providers, so the hosted model is
+    already a choice in chat; the private choice (``mu3lab-local``) and search never leave this server.
+    """
+    chosen = settings(paths)
+    if (
+        chosen["sources"] != ["local", "outside"]
+        or chat_model(paths) is None
+        or not away(runner(paths, catalog).id, paths)
+    ):
+        return []
+    return [{name: [OUTSIDE_ALIAS]} for name in ("mu3lab-chat", "mu3lab-fast")]
+
+
 def litellm_models(
     api_base_env: str,
     service_key_env: str,
@@ -408,12 +446,14 @@ def litellm_models(
     chosen = settings(paths)
     local = chat_model(paths)
     engine = model_runners.engine(runner(paths, catalog), paths)
+    remote = away(engine.app.id, paths)
 
     def on_runner(name: str, model: str) -> dict:
         params = {"model": model, "api_base": f"os.environ/{runner_api_base_env}"}
         if engine.api_key():
             params["api_key"] = f"os.environ/{runner_api_key_env}"
-        return {"model_name": name, "litellm_params": params}
+        route = {"model_name": name, "litellm_params": params}
+        return route | {"model_info": dict(AWAY)} if remote else route
 
     def outside(name: str, model: str) -> dict:
         return {
@@ -507,6 +547,8 @@ def status(paths: RuntimePaths | None = None) -> dict[str, Any]:
     paths = paths or RuntimePaths()
     current = runner(paths)
     engine = model_runners.engine(current, paths)
+    machine = machine_of(current.id, paths)
+    elsewhere = machine is not None and not machine.is_home
     try:
         present = engine.downloaded()
         reachable = True
@@ -551,6 +593,9 @@ def status(paths: RuntimePaths | None = None) -> dict[str, Any]:
             for app in model_runners.runners()
         ],
         "runner_reachable": reachable,
+        # A runner on another machine: its name, and whether it is asleep (the page says so).
+        "runner_machine": machine.name if elsewhere else "",
+        "runner_asleep": elsewhere and machine.asleep,
         # Stopped from Home: trying, removing or switching a model starts it for that and stops it again.
         "runner_stopped": model_runners.stopped(current.id),
     }

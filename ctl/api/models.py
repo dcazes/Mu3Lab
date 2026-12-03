@@ -1487,6 +1487,9 @@ class AiModels(ApiModel):
     runner_reachable: bool
     # Stopped from Home: trying, removing or switching a model starts it for that and stops it again.
     runner_stopped: bool
+    # The runner on another machine: that machine's name ("" on home), and whether it is asleep.
+    runner_machine: str = ""
+    runner_asleep: bool = False
     # Installed apps whose search index blocks changing the embedding model.
     embedding_locked_by: list[str]
     active_job_id: str
@@ -1666,6 +1669,9 @@ class VoiceSpeech(ApiModel):
 
     app_id: str
     installed: bool
+    # Speaches on another machine: that machine's name ("" on home), and whether it is asleep.
+    machine: str = ""
+    asleep: bool = False
     # Speech recognition (Whisper) and the voice model (Kokoro).
     stt: SpeechModelChoice
     tts: SpeechModelChoice

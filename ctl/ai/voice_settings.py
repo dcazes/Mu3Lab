@@ -349,9 +349,16 @@ def speech_models(paths: RuntimePaths | None = None) -> dict[str, Any]:
             ],
         }
 
+    from ctl.ai.local_models import machine_of
+
+    machine = machine_of(app.id, paths)
+    elsewhere = machine is not None and not machine.is_home
     return {
         "app_id": app.id,
         "installed": chat_ops.installed(app.id),
+        # Speech on another machine: its name, and whether it is asleep (the page says so).
+        "machine": machine.name if elsewhere else "",
+        "asleep": elsewhere and machine.asleep,
         "stt": field("stt_model"),
         "tts": field("tts_model"),
         "default_voice": str((fields.get("tts_voice") or {}).get("value") or ""),

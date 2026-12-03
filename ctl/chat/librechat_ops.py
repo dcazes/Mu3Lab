@@ -483,6 +483,7 @@ def _check(
                     str(item.get("status") or "stopped"),
                     gateway=gateway,
                     connector_state=str(item.get("connector_state") or ""),
+                    machine=str(item.get("machine") or ""),
                 )
                 result |= {"status": "paused", "detail": f"In chat, marked out of reach: {cause}."}
         elif not attached or (servers.get(name) or {}).get("url") != item["url"]:
@@ -507,6 +508,7 @@ def assistant_report(uid: str, *, operator: bool = False) -> list[dict[str, str]
     household = records.get(SCOPE, RECORD, RuntimePaths())
     entry = records.get(SCOPE, uid, RuntimePaths())
     connectors = load_connectors(load_registry())
+    asleep = chat_ops.asleep_apps(state)
     report = []
     for app in cached().apps:
         installation = state.app_installation(app.id)
@@ -521,6 +523,8 @@ def assistant_report(uid: str, *, operator: bool = False) -> list[dict[str, str]
         check = (entry.get("checks") or {}).get(app.id) or {}
         if not own:
             status, detail = "needs_review", "This app has no chat connector yet."
+        elif app.id in asleep:
+            status, detail = "paused", f"Shown in chat as asleep; its tools come back when {asleep[app.id]} wakes."
         elif check.get("status") == "failed":
             status, detail = "failed", str(check["detail"])
         elif not live:

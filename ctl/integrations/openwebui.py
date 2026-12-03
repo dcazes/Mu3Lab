@@ -61,7 +61,7 @@ OUTSIDE = "mu3lab-outside"
 LOCAL = "mu3lab-local"
 HIDDEN = ("mu3lab-chat", "mu3lab-fast", "mu3lab-embed", "mu3lab-stt", "mu3lab-tts", "mu3lab-voice")
 # How an assistant whose tools are out of reach is marked in the model menu.
-MARKS = {"stopped": "stopped", "gateway_down": "unavailable", "connector_down": "unavailable"}
+MARKS = {"stopped": "stopped", "asleep": "asleep", "gateway_down": "unavailable", "connector_down": "unavailable"}
 
 
 def menu_name(title: str, status: str) -> str:
@@ -308,6 +308,7 @@ class OpenWebUI:
                     str(item.get("status") or "stopped"),
                     gateway=gateway,
                     connector_state=str(item.get("connector_state") or ""),
+                    machine=str(item.get("machine") or ""),
                 )
                 result |= {"status": "paused", "detail": f"In chat, marked out of reach: {cause}."}
             else:
@@ -421,6 +422,7 @@ def _listing(item: dict[str, Any], gateway_down: str) -> str:
         status,
         gateway=gateway_down or "ContextForge",
         connector_state=str(item.get("connector_state") or ""),
+        machine=str(item.get("machine") or ""),
     )
     return f"{line} Out of reach right now: {cause}. {fix}"
 

@@ -153,10 +153,22 @@ def gateway_up() -> bool:
         return False
 
 
-def _status(installation: str, connector: str, gateway: bool) -> str:
-    """Whether an assistant's tools are in reach: ready, stopped, gateway_down or connector_down."""
+def asleep_apps(state: ControlState) -> dict[str, str]:
+    """Apps placed on a machine that is asleep, with that machine's name: chat says "(asleep)" for them."""
+    names = {
+        str(row["id"]): str(row["name"]) for row in state.machines() if row["state"] in {"asleep", "going_to_sleep"}
+    }
+    if not names:
+        return {}
+    return {app: names[machine] for app, machine in state.placements().items() if machine in names}
+
+
+def _status(installation: str, connector: str, gateway: bool, *, asleep: bool = False) -> str:
+    """Whether an assistant's tools are in reach: ready, stopped, asleep (its machine), gateway_down or connector_down."""
     if installation == "stopped" or connector == "stopped":
         return "stopped"
+    if asleep:
+        return "asleep"
     if not gateway:
         return "gateway_down"
     return "ready" if connector == "live" else "connector_down"
@@ -213,6 +225,7 @@ def desired_assistants(
 
     gateway = gateway_up() if gateway is None else gateway
     gateway_title = gateway_name()
+    asleep = asleep_apps(state)
     dns_name = tailnet_dns_name() or ""
     # Every assistant names the others, so it can send people to the right one.
     titles = {
@@ -237,10 +250,11 @@ def desired_assistants(
             review = load_review(connector.id, connector.review) if connector.review else None
         except (OSError, ValueError):
             review = None
-        status = _status(str(installation["state"]), connector_state[app.id], gateway)
+        machine = asleep.get(app.id, "")
+        status = _status(str(installation["state"]), connector_state[app.id], gateway, asleep=bool(machine))
 
         def instructions_for(
-            changes: bool = True, *, app=app, connector=connector, review=review, status=status
+            changes: bool = True, *, app=app, connector=connector, review=review, status=status, machine=machine
         ) -> str:
             return agent_context.app_instructions(
                 app,
@@ -256,6 +270,7 @@ def desired_assistants(
                 operator=operator if uid or person_view else None,
                 now=now if now is not None else "" if uid else agent_context.NOW,
                 changes=changes,
+                machine=machine,
             )
 
         instructions = instructions_for()
@@ -266,6 +281,7 @@ def desired_assistants(
             "description": assistant.description,
             "instructions": instructions,
             "status": status,
+            "machine": machine,
             "connector_state": connector_state[app.id],
             "active": status == "ready",
             "audience": assistant.audience,

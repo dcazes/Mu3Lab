@@ -106,8 +106,8 @@ SPEECH_TO_TEXT = "mu3lab-stt"
 TEXT_TO_SPEECH = "mu3lab-tts"
 
 
-def speech_models(env: dict[str, str], params: RoutingParams) -> list[dict]:
-    """Route the stable speech names to the installed speech app, if there is one."""
+def speech_models(env: dict[str, str], params: RoutingParams, *, away: bool = False) -> list[dict]:
+    """Route the stable speech names to the installed speech app, if there is one (``away``: on another machine)."""
     base = env.get(params.speech_url_env, "") if params.speech_url_env else ""
     stt, tts = env.get("MU3LAB_STT_MODEL", ""), env.get("MU3LAB_TTS_MODEL", "")
     if not base or not stt or not tts:
@@ -117,7 +117,7 @@ def speech_models(env: dict[str, str], params: RoutingParams) -> list[dict]:
             "model_name": name,
             # The speech app is internal-only and needs no key; LiteLLM's client still requires one.
             "litellm_params": {"model": f"openai/{model}", "api_base": base, "api_key": "unused"},
-            "model_info": {"mode": mode},
+            "model_info": {"mode": mode} | (local_models.AWAY if away else {}),
         }
         for name, model, mode in (
             (SPEECH_TO_TEXT, stt, "audio_transcription"),
@@ -172,13 +172,18 @@ def write_routing(app: App, params: RoutingParams, paths: RuntimePaths, catalog:
             paths,
             catalog,
         )
-        models.extend(speech_models(env, params))
+        speech_away = any(
+            "speech" in item.manifest.capabilities and local_models.away(item.id, paths) for item in catalog.apps
+        )
+        models.extend(speech_models(env, params, away=speech_away))
         config = {
             "model_list": models,
             # Keys and budgets live in LiteLLM's database; what people say or ask is never logged there.
             "general_settings": {"master_key": f"os.environ/{params.master_key_env}", "disable_spend_logs": True},
             "litellm_settings": {"drop_params": True},
         }
+        if fallbacks := local_models.fallbacks(paths, catalog):
+            config["router_settings"] = {"fallbacks": fallbacks}
         write_atomic(config_path, yaml.safe_dump(config, sort_keys=False).encode())
         write_atomic(env_path, runtime_env_text(env).encode())
     count = sum(1 for item in keys if item["enabled"])

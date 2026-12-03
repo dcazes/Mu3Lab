@@ -1882,6 +1882,36 @@ Use the existing `alerts.tell` and raise-once machinery.
 - Tests: the rendered LiteLLM config for a sleeping-machine model; the "(asleep)" names.
 - Commit: "machines: chat keeps working while the AI machine sleeps".
 
+### 13.1 Notes from building Phase 7 (for later phases)
+
+- **LiteLLM** (`ctl/ai/local_models.py`, `ctl/engine/core_wiring.py`). The keys are LiteLLM's per-deployment
+  `model_info`: `{allowed_fails: 1, cooldown_time: 60, disable_background_health_check: true}`
+  (`local_models.AWAY`), and `router_settings.fallbacks`. They apply when the runner (or the speech app) runs on
+  **any machine other than home**, not only one set to Sleeps: an always-on machine can be off too, and keying it
+  to placement means a power change never has to re-render LiteLLM. Fallbacks (`mu3lab-chat` and `mu3lab-fast`
+  to `mu3lab-outside`) only when chat is "local first" with outside providers allowed; local only and the private
+  `mu3lab-local` choice never leave the household. Voice already tries its routes in order. LiteLLM's background
+  health checks are off by default (no `background_health_checks` in our config), so nothing polls a sleeping
+  machine; `disable_background_health_check` keeps it so if anyone turns them on.
+- **Re-rendering.** LiteLLM's manifest `integrates_with: model_runner` (no settings), so installing, removing or
+  moving Ollama re-renders LiteLLM through `rewire_consumers` (moves already call it for each moved app).
+- **Use through `aliases` (12.9's open point).** Chat reaches a remote Ollama or Speaches container to container,
+  through the `aliases` container, which home's link didn't log, so a machine could sleep in the middle of a chat.
+  The aliases sites of apps with the `model_runner` or `speech` capability now log to
+  `logs/<machine>.aliases.log` (same probe skip, request deleted), and `link.last_use` takes the newer of the
+  two logs. Other apps' container calls are still not logged, because some poll on a timer (ContextForge checks
+  every connector hourly) and would keep a machine awake for nobody. The `aliases` container gains
+  `DAC_OVERRIDE` to write into the logs folder, which belongs to Mu3Lab's user.
+- **"(asleep)".** `chat_ops.asleep_apps` (apps on an `asleep`/`going_to_sleep` machine, with its name); the
+  assistant's status is `asleep` (after `stopped`), its menu name "(asleep)", and its instructions say who
+  wakes which machine. The three Chat page reports show it as paused. `power.refresh_chat` syncs chat after a
+  sleep and after waking, only when an app with an assistant runs there; chat's hourly sync catches anything missed.
+- **Local models and voice pages.** `AiModels.runner_machine/runner_asleep` and `VoiceSpeech.machine/asleep`.
+  Model fit for a runner on another machine uses its reported `MachineFacts` (total memory, graphics memory) less
+  the cautious peaks of the apps placed there; home's measurements are not used. Not done: `on_disk` and Speaches'
+  downloaded check still read home's disk (Phase 9, 15.3), so while a remote runner is stopped or asleep the page
+  shows nothing downloaded.
+
 ---
 
 ## 14. Phase 8: make another machine the home machine

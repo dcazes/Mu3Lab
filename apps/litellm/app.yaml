@@ -61,6 +61,9 @@ integrates_with:
     MU3LAB_SPEECH_URL: '{{provider:MU3LAB_SPEECH_URL}}'
     MU3LAB_STT_MODEL: '{{provider:MU3LAB_STT_MODEL}}'
     MU3LAB_TTS_MODEL: '{{provider:MU3LAB_TTS_MODEL}}'
+# No settings of its own: a model runner installed, removed or moved to another machine re-renders the routes,
+# which rest a runner on another machine after one failure (ctl.ai.local_models.AWAY).
+- capability: model_runner
 rules:
 - rule: provider_routing
   with:

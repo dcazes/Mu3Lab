@@ -1,5 +1,8 @@
 """Which local models fit this computer, after the room the household's other apps need.
 
+"This computer" is the machine the model runner runs on: home's room is measured now; another
+machine's is what it reported when it joined (``MachineFacts``), less the apps placed there.
+
 A model is judged against what is free now, less what installed apps would take back when they
 run: each app's highest use seen so far (``remember``, from the worker's host measurements), or a
 cautious default for one never measured. The model runner's own use does not count against it,
@@ -68,6 +71,14 @@ def _installed(paths: RuntimePaths) -> list:
     ]
 
 
+def _placements(paths: RuntimePaths) -> dict[str, str]:
+    """The machine of every app placed away from home; an app not listed runs on home."""
+    from ctl.store.control_state import ControlState
+
+    state = ControlState.runtime(paths)
+    return state.placements() if state else {}
+
+
 def measure() -> dict[str, Any]:
     """Memory and graphics memory per app now, as the worker's host observation has them."""
     from pathlib import Path
@@ -91,17 +102,31 @@ def budget(paths: RuntimePaths | None = None, measured: dict[str, Any] | None = 
     from ctl.ai import local_models
 
     paths = paths or RuntimePaths()
-    if measured is None:
-        measured = measure()
     runner = local_models.runner(paths).id
-    by_owner: dict[str, int] = measured.get("memory_by_owner") or {}
-    gpu = measured.get("gpu") or None
+    machine = local_models.machine_of(runner, paths)
+    elsewhere = machine is not None and not machine.is_home
+    if elsewhere:
+        # Another machine: its reported hardware, with every app there taking its highest use seen
+        # (home measures only its own apps), so nothing of home's counts against it.
+        facts = machine.facts
+        by_owner: dict[str, int] = {}
+        gpu = (
+            {"total": facts.gpu_memory_bytes, "used": 0, "name": facts.gpu_name}
+            if facts.gpu_kind != "cpu" and facts.gpu_memory_bytes
+            else None
+        )
+    else:
+        if measured is None:
+            measured = measure()
+        by_owner = measured.get("memory_by_owner") or {}
+        gpu = measured.get("gpu") or None
     gpu_by_owner: dict[str, int] = (gpu or {}).get("by_owner") or {}
     peaks = records.get(*FOOTPRINTS, paths)
     reserve_memory = reserve_gpu = 0
     waiting: list[str] = []
+    placements = _placements(paths)
     for app in _installed(paths):
-        if app.id == runner:
+        if app.id == runner or placements.get(app.id, "") != placements.get(runner, ""):
             continue
         peak = peaks.get(app.id) or {}
         memory_peak = int(peak.get("memory") or DEFAULT_MEMORY)
@@ -112,7 +137,7 @@ def budget(paths: RuntimePaths | None = None, measured: dict[str, Any] | None = 
             reserve_gpu += room
             if room:
                 waiting.append(app.manifest.name)
-    available = psutil.virtual_memory().available + int(by_owner.get(runner, 0))
+    available = facts.memory_bytes if elsewhere else psutil.virtual_memory().available + int(by_owner.get(runner, 0))
     memory = max(0, available - reserve_memory - MEMORY_HEADROOM)
     graphics = None
     if gpu:

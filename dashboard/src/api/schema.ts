@@ -3254,6 +3254,16 @@ export interface components {
       ok: boolean;
       /** Runner */
       runner: string;
+      /**
+       * Runner Asleep
+       * @default false
+       */
+      runner_asleep?: boolean;
+      /**
+       * Runner Machine
+       * @default
+       */
+      runner_machine?: string;
       /** Runner Reachable */
       runner_reachable: boolean;
       /** Runner Stopped */
@@ -8421,10 +8431,20 @@ export interface components {
     VoiceSpeech: {
       /** App Id */
       app_id: string;
+      /**
+       * Asleep
+       * @default false
+       */
+      asleep?: boolean;
       /** Default Voice */
       default_voice: string;
       /** Installed */
       installed: boolean;
+      /**
+       * Machine
+       * @default
+       */
+      machine?: string;
       stt: components['schemas']['SpeechModelChoice'];
       tts: components['schemas']['SpeechModelChoice'];
     };

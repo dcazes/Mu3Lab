@@ -34,6 +34,13 @@ class AssistantSyncError(ChatError):
 PAUSED = "Off while the app is stopped; it comes back when the app starts."
 
 
+def paused_note(item: dict[str, Any]) -> str:
+    """Why a switched-off assistant is off, for its description: its app is stopped, or its machine asleep."""
+    if item.get("status") == "asleep" and item.get("machine"):
+        return f"Off while {item['machine']} is asleep; it comes back when it wakes."
+    return PAUSED
+
+
 class LobeHub:
     def __init__(self, origin: str, key: str = "", *, transport: httpx.BaseTransport | None = None) -> None:
         self.origin = origin.rstrip("/")
@@ -244,12 +251,13 @@ class LobeHub:
         self.request(
             "PATCH",
             "/api/v1/agents/" + quote(agent["id"], safe=""),
-            json={"description": f"{item['description']} ({PAUSED})"},
+            json={"description": f"{item['description']} ({paused_note(item)})"},
         )
         if (server or {}).get("isEnabled", False):
             check = {"status": "failed", "tools": 0, "detail": "LobeChat still has this app's tools switched on."}
         else:
-            check = {"status": "paused", "tools": 0, "detail": "Switched off in LobeChat while the app is stopped."}
+            why = f"{item['machine']} is asleep" if item.get("status") == "asleep" else "the app is stopped"
+            check = {"status": "paused", "tools": 0, "detail": f"Switched off in LobeChat while {why}."}
         return {**old, "check": check}
 
     def _retire_assistant(

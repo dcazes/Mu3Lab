@@ -173,6 +173,24 @@ describe('Where AI runs', () => {
     expect(screen.queryByRole('group', { name: 'Large' })).not.toBeInTheDocument();
   });
 
+  it('names the machine a model runner on another computer runs on, and says when it is asleep', async () => {
+    setup(
+      aiModels(
+        { sources: ['local', 'outside'], chat_model: 'qwen3.5-4b' },
+        { runner_machine: 'Big PC', runner_asleep: true, runner_reachable: false },
+      ),
+    );
+    expect(await screen.findByText('Ollama runs on Big PC, which is asleep')).toBeInTheDocument();
+    expect(screen.getByText(/Until then chat answers through your outside providers/)).toBeInTheDocument();
+    // Asleep says it all: no second "not answering" warning.
+    expect(screen.queryByText('Ollama is not answering')).not.toBeInTheDocument();
+    cleanup();
+    setup(aiModels({ sources: ['local'], chat_model: 'qwen3.5-4b' }, { runner_machine: 'Big PC' }));
+    expect(
+      await screen.findByText(/Ollama runs on Big PC, so what fits is judged by that computer/),
+    ).toBeInTheDocument();
+  });
+
   it('offers no runner choice while Ollama is the only model runner', async () => {
     setup(aiModels({ sources: ['local'], chat_model: 'qwen3.5-4b' }));
     await screen.findByRole('group', { name: 'Local chat model' });

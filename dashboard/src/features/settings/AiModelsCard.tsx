@@ -254,6 +254,18 @@ export function AiModelsCard({ models, readOnly = false }: { models: ApiState<Ai
     <Card title={title} description={description}>
       {/* The selected option below says the rest; this line adds which model runs where. */}
       <p className="model-where">{whereChatRuns(data)}</p>
+      {data.runner_machine && !data.runner_asleep && (
+        <p className="model-where">
+          {runnerName(data.runner)} runs on {data.runner_machine}, so what fits is judged by that computer.
+        </p>
+      )}
+      {data.runner_asleep && (
+        <Callout tone="info" title={`${runnerName(data.runner)} runs on ${data.runner_machine}, which is asleep`}>
+          Local models answer once an administrator wakes {data.runner_machine}.
+          {data.settings.sources.join() === 'local,outside' &&
+            ' Until then chat answers through your outside providers.'}
+        </Callout>
+      )}
       {/* What fits this computer beside the other apps, while local models are off. */}
       {!saved.sources.includes('local') && data.suggestion_reason && (
         <Callout
@@ -263,7 +275,7 @@ export function AiModelsCard({ models, readOnly = false }: { models: ApiState<Ai
           {data.suggestion_reason}
         </Callout>
       )}
-      {data.runner_stopped ? (
+      {data.runner_asleep ? null : data.runner_stopped ? (
         <Callout tone="info" title={`${runnerName(data.runner)} is stopped`}>
           Trying, removing or switching a model starts {runnerName(data.runner)} for that and stops it again, so the
           first answer takes longer. Local chat and document search answer only while it runs: start it from Home.

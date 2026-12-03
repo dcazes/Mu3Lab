@@ -35,6 +35,8 @@ services:
     restart: unless-stopped
     volumes:
       - ${MU3LAB_ALIASES_CADDYFILE:?MU3LAB_ALIASES_CADDYFILE is required}:/etc/caddy/Caddyfile:ro
+      # Chat and voice reaching another machine's model or speech app are logged here too, as use of it.
+      - ${MU3LAB_LINK_LOGS:?MU3LAB_LINK_LOGS is required}:/var/log/mu3lab-link
     # The per-network `aliases:` lists are added by docker-compose.peers.yml.
     networks:
       mu3lab_frontend: {}
@@ -42,7 +44,9 @@ services:
       mu3lab_mcp: {}
       mu3lab_mcp_upstream: {}
     cap_drop: [ALL]
-    cap_add: [NET_BIND_SERVICE]  # a service called on port 80 or 443 inside Docker
+    # NET_BIND_SERVICE: a service called on port 80 or 443 inside Docker. DAC_OVERRIDE: root here writes its
+    # log into the link's logs folder, which belongs to Mu3Lab's user.
+    cap_add: [NET_BIND_SERVICE, DAC_OVERRIDE]
     security_opt: [no-new-privileges:true]
     healthcheck:
       test: ["CMD", "caddy", "validate", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]

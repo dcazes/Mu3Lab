@@ -7,6 +7,7 @@ packet is sent. Real machines are checked live.
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from contextlib import ExitStack
@@ -172,6 +173,11 @@ class IdleTests(PowerCase):
         log.parent.mkdir(parents=True)
         log.write_text("{}\n")
         self.assertAlmostEqual(link.last_use(self.box(), self.paths), log.stat().st_mtime)
+        # Chat reaching a model on it through the aliases container counts too: the newer of the two.
+        aliases = log.with_name("box.aliases.log")
+        aliases.write_text("{}\n")
+        os.utime(aliases, (log.stat().st_mtime + 60, log.stat().st_mtime + 60))
+        self.assertAlmostEqual(link.last_use(self.box(), self.paths), aliases.stat().st_mtime)
 
 
 class MagicPacketTests(unittest.TestCase):

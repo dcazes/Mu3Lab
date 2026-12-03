@@ -58,6 +58,11 @@ CADDYFILE = "Caddyfile"
 ALIASES = "aliases.Caddyfile"
 PEERS = "docker-compose.peers.yml"
 LOGS = "logs"  # in the link's folder: ``<machine id>.log`` is touched whenever someone uses an app on that machine
+ALIAS_LOG = "{machine}.aliases.log"  # the same for apps that called it container to container, through ``aliases``
+# Apps whose calls through ``aliases`` count as someone using the other machine: chat and voice reach the model
+# runner and speech app this way (LiteLLM). Other apps' container calls are left out, since some poll on a timer
+# (ContextForge checks every connector hourly) and would keep a machine awake for nobody.
+USED_THROUGH_ALIASES = frozenset({"model_runner", "speech"})
 LOG_MOUNT = "/var/log/mu3lab-link"  # where the container sees it
 SECRET_NAME = "link_token"
 PEER_ENV = "MU3LAB_LINK_PEER_"
@@ -106,6 +111,7 @@ class Alias:
     container_port: int
     peer: Peer
     host_port: int
+    logged: bool = False  # a call counts as use of the peer (``USED_THROUGH_ALIASES``)
 
 
 @dataclass(frozen=True)
@@ -133,12 +139,15 @@ def project_dir(paths: RuntimePaths = RuntimePaths(), machine: registry.Machine 
 def last_use(machine: registry.Machine, paths: RuntimePaths = RuntimePaths()) -> float | None:
     """When (epoch seconds) someone last asked an app on ``machine`` through home's link; None if never.
 
-    The log holds no probes (``_outbound``), so its modification time is the answer.
+    The logs hold no probes (``_outbound``), so their newest modification time is the answer: the
+    link's own, and the aliases container's for chat and voice reaching a model or speech app.
     """
-    try:
-        return (project_dir(paths) / LOGS / f"{machine.id}.log").stat().st_mtime
-    except OSError:
-        return None
+    folder = project_dir(paths) / LOGS
+    seen = []
+    for name in (f"{machine.id}.log", ALIAS_LOG.format(machine=machine.id)):
+        with contextlib.suppress(OSError):
+            seen.append((folder / name).stat().st_mtime)
+    return max(seen, default=None)
 
 
 def caddyfile_path(paths: RuntimePaths = RuntimePaths()) -> Path:
@@ -237,10 +246,16 @@ def _outbound(peer: Peer, port: int) -> str:
     return f"""
 :{port} {{
 	bind 127.0.0.1
-{_upstream(peer, port)}	@probe header User-Agent {PROBE_AGENT}
+{_upstream(peer, port)}{_use_log(f"{peer.id}.log")}}}
+"""
+
+
+def _use_log(file: str) -> str:
+    """Log that a request came (never the request itself), minus Mu3Lab's own probes (``last_use``)."""
+    return f"""	@probe header User-Agent {PROBE_AGENT}
 	log_skip @probe
 	log {{
-		output file {LOG_MOUNT}/{peer.id}.log {{
+		output file {LOG_MOUNT}/{file} {{
 			mode 0644
 			roll_size 1mb
 			roll_keep 2
@@ -252,7 +267,6 @@ def _outbound(peer: Peer, port: int) -> str:
 			}}
 		}}
 	}}
-}}
 """
 
 
@@ -277,11 +291,14 @@ def render_aliases(entries: Iterable[Alias]) -> str:
 
     A site per alias and container port, matched on the name the caller used, so two services that
     share a container port don't collide. Each forwards straight to the other machine's inbound
-    listener on the published host port.
+    listener on the published host port; a ``logged`` one also counts as use of that machine.
     """
     parts = [_HEADER]
     for entry in sorted(entries):
-        parts.append(f"\nhttp://{entry.name}:{entry.container_port} {{\n{_upstream(entry.peer, entry.host_port)}}}\n")
+        used = _use_log(ALIAS_LOG.format(machine=entry.peer.id)) if entry.logged else ""
+        parts.append(
+            f"\nhttp://{entry.name}:{entry.container_port} {{\n{_upstream(entry.peer, entry.host_port)}{used}}}\n"
+        )
     return "".join(parts)
 
 
@@ -440,7 +457,8 @@ def build(
                 for network, called_by in by_network.items():
                     for name in called_by:
                         # Two remote apps may use the same name and port: the first one (by app id) keeps it.
-                        kept = aliases.setdefault((name, container), Alias(name, container, peer, host))
+                        logged = bool(USED_THROUGH_ALIASES & set(app.manifest.capabilities))
+                        kept = aliases.setdefault((name, container), Alias(name, container, peer, host, logged))
                         if kept.peer == peer and kept.host_port == host:
                             names.setdefault(network, set()).add(name)
     if peers:

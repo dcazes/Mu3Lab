@@ -92,6 +92,16 @@
             "title": "Runner",
             "type": "string"
           },
+          "runner_asleep": {
+            "default": false,
+            "title": "Runner Asleep",
+            "type": "boolean"
+          },
+          "runner_machine": {
+            "default": "",
+            "title": "Runner Machine",
+            "type": "string"
+          },
           "runner_reachable": {
             "title": "Runner Reachable",
             "type": "boolean"
@@ -13531,6 +13541,11 @@
             "title": "App Id",
             "type": "string"
           },
+          "asleep": {
+            "default": false,
+            "title": "Asleep",
+            "type": "boolean"
+          },
           "default_voice": {
             "title": "Default Voice",
             "type": "string"
@@ -13538,6 +13553,11 @@
           "installed": {
             "title": "Installed",
             "type": "boolean"
+          },
+          "machine": {
+            "default": "",
+            "title": "Machine",
+            "type": "string"
           },
           "stt": {
             "$ref": "#/components/schemas/SpeechModelChoice"

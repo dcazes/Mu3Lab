@@ -35,6 +35,7 @@ class AgentSyncTests(unittest.TestCase):
             "broken-mcp": {"enabled": True, "state": "live"},
         }
         state = Mock()
+        state.machines.return_value = []  # no machine asleep
         state.installation.return_value = {"state": "running"}
         state.app_installation.return_value = {"state": "running"}
         state.mcp_server.side_effect = servers.get

@@ -54,10 +54,18 @@ def start_in_dashboard(name: str) -> str:
     return f"An administrator starts {name} in the Mu3Lab dashboard: open {name} under Apps and choose Start."
 
 
-def out_of_reach(name: str, status: str, *, gateway: str, connector_state: str = "") -> tuple[str, str]:
-    """Why an app's tools are out of reach, and how to fix it: ``(cause, fix)``."""
+def out_of_reach(
+    name: str, status: str, *, gateway: str, connector_state: str = "", machine: str = ""
+) -> tuple[str, str]:
+    """Why an app's tools are out of reach, and how to fix it: ``(cause, fix)``; ``machine`` is where an asleep app runs."""
     if status == "stopped":
         return f"{name} is stopped", start_in_dashboard(name)
+    if status == "asleep":
+        where = machine or "another computer"
+        return (
+            f"{name} runs on {where}, which is asleep to save power",
+            f"An administrator wakes {where} in the Mu3Lab dashboard; anyone can ask them to from {name}'s tile.",
+        )
     if status == "gateway_down":
         return (
             f"{gateway}, the part of Mu3Lab that connects chat to the household's apps, is stopped",
@@ -77,12 +85,18 @@ def out_of_reach(name: str, status: str, *, gateway: str, connector_state: str =
 
 
 def status_section(
-    name: str, status: str, *, gateway: str, connector_state: str = "", operator: bool | None = None
+    name: str,
+    status: str,
+    *,
+    gateway: str,
+    connector_state: str = "",
+    operator: bool | None = None,
+    machine: str = "",
 ) -> str:
     """What an assistant is told first while its app's tools are out of reach; "" while they are connected."""
     if status == "ready":
         return ""
-    cause, fix = out_of_reach(name, status, gateway=gateway, connector_state=connector_state)
+    cause, fix = out_of_reach(name, status, gateway=gateway, connector_state=connector_state, machine=machine)
     return (
         f"## Right now: {name} is out of reach\n"
         f"{cause}, so you have no tools for {name} in this chat and cannot see or change anything in it.\n"
@@ -93,9 +107,11 @@ def status_section(
     )
 
 
-def filter_entry(name: str, status: str, *, gateway: str, connector_state: str = "", person: str = "") -> dict:
+def filter_entry(
+    name: str, status: str, *, gateway: str, connector_state: str = "", person: str = "", machine: str = ""
+) -> dict:
     """What Open WebUI's status filter says when this tool connection did not connect for a message."""
-    cause, fix = out_of_reach(name, status, gateway=gateway, connector_state=connector_state)
+    cause, fix = out_of_reach(name, status, gateway=gateway, connector_state=connector_state, machine=machine)
     if status == "ready":
         # Mu3Lab's last check found them connected: they failed for this one message.
         note = f"{name}'s tools did not connect for this message"
@@ -179,6 +195,7 @@ def app_instructions(
     operator: bool | None = None,
     now: str = "",
     changes: bool = True,
+    machine: str = "",
 ) -> str:
     """One app assistant's full instructions; ``status`` is whether its tools are in reach now (``status_section``).
 
@@ -218,7 +235,9 @@ def app_instructions(
         if others
         else "You are the only app assistant so far; the main Mu3Lab assistant answers general questions."
     )
-    out_of_reach_now = status_section(name, status, gateway=gateway, connector_state=connector_state, operator=operator)
+    out_of_reach_now = status_section(
+        name, status, gateway=gateway, connector_state=connector_state, operator=operator, machine=machine
+    )
     sections = [
         f"You are the {assistant.title} assistant in Mu3Lab, this household's private server. People reach "
         f"you from the main Mu3Lab assistant or by choosing you in chat. {elsewhere}" + (f"\n{now}" if now else ""),

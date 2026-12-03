@@ -244,6 +244,89 @@ class RoutingTests(_Runtime):
             return local_models.litellm_models("GATEWAY", "GATEWAY_KEY", "RUNNER", "RUNNER_KEY", self.paths)
 
 
+class AwayRunnerTests(_Runtime):
+    """The model runner on another machine, which may be asleep (docs/multi-machine-plan.md, section 13)."""
+
+    def render(self, *, away: bool) -> tuple[list[dict], list[dict]]:
+        app = model_runners.find("ollama")
+        with (
+            patch("ctl.ai.local_models.runner", return_value=app),
+            patch("ctl.ai.local_models.away", return_value=away),
+        ):
+            routes = local_models.litellm_models("GATEWAY", "GATEWAY_KEY", "RUNNER", "RUNNER_KEY", self.paths)
+            return routes, local_models.fallbacks(self.paths)
+
+    def test_a_runner_on_another_machine_fails_fast_then_rests_and_is_never_health_checked(self):
+        self.store({**LOCAL, "sources": ["local", "outside"]})
+        routes, _ = self.render(away=True)
+        on_runner = [item for item in routes if item["litellm_params"]["api_base"] == "os.environ/RUNNER"]
+        self.assertTrue(on_runner)
+        for item in on_runner:
+            self.assertEqual(
+                item["model_info"],
+                {"allowed_fails": 1, "cooldown_time": 60, "disable_background_health_check": True},
+                item["model_name"],
+            )
+        outside = [item for item in routes if item["litellm_params"]["api_base"] == "os.environ/GATEWAY"]
+        self.assertTrue(outside and all("model_info" not in item for item in outside))
+
+    def test_chat_falls_back_to_outside_providers_while_the_runner_is_away(self):
+        self.store({**LOCAL, "sources": ["local", "outside"]})
+        _, fallbacks = self.render(away=True)
+        self.assertEqual(
+            fallbacks, [{"mu3lab-chat": [local_models.OUTSIDE_ALIAS]}, {"mu3lab-fast": [local_models.OUTSIDE_ALIAS]}]
+        )
+
+    def test_local_only_and_the_private_choice_never_fall_back_outside(self):
+        for chosen in (LOCAL, {**LOCAL, "sources": ["outside", "local"]}):
+            self.store(chosen)
+            self.assertEqual(self.render(away=True)[1], [], chosen["sources"])
+
+    def test_a_runner_on_home_is_routed_as_before(self):
+        self.store({**LOCAL, "sources": ["local", "outside"]})
+        routes, fallbacks = self.render(away=False)
+        self.assertFalse(any("model_info" in item for item in routes))
+        self.assertEqual(fallbacks, [])
+
+    def test_what_fits_is_judged_by_the_runners_machine_and_its_apps(self):
+        from ctl.ai import model_fit
+        from tests.test_machine_placement import machine
+
+        gib = model_fit.GIB
+        big = machine(
+            "big",
+            "Big PC",
+            facts={"memory_bytes": 32 * gib, "gpu_kind": "nvidia", "gpu_name": "RTX", "gpu_memory_bytes": 24 * gib},
+        )
+        speaches = SimpleNamespace(
+            id="speaches", manifest=SimpleNamespace(name="Speaches", service=SimpleNamespace(uses_gpu=True))
+        )
+        immich = SimpleNamespace(
+            id="immich", manifest=SimpleNamespace(name="Immich", service=SimpleNamespace(uses_gpu=True))
+        )
+        with (
+            patch("ctl.ai.local_models.runner", return_value=model_runners.find("ollama")),
+            patch("ctl.ai.local_models.machine_of", return_value=big),
+            patch.object(model_fit, "_installed", return_value=[speaches, immich]),
+            patch.object(model_fit, "_placements", return_value={"ollama": "big", "speaches": "big"}),
+            patch.object(model_fit.psutil, "virtual_memory", side_effect=AssertionError("home is not measured")),
+        ):
+            room = model_fit.budget(self.paths)
+        # Speaches shares Big PC and is never measured there, so its cautious default is kept; Immich is on home.
+        self.assertEqual(room["memory"], (32 - 1 - 2) * gib)
+        self.assertEqual(room["gpu"], (24 - 2 - 1) * gib)
+        self.assertEqual((room["gpu_name"], room["gpu_apps"]), ("RTX", ["Speaches"]))
+
+    def test_speech_on_another_machine_rests_after_one_failure_too(self):
+        speech = core_wiring.speech_models(
+            {"SPEECH": "http://speaches:8000/v1", "MU3LAB_STT_MODEL": "stt", "MU3LAB_TTS_MODEL": "tts"},
+            SimpleNamespace(speech_url_env="SPEECH"),
+            away=True,
+        )
+        self.assertEqual({item["model_info"]["cooldown_time"] for item in speech}, {60})
+        self.assertEqual([item["model_info"]["mode"] for item in speech], ["audio_transcription", "audio_speech"])
+
+
 def _runner(app_id: str, name: str, tier: str = "optional") -> SimpleNamespace:
     return SimpleNamespace(
         id=app_id, manifest=SimpleNamespace(name=name, tier=tier, ui=SimpleNamespace(available=False))

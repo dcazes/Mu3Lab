@@ -20,6 +20,12 @@ PEOPLE = {
 
 
 class Installed:
+    def machines(self):
+        return []
+
+    def placements(self):
+        return {}
+
     def app_installation(self, app_id):
         return {"state": "running"} if app_id == "grocy" else None
 
