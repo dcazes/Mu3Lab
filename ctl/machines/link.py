@@ -44,7 +44,6 @@ from ctl.host import actions
 from ctl.host.runtime import RuntimePaths
 from ctl.machines import LINK_CONTROL_PORT, LINK_HEADER, LINK_UNREACHABLE_HEADER, agent_client, registry
 from ctl.manifest.catalog import COMPOSE_FILE, App, Catalog, cached, shared_services
-from ctl.store import env_secrets
 from ctl.store.control_state import ControlState
 from ctl.store.secrets import SecretStore
 
@@ -139,7 +138,7 @@ def caddyfile_path(paths: RuntimePaths = RuntimePaths()) -> Path:
 def _control(tailnet_ip: str) -> str:
     """The control port: the join request goes to the API, everything else is 404.
 
-    The key goes in from Caddy's environment (``MU3LAB_INGRESS_TOKEN``), never into this text, so
+    The key goes in from Caddy's environment (``MU3LAB_JOIN_TOKEN``), never into this text, so
     the file holds nothing private. Client-supplied identity and key headers are dropped first, and
     the source address is the connection's own, which the API's rate limit reads.
     """
@@ -157,8 +156,9 @@ http://{tailnet_ip}:{LINK_CONTROL_PORT} {{
 		route {{
 			request_header -X-Authentik-*
 			request_header -X-Mu3Lab-Proxy-Token
+			request_header -X-Mu3Lab-Join-Token
 			reverse_proxy {API} {{
-				header_up X-Mu3Lab-Proxy-Token {{env.MU3LAB_INGRESS_TOKEN}}
+				header_up X-Mu3Lab-Join-Token {{env.MU3LAB_JOIN_TOKEN}}
 				header_up X-Forwarded-For {{http.request.remote.host}}
 			}}
 		}}
@@ -341,6 +341,31 @@ def link_token(machine: registry.Machine, paths: RuntimePaths = RuntimePaths()) 
     return value
 
 
+JOIN_SCOPE = "machine-join"
+JOIN_SECRET = "control_token"
+
+
+def join_token(paths: RuntimePaths = RuntimePaths()) -> str:
+    """The key home's link control port adds to a join request (SecretStore ``machine-join`` / ``control_token``).
+
+    It is its own key, not the front door's: the control port can only ever vouch for join requests,
+    and the API's join route trusts nothing else. Made the first time it is needed.
+    """
+    vault = SecretStore(paths)
+    value = vault.get(JOIN_SCOPE, JOIN_SECRET)
+    if isinstance(value, str) and value:
+        return value
+    value = secrets.token_hex(32)
+    vault.put(JOIN_SCOPE, JOIN_SECRET, value)
+    return value
+
+
+def from_join_port(supplied: str, paths: RuntimePaths = RuntimePaths()) -> bool:
+    """Whether a request carries the join key, so it came through home's link control port."""
+    expected = SecretStore(paths).get(JOIN_SCOPE, JOIN_SECRET)
+    return isinstance(expected, str) and bool(expected and supplied) and secrets.compare_digest(expected, supplied)
+
+
 def build(
     machine: registry.Machine,
     paths: RuntimePaths = RuntimePaths(),
@@ -356,14 +381,11 @@ def build(
     env = {
         "MU3LAB_LINK_CADDYFILE": str(folder / CADDYFILE),
         "MU3LAB_ALIASES_CADDYFILE": str(folder / ALIASES),
-        # Only the home machine's link forwards the join request, with the key the API trusts.
-        "MU3LAB_INGRESS_TOKEN": "unused",
+        # Only the home machine's link forwards the join request, with the join key (``join_token``).
+        "MU3LAB_JOIN_TOKEN": "unused",
     }
     if machine.is_home:
-        token = env_secrets.platform_values().get("MU3LAB_INGRESS_TOKEN", "")
-        if not token:
-            raise LinkError("Mu3Lab's private key for its own front door is missing.")
-        env["MU3LAB_INGRESS_TOKEN"] = token
+        env["MU3LAB_JOIN_TOKEN"] = join_token(paths)
     if not machine.tailnet_ip:
         raise LinkError(f"{machine.name} doesn't have a private network address yet.")
     inbound: set[int] = set()
@@ -489,7 +511,7 @@ def stop(log: Log, paths: RuntimePaths = RuntimePaths()) -> None:
         "MU3LAB_LINK_CADDYFILE": str(folder / CADDYFILE),
         "MU3LAB_ALIASES_CADDYFILE": str(folder / ALIASES),
         "MU3LAB_LINK_TOKEN": "unused",
-        "MU3LAB_INGRESS_TOKEN": "unused",
+        "MU3LAB_JOIN_TOKEN": "unused",
     }
     code, output = actions.compose_down(SOURCE, log, env=env)
     if code != 0:

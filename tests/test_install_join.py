@@ -235,6 +235,23 @@ class SshServerTests(JoinCase):
         self.assertFalse(joining.pubkey_login_disabled(config))
         self.assertFalse(joining.pubkey_login_disabled(folder / "missing"))
 
+    def test_sshd_own_answer_wins_and_the_files_are_read_when_it_cannot_answer(self) -> None:
+        def answer(code: int, text: str):
+            return lambda *a, **k: subprocess.CompletedProcess(a[0], code, stdout=text, stderr="")
+
+        with patch("ctl.install.join.shutil.which", return_value="/usr/sbin/sshd"):
+            with patch("ctl.install.join.subprocess.run", answer(0, "port 22\npubkeyauthentication no\n")):
+                self.assertTrue(joining.pubkey_login_disabled())
+            with patch("ctl.install.join.subprocess.run", answer(0, "pubkeyauthentication yes\n")):
+                self.assertFalse(joining.pubkey_login_disabled())
+            # Not root: sshd can't load its host keys, so the files decide.
+            with (
+                patch("ctl.install.join.subprocess.run", answer(1, "")),
+                patch("ctl.install.join._sshd_values", return_value=["no"]) as files,
+            ):
+                self.assertTrue(joining.pubkey_login_disabled())
+            files.assert_called_once()
+
 
 class WakeOnLanTests(JoinCase):
     ETHTOOL_G = "Settings for enp5s0:\n\tSupports Wake-on: pumbg\n\tWake-on: d\n"

@@ -15,7 +15,7 @@ services:
     environment:
       # The key the API trusts from the ingress (ctl/api/security.py); passed in the start command's
       # environment and never written to a file. Another machine's link gets a placeholder.
-      MU3LAB_INGRESS_TOKEN: ${MU3LAB_INGRESS_TOKEN:?MU3LAB_INGRESS_TOKEN is required}
+      MU3LAB_JOIN_TOKEN: ${MU3LAB_JOIN_TOKEN:?MU3LAB_JOIN_TOKEN is required}
       # What other machines must send to reach this machine's apps (inbound listeners).
       MU3LAB_LINK_TOKEN: ${MU3LAB_LINK_TOKEN:?MU3LAB_LINK_TOKEN is required}
     volumes:

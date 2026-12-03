@@ -18,6 +18,7 @@ import os
 import re
 import secrets
 import shutil
+import subprocess
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -101,8 +102,35 @@ def _sshd_values(config: Path, keyword: str, seen: set[Path] | None = None) -> l
     return found
 
 
-def pubkey_login_disabled(config: Path = SSHD_CONFIG) -> bool:
-    """Whether sshd's first ``PubkeyAuthentication`` setting is ``no``."""
+def _sshd_effective(keyword: str) -> str | None:
+    """The value sshd itself would use (``sshd -T``), or None when it can't be asked.
+
+    ``sshd -T`` is how sshd reports its own settings after every include and default. It usually
+    needs root to read the host keys, so as a normal user it often can't answer; then the files
+    are read instead (``_sshd_values``).
+    """
+    binary = shutil.which("sshd") or ("/usr/sbin/sshd" if Path("/usr/sbin/sshd").exists() else None)
+    if not binary:
+        return None
+    try:
+        result = subprocess.run([binary, "-T"], capture_output=True, text=True, timeout=10, check=False)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    for line in result.stdout.splitlines():
+        word, _, value = line.strip().partition(" ")
+        if word.lower() == keyword.lower():
+            return value.strip().lower()
+    return None
+
+
+def pubkey_login_disabled(config: Path = SSHD_CONFIG, *, ask_sshd: bool = True) -> bool:
+    """Whether sshd has key sign-in turned off: sshd's own answer when it gives one, else the files."""
+    if ask_sshd and config == SSHD_CONFIG:
+        effective = _sshd_effective("PubkeyAuthentication")
+        if effective is not None:
+            return effective == "no"
     values = _sshd_values(config, "PubkeyAuthentication")
     return bool(values) and values[0] == "no"
 

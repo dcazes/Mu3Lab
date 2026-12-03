@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from ctl.api import create_app
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import join, registry
+from ctl.machines import join, link, registry
 from ctl.store import records
 from ctl.store.control_state import ControlState
 from ctl.tasks.jobs import JobStore
@@ -26,6 +26,7 @@ LAN = "192.168.1.0/24"
 GET, HOME, ALL = registry.get, registry.home, registry.all_machines
 RECORD = records.get
 CREATE, STATUS, CANCEL = join.create, join.status, join.cancel
+FROM_JOIN_PORT = link.from_join_port
 
 
 class MachineRoutesCase(unittest.TestCase):
@@ -190,14 +191,22 @@ class JoinRouteTests(MachineRoutesCase):
         "facts": {},
     }
 
-    def test_joining_is_refused_without_the_proxy_token(self) -> None:
+    def setUp(self) -> None:
+        super().setUp()
+        self.join_key = link.join_token(self.paths)
+        patcher = patch.object(link, "from_join_port", lambda supplied: FROM_JOIN_PORT(supplied, self.paths))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_joining_is_refused_without_the_join_key(self) -> None:
         with patch.object(join, "accept") as accept:
-            for headers in ({}, {"x-mu3lab-proxy-token": "wrong"}):
+            # The front door's key doesn't stand in for the join key.
+            for headers in ({}, {"x-mu3lab-join-token": "wrong"}, {"x-mu3lab-proxy-token": PROXY_TOKEN}):
                 response = self.client.post("/api/v1/machines/join", headers=headers, json=self.BODY)
                 self.assertEqual(response.status_code, 401, response.text)
         accept.assert_not_called()
 
-    def test_with_the_proxy_token_the_code_decides(self) -> None:
+    def test_with_the_join_key_the_code_decides(self) -> None:
         answer = {
             "machine_id": "n9",
             "home_ssh_key": "k",
@@ -205,7 +214,7 @@ class JoinRouteTests(MachineRoutesCase):
             "home_tailnet_ip": "100.64.0.1",
             "home_dns_name": "home.ts.net",
         }
-        headers = {"x-mu3lab-proxy-token": PROXY_TOKEN}
+        headers = {"x-mu3lab-join-token": self.join_key}
         with patch.object(join, "accept", return_value=answer) as accept:
             response = self.client.post("/api/v1/machines/join", headers=headers, json=self.BODY)
         self.assertEqual(response.json(), answer)

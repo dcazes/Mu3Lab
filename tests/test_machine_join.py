@@ -474,9 +474,14 @@ class StartingOverTests(HomeCase):
             def forget_home(self) -> None:
                 asked.append("forget")
 
+        now = registry.now()
+        self.state.create_join("j-old", "h-old", "owner", now=now, expires_at=now)
+        self.state.set_join_machine("j-old", self.machine.id)
         log: list[str] = []
         join.remove(self.machine, log.append, self.paths, client=Client)
         self.assertEqual(asked, ["forget"])
+        # The used code no longer names the machine, so a later one with the same id isn't mistaken for it.
+        self.assertIsNone(self.state.join("j-old")["machine_id"])
         self.assertEqual([row["id"] for row in self.state.machines()], ["home-server"])
         self.assertIsNone(SecretStore(self.paths).get("machine:power-pc", "agent_token"))
         self.assertEqual((folder / "known_hosts").read_text(), "")

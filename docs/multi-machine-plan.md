@@ -1143,10 +1143,12 @@ restore and compute switch, the dialog's machine select) is not.
   shared-network services, not only `local_port` and extra routes. **Live check:** a container
   reaches a tailnet address through the host; if the household's Tailscale refuses that, the alias
   needs the host-gateway route after all.
-- **Tokens** travel in the environment of the compose command (as `MU3LAB_INGRESS_TOKEN` does):
+- **Tokens** travel in the environment of the compose command:
   `MU3LAB_LINK_TOKEN` (this machine's inbound token) and `MU3LAB_LINK_PEER_<ID>` for each machine
-  whose apps this machine calls. The override file lists the variable names only. Another machine
-  gets `MU3LAB_INGRESS_TOKEN=unused`. The home machine's own token is made on first need.
+  whose apps this machine calls. The override file lists the variable names only. The control port
+  adds its own join key (`MU3LAB_JOIN_TOKEN`, `link.join_token`, header `X-Mu3Lab-Join-Token`), not
+  the front door's key, and the API's join route accepts only that; another machine gets
+  `MU3LAB_JOIN_TOKEN=unused`. The home machine's own link token is made on first need.
 - **Folders per machine.** Another machine's link is `projects/mu3lab-link-<id>` (a copy of
   `docker-compose.yml`, the three generated files), its relay `projects/tailnet-relay-<id>`;
   `registry.context_for_project` maps both to that machine, and the agent accepts both names

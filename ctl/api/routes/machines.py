@@ -12,10 +12,10 @@ from fastapi import APIRouter, Request
 from ctl.api import machine_view, models, runtime
 from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
-from ctl.api.security import IdentityData, Member, Operator, OperatorMutation, trusted_proxy
+from ctl.api.security import IdentityData, Member, Operator, OperatorMutation
 from ctl.api.service_view import service_snapshot
 from ctl.engine.service_state import home_address
-from ctl.machines import join, registry
+from ctl.machines import join, link, registry
 from ctl.store import records
 from ctl.tasks.jobs import JobConflict
 
@@ -81,9 +81,10 @@ def cancel_join(join_id: str, _admin: OperatorMutation) -> models.JoinStatus:
 def join_machine(payload: models.JoinRequest, request: Request) -> models.JoinAccepted:
     """A new computer presents its code. Only reached through home's link control port.
 
-    The code is what lets it in; the proxy token only proves the request came through that port.
+    The code is what lets it in; the join key only proves the request came through that port. It is
+    the port's own key, so the front door's key can't stand in for it, and the reverse.
     """
-    if not trusted_proxy(request):
+    if not link.from_join_port(request.headers.get("x-mu3lab-join-token", "")):
         raise ApiError(401, "Joining goes through the link control port on the home machine.", code="unauthorized")
     source = request.headers.get("x-forwarded-for", "").split(",")[0].strip() or (
         request.client.host if request.client else ""

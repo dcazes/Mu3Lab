@@ -46,7 +46,7 @@ class LinkCase(unittest.TestCase):
         self.sent: list[tuple[str, str]] = []
         self.up: list[dict[str, Any]] = []
         for target, value in (
-            ("ctl.machines.link.env_secrets.platform_values", lambda: {"MU3LAB_INGRESS_TOKEN": "i" * 64}),
+            ("ctl.machines.link.join_token", lambda paths=None: "i" * 64),
             ("ctl.machines.link.actions.compose_up", self.compose_up),
             ("ctl.machines.link.actions.compose_down", lambda *a, **k: (0, "")),
             ("ctl.machines.link.agent_client.sync_folder", self.sync),
@@ -266,7 +266,7 @@ class TokenTests(LinkCase):
         self.assertRegex(home_token, r"^[0-9a-f]{64}$")  # made the first time home needed one
         self.assertEqual(plan.env["MU3LAB_LINK_TOKEN"], home_token)
         self.assertEqual(plan.env["MU3LAB_LINK_PEER_POWER_PC"], POWER_TOKEN)
-        self.assertEqual(plan.env["MU3LAB_INGRESS_TOKEN"], "i" * 64)
+        self.assertEqual(plan.env["MU3LAB_JOIN_TOKEN"], "i" * 64)
         for text in plan.files().values():
             for secret in (home_token, POWER_TOKEN, "i" * 64):
                 self.assertNotIn(secret, text)
@@ -286,7 +286,7 @@ class TokenTests(LinkCase):
 
     def test_another_machines_ingress_key_is_never_the_real_one(self) -> None:
         self.populate()
-        self.assertEqual(self.plan("power-pc").env["MU3LAB_INGRESS_TOKEN"], "unused")
+        self.assertEqual(self.plan("power-pc").env["MU3LAB_JOIN_TOKEN"], "unused")
 
     def test_a_machine_without_a_link_key_is_reported_instead_of_guessed(self) -> None:
         self.populate()
@@ -342,7 +342,7 @@ class RefreshAllTests(LinkCase):
         self.assertEqual(registry.context_for_project(folder, self.paths), "mu3lab-power-pc")
         home = next(call for call in self.up if call["projdir"] == link.SOURCE)
         self.assertEqual(home["extra_files"], [self.paths.projects / "mu3lab-link" / "docker-compose.peers.yml"])
-        self.assertEqual(home["env"]["MU3LAB_INGRESS_TOKEN"], "i" * 64)
+        self.assertEqual(home["env"]["MU3LAB_JOIN_TOKEN"], "i" * 64)
 
     def test_a_machine_that_is_asleep_is_skipped_and_the_rest_is_still_done(self) -> None:
         self.populate()

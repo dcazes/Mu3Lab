@@ -775,7 +775,10 @@ class ControlState:
         return self.machine(machine_id) or {}
 
     def delete_machine(self, machine_id: str) -> None:
-        """Forget a machine and its wake requests.
+        """Forget a machine, its wake requests and which join code it used.
+
+        The code keeps its "used" mark, so it can't be used again, but no longer names the machine:
+        a later computer given the same id would otherwise show up as the one that used it.
 
         The home machine is never deleted (there is always exactly one), and the foreign key
         refuses while an app is still placed on the machine.
@@ -785,6 +788,7 @@ class ControlState:
             if row and row["role"] == "home":
                 raise ValueError("The home machine can't be removed.")
             conn.execute("DELETE FROM machine_wake_requests WHERE machine_id = ?", (machine_id,))
+            conn.execute("UPDATE machine_joins SET machine_id = NULL WHERE machine_id = ?", (machine_id,))
             conn.execute("DELETE FROM machines WHERE id = ?", (machine_id,))
 
     def placed_on(self, app_id: str) -> dict[str, Any] | None:

@@ -17,6 +17,9 @@ ROOT = Path(__file__).resolve().parents[1]
 IMAGE = re.compile(r"image:\s*(caddy:\S+)")
 
 
+JOIN_TOKEN = link.join_token  # the real one; the tests below patch it
+
+
 class CaddyfileTests(unittest.TestCase):
     def setUp(self) -> None:
         self.text = link.render("100.64.0.1")
@@ -38,7 +41,7 @@ class CaddyfileTests(unittest.TestCase):
         self.assertNotIn("reverse_proxy", fallback)
 
     def test_it_adds_the_trusted_proxy_key_from_the_environment_and_holds_no_secret(self) -> None:
-        self.assertIn("header_up X-Mu3Lab-Proxy-Token {env.MU3LAB_INGRESS_TOKEN}", self.text)
+        self.assertIn("header_up X-Mu3Lab-Join-Token {env.MU3LAB_JOIN_TOKEN}", self.text)
         # A caller can't smuggle in its own key or an identity: both are dropped before the hop.
         self.assertLess(self.text.index("request_header -X-Mu3Lab-Proxy-Token"), self.text.index("reverse_proxy"))
         self.assertLess(self.text.index("request_header -X-Authentik-*"), self.text.index("reverse_proxy"))
@@ -69,7 +72,7 @@ class ComposeTests(unittest.TestCase):
         self.assertRegex(text, r"(?m)^name: mu3lab-link$")
         self.assertIn("network_mode: host", text)
         self.assertEqual(re.findall(r"(?m)^  (\w+):\n    image:", text), ["link", "aliases"])
-        self.assertIn("MU3LAB_INGRESS_TOKEN: ${MU3LAB_INGRESS_TOKEN:?", text)  # from the environment, not written here
+        self.assertIn("MU3LAB_JOIN_TOKEN: ${MU3LAB_JOIN_TOKEN:?", text)  # from the environment, not written here
 
 
 class RefreshTests(unittest.TestCase):
@@ -85,7 +88,7 @@ class RefreshTests(unittest.TestCase):
         for item in (
             patch("ctl.machines.link.actions.compose_up", self.up),
             patch("ctl.machines.link.actions.compose_down", self.down),
-            patch("ctl.machines.link.env_secrets.platform_values", lambda: {"MU3LAB_INGRESS_TOKEN": "t" * 64}),
+            patch("ctl.machines.link.join_token", lambda paths=None: "t" * 64),
         ):
             item.start()
             self.addCleanup(item.stop)
@@ -114,7 +117,7 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual(link.refresh(paths=self.paths), "opened")
         (action, options) = self.calls[-1]
         self.assertEqual(action, "up")
-        self.assertEqual(options["env"]["MU3LAB_INGRESS_TOKEN"], "t" * 64)
+        self.assertEqual(options["env"]["MU3LAB_JOIN_TOKEN"], "t" * 64)
         written = link.caddyfile_path(self.paths)
         self.assertEqual(written.read_text(), link.render("100.64.0.1"))
         self.assertNotIn("t" * 64, written.read_text())
@@ -158,11 +161,14 @@ class RefreshTests(unittest.TestCase):
         self.state.set_machine_state("box", "on", now=registry.now())
         self.assertTrue(link.wanted(self.paths))
 
-    def test_without_the_ingress_key_it_says_so_instead_of_starting(self) -> None:
-        self.code()
-        with patch("ctl.machines.link.env_secrets.platform_values", lambda: {}), self.assertRaises(link.LinkError):
-            link.refresh(paths=self.paths)
-        self.assertEqual(self.calls, [])
+    def test_the_join_key_is_its_own_made_once_and_checked_exactly(self) -> None:
+        self.assertFalse(link.from_join_port("anything", self.paths))  # none made yet
+        made = JOIN_TOKEN(self.paths)
+        self.assertEqual(JOIN_TOKEN(self.paths), made)
+        self.assertEqual(len(made), 64)
+        self.assertTrue(link.from_join_port(made, self.paths))
+        self.assertFalse(link.from_join_port("", self.paths))
+        self.assertFalse(link.from_join_port(made[:-1] + "x", self.paths))
 
     def test_a_docker_that_fails_is_reported(self) -> None:
         self.code()
