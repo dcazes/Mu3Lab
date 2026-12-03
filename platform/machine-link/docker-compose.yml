@@ -20,6 +20,8 @@ services:
       MU3LAB_LINK_TOKEN: ${MU3LAB_LINK_TOKEN:?MU3LAB_LINK_TOKEN is required}
     volumes:
       - ${MU3LAB_LINK_CADDYFILE:?MU3LAB_LINK_CADDYFILE is required}:/etc/caddy/Caddyfile:ro
+      # Requests to other machines' apps are logged here (minus Mu3Lab's probes): home reads when one last came.
+      - ${MU3LAB_LINK_LOGS:?MU3LAB_LINK_LOGS is required}:/var/log/mu3lab-link
     healthcheck:
       test: ["CMD", "caddy", "validate", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
       timeout: 10s

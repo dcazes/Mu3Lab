@@ -2602,6 +2602,17 @@ class WakeRequestResult(ApiModel):
     already: bool
 
 
+class KeepAwakeRequest(RequestModel):
+    """Keep a machine awake until a time (ISO 8601), with no end (``"always"``), or stop keeping it awake (null)."""
+
+    until: str | None = Field(default=None, max_length=40)
+
+
+class KeepAwakeResult(ApiModel):
+    ok: bool = True
+    until: str | None = None
+
+
 class JoinCode(ApiModel):
     """A code that lets one computer join, with the command to run on it."""
 

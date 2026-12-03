@@ -24,11 +24,13 @@ import os
 import platform
 import re
 import shutil
+import subprocess
 import sys
 import tarfile
 import tempfile
 import threading
 import time
+from collections import deque
 from datetime import UTC, datetime
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -50,6 +52,11 @@ from ctl.status.host import observe_machine
 MAX_UPLOAD = 200 * 1024 * 1024
 MAX_UNPACKED = 2 * 1024**3  # a gzip bomb must not fill the disk
 BIND_WAIT_SECONDS = 120  # the tailnet address can appear late after a boot
+SAMPLE_SECONDS = 10  # how often the background thread looks at the processor and the connections
+CPU_WINDOW = 30  # samples in the 5 minutes the processor average covers
+CPU_BUSY = 25.0  # a 5-minute average above this is "working hard" (a transcode, a model download)
+SLEEP_DELAY = 2.0  # the answer goes out before the computer suspends
+PLACED = ".placed.json"  # in each app's project folder: the ports home says that app answers on
 HOST_KEY = Path("/etc/ssh/ssh_host_ed25519_key.pub")
 ROOT = Path(__file__).resolve().parents[2]
 # An app's project, or a connector's: ``mcp-<connector>`` and one person's ``mcp-<connector>--<person>``.
@@ -70,6 +77,8 @@ class Agent:
         self.ssh_dir = ssh_dir or Path.home() / ".ssh"
         self.booted_at = datetime.fromtimestamp(psutil.boot_time(), UTC).isoformat(timespec="seconds")
         self.swapping = threading.Lock()  # two syncs of one project must not interleave
+        self.cpu: deque[float] = deque(maxlen=CPU_WINDOW)
+        self.last_activity = time.monotonic()
 
     # ------------------------------------------------------------ who may ask
 
@@ -130,6 +139,47 @@ class Agent:
         """What home's ``observe_system`` shows for itself, less backups, Tailscale Serve and the worker."""
         return {"ok": True, **observe_machine(cached(), ROOT)}
 
+    # ------------------------------------------------------------ idle and sleep
+
+    def placed(self) -> dict[int, str]:
+        """The apps' ports and names, from the ``.placed.json`` home puts in each project it sends."""
+        found: dict[int, str] = {}
+        for path in sorted(self.paths.projects.glob(f"*/{PLACED}")):
+            try:
+                data = json.loads(path.read_text(encoding="utf-8"))
+                found.update({int(port): str(data.get("name") or path.parent.name) for port in data["ports"]})
+            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                continue
+        return found
+
+    def sample(self) -> None:
+        """Take one reading of the processor; the background thread calls this every ``SAMPLE_SECONDS``."""
+        self.cpu.append(psutil.cpu_percent(interval=None))
+        self.idle()
+
+    def idle(self) -> dict[str, Any]:
+        """How busy this machine is: connections to its apps (not home's link), the processor, and for how long it was not."""
+        apps = established_apps(_ss(), self.placed(), str(self.settings().get("home_tailnet_ip", "")))
+        average = sum(self.cpu) / len(self.cpu) if self.cpu else 0.0
+        reasons = [f"people connected to {name}" for name in sorted(set(apps))]
+        if average > CPU_BUSY:
+            reasons.append("working hard")
+        if reasons:
+            self.last_activity = time.monotonic()
+        return {
+            "connections": len(apps),
+            "cpu_percent_5m": round(average, 1),
+            "since_activity_seconds": int(time.monotonic() - self.last_activity),
+            "busy_reasons": reasons,
+        }
+
+    def sleep(self) -> dict[str, Any]:
+        """Suspend this computer in a moment, so the answer to home goes out first."""
+        timer = threading.Timer(SLEEP_DELAY, _suspend)
+        timer.daemon = True
+        timer.start()
+        return {"ok": True}
+
     # ------------------------------------------------------------ project folders
 
     def put_project(self, app_id: str, archive: Path, sha256: str) -> None:
@@ -181,6 +231,40 @@ class Agent:
         """
         self.remove_key()
         (self.paths.state / "agent.json").unlink(missing_ok=True)
+
+
+def _ss() -> str:
+    """The established TCP connections, one per line, from ``ss``."""
+    try:
+        return subprocess.run(
+            ["ss", "-Htn", "state", "established"], capture_output=True, text=True, timeout=5, check=False
+        ).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def established_apps(text: str, ports: dict[int, str], home: str) -> list[str]:
+    """The app name of each connection to one of ``ports`` in ``ss -Htn`` output, leaving out home's link.
+
+    Everything home sends (the link's requests and its keep-alive probes) arrives from this machine's
+    own loopback address or from home's tailnet address, so those can't tell a person from a probe: home
+    watches that traffic itself, in the link's log. What is left are devices that connect directly.
+    """
+    found = []
+    for line in text.splitlines():
+        columns = line.split()
+        if len(columns) < 4:
+            continue
+        port = columns[2].rpartition(":")[2]
+        peer = columns[3].rpartition(":")[0].strip("[]").removeprefix("::ffff:")
+        if port.isdigit() and int(port) in ports and not peer.startswith("127.") and peer not in {"::1", home}:
+            found.append(ports[int(port)])
+    return found
+
+
+def _suspend() -> None:
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        subprocess.run(["systemctl", "suspend"], check=False, timeout=30)
 
 
 def _media(paths: RuntimePaths) -> list[str]:
@@ -344,7 +428,12 @@ def handler(agent: Agent) -> type[BaseHTTPRequestHandler]:
 
         def do_GET(self) -> None:
             def route(path: str) -> dict[str, Any]:
-                answers = {"/v1/health": agent.health, "/v1/facts": agent.facts, "/v1/system": agent.system}
+                answers = {
+                    "/v1/health": agent.health,
+                    "/v1/facts": agent.facts,
+                    "/v1/system": agent.system,
+                    "/v1/idle": agent.idle,
+                }
                 if path not in answers:
                     raise LookupError(path)
                 return answers[path]()
@@ -383,6 +472,8 @@ def handler(agent: Agent) -> type[BaseHTTPRequestHandler]:
 
         def do_POST(self) -> None:
             def route(path: str) -> dict[str, Any]:
+                if path == "/v1/power/sleep":
+                    return agent.sleep()
                 if path != "/v1/authorized-key":
                     raise LookupError(path)
                 try:
@@ -435,12 +526,20 @@ def bind(address: str, agent: Agent, port: int = AGENT_PORT, wait: float = BIND_
         return server
 
 
+def _sample_forever(agent: Agent) -> None:
+    while True:
+        agent.sample()
+        time.sleep(SAMPLE_SECONDS)
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--listen", default="", help="<ip>:<port>; default: this machine's tailnet address")
     args = parser.parse_args(argv)
     address, _, port = args.listen.partition(":")
-    server = bind(address, Agent(RuntimePaths()), int(port) if port else AGENT_PORT)
+    agent = Agent(RuntimePaths())
+    threading.Thread(target=_sample_forever, args=(agent,), daemon=True).start()
+    server = bind(address, agent, int(port) if port else AGENT_PORT)
     print(f"The agent answers on port {server.server_port}.", flush=True)
     with contextlib.suppress(KeyboardInterrupt):
         server.serve_forever()

@@ -541,6 +541,11 @@ def render(
             except template.TemplateError:
                 continue  # a fact is not known yet; the previous output stays until it is
             outputs[target / source.name.removesuffix(TEMPLATE_SUFFIX)] = text
+        if facts.elsewhere:
+            # The agent there counts connections to these ports to tell whether anyone is using the app.
+            service = app.manifest.service
+            ports = {service.local_port, *(extra.port for extra in service.extra_ports if extra.protocol == "tcp")}
+            outputs[target / ".placed.json"] = json.dumps({"name": app.manifest.name, "ports": sorted(ports)})
         configured = {field.env for field in app.manifest.configuration}
         settings.replace_generated(
             {name: value for name, value in env.items() if name not in fixed_names(app.manifest) | configured}

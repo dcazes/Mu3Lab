@@ -183,9 +183,9 @@ class WakeTests(BoardCase):
             self.client.post("/api/v1/machines/home/wake-requests", headers=MEMBER_WRITE, json={}).status_code, 409
         )
 
-    def test_until_the_worker_can_wake_a_machine_the_job_fails_with_a_sentence(self) -> None:
+    def test_a_job_the_worker_cannot_do_yet_fails_with_a_sentence(self) -> None:
         store = MagicMock()
-        machine_jobs.execute_claimed(store, {"id": "j", "action": "wake", "actor": "a"}, "w", Path("/nonexistent"))
+        machine_jobs.execute_claimed(store, {"id": "j", "action": "make-home", "actor": "a"}, "w", Path("/nonexistent"))
         failed = store.transition.call_args_list[-1]
         self.assertEqual(failed.args[1], "failed")
         self.assertEqual(failed.kwargs["detail"], "Mu3Lab can't do that to a machine yet.")

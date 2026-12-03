@@ -42,6 +42,7 @@ import httpx
 
 from ctl.chat.mcp_registry import credential_path
 from ctl.host.runtime import RuntimePaths
+from ctl.machines import PROBE_AGENT
 from ctl.manifest.catalog import App, cached
 from ctl.manifest.models import HomeWidgetSpec
 from ctl.store import records
@@ -177,7 +178,8 @@ class WidgetContext:
         """Call the app's API on this server's loopback port; the parsed JSON reply (None when empty)."""
         url = f"http://127.0.0.1:{port or self.app.manifest.service.local_port}{path}"
         try:
-            response = httpx.request(method, url, timeout=15, **kwargs)
+            headers = {"User-Agent": PROBE_AGENT, **kwargs.pop("headers", {})}  # so it never keeps a machine awake
+            response = httpx.request(method, url, timeout=15, headers=headers, **kwargs)
         except httpx.HTTPError:
             raise WidgetError(f"{self.name} did not answer.") from None
         if response.status_code in (401, 403):

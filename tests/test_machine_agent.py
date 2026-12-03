@@ -11,6 +11,7 @@ import threading
 import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import httpx
@@ -305,6 +306,77 @@ class ForgetHomeTests(AgentServerCase):
         self.assertTrue((self.paths.state / "agent.json").exists())
         self.agent.forget_home()
         self.agent.forget_home()  # nothing left to remove: no error
+
+
+class IdleAndSleepTests(AgentServerCase):
+    SS = (
+        "0 0 192.168.1.50:2283 192.168.1.9:50000\n"  # a phone on the home network
+        "0 0 127.0.0.1:2283 127.0.0.1:41000\n"  # the link, here
+        "0 0 100.64.0.7:2283 127.0.0.1:41001\n"  # the link again, on the tailnet address
+        "0 0 [::ffff:100.64.0.7]:8096 [::ffff:100.64.0.1]:55000\n"  # the link's request from home
+        "0 0 192.168.1.50:22 192.168.1.9:50001\n"  # not an app
+        "0 0 [::ffff:192.168.1.50]:8096 [::ffff:192.168.1.9]:50002\n"  # a TV
+    )
+
+    def project(self, app: str, name: str, ports: list[int]) -> None:
+        folder = self.paths.projects / app
+        folder.mkdir(parents=True)
+        (folder / agent.PLACED).write_text(json.dumps({"name": name, "ports": ports}))
+
+    def test_connections_from_the_link_or_home_are_left_out_and_each_is_named_after_its_app(self) -> None:
+        found = agent.established_apps(self.SS, {2283: "Immich", 8096: "Jellyfin"}, "100.64.0.1")
+        self.assertEqual(found, ["Immich", "Jellyfin"])
+        self.assertEqual(agent.established_apps("garbage\n\n", {2283: "Immich"}, ""), [])
+
+    def test_the_ports_come_from_the_placed_files_and_a_broken_one_is_skipped(self) -> None:
+        self.project("immich", "Immich", [2283])
+        self.project("jellyfin", "Jellyfin", [8096, 8920])
+        self.project("broken", "Broken", [])
+        (self.paths.projects / "broken" / agent.PLACED).write_text("not json")
+        self.assertEqual(self.agent.placed(), {2283: "Immich", 8096: "Jellyfin", 8920: "Jellyfin"})
+
+    def test_people_connected_and_a_busy_processor_are_the_reasons_and_each_keeps_it_from_being_idle(self) -> None:
+        self.project("immich", "Immich", [2283])
+        with patch.object(agent, "_ss", return_value=self.SS):
+            quiet = self.call("GET", "/v1/idle").json()
+        self.assertEqual((quiet["connections"], quiet["busy_reasons"]), (1, ["people connected to Immich"]))
+        self.assertEqual(quiet["since_activity_seconds"], 0)
+        self.agent.cpu.extend([90.0] * 30)
+        with patch.object(agent, "_ss", return_value=""):
+            busy = self.call("GET", "/v1/idle").json()
+        self.assertEqual((busy["busy_reasons"], busy["cpu_percent_5m"]), (["working hard"], 90.0))
+
+    def test_an_idle_machine_counts_the_seconds_since_it_was_last_busy(self) -> None:
+        self.agent.last_activity -= 600
+        with patch.object(agent, "_ss", return_value=""):
+            answer = self.call("GET", "/v1/idle").json()
+        self.assertEqual(answer["busy_reasons"], [])
+        self.assertGreaterEqual(answer["since_activity_seconds"], 600)
+
+    def test_sleep_answers_first_and_suspends_after_the_delay(self) -> None:
+        suspended = threading.Event()
+        with patch.object(agent, "_suspend", suspended.set), patch.object(agent, "SLEEP_DELAY", 0.05):
+            answer = self.call("POST", "/v1/power/sleep")
+            self.assertEqual((answer.status_code, answer.json()), (200, {"ok": True}))
+            self.assertTrue(suspended.wait(2))
+        self.assertEqual(self.call("POST", "/v1/power/sleep", token="wrong").status_code, 403)
+
+    def test_the_client_can_ask_for_both(self) -> None:
+        calls: list[str] = []
+
+        def answer(request: httpx.Request) -> httpx.Response:
+            calls.append(f"{request.method} {request.url.path}")
+            return httpx.Response(200, json={"ok": True, "connections": 0})
+
+        SecretStore(self.paths).put("machine:box", "agent_token", TOKEN)
+        client = agent_client.AgentClient(
+            SimpleNamespace(id="box", name="Box", tailnet_ip="100.64.0.7"),
+            self.paths,
+            transport=httpx.MockTransport(answer),
+        )
+        client.idle()
+        client.sleep()
+        self.assertEqual(calls, ["GET /v1/idle", "POST /v1/power/sleep"])
 
 
 class NoStateTests(unittest.TestCase):

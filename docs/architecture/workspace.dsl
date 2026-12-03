@@ -241,6 +241,8 @@ workspace "Mu3Lab" "A private home cloud: household apps, sign-in, passwords, AI
         machines -> engine "Renders, installs and starts an app on its new machine, in a move, through"
         machines -> backups "Copies an app's data to another machine, and deletes the old copy, through"
         backups -> machines "Sends each library's file work to the machine that holds it through"
+        machines -> alerts "Raises machine alerts (offline, wake failed, refused sleep, asked to wake, awake) through"
+        machines -> status "Looks at an app's state right after its machine wakes through"
         engine -> jobs "Reports progress and checks cancellation through"
         engine -> ai "Wires chat assistants and connectors through"
         engine -> identity "Registers sign-in and saves logins through"

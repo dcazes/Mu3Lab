@@ -1,11 +1,13 @@
 """The computers Mu3Lab runs on: list them, add one, change how one is used (docs/multi-machine-plan.md, 8.6).
 
-Only joining, the list and the settings are here, and starting over with a computer that never
-finished joining (try its set-up again, or remove it). Waking, sleeping, moving apps, removing a
-machine that did join and making another machine home arrive with the phases that build them.
+Joining, the list, the settings, starting over with a computer that never finished joining (try its
+set-up again, or remove it), and sleeping and waking. Removing a machine that did join and making
+another machine home arrive with the phases that build them.
 """
 
 from __future__ import annotations
+
+from datetime import UTC, datetime
 
 from fastapi import APIRouter, Request
 
@@ -15,8 +17,7 @@ from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
 from ctl.api.security import IdentityData, Member, MemberMutation, Operator, OperatorMutation
 from ctl.api.service_view import service_snapshot
-from ctl.engine.service_state import home_address
-from ctl.machines import join, link, registry
+from ctl.machines import join, link, power, registry
 from ctl.store import records
 from ctl.tasks.jobs import JobConflict
 
@@ -121,14 +122,6 @@ def machine_detail(machine_id: str, admin: Operator) -> models.MachineDetail:
     )
 
 
-def _home_network(home: registry.Machine) -> str:
-    """The home machine's own network: recorded, else read from its default route."""
-    if home.lan_cidr:
-        return home.lan_cidr
-    address = home_address()
-    return address.network if address else ""
-
-
 def _refuse_power(machine: registry.Machine) -> None:
     """Why this machine can't be set to sleep, as a sentence; returns when it can."""
     if machine.is_home:
@@ -137,7 +130,7 @@ def _refuse_power(machine: registry.Machine) -> None:
         raise ApiError(
             409, f"{machine.name} can't be woken over the network, so it can only be always on.", code="no_wake_on_lan"
         )
-    home_network = _home_network(registry.home())
+    home_network = power.home_network(registry.home())
     if not machine.lan_cidr or machine.lan_cidr != home_network:
         raise ApiError(
             409,
@@ -222,7 +215,7 @@ def _refuse_wake(machine: registry.Machine) -> None:
 
 @router.post("/{machine_id}/wake", response_model=models.JobResponse, response_model_exclude_none=True)
 def wake_machine(machine_id: str, admin: OperatorMutation) -> models.JobResponse:
-    """Wake a sleeping computer. The worker has no wake job yet, so for now it fails with a sentence."""
+    """Wake a sleeping computer (Wake-on-LAN from home); the job's result says how long it took, or why it didn't."""
     machine = _machine(machine_id)
     _refuse_wake(machine)
     return _queue(machine, "wake", admin, f"Waking {machine.name}.")
@@ -241,3 +234,46 @@ def ask_to_wake(machine_id: str, payload: models.WakeRequest, person: MemberMuta
         name = str(person.get("display_name") or person.get("username") or "Someone")
         alert_checks.wake_requested(machine.id, machine.name, uid, name, app.id if app else "", app.name if app else "")
     return models.WakeRequestResult(asked=asked, already=not asked)
+
+
+def _refuse_sleep(machine: registry.Machine) -> None:
+    """Why this machine can't be put to sleep now, as a sentence; returns when it can."""
+    _refuse_power(machine)  # one that can't be woken again must never be put to sleep
+    if machine.state != "on":
+        raise ApiError(409, f"{machine.name} isn't on.", code="not_on")
+    if power.jobs_busy(machine, runtime.job_store(), runtime.control_state()):
+        raise ApiError(409, f"{machine.name} is busy with a job, so it can't sleep now.", code="machine_busy")
+
+
+@router.post("/{machine_id}/sleep", response_model=models.JobResponse, response_model_exclude_none=True)
+def sleep_machine(machine_id: str, admin: OperatorMutation) -> models.JobResponse:
+    """Put a computer to sleep now. Refused while a job runs there."""
+    machine = _machine(machine_id)
+    _refuse_sleep(machine)
+    return _queue(machine, "sleep", admin, f"Putting {machine.name} to sleep.")
+
+
+@router.post("/{machine_id}/test-wake", response_model=models.JobResponse, response_model_exclude_none=True)
+def test_wake(machine_id: str, admin: OperatorMutation) -> models.JobResponse:
+    """Put a computer to sleep and wake it again, to prove it can be woken."""
+    machine = _machine(machine_id)
+    _refuse_sleep(machine)
+    return _queue(machine, "test-wake", admin, f"Testing sleep and wake on {machine.name}.")
+
+
+@router.post("/{machine_id}/keep-awake", response_model=models.KeepAwakeResult, response_model_exclude_none=True)
+def keep_awake(machine_id: str, payload: models.KeepAwakeRequest, admin: OperatorMutation) -> models.KeepAwakeResult:
+    """Stop a computer sleeping until a time, with no end ("always"), or no longer (null)."""
+    machine = _machine(machine_id)
+    until = payload.until
+    if until not in {None, power.ALWAYS}:
+        try:
+            moment = datetime.fromisoformat(str(until))
+        except ValueError:
+            raise ApiError(422, "That isn't a time.", code="invalid_time") from None
+        moment = moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+        if moment <= datetime.now(UTC):
+            raise ApiError(422, "Pick a time that hasn't passed yet.", code="invalid_time")
+        until = moment.astimezone(UTC).isoformat(timespec="seconds")
+    runtime.control_state().set_machine(machine.id, keep_awake_until=until)
+    return models.KeepAwakeResult(until=until)

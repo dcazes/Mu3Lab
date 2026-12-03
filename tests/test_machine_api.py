@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import ClassVar
@@ -56,7 +57,7 @@ class MachineRoutesCase(unittest.TestCase):
             patch("ctl.machines.registry.all_machines", lambda paths=None: ALL(self.paths)),
             patch("ctl.api.runtime.control_state", lambda: self.state),
             patch("ctl.api.routes.machines.service_snapshot", lambda person: SimpleNamespace(services=[])),
-            patch("ctl.api.routes.machines.home_address", lambda: None),
+            patch("ctl.engine.service_state.home_address", lambda: None),
         ]
         for item in patches:
             item.start()
@@ -478,3 +479,67 @@ class MoveRouteTests(MachineRoutesCase):
         back = self.client.post("/api/v1/services/radarr/old-copy/delete", headers=WRITE)
         self.assertEqual((back.status_code, back.json()["code"]), (409, "in_use"))
         self.assertEqual(self.jobs.jobs_for_service("system:machines"), [])
+
+
+class SleepRoutesTests(MachineRoutesCase):
+    """Sleeping, the sleep-and-wake test and keeping a machine awake (plan 8.6)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.jobs = JobStore.runtime(self.paths)
+        self.busy = False
+        for item in (
+            patch("ctl.api.runtime.job_store", lambda: self.jobs),
+            patch("ctl.machines.join.machine_job_active", lambda paths=None: False),
+            patch("ctl.machines.power.jobs_busy", lambda machine, store, state: self.busy),
+        ):
+            item.start()
+            self.addCleanup(item.stop)
+        self.state.set_machine_state("box", "on", now=registry.now())
+
+    def post(self, action: str, machine: str = "box", **body):
+        return self.client.post(f"/api/v1/machines/{machine}/{action}", headers=WRITE, json=body or None)
+
+    def queued(self) -> list[str]:
+        return [job["action"] for job in self.jobs.jobs_for_service("system:machines")]
+
+    def test_sleep_queues_its_job_for_a_machine_that_is_on(self) -> None:
+        self.assertEqual(self.post("sleep").status_code, 200)
+        self.assertEqual(self.queued(), ["sleep"])
+
+    def test_the_sleep_and_wake_test_queues_its_job(self) -> None:
+        self.assertEqual(self.post("test-wake").status_code, 200)
+        self.assertEqual(self.queued(), ["test-wake"])
+
+    def test_each_refusal_is_a_sentence(self) -> None:
+        refused = self.post("sleep", "home")
+        self.assertEqual((refused.status_code, refused.json()["code"]), (409, "home_stays_on"))
+        self.state.set_machine("box", facts_json=json.dumps({"wol": "none"}))
+        self.assertEqual(self.post("sleep").json()["code"], "no_wake_on_lan")
+        self.state.set_machine("box", facts_json=json.dumps({"wol": "enabled"}))
+        self.state.set_machine_state("box", "asleep", now=registry.now())
+        self.assertEqual(self.post("sleep").json()["message"], "Box isn't on.")
+        self.state.set_machine_state("box", "on", now=registry.now())
+        self.busy = True
+        busy = self.post("test-wake")
+        self.assertEqual(
+            (busy.status_code, busy.json()["message"]), (409, "Box is busy with a job, so it can't sleep now.")
+        )
+        self.assertEqual(self.queued(), [])
+        self.assertEqual(self.client.post("/api/v1/machines/box/sleep", headers=OPERATOR).status_code, 403)
+
+    def test_keep_awake_takes_a_time_always_or_nothing(self) -> None:
+        later = (datetime.now(UTC) + timedelta(hours=2)).replace(microsecond=0)
+        stored = self.post("keep-awake", until=later.isoformat())
+        self.assertEqual((stored.status_code, stored.json()["until"]), (200, later.isoformat()))
+        self.assertEqual(registry.get("box", self.paths).keep_awake_until, later.isoformat())
+        self.assertEqual(self.post("keep-awake", until="always").json()["until"], "always")
+        self.assertEqual(registry.get("box", self.paths).keep_awake_until, "always")
+        self.assertNotIn("until", self.post("keep-awake", until=None).json())
+        self.assertIsNone(registry.get("box", self.paths).keep_awake_until)
+
+    def test_keep_awake_refuses_what_is_not_a_time_or_has_passed(self) -> None:
+        for bad in ("tonight", (datetime.now(UTC) - timedelta(hours=1)).isoformat()):
+            refused = self.post("keep-awake", until=bad)
+            self.assertEqual((refused.status_code, refused.json()["code"]), (422, "invalid_time"), bad)
+        self.assertEqual(self.post("keep-awake", "nowhere", until="always").status_code, 404)

@@ -142,6 +142,16 @@ class InboundOutboundTests(LinkCase):
         self.assertNotIn(":4000 {\n\tbind 127.0.0.1", text)  # its own apps are reached directly
         self.assertIn("http://100.64.0.1:7732 {", text)  # the control port is still there
 
+    def test_requests_to_another_machines_apps_are_logged_without_probes_and_without_the_request(self) -> None:
+        self.populate()
+        text = self.plan("home").caddyfile
+        self.assertEqual(text.count("log_skip @probe"), 2)  # one per outbound app
+        self.assertIn("@probe header User-Agent Mu3Lab-Probe", text)
+        self.assertIn("output file /var/log/mu3lab-link/power-pc.log", text)
+        self.assertIn("fields {\n\t\t\t\trequest delete", text)
+        self.assertEqual(self.plan("home").env["MU3LAB_LINK_LOGS"], str(self.paths.projects / "mu3lab-link" / "logs"))
+        self.assertNotIn("log_skip", self.plan("power-pc").caddyfile.split(":4000")[0])  # its own apps aren't logged
+
     def test_a_link_that_cannot_reach_the_machine_says_so_with_the_header_and_a_sentence(self) -> None:
         self.populate()
         text = self.plan("home").caddyfile
@@ -333,7 +343,7 @@ class RefreshAllTests(LinkCase):
         folder = self.paths.projects / "mu3lab-link-power-pc"
         self.assertEqual(
             sorted(path.name for path in folder.iterdir()),
-            ["Caddyfile", "aliases.Caddyfile", "docker-compose.peers.yml", "docker-compose.yml"],
+            ["Caddyfile", "aliases.Caddyfile", "docker-compose.peers.yml", "docker-compose.yml", "logs"],
         )
         remote = next(call for call in self.up if call["projdir"] == folder)
         self.assertEqual(remote["extra_files"], [folder / "docker-compose.peers.yml"])

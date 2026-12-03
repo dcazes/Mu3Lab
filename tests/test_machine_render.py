@@ -6,6 +6,7 @@ agent's and Docker's answers are plain values.
 
 from __future__ import annotations
 
+import json
 import shutil
 import tempfile
 import unittest
@@ -184,6 +185,8 @@ class StagedRenderTests(FactsForAnAppTests):
         self.assertEqual((live / "marker").read_text(), "live")
         self.assertFalse((live / ".env").exists())
         sync.assert_not_called()  # the app isn't placed there yet
+        # The machine's agent counts connections to these ports to tell whether anyone uses the app.
+        self.assertEqual(json.loads((staged / ".placed.json").read_text()), {"name": "Notes", "ports": [10001]})
 
 
 class ComputeModeTests(FactsCase):
@@ -239,6 +242,14 @@ class ProbeThroughTheLinkTests(unittest.TestCase):
             self.assertEqual(
                 service_state._healthy(self.service(self.HTTP), self.POWER), (False, "Power PC isn't reachable")
             )
+
+    def test_the_probe_says_who_it_is_so_it_never_keeps_a_machine_awake(self) -> None:
+        response = MagicMock(status=200)
+        response.__enter__.return_value = response
+        with patch("urllib.request.urlopen", return_value=response) as opened:
+            service_state._healthy(self.service(self.HTTP | {"headers": {"X-Key": "k"}}), self.POWER)
+        request = opened.call_args.args[0]
+        self.assertEqual((request.get_header("User-agent"), request.get_header("X-key")), ("Mu3Lab-Probe", "k"))
 
     def test_an_app_that_answers_502_itself_is_just_down(self) -> None:
         with patch("urllib.request.urlopen", side_effect=self.error(502)):

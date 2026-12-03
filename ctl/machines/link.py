@@ -42,7 +42,7 @@ import yaml
 
 from ctl.host import actions
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import LINK_CONTROL_PORT, LINK_HEADER, LINK_UNREACHABLE_HEADER, agent_client, registry
+from ctl.machines import LINK_CONTROL_PORT, LINK_HEADER, LINK_UNREACHABLE_HEADER, PROBE_AGENT, agent_client, registry
 from ctl.manifest.catalog import COMPOSE_FILE, App, Catalog, cached, shared_services
 from ctl.store.control_state import ControlState
 from ctl.store.secrets import SecretStore
@@ -57,6 +57,8 @@ LINGER = timedelta(minutes=2)
 CADDYFILE = "Caddyfile"
 ALIASES = "aliases.Caddyfile"
 PEERS = "docker-compose.peers.yml"
+LOGS = "logs"  # in the link's folder: ``<machine id>.log`` is touched whenever someone uses an app on that machine
+LOG_MOUNT = "/var/log/mu3lab-link"  # where the container sees it
 SECRET_NAME = "link_token"
 PEER_ENV = "MU3LAB_LINK_PEER_"
 DIAL_TIMEOUT = "2s"
@@ -126,6 +128,17 @@ def folder_name(machine: registry.Machine) -> str:
 
 def project_dir(paths: RuntimePaths = RuntimePaths(), machine: registry.Machine | None = None) -> Path:
     return paths.projects / (folder_name(machine) if machine else PROJECT)
+
+
+def last_use(machine: registry.Machine, paths: RuntimePaths = RuntimePaths()) -> float | None:
+    """When (epoch seconds) someone last asked an app on ``machine`` through home's link; None if never.
+
+    The log holds no probes (``_outbound``), so its modification time is the answer.
+    """
+    try:
+        return (project_dir(paths) / LOGS / f"{machine.id}.log").stat().st_mtime
+    except OSError:
+        return None
 
 
 def caddyfile_path(paths: RuntimePaths = RuntimePaths()) -> Path:
@@ -216,11 +229,30 @@ def _upstream(peer: Peer, port: int) -> str:
 
 
 def _outbound(peer: Peer, port: int) -> str:
-    """An app of another machine, on this one's loopback address as if it ran here (any Host passes through)."""
+    """An app of another machine, on this one's loopback address as if it ran here (any Host passes through).
+
+    Requests are logged to a file per machine (``last_use``) minus Mu3Lab's own probes and with the
+    request itself left out: only that something was asked, and when, is kept.
+    """
     return f"""
 :{port} {{
 	bind 127.0.0.1
-{_upstream(peer, port)}}}
+{_upstream(peer, port)}	@probe header User-Agent {PROBE_AGENT}
+	log_skip @probe
+	log {{
+		output file {LOG_MOUNT}/{peer.id}.log {{
+			mode 0644
+			roll_size 1mb
+			roll_keep 2
+		}}
+		format filter {{
+			wrap json
+			fields {{
+				request delete
+			}}
+		}}
+	}}
+}}
 """
 
 
@@ -381,6 +413,7 @@ def build(
     env = {
         "MU3LAB_LINK_CADDYFILE": str(folder / CADDYFILE),
         "MU3LAB_ALIASES_CADDYFILE": str(folder / ALIASES),
+        "MU3LAB_LINK_LOGS": str(folder / LOGS),
         # Only the home machine's link forwards the join request, with the join key (``join_token``).
         "MU3LAB_JOIN_TOKEN": "unused",
     }
@@ -457,6 +490,7 @@ def _read(path: Path) -> str | None:
 def _write(folder: Path, files: dict[str, str]) -> bool:
     """Write the files that differ, atomically; True when any did."""
     folder.mkdir(mode=0o755, parents=True, exist_ok=True)
+    (folder / LOGS).mkdir(mode=0o755, exist_ok=True)  # made here, so Docker doesn't make it for root
     changed = False
     for name, text in files.items():
         target = folder / name
@@ -510,6 +544,7 @@ def stop(log: Log, paths: RuntimePaths = RuntimePaths()) -> None:
     env = {
         "MU3LAB_LINK_CADDYFILE": str(folder / CADDYFILE),
         "MU3LAB_ALIASES_CADDYFILE": str(folder / ALIASES),
+        "MU3LAB_LINK_LOGS": str(folder / LOGS),
         "MU3LAB_LINK_TOKEN": "unused",
         "MU3LAB_JOIN_TOKEN": "unused",
     }

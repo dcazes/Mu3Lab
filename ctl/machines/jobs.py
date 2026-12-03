@@ -2,7 +2,7 @@
 
 Each action is queued with the machine's id (``machine``) in its params. ``setup`` and
 ``remove`` (of a computer still joining), ``move-app`` and ``delete-old-copy`` (``ctl.machines.moves``)
-exist so far; the others are named here so a job queued by a later phase fails with a clear
+``wake``, ``sleep`` and ``test-wake`` (``ctl.machines.power``) exist so far; the others are named here so a job queued by a later phase fails with a clear
 sentence rather than being skipped.
 """
 
@@ -12,7 +12,8 @@ from pathlib import Path
 from typing import Any
 
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import join, moves, registry
+from ctl.machines import join, moves, power, registry
+from ctl.machines.agent_client import MachineUnreachable
 from ctl.tasks.jobs import JobStore, job_params, redact
 
 ACTIONS = frozenset(
@@ -29,6 +30,13 @@ ACTIONS = frozenset(
         "update-agent",
     }
 )
+
+
+POWER_WORDS = {
+    "wake": "Waking the computer",
+    "sleep": "Putting the computer to sleep",
+    "test-wake": "Testing sleep and wake",
+}
 
 
 def resources(job: dict[str, Any]) -> tuple[str, ...]:
@@ -54,6 +62,9 @@ def execute_claimed(store: JobStore, job: dict[str, Any], worker_id: str, root: 
     actor = str(job.get("actor") or worker_id)
     if action in {"move-app", "delete-old-copy"}:
         moves.execute_claimed(store, job, worker_id, root)
+        return
+    if action in {"wake", "sleep", "test-wake"}:
+        _power(store, job, action, actor)
         return
     if action not in {"setup", "remove"}:
         detail = "Mu3Lab can't do that to a machine yet." if action in ACTIONS else "Mu3Lab doesn't know that job."
@@ -81,4 +92,32 @@ def execute_claimed(store: JobStore, job: dict[str, Any], worker_id: str, root: 
         store.transition(job_id, "failed", actor=actor, detail=detail, error_code=code)
         return
     done = "The computer was removed." if removing else "The computer is ready."
+    store.transition(job_id, "succeeded", actor=actor, detail=done, step_id="complete")
+
+
+def _power(store: JobStore, job: dict[str, Any], action: str, actor: str) -> None:
+    """Run a ``wake``, ``sleep`` or ``test-wake`` job (``ctl.machines.power``)."""
+    job_id = str(job["id"])
+    store.transition(job_id, "running", actor=actor, detail=f"{POWER_WORDS[action]}.", step_id=action)
+
+    def log(line: str) -> None:
+        store.append_event(job_id, "log", redact(line))
+
+    try:
+        machine = registry.get(job_params(job).get("machine", ""))
+        if action == "sleep":
+            power.sleep(machine, log)
+            done = f"{machine.name} is asleep."
+        elif action == "wake":
+            done = (
+                f"{machine.name} is already on."
+                if machine.state == "on"
+                else f"{machine.name} woke in {power.wake(machine, log):g} s."
+            )
+        else:
+            done = power.test_wake(machine, log)
+    except (power.PowerError, LookupError, OSError, MachineUnreachable) as exc:
+        code = exc.code if isinstance(exc, power.PowerError) else "power_failed"
+        store.transition(job_id, "failed", actor=actor, detail=redact(str(exc)), error_code=code)
+        return
     store.transition(job_id, "succeeded", actor=actor, detail=done, step_id="complete")

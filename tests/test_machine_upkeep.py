@@ -5,6 +5,7 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from ctl.host.runtime import RuntimePaths
 from ctl.machines import jobs, registry, upkeep
@@ -82,13 +83,23 @@ class UpkeepTests(unittest.TestCase):
         self.assertEqual(self.state_of("box"), "on")
 
     def test_a_waking_or_offline_machine_that_answers_is_on(self) -> None:
-        for state in ("waking", "offline"):
+        for state in ("waking", "offline", "asleep"):
             with self.subTest(state):
                 self.add(state, state)
                 self.look()
                 self.assertEqual(self.state_of(state), "on")
 
-    def test_an_asleep_machine_is_never_marked_offline_nor_woken_by_an_answer_alone(self) -> None:
+    def test_a_machine_woken_by_hand_tells_the_people_who_asked(self) -> None:
+        self.add("box", "asleep")
+        state = self.state
+        state.ask_to_wake("box", "u1", "", registry.now())
+        with patch("ctl.alerts.checks.machine_awake") as awake:
+            self.look()
+        self.assertEqual(self.state_of("box"), "on")
+        awake.assert_called_once()
+        self.assertEqual(state.wake_requests("box"), [])
+
+    def test_an_asleep_machine_is_never_marked_offline_while_silent(self) -> None:
         for state in ("asleep", "going_to_sleep"):
             self.add(state, state)
             self.up[state] = False

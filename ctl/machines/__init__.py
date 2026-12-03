@@ -28,6 +28,7 @@ AGENT_PORT = 7731  # on each other machine's tailnet address
 LINK_CONTROL_PORT = 7732  # on the home machine's tailnet address: join + backup hooks
 LINK_HEADER = "X-Mu3Lab-Link"
 LINK_UNREACHABLE_HEADER = "X-Mu3Lab-Link-Unreachable"  # a link's own 502: the other machine can't be reached
+PROBE_AGENT = "Mu3Lab-Probe"  # User-Agent of Mu3Lab's own periodic requests, which never count as someone using an app
 HASH_HEADER = "X-Mu3Lab-Sha256"  # a project folder upload to the agent: the tar.gz's SHA-256
 PROTOCOL = 1  # what a joining computer and its agent speak; a different number is refused at join
 KEY_MARKER = "mu3lab-home"  # the comment on home's SSH key, so the agent can find and remove its line

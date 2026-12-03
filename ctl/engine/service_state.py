@@ -23,7 +23,7 @@ from ctl.catalog.registry import Service
 from ctl.host import process
 from ctl.host.actions import docker_argv, project_context
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import LINK_UNREACHABLE_HEADER
+from ctl.machines import LINK_UNREACHABLE_HEADER, PROBE_AGENT
 from ctl.machines.registry import Machine
 
 
@@ -253,7 +253,7 @@ def _healthy(service: Service, machine: Machine | None = None) -> tuple[bool, st
     # A TCP-only check through the link asks the loopback listener for ``/``: anything but a 5xx means the app answered.
     url = str(health["url"]) if health["kind"] == "http" else f"http://127.0.0.1:{int(health['port'])}/"
     try:
-        request = urllib.request.Request(url, headers=health.get("headers", {}))
+        request = urllib.request.Request(url, headers={"User-Agent": PROBE_AGENT, **health.get("headers", {})})
         with urllib.request.urlopen(request, timeout=3) as response:
             return 200 <= response.status < 400, f"HTTP {response.status}"
     except urllib.error.HTTPError as exc:
@@ -292,7 +292,9 @@ def route_probe(url: str, now=time.monotonic, clock=time.time) -> tuple[bool, fl
 
     try:
         opener = urllib.request.build_opener(NoRedirect)
-        with opener.open(urllib.request.Request(url, method="GET"), timeout=4) as response:
+        with opener.open(
+            urllib.request.Request(url, method="GET", headers={"User-Agent": PROBE_AGENT}), timeout=4
+        ) as response:
             answered = response.status < 400
     except urllib.error.HTTPError as exc:
         answered = exc.code in {301, 302, 303, 307, 308, 401, 403}

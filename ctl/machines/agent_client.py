@@ -65,6 +65,13 @@ class AgentClient:
     def system(self) -> dict[str, Any]:
         return self._call("GET", "/v1/system")
 
+    def idle(self) -> dict[str, Any]:
+        return self._call("GET", "/v1/idle")
+
+    def sleep(self) -> None:
+        """Ask the machine to suspend in a moment; it answers first."""
+        self._call("POST", "/v1/power/sleep")
+
     def put_project(self, app_id: str, folder: Path) -> None:
         """Send ``folder`` as the machine's ``projects/<app>``, which replaces what it had."""
         with _archive(folder) as (blocks, size, digest):

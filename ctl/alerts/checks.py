@@ -297,3 +297,54 @@ def wake_requested(
         f"/asleep/{machine_id}" + (f"?app={app_id}" if app_id else ""),
     )
     push.deliver([alert] if store.raise_alert(alert, paths) else [], paths)
+
+
+MACHINE_TROUBLE = {
+    # kind: (title, what it means), both said about "{machine}"
+    "offline": ("{machine} isn't answering", "It isn't asleep, so it may be switched off, unplugged or stuck."),
+    "wake-failed": (
+        "{machine} didn't wake",
+        "It may be switched off at the wall, or Wake-on-LAN is off in its BIOS settings.",
+    ),
+    "sleep-refused": (
+        "{machine} keeps refusing to sleep",
+        "It turned down the request to sleep three times today, so Mu3Lab leaves it on until tomorrow.",
+    ),
+}
+
+
+def machine_trouble(kind: str, machine_id: str, machine: str, paths: RuntimePaths | None = None) -> None:
+    """Tell the administrators a computer needs a look (``MACHINE_TROUBLE``); it stays until ``machine_fine``."""
+    title, body = MACHINE_TROUBLE[kind]
+    alert = Alert(
+        f"machine:{kind}:{machine_id}",
+        "machines",
+        "problem",
+        title.format(machine=machine),
+        body,
+        f"/settings/machine/{machine_id}",
+    )
+    push.deliver([alert] if store.raise_alert(alert, paths) else [], paths)
+
+
+def machine_fine(kind: str, machine_id: str, paths: RuntimePaths | None = None) -> None:
+    """Close the alert ``machine_trouble`` opened."""
+    store.resolve([f"machine:{kind}:{machine_id}"], paths)
+
+
+def machine_awake(
+    machine_id: str, machine: str, uid: str, app_id: str, app: str, paths: RuntimePaths | None = None
+) -> None:
+    """Tell a person their computer is awake, and close the administrators' "wants it on" alert for them."""
+    paths = paths or RuntimePaths()
+    alert = Alert(
+        f"machine:awake:{machine_id}:{uid}",
+        "personal",
+        "info",
+        f"{machine} is awake",
+        f"{app} is ready." if app else f"{machine} is ready to use.",
+        f"/apps/{app_id}" if app_id else "/",
+        store.person_audience(uid),
+    )
+    push.deliver([alert] if store.raise_alert(alert, paths) else [], paths)
+    store.resolve([alert.key, f"machine:wake-request:{machine_id}:{uid}"], paths)  # a one-off message: done at once
