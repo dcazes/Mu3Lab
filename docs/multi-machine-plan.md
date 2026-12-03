@@ -1638,8 +1638,13 @@ dashboard in 10.3 and the step labels) are built.
   `App.tsx`; after a wake the app is offered by a toast with Open, since a pop-up not started by a click is blocked);
   the banner in `MachineBanner.tsx` (uses `MachineSummary.wake_seconds`). The command palette has "Switch to
   {Machine}" and Alt+1…9.
-- **Not per machine yet:** Settings → Storage and Ports still show home's data, with a note saying so when another
-  machine is selected (`HomeOnlyNote.tsx`): their routes take no machine.
+- **Storage and Ports follow the switcher.** `GET /ports`, `/system/storage` and `/system/storage/libraries` take `?machine=`
+  (empty is home). Ports lists the apps placed on that machine: tailnet routes keep home's name (home's Caddy is the
+  front door), home-network ports use the machine's `lan_ip`, tailnet extra ports its `tailnet_ip`. Storage for another
+  machine is its drives only (`machines/drive_list.py`, from its agent when it is on, else what it reported at joining);
+  shared folders, people and the New folder / "seen" actions stay home-only (their routes take no machine).
+  Libraries lists those on that machine and moves one between that machine's drives (`libraries.move` asks the agent;
+  `write_all` sends the changed overrides to the machine).
 
 ---
 

@@ -22,7 +22,6 @@ from pathlib import Path
 from typing import Any
 
 from ctl.alerts import checks as alert_checks
-from ctl.backup import backup_location
 from ctl.catalog.registry import ROOT, Registry, Service, load
 from ctl.drives import libraries, storage, transfer
 from ctl.engine import install, machine_layout
@@ -37,7 +36,7 @@ from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_control, app_releases
 from ctl.lifecycle.signin_check import SignInError, verify_sign_in
 from ctl.lifecycle.uninstall import data_directories
-from ctl.machines import SERVICE_ID, agent_client, link, placement, registry
+from ctl.machines import SERVICE_ID, agent_client, drive_list, link, placement, registry
 from ctl.machines.placement import DataItem
 from ctl.manifest.catalog import App
 from ctl.rules import rules_for
@@ -145,64 +144,10 @@ def _drives(target: registry.Machine, paths: RuntimePaths, *, live: bool) -> lis
             )
             for drive in storage.drives(paths)
         ]
-    reported = list(target.facts.drives)
-    if live:
-        try:
-            reported = list(agent_client.AgentClient(target, paths).facts().get("drives") or [])
-        except agent_client.MachineUnreachable as exc:
-            raise MoveFailed(str(exc)) from exc
-    return _reported_drives(target, [drive for drive in reported if isinstance(drive, dict)], paths)
-
-
-def _reported_drives(
-    target: registry.Machine, reported: list[dict[str, Any]], paths: RuntimePaths
-) -> list[placement.Drive]:
-    reported = [drive for drive in reported if str(drive.get("mount") or "").startswith("/")]
-    if not any("main" in drive for drive in reported):
-        data = str(paths.data)
-        holder = max(
-            (
-                drive
-                for drive in reported
-                if data == drive["mount"] or data.startswith(str(drive["mount"]).rstrip("/") + "/")
-            ),
-            key=lambda drive: len(str(drive["mount"])),
-            default=None,
-        )
-        reported = [{**drive, "main": drive is holder} for drive in reported]
-    found: list[placement.Drive] = []
-    for drive in reported:
-        mount = str(drive["mount"])
-        if mount.startswith(("/boot", "/snap", "/var/snap")) and not drive.get("main"):
-            continue
-        free = drive.get("free_bytes")
-        free = (
-            int(free) if isinstance(free, int) else max(0, int(drive.get("total") or 0) - int(drive.get("used") or 0))
-        )
-        fstype = str(drive.get("fstype") or "")
-        if mount.startswith(("/media/", "/run/media/")):
-            problem = f"{mount} is connected only while someone is signed in to the desktop on {target.name}."
-        elif drive.get("writable") is False:
-            problem = f"Mu3Lab can't write to {mount} on {target.name}."
-        elif fstype and fstype not in backup_location.FILESYSTEMS:
-            problem = f"{mount} on {target.name} isn't formatted for Linux (a Windows drive can't hold a library)."
-        else:
-            problem = ""
-        main = bool(drive.get("main"))
-        found.append(
-            placement.Drive(
-                placement.MAIN if main else mount,
-                "Main drive" if main else Path(mount).name or mount,
-                "" if main else mount,
-                free,
-                problem,
-            )
-        )
-    if not any(drive.id == placement.MAIN for drive in found):
-        # A machine that reported no drive holding the data folder: its free space isn't known.
-        found.append(placement.Drive(placement.MAIN, "Main drive", "", None))
-    found.sort(key=lambda drive: drive.id != placement.MAIN)
-    return found
+    try:
+        return drive_list.of_machine(target, paths, live=live)
+    except agent_client.MachineUnreachable as exc:
+        raise MoveFailed(str(exc)) from exc
 
 
 def _library_plan(

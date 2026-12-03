@@ -179,18 +179,6 @@ class OverrideTests(unittest.TestCase):
         self.assertNotIn("path", record)  # it is at its default place
         self.assertEqual([item["path"] for item in record["old"]], ["/mnt/big/x"])
 
-    def test_a_library_on_another_machine_cannot_be_moved_between_homes_drives(self):
-        self.write_places({"machine": "power-pc"})
-        power = MagicMock(is_home=False)
-        power.name = "Power PC"
-        with (
-            patch("ctl.drives.libraries.catalog", return_value=[self.movies]),
-            patch("ctl.drives.libraries._machine", return_value=power),
-            self.assertRaises(libraries.LibraryError) as caught,
-        ):
-            libraries.move(self.movies.id, "main", Path("."), lambda _line: None, self.paths)
-        self.assertIn("is on Power PC", str(caught.exception))
-
     def test_a_library_whose_marker_is_gone_counts_as_missing(self):
         drive = Path(self.paths.root) / "drive"
         drive.mkdir()

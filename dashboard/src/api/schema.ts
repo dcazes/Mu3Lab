@@ -1785,7 +1785,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** List Ports */
+    /**
+     * List Ports
+     * @description The apps on one machine (empty: home) and their ports.
+     */
     get: operations['list_ports_api_v1_ports_get'];
     put?: never;
     post?: never;
@@ -2982,7 +2985,7 @@ export interface paths {
     };
     /**
      * Library Status
-     * @description The big libraries, where each is, its size, its apps and any old copies kept after a move.
+     * @description The big libraries on a machine (empty: home), where each is, its size, its apps and any old copies kept.
      */
     get: operations['library_status_api_v1_system_storage_libraries_get'];
     put?: never;
@@ -18683,7 +18686,9 @@ export interface operations {
   };
   list_ports_api_v1_ports_get: {
     parameters: {
-      query?: never;
+      query?: {
+        machine?: string;
+      };
       header?: never;
       path?: never;
       cookie?: never;
@@ -24473,7 +24478,9 @@ export interface operations {
   };
   storage_status_api_v1_system_storage_get: {
     parameters: {
-      query?: never;
+      query?: {
+        machine?: string;
+      };
       header?: never;
       path?: never;
       cookie?: never;
@@ -24815,7 +24822,9 @@ export interface operations {
   };
   library_status_api_v1_system_storage_libraries_get: {
     parameters: {
-      query?: never;
+      query?: {
+        machine?: string;
+      };
       header?: never;
       path?: never;
       cookie?: never;

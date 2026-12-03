@@ -9,6 +9,7 @@ import { Badge } from '../../components/Status';
 import { JOB_POLL_MS, jobActive } from '../../lib/jobs';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
+import { machineQuery, useMachine } from '../../state/dashboard';
 
 const GB = 1000 ** 3;
 const size = (count: number) => (count >= 10 * GB ? `${Math.round(count / GB)} GB` : `${(count / GB).toFixed(1)} GB`);
@@ -95,9 +96,13 @@ function MoveDialog({
  * moving one to another drive (ctl/drives/libraries.py). Old copies stay until deleted here.
  */
 export function LibrariesCard() {
-  const status = useApi<StorageLibraries>('/api/v1/system/storage/libraries', {
-    interval: (latest) => (latest?.job && jobActive(latest.job.state) ? JOB_POLL_MS : latest?.measuring ? 15000 : 0),
-  });
+  const machine = machineQuery(useMachine().current);
+  const status = useApi<StorageLibraries>(
+    `/api/v1/system/storage/libraries${machine ? `?machine=${encodeURIComponent(machine)}` : ''}`,
+    {
+      interval: (latest) => (latest?.job && jobActive(latest.job.state) ? JOB_POLL_MS : latest?.measuring ? 15000 : 0),
+    },
+  );
   const confirm = useConfirm();
   const { pending, run } = useAction();
   const [moving, setMoving] = useState<StorageLibrary | null>(null);

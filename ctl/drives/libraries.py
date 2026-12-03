@@ -36,6 +36,7 @@ from ctl.drives import storage, transfer
 from ctl.engine.compose import LIBRARIES_FILE, option_files
 from ctl.host import compute
 from ctl.host.runtime import RuntimePaths
+from ctl.machines import agent_client, drive_list
 from ctl.machines import registry as machine_registry
 from ctl.manifest.catalog import App, cached
 from ctl.store import records
@@ -364,15 +365,23 @@ def write_override(
 
 
 def write_all(paths: RuntimePaths | None = None) -> list[str]:
-    """Every installed project's override brought up to date; returns the projects that changed."""
+    """Every installed project's override brought up to date (and sent to the machine its app runs on); returns the projects that changed."""
     paths = paths or RuntimePaths()
     if not paths.projects.is_dir():
         return []
-    return [
+    changed = [
         project.name
         for project in sorted(paths.projects.iterdir())
         if project.is_dir() and write_override(project, paths)
     ]
+    for name in changed:
+        try:
+            agent_client.sync_project(name, paths)  # nothing for an app on home
+        except agent_client.MachineUnreachable as exc:
+            raise LibraryError(str(exc)) from exc
+        except agent_client.MachineAsleep as exc:
+            raise LibraryError(f"{exc} Wake it first.") from exc
+    return changed
 
 
 def users(library: Library, paths: RuntimePaths) -> list[str]:
@@ -424,6 +433,18 @@ def _running(state: ControlState | None, app_id: str) -> bool:
     return bool(installation and installation.get("state") in {"running", "degraded"})
 
 
+def _drives_on(machine: machine_registry.Machine | None, paths: RuntimePaths) -> list[dict[str, Any]]:
+    """The drives of the machine a library is on, as Settings > Storage lists them (asked of its agent now)."""
+    if machine is None or machine.is_home:
+        return storage.drives(paths)
+    if machine.state != "on":
+        raise LibraryError(f"{machine.name} isn't available ({machine.state.replace('_', ' ')}). Wake it first.")
+    try:
+        return drive_list.as_storage(drive_list.of_machine(machine, paths, live=True))
+    except agent_client.MachineUnreachable as exc:
+        raise LibraryError(str(exc)) from exc
+
+
 def destination(library: Library, drive: dict[str, Any]) -> Path:
     if drive["id"] == storage.MAIN:
         return library.default
@@ -443,13 +464,9 @@ def move(library_id: str, drive_id: str, root: Path, log: Log, paths: RuntimePat
     library = _find(library_id, paths)
     if missing(library, paths):
         raise LibraryError(f"{library.title} is on a drive that is not connected. Connect it first.")
-    holder = _machine(library, paths)
-    if holder is not None and not holder.is_home:
-        raise LibraryError(
-            f"{library.title} is on {holder.name}, whose drives can't be chosen from here yet. "
-            "Move its app to another machine to move it."
-        )
-    drive = next((item for item in storage.drives(paths) if item["id"] == drive_id), None)
+    machine = _machine(library, paths)
+    available = _drives_on(machine, paths)
+    drive = next((item for item in available if item["id"] == drive_id), None)
     if drive is None:
         raise LibraryError("That drive is not connected.")
     if drive.get("problem") or drive.get("state") != "ok":
@@ -466,13 +483,17 @@ def move(library_id: str, drive_id: str, root: Path, log: Log, paths: RuntimePat
         )
     # The drive's own marker stays with the drive: never copied, never deleted at the destination.
     keep = (f"/{MARKER}",)
-    machine = _machine(library, paths)
     where_from, where_to = transfer.Endpoint(machine, old), transfer.Endpoint(machine, new)
     log(f"Copying {library.title} to {drive['name']} while its apps keep working. This can take a while.")
     transfer.copy(where_from, where_to, log, final=False, exclude=keep)
 
     registry = load()
-    affected = [registry.get(app_id) for app_id in users(library, paths) if app_id in registry.catalog]
+    on_machine = _machine_id(locations(paths).get(library.id) or {}, paths)  # apps on other machines don't bind it
+    affected = [
+        registry.get(app_id)
+        for app_id in users(library, paths)
+        if app_id in registry.catalog and _project_machine(paths.projects / app_id, paths) == on_machine
+    ]
     state = ControlState.runtime(paths)
     running = [service for service in affected if _running(state, service.id)]
     for service in running:
@@ -509,7 +530,7 @@ def move(library_id: str, drive_id: str, root: Path, log: Log, paths: RuntimePat
                 "moved_at": _stamp(),
             }
         kept = [item for item in places.get(library.id, {}).get("old", []) if item.get("path") != str(new)]
-        kept.append({"path": str(old), "drive_name": _drive_name(old, paths), "moved_at": _stamp()})
+        kept.append({"path": str(old), "drive_name": _drive_name(old, available), "moved_at": _stamp()})
         if library.id in places:
             places[library.id]["old"] = kept
         else:
@@ -522,7 +543,10 @@ def move(library_id: str, drive_id: str, root: Path, log: Log, paths: RuntimePat
         if switched:
             log("Going back to the library in its old place.")
             _save(before, paths)
-            write_all(paths)
+            try:
+                write_all(paths)
+            except LibraryError as again:
+                log(f"The old place could not be sent to its machine: {again}")
         for service in running:
             app_control.start(service, root, log)
         raise LibraryError(str(exc)) from exc
@@ -598,9 +622,9 @@ def relocate(
     places[library.id] = record
 
 
-def _drive_name(folder: Path, paths: RuntimePaths) -> str:
+def _drive_name(folder: Path, drives: list[dict[str, Any]]) -> str:
     best = ("", 0)
-    for drive in storage.drives(paths):
+    for drive in drives:
         mount = str(drive.get("mount") or drive.get("path") or "")
         if mount and (str(folder) == mount or str(folder).startswith(mount.rstrip("/") + "/")) and len(mount) > best[1]:
             best = (str(drive["name"]), len(mount))
@@ -662,8 +686,11 @@ def _where_old(item: dict[str, Any], paths: RuntimePaths) -> str:
     return f"{drive} on {holder.name}".strip() if holder is not None and not holder.is_home else drive
 
 
-def overview(paths: RuntimePaths | None = None) -> list[dict[str, Any]]:
-    """Settings > Storage: each library, where it is, its size, its apps and any old copies."""
+def overview(paths: RuntimePaths | None = None, machine_id: str | None = None) -> list[dict[str, Any]]:
+    """Settings > Storage: each library, where it is, its size, its apps and any old copies.
+
+    ``machine_id`` keeps only the libraries on that machine (the home machine's id for home).
+    """
     from ctl.catalog.registry import load
 
     paths = paths or RuntimePaths()
@@ -673,6 +700,8 @@ def overview(paths: RuntimePaths | None = None) -> list[dict[str, Any]]:
     found = []
     for library in catalog(paths):
         place = places.get(library.id) or {}
+        if machine_id is not None and _machine_id(place, paths) != machine_id:
+            continue
         found.append(
             {
                 "id": library.id,

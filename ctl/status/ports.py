@@ -13,6 +13,7 @@ from typing import Any
 import yaml
 
 from ctl.engine.service_state import home_address, tailnet_dns_name, tailnet_ip
+from ctl.machines import registry
 from ctl.manifest.catalog import cached
 from ctl.store.control_state import ControlState
 
@@ -63,20 +64,32 @@ def _entry(
     }
 
 
-def report(root: Path) -> dict[str, Any]:
-    """Each installed app with every address people open and every port it holds on this server.
+def report(root: Path, machine_id: str = "") -> dict[str, Any]:
+    """Each installed app on one machine (empty: home) with every address people open and every port it holds there.
 
     Caddy's sign-in listeners in front of tailnet addresses are left out: they are part of the
-    tailnet address, not something a person opens or needs to keep free.
+    tailnet address, not something a person opens or needs to keep free. Tailnet routes of an app on
+    another machine still go through home's front door, so their address is home's; its home-network
+    and tailnet ports are on that machine's own addresses. ``LookupError`` for an unknown machine.
     """
     host = tailnet_dns_name()
-    tailnet = tailnet_ip()
-    home = home_address()
-    home_ip = home.ip if home else ""
     state = ControlState.runtime()
+    placed = state.placements() if state else {}
+    try:
+        home_id = registry.home().id
+    except LookupError:  # Mu3Lab isn't set up yet: everything is home's
+        home_id = ""
+    other = registry.get(machine_id) if machine_id and machine_id != home_id else None
+    if other is not None:
+        tailnet, home_ip = other.tailnet_ip, other.lan_ip
+    else:
+        tailnet = tailnet_ip()
+        home = home_address()
+        home_ip = home.ip if home else ""
+    wanted = other.id if other else home_id
     apps: list[dict[str, Any]] = []
     for app in cached().apps:
-        if not _installed(state, app.id):
+        if not _installed(state, app.id) or (placed.get(app.id) or home_id) != wanted:
             continue
         manifest = app.manifest
         inside = _container_ports(root / "apps" / app.id / "docker-compose.yml")

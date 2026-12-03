@@ -6,13 +6,13 @@ import { postApi, postJsonApi, putJsonApi } from '../../api/client';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { Callout, Card, EmptyState, PageHeader } from '../../components/Layout';
-import { HomeOnlyNote } from '../machines/HomeOnlyNote';
 import { Badge } from '../../components/Status';
 import { bytes } from '../../lib/format';
 import { JOB_POLL_MS, jobActive } from '../../lib/jobs';
 import { Link } from '../../lib/router';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
+import { machineQuery, useMachine } from '../../state/dashboard';
 
 type Level = StorageAccess['everyone'];
 
@@ -305,17 +305,24 @@ function driveName(drives: StorageDrive[], id: string) {
  * to the people chosen here (ctl/drives/storage.py). Nothing is copied: folders appear where they are.
  */
 export function StorageSettings() {
-  const status = useApi<StorageStatus>('/api/v1/system/storage', {
-    interval: (latest) => (latest?.job && jobActive(latest.job.state) ? JOB_POLL_MS : 0),
-  });
+  const { current, many } = useMachine();
+  // Another machine has its drives and libraries here; shared folders and people are the household's, shown for home.
+  const home = current.is_home;
+  const machine = machineQuery(current);
+  const status = useApi<StorageStatus>(
+    `/api/v1/system/storage${machine ? `?machine=${encodeURIComponent(machine)}` : ''}`,
+    {
+      interval: (latest) => (latest?.job && jobActive(latest.job.state) ? JOB_POLL_MS : 0),
+    },
+  );
   const [editing, setEditing] = useState<StorageFolder | null>(null);
   const [creating, setCreating] = useState(false);
   const data = status.data;
   // Opening the page counts as seeing the drives: Home stops announcing a new one.
   useEffect(() => {
-    if (status.data?.drives.some((drive) => drive.new))
+    if (home && status.data?.drives.some((drive) => drive.new))
       void postApi('/api/v1/system/storage/drives/seen').catch(() => {});
-  }, [status.data]);
+  }, [status.data, home]);
   const saved = () => void status.reload();
   if (status.error && !data)
     return (
@@ -356,26 +363,31 @@ export function StorageSettings() {
   return (
     <>
       <PageHeader
-        title="Storage"
-        description="Your drives, and which folders each person sees in Nextcloud. Folders appear where they already are: nothing is copied."
+        title={many ? `Storage on ${current.name}` : 'Storage'}
+        description={
+          home
+            ? 'Your drives, and which folders each person sees in Nextcloud. Folders appear where they already are: nothing is copied.'
+            : `The drives on ${current.name} and the libraries kept there.`
+        }
         actions={
-          <Button variant="primary" icon={FolderPlus} onClick={() => setCreating(true)}>
-            New folder
-          </Button>
+          home && (
+            <Button variant="primary" icon={FolderPlus} onClick={() => setCreating(true)}>
+              New folder
+            </Button>
+          )
         }
       />
-      <HomeOnlyNote what="storage" />
-      {!data.files_app && (
+      {home && !data.files_app && (
         <Callout tone="info" title="Nextcloud isn't installed">
           Choices made here take effect once Nextcloud is installed from Apps.
         </Callout>
       )}
-      {working && job && (
+      {home && working && job && (
         <Callout tone="info" title="Updating shared folders">
           {job.detail}
         </Callout>
       )}
-      {job?.state === 'failed' && !working && (
+      {home && job?.state === 'failed' && !working && (
         <Callout tone="warning" title="The last update didn't finish">
           {job.detail} Mu3Lab tries again within the hour.
         </Callout>
@@ -397,7 +409,7 @@ export function StorageSettings() {
                     : `${bytes(drive.free_bytes)} free of ${bytes(drive.size_bytes)}${drive.detail ? ` · ${drive.detail}` : ''}`}
                 </small>
                 {drive.state === 'problem' && <small className="warning-text">{drive.problem}</small>}
-                <small className="muted">Shared folders: {drive.path}</small>
+                {home && <small className="muted">Shared folders: {drive.path}</small>}
               </span>
             </div>
           ))}
@@ -418,34 +430,42 @@ export function StorageSettings() {
           </div>
         </Card>
       )}
-      <Card title="Shared folders" description="Folders at the top of each drive. Make new ones with New folder." flush>
-        {onDrives.length ? (
-          <div className="rows">{onDrives.map(row)}</div>
-        ) : (
-          <EmptyState icon={FolderPlus} title={otherDrives.length ? 'No folders yet' : 'No other drives yet'}>
-            {otherDrives.length
-              ? 'Make a folder with New folder, then choose who sees it.'
-              : 'Connect another drive, or make a folder on this computer’s main drive with New folder.'}
-          </EmptyState>
-        )}
-      </Card>
-      {media.length > 0 && (
-        <Card title="Media libraries" description="The folders your media apps play and fill." flush>
-          <div className="rows">{media.map(row)}</div>
-        </Card>
+      {home && (
+        <>
+          <Card
+            title="Shared folders"
+            description="Folders at the top of each drive. Make new ones with New folder."
+            flush
+          >
+            {onDrives.length ? (
+              <div className="rows">{onDrives.map(row)}</div>
+            ) : (
+              <EmptyState icon={FolderPlus} title={otherDrives.length ? 'No folders yet' : 'No other drives yet'}>
+                {otherDrives.length
+                  ? 'Make a folder with New folder, then choose who sees it.'
+                  : 'Connect another drive, or make a folder on this computer’s main drive with New folder.'}
+              </EmptyState>
+            )}
+          </Card>
+          {media.length > 0 && (
+            <Card title="Media libraries" description="The folders your media apps play and fill." flush>
+              <div className="rows">{media.map(row)}</div>
+            </Card>
+          )}
+          {backups && (
+            <Card title="Backups" description="The encrypted backups, to download or sync to another device." flush>
+              <div className="rows">{row(backups)}</div>
+            </Card>
+          )}
+          <p className="hint">
+            <Users />
+            <span>
+              This computer’s own desktop login can always open these folders. Share links are made in Nextcloud, from
+              any folder or file someone can see.
+            </span>
+          </p>
+        </>
       )}
-      {backups && (
-        <Card title="Backups" description="The encrypted backups, to download or sync to another device." flush>
-          <div className="rows">{row(backups)}</div>
-        </Card>
-      )}
-      <p className="hint">
-        <Users />
-        <span>
-          This computer’s own desktop login can always open these folders. Share links are made in Nextcloud, from any
-          folder or file someone can see.
-        </span>
-      </p>
       {editing && (
         <AccessDialog
           key={editing.id}

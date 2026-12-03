@@ -3,12 +3,11 @@ import { useState } from 'react';
 import type { PortsResponse, Service } from '../../api';
 import { AppIcon } from '../../components/AppIcon';
 import { Card, EmptyState, PageHeader } from '../../components/Layout';
-import { HomeOnlyNote } from '../machines/HomeOnlyNote';
 import { Badge } from '../../components/Status';
 import { Link } from '../../lib/router';
 import { launcherSections, type Tone } from '../../lib/services';
 import { useApi } from '../../lib/useApi';
-import { useDashboard } from '../../state/dashboard';
+import { machineQuery, useDashboard, useMachine } from '../../state/dashboard';
 
 type AppPorts = PortsResponse['apps'][number];
 type Entry = AppPorts['entries'][number];
@@ -133,7 +132,11 @@ function sectionsOf(apps: AppPorts[], services: Service[]) {
 
 /** Settings > Ports: every installed app's ports on this server, grouped like the Apps page. */
 export function PortsSettings() {
-  const { data, error, loading } = useApi<PortsResponse>('/api/v1/ports');
+  const { current, many } = useMachine();
+  const machine = machineQuery(current);
+  const { data, error, loading } = useApi<PortsResponse>(
+    `/api/v1/ports${machine ? `?machine=${encodeURIComponent(machine)}` : ''}`,
+  );
   const { data: dashboard } = useDashboard();
   const [query, setQuery] = useState('');
   const [folded, setFolded] = useState<string[]>([]);
@@ -151,8 +154,10 @@ export function PortsSettings() {
     setFolded((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
   return (
     <>
-      <PageHeader title="Ports" description="Every port each installed app uses on this server, and how to reach it." />
-      <HomeOnlyNote what="ports" />
+      <PageHeader
+        title={many ? `Ports on ${current.name}` : 'Ports'}
+        description={`Every port each installed app uses on ${many ? current.name : 'this server'}, and how to reach it.`}
+      />
       {data && <Prefixes data={data} />}
       <div className="ports-toolbar">
         <label className="search-input">

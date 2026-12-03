@@ -89,6 +89,9 @@ class Drive:
     path: str  # where it is mounted ("" for MAIN: a library goes to its default place there)
     free_bytes: int | None  # None while it can't be asked
     problem: str = ""  # why a library can't go there; empty: it can
+    mount: str = ""  # where it is mounted (Settings > Storage)
+    size_bytes: int = 0
+    fstype: str = ""
 
 
 @dataclass(frozen=True)

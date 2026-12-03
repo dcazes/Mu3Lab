@@ -25840,7 +25840,21 @@
     },
     "/api/v1/ports": {
       "get": {
+        "description": "The apps on one machine (empty: home) and their ports.",
         "operationId": "list_ports_api_v1_ports_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "machine",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 60,
+              "title": "Machine",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -32661,6 +32675,19 @@
     "/api/v1/system/storage": {
       "get": {
         "operationId": "storage_status_api_v1_system_storage_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "machine",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 60,
+              "title": "Machine",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -33056,8 +33083,21 @@
     },
     "/api/v1/system/storage/libraries": {
       "get": {
-        "description": "The big libraries, where each is, its size, its apps and any old copies kept after a move.",
+        "description": "The big libraries on a machine (empty: home), where each is, its size, its apps and any old copies kept.",
         "operationId": "library_status_api_v1_system_storage_libraries_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "machine",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 60,
+              "title": "Machine",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {

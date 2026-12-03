@@ -17,7 +17,7 @@ from ctl.drives import libraries, transfer
 from ctl.drives.libraries import Library
 from ctl.host import job_guard
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import RSYNC_PORT, jobs, moves, registry
+from ctl.machines import RSYNC_PORT, drive_list, jobs, moves, registry
 from ctl.machines.placement import DataItem, DriveChoice, Layout, LibraryMove, MovePlan
 from ctl.manifest.catalog import cached
 from ctl.store import db
@@ -534,7 +534,7 @@ class LibrariesInThePlan(Household):
             {"mount": "/mnt/big", "total": 5000, "used": 1000, "fstype": "ext4"},
             {"mount": "/mnt/win", "total": 5000, "used": 1000, "fstype": "ntfs"},
         ]
-        drives = moves._reported_drives(self.power, reported, self.paths)
+        drives = drive_list.reported(self.power, reported, self.paths)
         self.assertEqual(
             [(drive.id, drive.name, drive.path, drive.free_bytes) for drive in drives[:2]],
             [("main", "Main drive", "", 600), ("/mnt/big", "big", "/mnt/big", 4000)],
@@ -546,12 +546,12 @@ class LibrariesInThePlan(Household):
             {"mount": "/data", "total": 10, "used": 1, "free_bytes": 9, "main": True, "writable": True},
             {"mount": "/mnt/ro", "total": 10, "used": 1, "free_bytes": 9, "main": False, "writable": False},
         ]
-        drives = moves._reported_drives(self.power, reported, self.paths)
+        drives = drive_list.reported(self.power, reported, self.paths)
         self.assertEqual([drive.id for drive in drives], ["main", "/mnt/ro"])
         self.assertEqual(drives[1].problem, "Mu3Lab can't write to /mnt/ro on Power PC.")
 
     def test_a_machine_that_reported_no_drive_for_the_data_folder_still_has_a_main_drive(self):
-        (drive,) = moves._reported_drives(self.power, [], self.paths)
+        (drive,) = drive_list.reported(self.power, [], self.paths)
         self.assertEqual((drive.id, drive.free_bytes), ("main", None))
 
     def test_the_layout_names_a_moved_media_library_by_its_folder_name(self):
