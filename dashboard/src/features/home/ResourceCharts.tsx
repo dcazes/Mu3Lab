@@ -352,13 +352,14 @@ function DriveNotes({ drives, sizes }: { drives: Drive[]; sizes?: Record<string,
  * Memory, disk, CPU and (with an NVIDIA GPU) graphics memory as donuts with one list of every app beside them, sortable by memory or
  * disk (Home's System chip, and Settings > System with each app's data and program split out).
  */
-export function ResourceCharts({ detailed = false }: { detailed?: boolean }) {
+export function ResourceCharts({ detailed = false, system: shown }: { detailed?: boolean; system?: SystemResponse }) {
   const { data } = useDashboard();
   const isAdmin = useIsAdmin();
   const [hovered, setHovered] = useState('');
   const [sort, setSort] = useState<{ key: SortKey; descending: boolean }>({ key: 'ram', descending: true });
   const [coreOpen, setCoreOpen] = useState(false);
-  const { system } = data;
+  // Another machine's figures when given; the apps' shares then name only what that machine reported.
+  const system = shown ?? data.system;
   const hasGpu = Boolean(system.gpu);
   const { apps, last, freeable, drives } = buildShares(system, data.services.services);
   const value = (share: Share) => share[sort.key] || 0;

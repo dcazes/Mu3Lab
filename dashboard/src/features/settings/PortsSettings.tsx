@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { PortsResponse, Service } from '../../api';
 import { AppIcon } from '../../components/AppIcon';
 import { Card, EmptyState, PageHeader } from '../../components/Layout';
+import { HomeOnlyNote } from '../machines/HomeOnlyNote';
 import { Badge } from '../../components/Status';
 import { Link } from '../../lib/router';
 import { launcherSections, type Tone } from '../../lib/services';
@@ -151,6 +152,7 @@ export function PortsSettings() {
   return (
     <>
       <PageHeader title="Ports" description="Every port each installed app uses on this server, and how to reach it." />
+      <HomeOnlyNote what="ports" />
       {data && <Prefixes data={data} />}
       <div className="ports-toolbar">
         <label className="search-input">

@@ -1528,7 +1528,8 @@ body > li[data-kind] .board-kind-detail {
   gap: 4px;
 }
 
-.apps-widget-icons a {
+.apps-widget-icons a,
+.apps-widget-icons button {
   display: grid;
   place-items: center;
   padding: 3px;
@@ -1536,8 +1537,41 @@ body > li[data-kind] .board-kind-detail {
   color: var(--text);
 }
 
-.apps-widget-icons a:hover {
+.apps-widget-icons a:hover,
+.apps-widget-icons button:hover {
   background: var(--surface-hover);
+}
+
+.apps-widget-icons button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.apps-widget-icon {
+  position: relative;
+  display: grid;
+}
+
+.apps-widget-icon .state-moon {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 13px;
+  height: 13px;
+  padding: 1px;
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+.apps-widget-machine {
+  display: none;
+  color: var(--text-3);
+  font-size: var(--text-2xs);
+}
+
+.apps-widget.is-named .apps-widget-machine {
+  display: block;
 }
 
 /* Icons only in a short widget; names under them once it is taller. */
@@ -1545,7 +1579,8 @@ body > li[data-kind] .board-kind-detail {
   display: none;
 }
 
-.apps-widget.is-named .apps-widget-icons a {
+.apps-widget.is-named .apps-widget-icons a,
+.apps-widget.is-named .apps-widget-icons button {
   width: 72px;
   gap: 4px;
 }
@@ -3757,4 +3792,28 @@ a.appw-item:hover {
 .look-swatch[aria-checked='true'] {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--surface) inset;
+}
+
+/* ---------- Machine ---------- */
+.machine-widget {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+}
+
+.machine-widget-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.machine-widget-head .btn {
+  margin-left: auto;
+}
+
+.machine-widget .resource-meters {
+  flex: 1;
+  min-height: 0;
 }

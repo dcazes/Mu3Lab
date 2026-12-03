@@ -279,3 +279,8 @@ export function backupsOn(services: Service[]): boolean {
   const app = services.find((service) => service.id === BACKUP_APP_ID);
   return Boolean(app && isInstalled(app));
 }
+
+export const isAsleep = (service: Service) => service.display_state === 'asleep';
+/** An asleep app's tooltip: "Asleep: Power PC is asleep" (or "is waking up"). */
+export const asleepTitle = (service: Service) =>
+  `Asleep: ${(service.reason || `${service.machine_name} is asleep`).replace(/\.$/, '')}`;

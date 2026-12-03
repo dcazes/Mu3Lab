@@ -1618,6 +1618,29 @@ dashboard in 10.3 and the step labels) are built.
   3. search finds an app on the other machine and switches;
   4. a member account sees only machines with their apps.
 
+### 11.7 Notes from building Phase 5 (for later phases)
+
+- **Board records** (`home_board.py`): `{"machines": {<machine id>: {"tabs", "shown"}}}`; the household record is
+  `{"machines": {<id>: {widgets, columns, placement, look}}}`. An old record is home's (`_upgrade_record`), and one saved
+  under `"home"` before the home machine was recorded is read as home's. Boards are keyed by machine id, so
+  **Phase 8 (make home) must re-key home's boards** (personal and household) to the new home machine, or people lose
+  their Home boards. Every board route takes `?machine=` (empty is home);
+  `machine_view.require_visible` gives 404 "There is no such machine." for an unknown machine or one a member can't see.
+- **Widgets.** The Apps and Resources widgets filter on the client (services carry `machine`, `machine_name`); `apps`
+  has the setting `machine` = `board` | `all`, `resources` a hidden `machine` (empty: the board's). The `machine` widget
+  (admin-only, no settings) shows the board's machine; it has a Wake button, and Sleep waits for Phase 6.
+- **Wake routes.** `POST /machines/{id}/wake` queues the `wake` job, which fails with "Mu3Lab can't do that to a machine
+  yet." until Phase 6 adds it to `execute_claimed`. `POST /machines/{id}/wake-requests` uses `ask_to_wake` and raises
+  `machine:wake-request:<id>:<uid>` (category `machines`, link `/asleep/<id>?app=`). **Phase 6 must resolve these alerts**
+  when the machine wakes (and build the `/asleep/<id>` page the link points at).
+- **Dashboard.** `useMachine()`, `runsOn`, `machineQuery` and `guardMachineSwitch` are in `state/dashboard.tsx`; the
+  switcher in `features/machines/MachineSwitcher.tsx`; waking in `features/machines/wake.tsx` (`WakeProvider` in
+  `App.tsx`; after a wake the app is offered by a toast with Open, since a pop-up not started by a click is blocked);
+  the banner in `MachineBanner.tsx` (uses `MachineSummary.wake_seconds`). The command palette has "Switch to
+  {Machine}" and Alt+1…9.
+- **Not per machine yet:** Settings → Storage and Ports still show home's data, with a note saying so when another
+  machine is selected (`HomeOnlyNote.tsx`): their routes take no machine.
+
 ---
 
 ## 12. Phase 6: sleep and wake

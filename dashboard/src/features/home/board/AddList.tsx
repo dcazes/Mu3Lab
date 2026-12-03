@@ -39,7 +39,7 @@ export function EditPanel({
 
 // Widgets whose preview would do something (the camera starts its stream), or show nothing on their
 // own (a group), show their description only.
-const NO_PREVIEW = new Set(['camera', GROUP]);
+const NO_PREVIEW = new Set(['camera', 'machine', GROUP]);
 
 // The preview's width in the panel, and the board column it is drawn at (a little narrower than a big
 // screen's, so it shrinks less and stays readable).

@@ -1,5 +1,5 @@
 import { type LucideIcon, MoreHorizontal } from 'lucide-react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 
 export interface MenuItem {
   label: string;
@@ -7,17 +7,24 @@ export interface MenuItem {
   onSelect: () => void;
   danger?: boolean;
   disabled?: boolean;
+  /** Muted text after the label, such as a state. */
+  detail?: string;
+  /** A line above this item. */
+  divider?: boolean;
 }
 
 export function Menu({
   items,
   label = 'More actions',
   compact = false,
+  trigger,
 }: {
   items: MenuItem[];
   label?: string;
   /** A small icon button, for tight places such as a widget's title bar. */
   compact?: boolean;
+  /** Replaces the three dots: a button's class, title and contents. */
+  trigger?: { className: string; title?: string; children: ReactNode };
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -40,23 +47,24 @@ export function Menu({
     <div className="menu" ref={root}>
       <button
         type="button"
-        className={compact ? 'widget-tool' : 'btn btn-secondary btn-md btn-icon'}
+        className={trigger?.className ?? (compact ? 'widget-tool' : 'btn btn-secondary btn-md btn-icon')}
+        title={trigger?.title}
         aria-label={label}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen((value) => !value)}
       >
-        <MoreHorizontal />
+        {trigger?.children ?? <MoreHorizontal />}
       </button>
       {open && (
         <div className="menu-list" role="menu" id={id}>
-          {items.map(({ label: itemLabel, icon: Icon, onSelect, danger, disabled }) => (
+          {items.map(({ label: itemLabel, icon: Icon, onSelect, danger, disabled, detail, divider }) => (
             <button
               key={itemLabel}
               type="button"
               role="menuitem"
-              className={danger ? 'danger' : ''}
+              className={`${danger ? 'danger' : ''}${divider ? ' menu-divider' : ''}`.trim()}
               disabled={disabled}
               onClick={() => {
                 setOpen(false);
@@ -65,6 +73,7 @@ export function Menu({
             >
               {Icon && <Icon />}
               {itemLabel}
+              {detail && <small className="menu-detail">{detail}</small>}
             </button>
           ))}
         </div>

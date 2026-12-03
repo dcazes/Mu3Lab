@@ -6,6 +6,7 @@ import { postApi, postJsonApi, putJsonApi } from '../../api/client';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { Callout, Card, EmptyState, PageHeader } from '../../components/Layout';
+import { HomeOnlyNote } from '../machines/HomeOnlyNote';
 import { Badge } from '../../components/Status';
 import { bytes } from '../../lib/format';
 import { JOB_POLL_MS, jobActive } from '../../lib/jobs';
@@ -363,6 +364,7 @@ export function StorageSettings() {
           </Button>
         }
       />
+      <HomeOnlyNote what="storage" />
       {!data.files_app && (
         <Callout tone="info" title="Nextcloud isn't installed">
           Choices made here take effect once Nextcloud is installed from Apps.

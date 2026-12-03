@@ -14,6 +14,8 @@ import { AppIcon } from '../../components/AppIcon';
 import { Button } from '../../components/Button';
 import { StateMark } from '../../components/Status';
 import {
+  asleepTitle,
+  isAsleep,
   isRunning,
   isWorking,
   type LauncherSection,
@@ -25,6 +27,7 @@ import {
 } from '../../lib/services';
 import { useSectionWidth } from '../../lib/theme';
 import { useDashboard, useIsAdmin } from '../../state/dashboard';
+import { useWakeApp } from '../machines/wake';
 import { AppDetailsCard, AppsSummaryCard } from './AppDetailsCard';
 import { can, type Lifecycle, useLifecycle } from './lifecycle';
 
@@ -115,7 +118,7 @@ function LauncherTile(props: TileProps) {
       type="button"
       className={tileClass('tile', props)}
       aria-label={`${service.name}: ${statusText(service)}`}
-      title={isRunning(service) ? undefined : statusText(service)}
+      title={isRunning(service) ? undefined : isAsleep(service) ? asleepTitle(service) : statusText(service)}
       aria-pressed={selecting ? selected : props.current}
       disabled={selecting && !pickable(service)}
       onClick={onOpen}
@@ -312,6 +315,7 @@ export function AppStacks({
   const { width } = useSectionWidth();
   const [panel, setPanel] = useState('');
   const isAdmin = useIsAdmin();
+  const wakeApp = useWakeApp();
   const own = useAppSelection(services);
   const selection = shared || own;
   const open = (id: string) =>
@@ -408,7 +412,10 @@ export function AppStacks({
                         key={service.id}
                         service={service}
                         assistant={assistants.get(service.id)}
-                        onOpen={() => open(service.id)}
+                        // An asleep app has nothing to show yet: the click offers to wake its machine.
+                        onOpen={() =>
+                          isAsleep(service) && !selection.selecting ? void wakeApp(service) : open(service.id)
+                        }
                         selecting={selection.selecting}
                         selected={selection.picked.some((item) => item.id === service.id)}
                         current={showCard && service.id === panel}

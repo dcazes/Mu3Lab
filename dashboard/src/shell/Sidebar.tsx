@@ -12,11 +12,13 @@ import {
 } from 'lucide-react';
 import { useState, useSyncExternalStore } from 'react';
 import { Dot } from '../components/Status';
+import { MachineSwitcher } from '../features/machines/MachineSwitcher';
+import { STATE } from '../features/machines/machineText';
 import { useHomeNotices } from '../features/home/warnings';
 import { Link, usePath } from '../lib/router';
 import { needsAttention } from '../lib/services';
 import type { ThemePreference } from '../lib/theme';
-import { useDashboard } from '../state/dashboard';
+import { useDashboard, useMachine } from '../state/dashboard';
 import { AlertsBell } from './AlertsBell';
 import { UserMenu } from './UserMenu';
 
@@ -126,9 +128,14 @@ export function Sidebar({
   // Folded, each label stays for screen readers and shows on hover.
   const label = (text: string) => <span className={collapsed ? 'sr-only' : undefined}>{text}</span>;
   const hint = (text: string) => (collapsed ? text : undefined);
+  // The warning count covers every machine; with several, the selected one's own state shows too.
+  const { current, many } = useMachine();
+  const away = many && current.state !== 'on';
   const health = warnings
     ? `${warnings} ${warnings === 1 ? 'thing needs' : 'things need'} attention`
-    : 'All systems normal';
+    : away
+      ? `${current.name}: ${(STATE[current.state]?.label ?? current.state).toLowerCase()}`
+      : 'All systems normal';
   return (
     <aside className={`sidebar${collapsed ? ' is-collapsed' : ''}`}>
       <div className="sidebar-top">
@@ -156,6 +163,7 @@ export function Sidebar({
           {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
         </button>
       </div>
+      <MachineSwitcher compact={collapsed} />
       <button type="button" className="search-trigger" onClick={openSearch} title={hint('Search')}>
         <Search />
         {label('Search')}
@@ -183,7 +191,7 @@ export function Sidebar({
       <div className="sidebar-footer">
         <div className="sidebar-status">
           <Link to={warnings ? '/' : '/settings/system'} className="system-pill" title={hint(health)}>
-            <Dot tone={warnings ? 'amber' : 'green'} />
+            <Dot tone={warnings || away ? 'amber' : 'green'} />
             {label(health)}
           </Link>
           <AlertsBell placement="up" />
@@ -211,6 +219,7 @@ export function MobileBar({
           <span className="brand-mark">μ</span>
           <b>Mu3Lab</b>
         </Link>
+        <MachineSwitcher compact={false} />
         <span className="mobile-top-actions">
           <AlertsBell placement="down" />
           <button type="button" className="btn btn-ghost btn-md btn-icon" aria-label="Search" onClick={openSearch}>

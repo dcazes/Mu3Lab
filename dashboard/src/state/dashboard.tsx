@@ -1,4 +1,13 @@
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { jobActive } from '../lib/jobs';
 import { resolvePath, usePath } from '../lib/router';
 import { isWorking } from '../lib/services';
@@ -16,6 +25,7 @@ import {
   type MachineSummary,
   onSignedOut,
   type ProvisioningResponse,
+  type Service,
   type ServicesResponse,
   type SystemResponse,
   type SnapshotResponse,
@@ -139,6 +149,92 @@ export function useDashboard(): DashboardValue {
 export function useIsAdmin(): boolean {
   return Boolean(useDashboard().data.identity.is_admin);
 }
+
+const MACHINE_KEY = 'mu3lab.machine';
+const MACHINE_EVENT = 'mu3lab:machine';
+// What stands in for the home machine until the snapshot lists machines (one machine, or an older server).
+const NO_MACHINE: MachineSummary = {
+  id: '',
+  name: 'This server',
+  icon: 'server',
+  is_home: true,
+  role: 'home',
+  power: 'always_on',
+  state: 'on',
+  state_since: '',
+  apps: 0,
+};
+
+function storedMachine() {
+  try {
+    return localStorage.getItem(MACHINE_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+// The address says which machine first (a shared link), then what this browser last chose.
+const wantedMachine = () => new URLSearchParams(window.location.search).get('m') || storedMachine();
+
+function subscribeMachine(onChange: () => void) {
+  window.addEventListener('popstate', onChange);
+  window.addEventListener(MACHINE_EVENT, onChange);
+  return () => {
+    window.removeEventListener('popstate', onChange);
+    window.removeEventListener(MACHINE_EVENT, onChange);
+  };
+}
+
+// A page with unsaved work (Home's board being arranged) can ask first; false keeps the selection.
+let switchGuard: (() => Promise<boolean>) | null = null;
+
+export function guardMachineSwitch(guard: () => Promise<boolean>) {
+  switchGuard = guard;
+  return () => {
+    if (switchGuard === guard) switchGuard = null;
+  };
+}
+
+/** Whether an app runs on this machine; an app with no machine recorded runs on home. */
+export const runsOn = (service: Pick<Service, 'machine'>, machine: MachineSummary) =>
+  service.machine ? service.machine === machine.id : machine.is_home;
+
+/** The machine whose apps, board and figures the pages show; the home machine unless one was chosen. */
+export function useMachine() {
+  const machines = useDashboard().data.machines ?? [];
+  const wanted = useSyncExternalStore(subscribeMachine, wantedMachine);
+  const home = machines.find((machine) => machine.is_home) ?? machines[0] ?? NO_MACHINE;
+  const current = machines.find((machine) => machine.id === wanted) ?? home;
+  const select = useCallback(
+    async (id: string) => {
+      if (id === current.id || (switchGuard && !(await switchGuard()))) return;
+      try {
+        localStorage.setItem(MACHINE_KEY, id);
+      } catch {
+        // Storage can be unavailable; the address still holds the choice.
+      }
+      const url = new URL(window.location.href);
+      url.searchParams.set('m', id);
+      window.history.replaceState(window.history.state, '', url);
+      window.dispatchEvent(new Event(MACHINE_EVENT));
+    },
+    [current.id],
+  );
+  // A machine chosen by the address stays chosen on pages opened without it.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('m') === current.id && storedMachine() !== current.id) {
+      try {
+        localStorage.setItem(MACHINE_KEY, current.id);
+      } catch {
+        // See above.
+      }
+    }
+  }, [current.id]);
+  return { machines, current, select, many: machines.length > 1 };
+}
+
+/** The board and data routes' ``?machine=`` value: empty for home, which is what they mean by it. */
+export const machineQuery = (machine: MachineSummary) => (machine.is_home ? '' : machine.id);
 
 const isSignedOut = (error: unknown) => error instanceof ApiError && error.kind === 'signed_out';
 const failedConnection = (error: unknown): Connection =>

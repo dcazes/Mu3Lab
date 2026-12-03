@@ -1534,6 +1534,25 @@ a.row-main:hover b,
   opacity: 0.5;
 }
 
+.menu-list button.menu-divider {
+  margin-top: 5px;
+  position: relative;
+}
+
+.menu-list button.menu-divider::before {
+  content: '';
+  position: absolute;
+  inset: -3px 0 auto;
+  border-top: 1px solid var(--border);
+}
+
+.menu-detail {
+  margin-left: auto;
+  padding-left: 12px;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
+
 /* ---------- Command palette ---------- */
 .command-overlay {
   position: fixed;
@@ -1606,6 +1625,17 @@ a.row-main:hover b,
 
 .command-trailing {
   margin-left: auto;
+}
+
+.command-machine {
+  margin-left: 8px;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
+
+.machine-more {
+  margin-top: 16px;
+  font-size: var(--text-sm);
 }
 
 .command [cmdk-empty] {

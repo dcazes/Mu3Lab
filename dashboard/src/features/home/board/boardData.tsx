@@ -10,6 +10,8 @@ import {
 } from 'react';
 import { api, type HomeBoardData, type HomeWidget, type HomeWidgetData, type HomeWidgetOwn } from '../../../api';
 import { useApi } from '../../../lib/useApi';
+import { machineQuery, useMachine } from '../../../state/dashboard';
+import { boardPath } from './useBoard';
 
 export const dataPath = (kind: string) => `/api/v1/home/widgets/${encodeURIComponent(kind)}/data`;
 
@@ -49,7 +51,7 @@ export function BoardDataProvider({
   widgets: readonly HomeWidget[];
   children: ReactNode;
 }) {
-  const path = `/api/v1/home/board/data${tab ? `?tab=${encodeURIComponent(tab)}` : ''}`;
+  const path = boardPath('board/data', machineQuery(useMachine().current), tab);
   const { data, error, reload } = useApi<HomeBoardData>(path, { interval: EVERY });
   const saved = useMemo(() => {
     const found = new Map<string, string>();

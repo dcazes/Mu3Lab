@@ -1,4 +1,4 @@
-import { AlertTriangle, CircleStop, ExternalLink, KeyRound, Loader2, Play, RefreshCw } from 'lucide-react';
+import { AlertTriangle, CircleStop, ExternalLink, KeyRound, Loader2, Moon, Play, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import {
@@ -12,9 +12,10 @@ import {
 import { Button, LinkButton } from '../../../components/Button';
 import { errorText } from '../../../lib/format';
 import { useApi } from '../../../lib/useApi';
-import { launchTarget } from '../../../lib/services';
+import { asleepTitle, isAsleep, launchTarget } from '../../../lib/services';
 import { useDashboard, useIsAdmin } from '../../../state/dashboard';
 import { useLifecycle } from '../../apps/lifecycle';
+import { useWakeApp } from '../../machines/wake';
 import { refreshWidget, useWidgetData } from './boardData';
 import { FitList, useBox } from './size';
 import type { SettingsProps, WidgetProps } from './widgets';
@@ -208,12 +209,14 @@ function Item({ item, onAct }: { item: HomeWidgetItem; onAct?: (action: string, 
  */
 export function AppWidget({ widget, kind, onConfigure }: WidgetProps & { kind?: HomeWidgetKind }) {
   const { width, height } = useBox();
+  const isAdmin = useIsAdmin();
   const measured = width > 0;
   const tiny = measured && height < 110;
   const service = useDashboard().data.services.services.find((item) => item.id === kind?.app_id);
   const open = service ? launchTarget(service) : null;
   const seconds = kind?.refresh_seconds ?? 300;
   const { data, error, reload } = useWidgetData(widget, seconds);
+  const wakeApp = useWakeApp();
   const retry = () =>
     void refreshWidget(widget.kind)
       .catch(() => undefined)
@@ -226,6 +229,18 @@ export function AppWidget({ widget, kind, onConfigure }: WidgetProps & { kind?: 
       toast.error(`${done ? 'Not ticked' : 'Not unticked'}: ${errorText(cause)}`);
     }
   };
+  // Its machine sleeps: no figures to fetch from it; the one thing to do is wake it (or ask).
+  if (service && isAsleep(service))
+    return (
+      <div className={`appw-state appw-stopped${tiny ? ' is-tiny' : ''}`}>
+        <p title={asleepTitle(service)}>
+          <Moon aria-hidden /> {asleepTitle(service)}
+        </p>
+        <Button variant="secondary" size="sm" onClick={() => void wakeApp(service)}>
+          {isAdmin ? 'Wake' : 'Ask to wake'}
+        </Button>
+      </div>
+    );
   if (!data) return error ? <p className="appw-state appw-error">{error}</p> : <Skeleton />;
   // The app cannot answer now; when Mu3Lab kept its last figures, they show (greyed, with their age).
   const saved = data.state !== 'ok' && Boolean(data.saved);

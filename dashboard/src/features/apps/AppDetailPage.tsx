@@ -1,5 +1,6 @@
 import { AlertTriangle, Cpu, KeyRound, Plug, Share2, UserPlus } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
 import { type AppSizesResponse, type InstallPlanResponse, postJsonApi, type Service } from '../../api';
 import { AppIcon } from '../../components/AppIcon';
 import { Button, ExternalButton, LinkButton } from '../../components/Button';
@@ -12,7 +13,7 @@ import { useAction } from '../../lib/useAction';
 import { cameFrom, Link } from '../../lib/router';
 import { isInstalled, isRunning, isWorking, launchTarget, statusText } from '../../lib/services';
 import { useApi } from '../../lib/useApi';
-import { useDashboard, useIsAdmin } from '../../state/dashboard';
+import { useDashboard, useIsAdmin, useMachine } from '../../state/dashboard';
 import { McpPanel } from '../integrations/McpPanel';
 import { connectorsFor, useMcpRegistry } from '../integrations/mcp';
 import { AdvancedTab } from './AdvancedTab';
@@ -29,6 +30,7 @@ const COMPUTE_LABEL: Record<string, string> = { cpu: 'CPU', nvidia: 'NVIDIA GPU'
 
 function HeaderActions({ service }: { service: Service }) {
   const { pending, perform, actions } = useServiceActions(service);
+  const { current } = useMachine();
   const [uninstalling, setUninstalling] = useState(false);
   const target = launchTarget(service);
   const primaryAction = (['start', 'install', 'retry_setup'] as ServiceAction[]).find((action) =>
@@ -95,6 +97,7 @@ function HeaderActions({ service }: { service: Service }) {
       {choosing && placing && (
         <InstallOnDialog
           name={service.name}
+          here={current.id}
           plan={placing}
           description={ACTIONS.install.confirm ?? ''}
           pending={pending === 'install'}
@@ -335,6 +338,17 @@ export function AppDetailPage({ id, tab }: { id: string; tab: string }) {
   const { data } = useDashboard();
   const isAdmin = useIsAdmin();
   const service = data.services.services.find((item) => item.id === id)!;
+  // An app on another machine opens with that machine selected (once per app, so choosing another later sticks).
+  const { current, select, many } = useMachine();
+  const shownFor = useRef('');
+  useEffect(() => {
+    if (!many || !service.machine || shownFor.current === id) return;
+    shownFor.current = id;
+    if (service.machine !== current.id) {
+      void select(service.machine);
+      toast(`Showing ${service.machine_name}`);
+    }
+  }, [many, id, service.machine, service.machine_name, current.id, select]);
   const registry = useMcpRegistry();
   const connectors = connectorsFor(registry.data?.servers || [], id);
   const mcp = connectors[0];

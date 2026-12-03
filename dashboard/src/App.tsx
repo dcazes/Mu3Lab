@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { Toaster } from 'sonner';
 import { ConfirmProvider } from './components/Dialog';
 import { LifecycleProvider } from './features/apps/lifecycle';
+import { WakeProvider } from './features/machines/wake';
 import { EmptyState } from './components/Layout';
 import { LinkButton } from './components/Button';
 import { AppDetailPage } from './features/apps/AppDetailPage';
@@ -146,7 +147,9 @@ export default function App() {
     <DashboardProvider value={dashboard}>
       <ConfirmProvider>
         <LifecycleProvider>
-          <Shell />
+          <WakeProvider>
+            <Shell />
+          </WakeProvider>
         </LifecycleProvider>
       </ConfirmProvider>
     </DashboardProvider>

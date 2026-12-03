@@ -11,6 +11,7 @@ import {
   type LucideIcon,
   MessageCircle,
   Newspaper,
+  Server,
   Search,
   Thermometer,
   TrendingUp,
@@ -32,6 +33,7 @@ import { ClockWidget } from './ClockWidget';
 import { BookmarksWidget } from './BookmarksWidget';
 import { ConvertWidget } from './ConvertWidget';
 import { RssWidget } from './RssWidget';
+import { MachineWidget } from './MachineWidget';
 import { ResourcesWidget } from './ResourcesWidget';
 import { MoversWidget } from './MoversWidget';
 import { NotesSettings, NotesWidget } from './NotesWidget';
@@ -149,6 +151,12 @@ export const WIDGETS: Record<string, WidgetInfo> = {
     description: 'This server’s processor, memory, graphics memory and drives at a glance.',
     icon: Gauge,
     Component: ResourcesWidget,
+  },
+  machine: {
+    title: 'Machine',
+    description: 'How this board’s machine is doing, with a button to wake it when it is asleep (administrators only).',
+    icon: Server,
+    Component: MachineWidget,
   },
   movers: {
     title: 'Top movers',

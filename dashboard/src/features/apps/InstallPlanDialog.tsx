@@ -35,9 +35,12 @@ export function smallestFirst(ids: string[], sizes: AppSizesResponse | null) {
   return [...ids].sort((a, b) => needed(a) - needed(b));
 }
 
-/** The machine each app starts on: the owner's choice, else what Mu3Lab suggests. */
-function chosenMachine(app: InstallPlanApp, chosen: Record<string, string>) {
-  return chosen[app.id] ?? app.machine;
+/** The machine each app starts on: the owner's choice, else the selected machine where it may go, else what Mu3Lab suggests. */
+function chosenMachine(app: InstallPlanApp, chosen: Record<string, string>, selected = '') {
+  return (
+    chosen[app.id] ??
+    (app.machines.some((machine) => machine.id === selected && machine.allowed) ? selected : app.machine)
+  );
 }
 
 export function InstallPlanDialog({
@@ -45,6 +48,7 @@ export function InstallPlanDialog({
   names,
   sizes,
   pending,
+  here = '',
   onClose,
   onInstall,
 }: {
@@ -52,6 +56,8 @@ export function InstallPlanDialog({
   names: Record<string, string>;
   sizes: AppSizesResponse | null;
   pending: boolean;
+  /** The selected machine: where each app starts when it may go there. */
+  here?: string;
   onClose: () => void;
   onInstall: (order: string[], parallel: number, machines?: Record<string, string>) => void;
 }) {
@@ -70,13 +76,14 @@ export function InstallPlanDialog({
   const planned = new Map((plan.data?.apps ?? []).map((app) => [app.id, app]));
   const manyMachines = [...planned.values()].some((app) => app.machines.length > 1);
   const machineName = (app: InstallPlanApp) =>
-    app.machines.find((machine) => machine.id === chosenMachine(app, chosen))?.name ?? '';
+    app.machines.find((machine) => machine.id === chosenMachine(app, chosen, here))?.name ?? '';
   const targets = order.flatMap((id) => planned.get(id) ?? []);
-  const allOn = targets.length === order.length && new Set(targets.map((app) => chosenMachine(app, chosen))).size === 1;
+  const allOn =
+    targets.length === order.length && new Set(targets.map((app) => chosenMachine(app, chosen, here))).size === 1;
   // A machine that can't take an app (asleep, or its library is elsewhere) says why before anything starts.
   const refused = manyMachines
     ? targets.flatMap((app) => {
-        const pick = app.machines.find((machine) => machine.id === chosenMachine(app, chosen));
+        const pick = app.machines.find((machine) => machine.id === chosenMachine(app, chosen, here));
         return pick && !pick.allowed ? [{ id: app.id, reason: pick.reason }] : [];
       })
     : [];
@@ -94,7 +101,7 @@ export function InstallPlanDialog({
       /* the choice still applies to this install */
     }
     if (manyMachines)
-      onInstall(order, parallel, Object.fromEntries(targets.map((app) => [app.id, chosenMachine(app, chosen)])));
+      onInstall(order, parallel, Object.fromEntries(targets.map((app) => [app.id, chosenMachine(app, chosen, here)])));
     else onInstall(order, parallel);
   };
 
@@ -135,7 +142,7 @@ export function InstallPlanDialog({
                 <span>On:</span>
                 <select
                   aria-label={`Machine for ${names[id] || id}`}
-                  value={chosenMachine(planned.get(id)!, chosen)}
+                  value={chosenMachine(planned.get(id)!, chosen, here)}
                   onChange={(event) => setChosen({ ...chosen, [id]: event.target.value })}
                 >
                   {planned.get(id)!.machines.map((machine) => (

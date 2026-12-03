@@ -15,6 +15,7 @@ export function InstallOnDialog({
   plan,
   description,
   pending,
+  here = '',
   onClose,
   onInstall,
 }: {
@@ -22,10 +23,15 @@ export function InstallOnDialog({
   plan: InstallPlanApp;
   description: string;
   pending: boolean;
+  /** The selected machine: where the app starts when it may go there. */
+  here?: string;
   onClose: () => void;
   onInstall: (machine: string) => void;
 }) {
-  const [picked, setPicked] = useState(plan.machine);
+  // The selected machine, where it may go; else Mu3Lab's suggestion.
+  const [picked, setPicked] = useState(
+    plan.machines.some((machine) => machine.id === here && machine.allowed) ? here : plan.machine,
+  );
   const chosen = plan.machines.find((machine) => machine.id === picked);
   const refused = chosen && !chosen.allowed ? chosen.reason : '';
   return (

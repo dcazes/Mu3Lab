@@ -10,6 +10,7 @@ import { bytes } from '../../lib/format';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
 import { useDashboard } from '../../state/dashboard';
+import { useMachineSystem } from '../machines/useMachineSystem';
 import { Link } from '../../lib/router';
 import { ResourceCharts } from '../home/ResourceCharts';
 
@@ -243,7 +244,9 @@ export function Mu3LabUpdates() {
 
 export function SystemSettings() {
   const { data } = useDashboard();
-  const { system } = data;
+  // The Server card is the selected machine's; updates and the private network stay global.
+  const { machine, system: shown, error } = useMachineSystem();
+  const system = shown ?? data.system;
   const tailscale: TailscaleStatus = system.tailscale || {
     state: system.tailnet_dns_name ? 'connected' : 'unavailable',
     backend_state: '',
@@ -258,8 +261,13 @@ export function SystemSettings() {
       <SetupProblem />
       <Mu3LabUpdates />
       {/* Its one-line summary says enough most days; the per-app table opens on demand. */}
-      <Card title="Server" description={serverSummary(system)} collapsible defaultOpen={false}>
-        <ResourceCharts detailed />
+      <Card
+        title={data.machines && data.machines.length > 1 ? `Server: ${machine.name}` : 'Server'}
+        description={shown ? serverSummary(system) : error || 'Loading…'}
+        collapsible
+        defaultOpen={false}
+      >
+        <ResourceCharts detailed system={system} />
         <Facts
           items={[
             {

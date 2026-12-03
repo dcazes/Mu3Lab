@@ -16,10 +16,11 @@ import {
 import { useEffect } from 'react';
 import { AppIcon } from '../components/AppIcon';
 import { navigate } from '../lib/router';
-import { isInstalled, isListed, launchTarget } from '../lib/services';
+import { isAsleep, isInstalled, isListed, launchTarget } from '../lib/services';
 import type { ThemePreference } from '../lib/theme';
-import { useDashboard } from '../state/dashboard';
-import { useIsAdmin } from '../state/dashboard';
+import { useDashboard, useIsAdmin, useMachine } from '../state/dashboard';
+import { MACHINE_ICONS } from '../features/machines/machineText';
+import { useWakeApp } from '../features/machines/wake';
 import { settingsSectionsFor } from '../features/settings/sections';
 
 export function CommandPalette({
@@ -33,16 +34,24 @@ export function CommandPalette({
 }) {
   const isAdmin = useIsAdmin();
   const { data } = useDashboard();
+  const { machines, current, select, many } = useMachine();
+  const wakeApp = useWakeApp();
   useEffect(() => {
     const toggle = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() === 'k' && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
         setOpen(!open);
       }
+      // Alt+1…9: the machines in the order the switcher lists them.
+      const machine = many && event.altKey ? machines[Number(event.code.replace('Digit', '')) - 1] : undefined;
+      if (machine) {
+        event.preventDefault();
+        void select(machine.id);
+      }
     };
     window.addEventListener('keydown', toggle);
     return () => window.removeEventListener('keydown', toggle);
-  }, [open, setOpen]);
+  }, [open, setOpen, many, machines, select]);
 
   const go = (path: string) => {
     setOpen(false);
@@ -72,15 +81,39 @@ export function CommandPalette({
               value={`open ${service.name}`}
               onSelect={() => {
                 setOpen(false);
-                window.open(target!.url, '_blank', 'noopener,noreferrer');
+                // Opening an app on another machine switches to it; an asleep one offers to wake it.
+                if (many && service.machine && service.machine !== current.id) void select(service.machine);
+                if (isAsleep(service)) void wakeApp(service);
+                else window.open(target!.url, '_blank', 'noopener,noreferrer');
               }}
             >
               <AppIcon id={service.id} size="sm" />
               {service.name}
+              {many && service.machine_name && <small className="command-machine">{service.machine_name}</small>}
               <ArrowUpRight className="command-trailing" />
             </Command.Item>
           ))}
         </Command.Group>
+        {many && (
+          <Command.Group heading="Machines">
+            {machines.map((machine, index) => {
+              const Icon = MACHINE_ICONS.find((item) => item.id === machine.icon)?.icon;
+              return (
+                <Command.Item
+                  key={machine.id}
+                  value={`switch to ${machine.name}`}
+                  onSelect={() => {
+                    setOpen(false);
+                    void select(machine.id);
+                  }}
+                >
+                  {Icon && <Icon />} Switch to {machine.name}
+                  {index < 9 && <kbd className="command-trailing">Alt {index + 1}</kbd>}
+                </Command.Item>
+              );
+            })}
+          </Command.Group>
+        )}
         <Command.Group heading="Go to">
           <Command.Item onSelect={() => go('/')}>
             <Home /> Home

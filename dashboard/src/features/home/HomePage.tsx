@@ -8,6 +8,7 @@ import { BoardView, type Panel, usePanelRoom } from './board/Board';
 import { BoardTabs } from './board/BoardTabs';
 import { LookPanel } from './board/LookPanel';
 import { type Board, useBoard } from './board/useBoard';
+import { MachineBanner } from '../machines/MachineBanner';
 import { CoreSetupProgress } from './CoreSetupProgress';
 import { GetStarted } from './GetStarted';
 import { SystemStatus } from './SystemStatus';
@@ -211,6 +212,7 @@ export function HomePage() {
         </div>
       </header>
       {board.editing && <EditBar board={board} onAdd={() => setPanel('add')} onCancel={cancel} onDone={done} />}
+      <MachineBanner />
       <Attention />
       <CoreSetupProgress />
       <GetStarted />

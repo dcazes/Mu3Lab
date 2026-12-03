@@ -11,15 +11,19 @@ import { bytes } from '../../lib/format';
 import { Link } from '../../lib/router';
 import {
   appSections,
+  asleepTitle,
   canInstall,
   categoryLabel,
+  isAsleep,
   isInstalled,
   isListed,
   launchTarget,
   signInSummary,
 } from '../../lib/services';
 import { useApi } from '../../lib/useApi';
-import { useDashboard, useIsAdmin } from '../../state/dashboard';
+import { runsOn, useDashboard, useIsAdmin, useMachine } from '../../state/dashboard';
+import { MachineBanner } from '../machines/MachineBanner';
+import { useWakeApp } from '../machines/wake';
 import { useApplyUpdate } from './AdvancedTab';
 import { AppStacks, SelectToggle, useAppSelection } from './AppStacks';
 import { InstallPlanDialog, sizeLabel } from './InstallPlanDialog';
@@ -106,6 +110,7 @@ function InstalledRow({ service, summary }: { service: Service; summary: string 
   const target = launchTarget(service);
   const isAdmin = useIsAdmin();
   const update = useApplyUpdate(service);
+  const wakeApp = useWakeApp();
   const mode = service.identity?.mode;
   const sso = mode === 'native_oidc' || mode === 'trusted_header';
   const updatable = isAdmin && service.stage !== 'foundation' && service.update?.update_available;
@@ -137,11 +142,21 @@ function InstalledRow({ service, summary }: { service: Service; summary: string 
           </Button>
         )}
         {/* Always "Open", so every button is the same width; the specific label is its tooltip. */}
-        {target && (
-          <ExternalButton size="sm" href={target.url} className="installed-open" title={target.label}>
-            Open
-          </ExternalButton>
-        )}
+        {target &&
+          (isAsleep(service) ? (
+            <Button
+              size="sm"
+              className="installed-open"
+              title={asleepTitle(service)}
+              onClick={() => void wakeApp(service)}
+            >
+              Open
+            </Button>
+          ) : (
+            <ExternalButton size="sm" href={target.url} className="installed-open" title={target.label}>
+              Open
+            </ExternalButton>
+          ))}
       </span>
       <Link to={`/apps/${service.id}`} className="btn btn-ghost btn-sm btn-icon" aria-label={`${service.name} details`}>
         <ChevronRight />
@@ -241,7 +256,17 @@ export function AppsPage({ discover }: { discover: boolean }) {
   const installBatch = useInstallBatch();
   const term = query.trim().toLowerCase();
 
-  const installed = useMemo(() => services.filter(isInstalled), [services]);
+  const { current, machines, select, many } = useMachine();
+  // The installed apps are the selected machine's; the rest are one click away (below).
+  const everywhere = useMemo(() => services.filter(isInstalled), [services]);
+  const installed = useMemo(
+    () => (many ? everywhere.filter((service) => runsOn(service, current)) : everywhere),
+    [everywhere, many, current],
+  );
+  const elsewhere = everywhere.filter((service) => !installed.includes(service));
+  const where = machines
+    .map((machine) => ({ machine, count: elsewhere.filter((app) => runsOn(app, machine)).length }))
+    .filter(({ count }) => count > 0);
   const available = useMemo(
     () => services.filter((service) => !isInstalled(service) && service.stage === 'optional'),
     [services],
@@ -320,6 +345,7 @@ export function AppsPage({ discover }: { discover: boolean }) {
           />
         </label>
       </div>
+      <MachineBanner />
       {installBatch.batch && (
         <InstallProgress
           batch={installBatch.batch}
@@ -389,6 +415,20 @@ export function AppsPage({ discover }: { discover: boolean }) {
           }
         />
       )}
+      {!discover && elsewhere.length > 0 && (
+        <p className="muted machine-more">
+          {elsewhere.length} more {elsewhere.length === 1 ? 'app' : 'apps'} on other machines:{' '}
+          {where.map(({ machine, count }, index) => (
+            <span key={machine.id}>
+              {index > 0 && ', '}
+              <button type="button" className="link-button" onClick={() => void select(machine.id)}>
+                {machine.name}
+              </button>{' '}
+              ({count})
+            </span>
+          ))}
+        </p>
+      )}
       {discover && selected.length > 0 && (
         <div className="action-bar" role="region" aria-label="Selected apps">
           <span>
@@ -411,6 +451,7 @@ export function AppsPage({ discover }: { discover: boolean }) {
       )}
       {planning && (
         <InstallPlanDialog
+          here={current.id}
           ids={selected}
           names={Object.fromEntries(selected.map((id, index) => [id, names(selected)[index]]))}
           sizes={sizes}
