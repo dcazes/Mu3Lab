@@ -1,12 +1,188 @@
-import type { MachineDetail } from '../../api';
-import { EmptyState, PageHeader } from '../../components/Layout';
+import { AlertTriangle, Moon, Power } from 'lucide-react';
+import { useState } from 'react';
+import { type MachineDetail, patchJsonApi, postJsonApi } from '../../api';
+import { Button } from '../../components/Button';
+import { Callout, Card, EmptyState, PageHeader } from '../../components/Layout';
+import { errorText } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
+import { useDashboard } from '../../state/dashboard';
+import { AppsCard, HardwareCard, NetworkCard, OldCopiesCard } from './MachineCards';
 import { MachineSetupStatus } from './MachineSetup';
-import { factsLine } from './machineText';
+import { factsLine, STATE } from './machineText';
+import { useMachineJob, useWake } from './wake';
 
-/** One computer's page. Only its name, hardware and set-up state for now; the rest comes with later phases. */
+const LOOK_MS = 5000;
+const clock = (date: Date) => date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+/** The "Keep awake" choices as the server takes them: a time, "always", or null to stop. */
+function keepAwakeUntil(choice: string): string | null {
+  if (choice === 'always') return 'always';
+  if (choice === '1h') return new Date(Date.now() + 3600_000).toISOString();
+  if (choice === 'tonight' || choice === 'tomorrow') {
+    const end = new Date();
+    end.setHours(23, 0, 0, 0);
+    if (choice === 'tomorrow') end.setDate(end.getDate() + 1);
+    return end.toISOString();
+  }
+  return null;
+}
+
+function keepAwakeChoice(until: string | null | undefined): string {
+  if (until === 'always') return 'always';
+  return until && Date.parse(until) > Date.now() ? 'until' : 'none';
+}
+
+/** After a failed wake or test: the likely causes, in the words of the plan (12.4). */
+function DidntWake({ machine, home, onTest }: { machine: MachineDetail; home: string; onTest: () => void }) {
+  return (
+    <>
+      <Callout
+        tone="warning"
+        icon={AlertTriangle}
+        title={`${machine.name} didn’t wake`}
+        action={<Button onClick={onTest}>Test again</Button>}
+      />
+      <ol className="machine-steps">
+        <li>
+          In {machine.name}’s BIOS or UEFI settings, turn on Wake on LAN (sometimes called Power On by PCI-E or Resume
+          by LAN).
+        </li>
+        <li>Keep it connected by cable to the same router as {home}.</li>
+        <li>Some computers only wake from sleep, not when shut down: use Sleep.</li>
+      </ol>
+    </>
+  );
+}
+
+function PowerCard({
+  machine,
+  home,
+  failed,
+  onChange,
+}: {
+  machine: MachineDetail;
+  home: string;
+  failed: boolean;
+  onChange: () => void;
+}) {
+  const job = useMachineJob();
+  const [error, setError] = useState('');
+  const sleeps = machine.power === 'sleeps';
+  const on = machine.state === 'on';
+  const attempt = async (work: () => Promise<unknown>) => {
+    setError('');
+    try {
+      await work();
+      onChange();
+    } catch (cause) {
+      setError(errorText(cause));
+    }
+  };
+  const patch = (changes: Record<string, unknown>) =>
+    attempt(() => patchJsonApi(`/api/v1/machines/${encodeURIComponent(machine.id)}`, changes));
+  const saveMinutes = (value: string) => {
+    const minutes = Number(value);
+    if (minutes === machine.idle_minutes) return;
+    if (!Number.isInteger(minutes) || minutes < 10 || minutes > 1440) return setError('Pick a number from 10 to 1440.');
+    void patch({ idle_minutes: minutes });
+  };
+  const keepAwake = (choice: string) =>
+    attempt(() =>
+      postJsonApi(`/api/v1/machines/${encodeURIComponent(machine.id)}/keep-awake`, { until: keepAwakeUntil(choice) }),
+    );
+  const kept = keepAwakeChoice(machine.keep_awake_until);
+  const tonight = new Date().getHours() < 23;
+  return (
+    <Card title="Power">
+      <div className="form">
+        <fieldset className="field">
+          <legend>How it runs</legend>
+          {(
+            [
+              ['sleeps', 'Sleeps when idle'],
+              ['always_on', 'Always on'],
+            ] as const
+          ).map(([value, label]) => (
+            <label className="radio-row" key={value}>
+              <input
+                type="radio"
+                name="power"
+                checked={machine.power === value}
+                onChange={() => void patch({ power: value })}
+              />
+              <span>{label}</span>
+            </label>
+          ))}
+        </fieldset>
+        {error && (
+          <p className="error-text" role="alert">
+            {error}
+          </p>
+        )}
+        {sleeps && (
+          <>
+            <label className="field">
+              <span>Sleep after (minutes without use, 10 to 1440)</span>
+              <input
+                type="number"
+                min={10}
+                max={1440}
+                key={machine.idle_minutes}
+                defaultValue={machine.idle_minutes}
+                onBlur={(event) => saveMinutes(event.target.value)}
+                onKeyDown={(event) => event.key === 'Enter' && event.currentTarget.blur()}
+              />
+            </label>
+            <label className="switch-field">
+              <span className="switch-label">Wake it for the weekly backup</span>
+              <input
+                type="checkbox"
+                role="switch"
+                aria-label="Wake it for the weekly backup"
+                checked={machine.wake_for_backups}
+                onChange={(event) => void patch({ wake_for_backups: event.target.checked })}
+              />
+            </label>
+            <label className="field">
+              <span>Keep awake</span>
+              <select value={kept} onChange={(event) => void keepAwake(event.target.value)}>
+                <option value="none">Not now</option>
+                <option value="1h">1 hour</option>
+                <option value={tonight ? 'tonight' : 'tomorrow'}>
+                  {tonight ? 'Until tonight 23:00' : 'Until tomorrow 23:00'}
+                </option>
+                {kept === 'until' && (
+                  <option value="until">Until {clock(new Date(machine.keep_awake_until ?? ''))}</option>
+                )}
+                <option value="always">Always</option>
+              </select>
+            </label>
+            <div className="machine-actions">
+              <Button icon={Moon} disabled={!on} onClick={() => void job(machine, 'sleep')}>
+                Put to sleep now
+              </Button>
+              <Button disabled={!on} onClick={() => void job(machine, 'test-wake')}>
+                Test sleep and wake
+              </Button>
+            </div>
+            {machine.wake_seconds ? <p className="muted">Last woke in {machine.wake_seconds} s.</p> : null}
+          </>
+        )}
+        {failed && (
+          <DidntWake machine={machine} home={home} onTest={() => void job(machine, on ? 'test-wake' : 'wake')} />
+        )}
+      </div>
+    </Card>
+  );
+}
+
+/** One computer's page: its state, how it sleeps and wakes, and its set-up. Hardware, apps and the rest come with later phases. */
 export function MachinePage({ id }: { id?: string }) {
-  const machine = useApi<MachineDetail>(id ? `/api/v1/machines/${encodeURIComponent(id)}` : null);
+  const machine = useApi<MachineDetail>(id ? `/api/v1/machines/${encodeURIComponent(id)}` : null, {
+    interval: LOOK_MS,
+  });
+  const wake = useWake();
+  const { data } = useDashboard();
   const breadcrumb = { label: 'Machines', to: '/settings/machines' };
   if (!machine.data)
     return (
@@ -15,10 +191,46 @@ export function MachinePage({ id }: { id?: string }) {
         {machine.error ? <EmptyState title="Machine not found">{machine.error}</EmptyState> : null}
       </>
     );
+  const detail = machine.data;
+  const home = data.machines?.find((item) => item.is_home)?.name ?? 'the home machine';
+  // shortcut: job rows have no machine id, so a failed wake is matched by its sentence starting with the machine's name; upgrade when Job carries the machine.
+  const lastWake = data.jobs.jobs.find(
+    (job) => job.service_id === 'system:machines' && (job.action === 'wake' || job.action === 'test-wake'),
+  );
+  const failed =
+    detail.state !== 'on' &&
+    lastWake?.state === 'failed' &&
+    lastWake.error_code === 'wake_failed' &&
+    lastWake.detail.startsWith(detail.name);
+  const since = detail.state_since ? ` since ${clock(new Date(detail.state_since))}` : '';
+  const state = `${STATE[detail.state]?.label ?? detail.state}${detail.state === 'on' ? '' : since}`;
+  const wakeable = ['asleep', 'offline'].includes(detail.state);
   return (
     <>
-      <PageHeader title={machine.data.name} description={factsLine(machine.data)} breadcrumb={breadcrumb} />
-      <MachineSetupStatus machine={machine.data} onChange={() => void machine.reload()} />
+      <PageHeader
+        title={detail.name}
+        description={[state, factsLine(detail)].filter(Boolean).join(' · ')}
+        breadcrumb={breadcrumb}
+        actions={
+          wakeable && (
+            <Button variant="primary" icon={Power} onClick={() => void wake(detail)}>
+              Wake
+            </Button>
+          )
+        }
+      />
+      <MachineSetupStatus machine={detail} onChange={() => void machine.reload()} />
+      {!detail.is_home && detail.state !== 'joining' && (
+        <PowerCard machine={detail} home={home} failed={failed} onChange={() => void machine.reload()} />
+      )}
+      {detail.state !== 'joining' && (
+        <>
+          <AppsCard machine={detail} />
+          <HardwareCard machine={detail} />
+          <NetworkCard machine={detail} />
+          <OldCopiesCard machine={detail} onChange={() => void machine.reload()} />
+        </>
+      )}
     </>
   );
 }

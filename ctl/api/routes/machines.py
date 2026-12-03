@@ -154,6 +154,9 @@ def machine_detail(machine_id: str, admin: Operator) -> models.MachineDetail:
             "app_list": [{"id": app.id, "name": app.name, "state": app.display_state} for app in apps],
             "agent_version": machine.agent_version,
             "old_copies": old,
+            "dns_name": machine.dns_name,
+            "tailnet_ip": machine.tailnet_ip,
+            "lan_ip": machine.lan_ip,
         }
     )
 

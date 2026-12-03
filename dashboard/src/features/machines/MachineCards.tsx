@@ -1,0 +1,168 @@
+import { useState } from 'react';
+import { type JobResponse, type MachineDetail, postJsonApi } from '../../api';
+import { AppIcon } from '../../components/AppIcon';
+import { Button } from '../../components/Button';
+import { useConfirm } from '../../components/Dialog';
+import { Card, Facts } from '../../components/Layout';
+import { bytes } from '../../lib/format';
+import { navigate } from '../../lib/router';
+import { stateLabel } from '../../lib/services';
+import { useAction } from '../../lib/useAction';
+import { useDashboard, useIsAdmin, useMachine } from '../../state/dashboard';
+import { JobDialog } from '../activity/JobDialog';
+import { MoveAppDialog } from './MoveAppDialog';
+
+/** The apps placed on this machine, with Move… for administrators and a way to install another here. */
+export function AppsCard({ machine }: { machine: MachineDetail }) {
+  const { data } = useDashboard();
+  const isAdmin = useIsAdmin();
+  const { select } = useMachine();
+  const [moving, setMoving] = useState('');
+  const apps = machine.app_list ?? [];
+  const moved = data.services.services.find((service) => service.id === moving);
+  return (
+    <Card
+      title={`Apps on ${machine.name}`}
+      flush
+      actions={
+        isAdmin && (
+          <Button size="sm" onClick={() => void select(machine.id).then(() => navigate('/apps/discover'))}>
+            Install an app here
+          </Button>
+        )
+      }
+    >
+      {apps.length === 0 && <p className="muted card-note">No apps here yet.</p>}
+      <div className="rows">
+        {apps.map((app) => {
+          const service = data.services.services.find((item) => item.id === app.id);
+          return (
+            <div className="row" key={app.id}>
+              <AppIcon id={app.id} size="sm" />
+              <span className="row-text">
+                <b>{app.name}</b>
+                <small>{stateLabel[app.state as keyof typeof stateLabel] ?? app.state}</small>
+              </span>
+              {isAdmin && service && (
+                <Button size="sm" variant="ghost" aria-label={`Move ${app.name}`} onClick={() => setMoving(app.id)}>
+                  Move…
+                </Button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      {moved && <MoveAppDialog service={moved} onClose={() => setMoving('')} />}
+    </Card>
+  );
+}
+
+/** What the machine reported about its hardware; rows are left out when it didn't. */
+export function HardwareCard({ machine }: { machine: MachineDetail }) {
+  const { facts } = machine;
+  const gpu =
+    facts.gpu_kind !== 'cpu' && facts.gpu_name
+      ? `${facts.gpu_name}${facts.gpu_memory_bytes ? ` ${bytes(facts.gpu_memory_bytes)}` : ''}`
+      : '';
+  const drives = (facts.drives ?? []).map((drive) => {
+    const total = Number(drive.total ?? 0);
+    const free = Math.max(0, total - Number(drive.used ?? 0));
+    return `${String(drive.name ?? drive.mount ?? 'Drive')}: ${bytes(total)}, ${bytes(free)} free`;
+  });
+  const items = [
+    { label: 'Processor', value: facts.cpu_model },
+    { label: 'Cores', value: facts.cores ? String(facts.cores) : '' },
+    { label: 'Memory', value: facts.memory_bytes ? bytes(facts.memory_bytes) : '' },
+    { label: 'Graphics card', value: gpu },
+    { label: 'Drives', value: drives.length ? drives.map((line) => <div key={line}>{line}</div>) : '' },
+  ].filter((item) => item.value);
+  if (!items.length) return null;
+  return (
+    <Card title="Hardware">
+      <Facts items={items} />
+    </Card>
+  );
+}
+
+/** Only what the API gives: the home network, Wake-on-LAN and the agent. The addresses wait for the server. */
+export function NetworkCard({ machine }: { machine: MachineDetail }) {
+  const wol = machine.facts.wol;
+  const items = [
+    { label: 'Private name', value: machine.dns_name },
+    { label: 'Tailnet address', value: machine.tailnet_ip },
+    { label: 'Home address', value: machine.lan_ip },
+    { label: 'Home network', value: machine.lan_cidr },
+    { label: 'Wake-on-LAN', value: machine.is_home || !wol ? '' : wol === 'enabled' ? 'Enabled' : 'Not available' },
+    { label: 'Mu3Lab agent', value: machine.agent_version },
+  ].filter((item) => item.value);
+  if (!items.length) return null;
+  return (
+    <Card title="Network">
+      <Facts items={items} />
+    </Card>
+  );
+}
+
+/** What moves left on this machine, with Delete for administrators (the same confirm as an app's old copy). */
+export function OldCopiesCard({ machine, onChange }: { machine: MachineDetail; onChange: () => void }) {
+  const confirm = useConfirm();
+  const isAdmin = useIsAdmin();
+  const { data, refresh } = useDashboard();
+  const { pending, run } = useAction();
+  const [jobId, setJobId] = useState<string | null>(null);
+  const copies = machine.old_copies ?? [];
+  if (!copies.length) return null;
+  const remove = async (id: string, name: string, size: number) => {
+    if (
+      !(await confirm({
+        title: `Delete the old copy of ${name}?`,
+        description: `The copy on ${machine.name} (${bytes(size)}) is deleted for good. ${name} itself keeps running where it was moved.`,
+        confirmLabel: 'Delete old copy',
+        tone: 'danger',
+      }))
+    )
+      return;
+    const started = await run(`delete-${id}`, () =>
+      postJsonApi<JobResponse>(`/api/v1/services/${encodeURIComponent(id)}/old-copy/delete`, {}),
+    );
+    if (started) setJobId(started.job.id);
+  };
+  return (
+    <Card title="Old copies" flush>
+      <div className="rows">
+        {copies.map((copy) => {
+          const name = data.services.services.find((item) => item.id === copy.app)?.name ?? copy.app;
+          const moved = copy.moved_at ? new Date(copy.moved_at) : null;
+          const date =
+            moved && !Number.isNaN(moved.getTime()) ? moved.toLocaleDateString([], { dateStyle: 'medium' }) : '';
+          return (
+            <div className="row" key={copy.app}>
+              <span className="row-text">
+                <b>{[name, bytes(copy.bytes ?? 0), date && `moved ${date}`].filter(Boolean).join(' – ')}</b>
+              </span>
+              {isAdmin && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={`Delete the old copy of ${name}`}
+                  loading={pending === `delete-${copy.app}`}
+                  onClick={() => void remove(copy.app, name, copy.bytes ?? 0)}
+                >
+                  Delete
+                </Button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <JobDialog
+        jobId={jobId}
+        onClose={() => {
+          setJobId(null);
+          void refresh();
+          onChange();
+        }}
+      />
+    </Card>
+  );
+}

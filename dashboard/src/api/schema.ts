@@ -5561,6 +5561,11 @@ export interface components {
       app_list?: components['schemas']['MachineApp'][];
       /** Apps */
       apps: number;
+      /**
+       * Dns Name
+       * @default
+       */
+      dns_name?: string;
       facts: components['schemas']['MachineFacts'];
       /**
        * Icon
@@ -5580,6 +5585,11 @@ export interface components {
        * @default
        */
       lan_cidr?: string;
+      /**
+       * Lan Ip
+       * @default
+       */
+      lan_ip?: string;
       /** Last Seen */
       last_seen?: string | null;
       /** Name */
@@ -5607,6 +5617,11 @@ export interface components {
       state: 'joining' | 'on' | 'going_to_sleep' | 'asleep' | 'waking' | 'offline' | 'updating' | 'leaving';
       /** State Since */
       state_since: string;
+      /**
+       * Tailnet Ip
+       * @default
+       */
+      tailnet_ip?: string;
       /** Wake For Backups */
       wake_for_backups: boolean;
       /** Wake Seconds */

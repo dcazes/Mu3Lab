@@ -6,7 +6,7 @@ import { useIsAdmin, useMachine } from '../../state/dashboard';
 import { useWake } from './wake';
 
 // Callout draws its icon without a class, so the spin is on this one.
-const Spinner = (({ className }: { className?: string }) => (
+export const Spinner = (({ className }: { className?: string }) => (
   <Loader2 className={`${className ?? ''} spin`} />
 )) as unknown as LucideIcon;
 

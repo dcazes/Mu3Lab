@@ -5672,6 +5672,11 @@
             "title": "Apps",
             "type": "integer"
           },
+          "dns_name": {
+            "default": "",
+            "title": "Dns Name",
+            "type": "string"
+          },
           "facts": {
             "$ref": "#/components/schemas/MachineFacts"
           },
@@ -5715,6 +5720,11 @@
           "lan_cidr": {
             "default": "",
             "title": "Lan Cidr",
+            "type": "string"
+          },
+          "lan_ip": {
+            "default": "",
+            "title": "Lan Ip",
             "type": "string"
           },
           "last_seen": {
@@ -5782,6 +5792,11 @@
           },
           "state_since": {
             "title": "State Since",
+            "type": "string"
+          },
+          "tailnet_ip": {
+            "default": "",
+            "title": "Tailnet Ip",
             "type": "string"
           },
           "wake_for_backups": {

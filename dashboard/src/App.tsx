@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { Toaster } from 'sonner';
 import { ConfirmProvider } from './components/Dialog';
 import { LifecycleProvider } from './features/apps/lifecycle';
+import { AsleepPage } from './features/machines/AsleepPage';
 import { WakeProvider } from './features/machines/wake';
 import { EmptyState } from './components/Layout';
 import { LinkButton } from './components/Button';
@@ -65,6 +66,8 @@ export function Routes() {
   if (path === '/chat') return <ChatPage />;
   if (path === '/calendar') return <CalendarPage />;
   if (path === '/people' || path === '/people/send') return <PeoplePage />;
+  const asleep = path.match(/^\/asleep\/([^/]+)$/);
+  if (asleep) return <AsleepPage id={decodeURIComponent(asleep[1])} />;
   if (MOVED[path]) return <Moved to={MOVED[path]} />;
   const settings = path.match(/^\/settings\/([^/]+)(?:\/([^/]+))?$/);
   if (settings && (!settings[2] || settings[1] === 'machine'))

@@ -1824,6 +1824,34 @@ Use the existing `alerts.tell` and raise-once machinery.
   4. as a member, Ask: the admin gets a phone notification;
   5. leave it idle for the set time; it sleeps.
 
+### 12.9 Notes from building Phase 6 (for later phases)
+
+- **Idle** (`ctl/machines/power.py`, agent `/v1/idle`). The agent counts only direct connections to its apps' ports
+  (from `projects/<app>/.placed.json`, written by `project.render` for an app on another machine); everything home
+  sends arrives from loopback or home's tailnet address and is left out. Home adds jobs, `keep_awake_until` and
+  `link.last_use(machine)`: the modification time of `projects/mu3lab-link/logs/<machine id>.log`, which home's link
+  writes for every request to that machine's apps except Mu3Lab's own probes (`User-Agent: Mu3Lab-Probe`, set by
+  `service_state` and `app_widgets`). The request itself isn't logged. **Known limit:** a long stream through home is
+  logged only when it ends, so mid-stream only the "working hard" processor rule keeps the machine awake. Calls
+  through the `aliases` container (container to container) aren't logged: Phase 7 decides about LiteLLM's checks.
+- **Upkeep** asks a Sleeps machine that is on how busy it is at most every 5 minutes, inside the existing machine look
+  (no new loop), and queues a `sleep` job (actor `machine-upkeep`). It leaves machines alone while any machine job is
+  active and for a day after 3 refusals. An `asleep` machine that answers is marked `on` (someone woke it by hand)
+  and the people who asked are told, as after a wake job (`power.after_waking`).
+- **Routes.** `sleep` and `test-wake` refuse like `PATCH power=sleeps` (home, no Wake-on-LAN, another network), plus
+  `not_on` and `machine_busy`; `keep-awake` stores UTC ISO or `"always"`. Job error codes `wake_failed`,
+  `sleep_refused`, `power_failed`. Jobs carry no machine id, so the machine page finds its failed wake by the job's
+  sentence (a shortcut).
+- **Asleep page.** The `handle_errors` block also sends `X-Mu3Lab-Return` (the original address);
+  `ctl/machines/asleep_page.safe_return` keeps it only for https on the tailnet name, and the dashboard's
+  `AsleepPage.safeReturn` checks again. The page is 502 with a strict CSP. When Authentik is down, `forward_auth`'s 502
+  also shows this page (it names only the app and machine).
+- **Turn off** sleeps only other machines set to Sleeps (30 s each, in parallel); always-on machines stay on, since
+  they may not be wakeable, and the dialog names them.
+- **Machine page** (`MachinePage.tsx`, `MachineCards.tsx`): header state and Wake, Power card (helpers only), the 12.4
+  help after a failed wake, Apps, Hardware, Network and Old copies cards. Not built: the apps' data size (no field),
+  Make home (Phase 8), Remove/Forget for a machine with apps (Phase 9).
+
 ---
 
 ## 13. Phase 7: AI and chat across machines

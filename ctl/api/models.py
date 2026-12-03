@@ -2579,6 +2579,10 @@ class MachineDetail(MachineView):
     app_list: list[MachineApp] = []
     agent_version: str = ""
     old_copies: list[MachineOldCopy] = []
+    # Its private (tailnet) name and address, and its address on the home network.
+    dns_name: str = ""
+    tailnet_ip: str = ""
+    lan_ip: str = ""
 
 
 class MachinePatch(RequestModel):

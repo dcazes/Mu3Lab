@@ -13,6 +13,10 @@ const OPEN_FOR_MS = 10 * 60 * 1000;
 type Wake = (machine: MachineSummary, app?: Service) => Promise<boolean>;
 const WakeContext = createContext<Wake | null>(null);
 
+type MachineAction = 'wake' | 'sleep' | 'test-wake';
+type MachineJob = (machine: MachineSummary, action: MachineAction) => Promise<boolean>;
+const MachineJobContext = createContext<MachineJob | null>(null);
+
 /**
  * Waking a machine from wherever a person finds it asleep (a tile, the banner). An administrator
  * confirms, then follows the job; once its machine is on and the app runs, a toast offers to open it.
@@ -63,6 +67,16 @@ export function WakeProvider({ children }: { children: ReactNode }) {
     [isAdmin, confirm, run],
   );
 
+  // Starts a wake, sleep or test job and follows it in the job dialog; false when the server refused (a toast says why).
+  const startJob = useCallback<MachineJob>(
+    async (machine, action) => {
+      const started = await run(action, () => postApi<JobResponse>(`/api/v1/machines/${machine.id}/${action}`));
+      if (started) setJobId(started.job.id);
+      return Boolean(started);
+    },
+    [run],
+  );
+
   useEffect(() => {
     const waiting = opening.current;
     if (!waiting) return;
@@ -84,7 +98,7 @@ export function WakeProvider({ children }: { children: ReactNode }) {
 
   return (
     <WakeContext.Provider value={wake}>
-      {children}
+      <MachineJobContext.Provider value={startJob}>{children}</MachineJobContext.Provider>
       <JobDialog
         jobId={jobId}
         onClose={() => {
@@ -100,6 +114,13 @@ export function useWake(): Wake {
   const wake = useContext(WakeContext);
   if (!wake) throw new Error('useWake must be used inside WakeProvider');
   return wake;
+}
+
+/** Start a sleep, test or wake job for a machine and follow it in the job dialog. */
+export function useMachineJob(): MachineJob {
+  const start = useContext(MachineJobContext);
+  if (!start) throw new Error('useMachineJob must be used inside WakeProvider');
+  return start;
 }
 
 /** Wake an app's machine (or ask), from a click on its asleep tile; false when the machine is not known. */

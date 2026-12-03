@@ -1,8 +1,8 @@
-import { Power } from 'lucide-react';
+import { Moon, Power } from 'lucide-react';
 import { Button } from '../../../components/Button';
 import { Badge } from '../../../components/Status';
 import { duration, relativeTime } from '../../../lib/format';
-import { useWake } from '../../machines/wake';
+import { useMachineJob, useWake } from '../../machines/wake';
 import { STATE } from '../../machines/machineText';
 import { useMachineSystem } from '../../machines/useMachineSystem';
 import { Meters } from './ResourcesWidget';
@@ -12,6 +12,7 @@ import type { WidgetProps } from './widgets';
 export function MachineWidget(_props: WidgetProps) {
   const { machine, system } = useMachineSystem();
   const wake = useWake();
+  const job = useMachineJob();
   const state = STATE[machine.state] ?? { label: machine.state, tone: 'gray' as const };
   const on = machine.state === 'on';
   return (
@@ -23,6 +24,11 @@ export function MachineWidget(_props: WidgetProps) {
           <small className="muted">Up {duration(system.uptime_seconds ?? 0)}</small>
         )}
         {!on && machine.state_since && <small className="muted">Since {relativeTime(machine.state_since)}</small>}
+        {on && !machine.is_home && machine.power === 'sleeps' && (
+          <Button size="sm" icon={Moon} onClick={() => void job(machine, 'sleep')}>
+            Sleep
+          </Button>
+        )}
         {!on && machine.state !== 'waking' && (
           <Button size="sm" icon={Power} onClick={() => void wake(machine)}>
             Wake
