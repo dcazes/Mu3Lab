@@ -54,11 +54,14 @@ def revision(service: Service) -> int:
     return int(installation["config_revision"]) if installation else 0
 
 
-def _fields(service: Service) -> list[dict[str, Any]]:
-    """The fields with the default that fits the app's build: its GPU default when it runs (or would install) one."""
+def _fields(service: Service, card: str | None = None) -> list[dict[str, Any]]:
+    """The fields with the default that fits the app's build: its GPU default when it runs (or would install) one.
+
+    ``card`` is the graphics card of the other machine the app runs on; None is home (``ctl.host.compute``).
+    """
     fields = [dict(field) for field in service.configuration]
     if any(field.get("gpu_default") is not None for field in fields) and gpu_build(
-        service.compose_path(), RuntimePaths().projects / service.id, service.uses_gpu
+        service.compose_path(), RuntimePaths().projects / service.id, service.uses_gpu, card
     ):
         for field in fields:
             if field.get("gpu_default") is not None:
@@ -68,10 +71,10 @@ def _fields(service: Service) -> list[dict[str, Any]]:
     return fields
 
 
-def read(service: Service) -> list[dict[str, Any]]:
+def read(service: Service, card: str | None = None) -> list[dict[str, Any]]:
     values = _settings(service).config()
     result: list[dict[str, Any]] = []
-    for field in _fields(service):
+    for field in _fields(service, card):
         key = str(field["key"])
         secret = field["type"] == "secret"
         item = {name: value for name, value in field.items() if name != "env"}
@@ -103,11 +106,13 @@ def _serialize(field: dict[str, Any], value: Any) -> str:
     return value
 
 
-def write(service: Service, submitted: dict[str, Any], *, expected_revision: int | None = None) -> list[dict[str, Any]]:
+def write(
+    service: Service, submitted: dict[str, Any], *, expected_revision: int | None = None, card: str | None = None
+) -> list[dict[str, Any]]:
     """Save the submitted fields; raise ``RevisionConflict`` if the form was stale."""
     if not isinstance(submitted, dict):
         raise ValueError("configuration values must be an object")
-    fields = {str(field["key"]): field for field in _fields(service)}
+    fields = {str(field["key"]): field for field in _fields(service, card)}
     unknown = set(submitted) - set(fields)
     if unknown:
         raise ValueError(f"unknown configuration fields: {', '.join(sorted(unknown))}")

@@ -24,6 +24,7 @@ from ctl.lifecycle import app_control, compute_switch, maintenance
 from ctl.lifecycle.health import wait_healthy
 from ctl.lifecycle.maintenance import BACKUP_ACTIONS, MAINTENANCE_ACTIONS
 from ctl.lifecycle.uninstall import uninstall_application
+from ctl.machines import registry as machine_registry
 from ctl.rules import rules_for
 from ctl.status import setup_checks
 from ctl.store import onboarding as onboarding_state
@@ -285,7 +286,9 @@ def _start_needed_apps(
             continue
         _event(store, job_id, "start_dependencies", f"Starting {dependency.name}, which {service.name} needs.")
         project = project_path(dependency, root)
-        rc, output = Compose(project, gpu_mode=app_mode(project, dependency.uses_gpu)).action("start", log)
+        rc, output = Compose(
+            project, gpu_mode=app_mode(project, dependency.uses_gpu, machine_registry.card_of(dependency.id))
+        ).action("start", log)
         healthy, detail = (False, output) if rc else wait_healthy(dependency)
         if not healthy:
             # The app itself keeps its state; the needed app is the one to look at.
@@ -431,7 +434,7 @@ def execute_claimed(store: JobStore, job: dict, worker_id: str, root: Path) -> N
         return
     if action == "start" and not _ready_to_start(store, state, job, service, registry, actor, log):
         return
-    compose = Compose(project, gpu_mode=app_mode(project, service.uses_gpu))
+    compose = Compose(project, gpu_mode=app_mode(project, service.uses_gpu, machine_registry.card_of(service.id)))
     rc, output = compose.action(action, log)
     if rc:
         _fail(

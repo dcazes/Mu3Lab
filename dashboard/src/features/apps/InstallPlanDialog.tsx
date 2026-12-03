@@ -1,10 +1,11 @@
 import { AlertTriangle, ChevronDown, ChevronUp, GripVertical } from 'lucide-react';
 import { useState } from 'react';
-import type { AppSize, AppSizesResponse } from '../../api';
+import type { AppSize, AppSizesResponse, InstallPlanApp, InstallPlanResponse } from '../../api';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { Callout } from '../../components/Layout';
 import { bytes } from '../../lib/format';
+import { useApi } from '../../lib/useApi';
 
 const PARALLEL_KEY = 'mu3lab.parallelDownloads';
 const DEFAULT_PARALLEL = 3;
@@ -34,6 +35,11 @@ export function smallestFirst(ids: string[], sizes: AppSizesResponse | null) {
   return [...ids].sort((a, b) => needed(a) - needed(b));
 }
 
+/** The machine each app starts on: the owner's choice, else what Mu3Lab suggests. */
+function chosenMachine(app: InstallPlanApp, chosen: Record<string, string>) {
+  return chosen[app.id] ?? app.machine;
+}
+
 export function InstallPlanDialog({
   ids,
   names,
@@ -47,7 +53,7 @@ export function InstallPlanDialog({
   sizes: AppSizesResponse | null;
   pending: boolean;
   onClose: () => void;
-  onInstall: (order: string[], parallel: number) => void;
+  onInstall: (order: string[], parallel: number, machines?: Record<string, string>) => void;
 }) {
   // Smallest first follows the sizes as they arrive, until the owner reorders by hand.
   const [manual, setManual] = useState<string[] | null>(null);
@@ -58,6 +64,22 @@ export function InstallPlanDialog({
   const limit = Math.min(MAX_PARALLEL, order.length);
   const parallel = Math.min(preferred, limit);
   const [dragging, setDragging] = useState('');
+  // Where each app goes matters only with more than one machine; with one, nothing is asked or sent.
+  const plan = useApi<InstallPlanResponse>(`/api/v1/install-plan?ids=${ids.join(',')}`);
+  const [chosen, setChosen] = useState<Record<string, string>>({});
+  const planned = new Map((plan.data?.apps ?? []).map((app) => [app.id, app]));
+  const manyMachines = [...planned.values()].some((app) => app.machines.length > 1);
+  const machineName = (app: InstallPlanApp) =>
+    app.machines.find((machine) => machine.id === chosenMachine(app, chosen))?.name ?? '';
+  const targets = order.flatMap((id) => planned.get(id) ?? []);
+  const allOn = targets.length === order.length && new Set(targets.map((app) => chosenMachine(app, chosen))).size === 1;
+  // A machine that can't take an app (asleep, or its library is elsewhere) says why before anything starts.
+  const refused = manyMachines
+    ? targets.flatMap((app) => {
+        const pick = app.machines.find((machine) => machine.id === chosenMachine(app, chosen));
+        return pick && !pick.allowed ? [{ id: app.id, reason: pick.reason }] : [];
+      })
+    : [];
   const selection = sizes?.selection;
   const tooBig = !!selection && !!sizes?.free_bytes && selection.needed_disk_bytes > sizes.free_bytes;
   const move = (id: string, target: number) => {
@@ -71,7 +93,9 @@ export function InstallPlanDialog({
     } catch {
       /* the choice still applies to this install */
     }
-    onInstall(order, parallel);
+    if (manyMachines)
+      onInstall(order, parallel, Object.fromEntries(targets.map((app) => [app.id, chosenMachine(app, chosen)])));
+    else onInstall(order, parallel);
   };
 
   return (
@@ -82,6 +106,7 @@ export function InstallPlanDialog({
       description="Apps download together and each is set up as soon as its download finishes, so the ones at the top are ready first. Drag to change the order. Anything an app depends on is added automatically."
       size="lg"
     >
+      {manyMachines && allOn && <p className="install-plan-machine">Installs on {machineName(targets[0])}</p>}
       <ol className="install-plan">
         {order.map((id, index) => (
           <li
@@ -105,6 +130,22 @@ export function InstallPlanDialog({
               <b>{names[id] || id}</b>
               <small>{sizeLabel(sizes?.apps?.[id])}</small>
             </span>
+            {manyMachines && planned.get(id) && (
+              <label className="install-machine">
+                <span>On:</span>
+                <select
+                  aria-label={`Machine for ${names[id] || id}`}
+                  value={chosenMachine(planned.get(id)!, chosen)}
+                  onChange={(event) => setChosen({ ...chosen, [id]: event.target.value })}
+                >
+                  {planned.get(id)!.machines.map((machine) => (
+                    <option key={machine.id} value={machine.id} disabled={!machine.allowed} title={machine.reason}>
+                      {machine.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <Button
               size="sm"
               variant="ghost"
@@ -149,6 +190,15 @@ export function InstallPlanDialog({
           </label>
         )}
       </div>
+      {refused.length > 0 && (
+        <Callout tone="danger" icon={AlertTriangle} title="Pick another machine">
+          {refused.map((item) => (
+            <p key={item.id}>
+              {names[item.id] || item.id}: {item.reason}
+            </p>
+          ))}
+        </Callout>
+      )}
       {tooBig && (
         <Callout tone="danger" icon={AlertTriangle} title="Not enough free disk space">
           These apps need about {bytes(selection.needed_disk_bytes)}, but only {bytes(sizes.free_bytes)} is free. Remove
@@ -158,7 +208,7 @@ export function InstallPlanDialog({
       <footer className="form-footer">
         <span className="spacer" />
         <Button onClick={onClose}>Cancel</Button>
-        <Button variant="primary" loading={pending} disabled={tooBig} onClick={install}>
+        <Button variant="primary" loading={pending} disabled={tooBig || refused.length > 0} onClick={install}>
           Install all selected
         </Button>
       </footer>

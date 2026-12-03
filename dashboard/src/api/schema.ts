@@ -6905,6 +6905,11 @@ export interface components {
       /** Approved Version */
       approved_version: string;
       /**
+       * Blocked Reason
+       * @default
+       */
+      blocked_reason?: string;
+      /**
        * Files Only
        * @default false
        */

@@ -37,6 +37,7 @@ from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_releases, compute_switch, in_progress, upstream
 from ctl.lifecycle import restore as app_restore
 from ctl.lifecycle.maintenance import MAINTENANCE_ACTIONS
+from ctl.machines import registry as machine_registry
 from ctl.rules import rules_for
 from ctl.store.control_state import ControlState
 from ctl.tasks.jobs import JobStore, redact
@@ -334,7 +335,11 @@ def get_service_configuration(service_id: str, _operator: Member) -> models.Serv
         {
             "ok": True,
             "service_id": service.id,
-            "fields": [field for field in service_config.read(service) if str(field["key"]) not in managed],
+            "fields": [
+                field
+                for field in service_config.read(service, machine_registry.card_of(service.id))
+                if str(field["key"]) not in managed
+            ],
             "revision": service_config.revision(service),
         }
     )
@@ -365,7 +370,9 @@ def _write_service_configuration(
     if isinstance(values, dict) and set(values).intersection(managed):
         raise ApiError(422, "managed account fields cannot be changed here")
     try:
-        written = service_config.write(service, values, expected_revision=expected_revision)
+        written = service_config.write(
+            service, values, expected_revision=expected_revision, card=machine_registry.card_of(service.id)
+        )
     except service_config.RevisionConflict as conflict:
         raise ApiError(
             409,

@@ -14,6 +14,7 @@ export function canUpdate(service: Service) {
     service.installed &&
     service.stage !== 'foundation' &&
     Boolean(service.update?.update_available) &&
+    !service.update?.blocked_reason &&
     !activeJob(service) &&
     !service.backing_up
   );

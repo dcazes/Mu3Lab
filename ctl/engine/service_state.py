@@ -636,6 +636,13 @@ def status(
     )
     from ctl.lifecycle import compute_switch
 
+    # Updates of apps on other machines wait for backups there (app_releases.OTHER_MACHINE_UPDATE): the
+    # snapshot says so, so "Update ready", "Update all" and the app list never offer what would be refused.
+    blocked = ""
+    if machine is not None and not machine.is_home and release.get("update_available"):
+        release = {**release, "update_available": False}
+        blocked = app_releases.OTHER_MACHINE_UPDATE
+
     return {
         **service.public(),
         "compute": compute_switch.info(service, root),
@@ -643,6 +650,7 @@ def status(
             "repository": str(service.update.get("repository", "")),
             "supporting_only": False,
             "files_only": False,
+            "blocked_reason": blocked,
             **release,
         },
         "state": lifecycle_state,

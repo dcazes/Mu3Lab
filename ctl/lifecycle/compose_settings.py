@@ -27,6 +27,7 @@ from ctl.catalog.registry import Service
 from ctl.engine.compose import LIBRARIES_FILE, option_files
 from ctl.host import compute
 from ctl.host.runtime import RuntimePaths
+from ctl.machines import registry
 from ctl.store.env_secrets import read_runtime_env
 
 VAULTWARDEN_SERVE_PORT = "8443"
@@ -81,20 +82,25 @@ def settings(service: Service, project: Path, paths: RuntimePaths | None = None)
     """The environment and extra Compose files for any start or stop of ``service`` in ``project``."""
     capabilities = set(service.manifest.capabilities)
     if "identity_provider" in capabilities:
-        return identity_env(paths), compose_overrides(service.id, project)
+        return identity_env(paths), compose_overrides(service.id, project, paths)
     if "backup_service" in capabilities:
         # The data folders the backup service reads, written by ctl.backup.backup_service.
         sources = project / "docker-compose.sources.yml"
-        return {}, [*([sources] if sources.is_file() else []), *compose_overrides(service.id, project)]
+        return {}, [*([sources] if sources.is_file() else []), *compose_overrides(service.id, project, paths)]
     if "password_store" in capabilities:
         env, extra = vault_env(project, _tailnet_name(), paths)
-        return env, [*extra, *compose_overrides(service.id, project)]
-    return {}, compose_overrides(service.id, project)
+        return env, [*extra, *compose_overrides(service.id, project, paths)]
+    return {}, compose_overrides(service.id, project, paths)
 
 
-def compose_overrides(service_id: str, project: Path) -> list[Path]:
-    """Return only checked-in/runtime-materialized overrides, never browser paths."""
-    mode = compute.recorded_mode(project) or compute.resolved_mode()
+def compose_overrides(service_id: str, project: Path, paths: RuntimePaths | None = None) -> list[Path]:
+    """Return only checked-in/runtime-materialized overrides, never browser paths.
+
+    An app with no release record yet takes the build its own machine's graphics card runs.
+    """
+    mode = compute.recorded_mode(project) or compute.resolved_mode(
+        registry.card_of(service_id, paths or RuntimePaths())
+    )
     candidate = project / f"docker-compose.{mode}.yml"
     libraries = project / LIBRARIES_FILE
     return [

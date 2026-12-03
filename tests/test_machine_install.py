@@ -365,6 +365,52 @@ class Guards(Household):
                 load().get("mealie"), Path("."), "snap", print, print, job_id="j", running=True, paths=self.paths
             )
 
+    def snapshot_update(self, machine: registry.Machine | None) -> dict:
+        from ctl.catalog.registry import load
+        from ctl.engine import service_state
+
+        release = {"installed_version": "1", "approved_version": "2", "update_available": True}
+        with (
+            patch("ctl.lifecycle.app_releases.status", return_value=release),
+            patch.object(service_state, "_compose_state", return_value="absent"),
+            patch("ctl.lifecycle.compute_switch.info", return_value={}),
+        ):
+            return service_state.status(load().get("mealie"), "", Path("."), set(), {}, machine=machine)["update"]
+
+    def test_the_snapshot_does_not_offer_an_update_an_app_on_another_machine_would_refuse(self) -> None:
+        update_state = self.snapshot_update(registry.machine_of("mealie", self.paths))
+        self.assertFalse(update_state["update_available"])
+        self.assertEqual(update_state["blocked_reason"], app_releases.OTHER_MACHINE_UPDATE)
+
+    def test_the_snapshot_still_offers_an_update_for_an_app_on_home(self) -> None:
+        update_state = self.snapshot_update(None)
+        self.assertTrue(update_state["update_available"])
+        self.assertEqual(update_state["blocked_reason"], "")
+
+    def test_an_app_without_a_release_record_takes_its_machines_graphics_card(self) -> None:
+        self.assertEqual(registry.card_of("mealie", self.paths), "nvidia")
+        self.state.unplace_app("mealie")
+        self.assertIsNone(registry.card_of("mealie", self.paths))
+
+    def test_the_compose_overrides_follow_the_machines_card_when_the_app_has_no_record(self) -> None:
+        from ctl.lifecycle import compose_settings
+
+        with patch("ctl.host.compute.resolved_mode", return_value="cpu") as resolved:
+            compose_settings.compose_overrides("mealie", self.paths.projects / "mealie", self.paths)
+        resolved.assert_called_once_with("nvidia")
+
+    def test_libraries_are_not_made_on_home_for_an_app_on_another_machine(self) -> None:
+        from ctl.engine import project
+
+        app = MagicMock()
+        app.manifest.media = [MagicMock()]
+        app.manifest.media[0].name = "Movies"
+        power = registry.machine_of("mealie", self.paths)
+        project._media_folders(app, project.Facts("", self.paths, MagicMock(), power))
+        self.assertFalse((self.paths.media / "Movies").exists())
+        project._media_folders(app, project.Facts("", self.paths, MagicMock()))
+        self.assertTrue((self.paths.media / "Movies").is_dir())
+
     def test_an_app_on_home_is_not_held_back(self) -> None:
         self.state.unplace_app("mealie")
         self.assertFalse(app_releases.elsewhere("mealie", self.paths))

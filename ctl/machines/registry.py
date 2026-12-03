@@ -182,6 +182,19 @@ def machine_of(app_id: str, paths: RuntimePaths = RuntimePaths()) -> Machine:
     return Machine.from_row(state.placed_on(app_id) or state.home_machine())
 
 
+def card_of(app_id: str, paths: RuntimePaths = RuntimePaths()) -> str | None:
+    """The graphics card (``cpu``, ``nvidia``, ``amd``) of the other machine an app runs on; None for home.
+
+    Home's build is the owner's compute mode, so ``ctl.host.compute`` takes None to mean home and a kind
+    for any other machine (``ctl.host`` may not import this package).
+    """
+    try:
+        machine = machine_of(app_id, paths)
+    except LookupError:
+        return None
+    return None if machine.is_home else machine.facts.gpu_kind
+
+
 def context_for_project(projdir: Path, paths: RuntimePaths = RuntimePaths()) -> str:
     """The Docker context for a runtime project folder; it runs for every Compose command.
 

@@ -42,11 +42,7 @@ def _render(service: Service, root: Path) -> None:
 
 def _card(service: Service, paths: RuntimePaths | None) -> str | None:
     """The graphics card of the other machine the app runs on, or None for home (whose mode is the owner's choice)."""
-    try:
-        machine = registry.machine_of(service.id, paths or RuntimePaths())
-    except LookupError:
-        return None
-    return None if machine.is_home else machine.facts.gpu_kind
+    return registry.card_of(service.id, paths or RuntimePaths())
 
 
 def wanted(service: Service, root: Path, paths: RuntimePaths | None = None) -> str:

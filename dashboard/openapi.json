@@ -10009,6 +10009,11 @@
             "title": "Approved Version",
             "type": "string"
           },
+          "blocked_reason": {
+            "default": "",
+            "title": "Blocked Reason",
+            "type": "string"
+          },
           "files_only": {
             "default": false,
             "title": "Files Only",

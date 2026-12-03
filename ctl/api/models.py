@@ -608,6 +608,8 @@ class ServiceUpdate(ApiModel):
     supporting_only: bool
     # Same release and images; Mu3Lab changed the app's own files since they were installed.
     files_only: bool = False
+    # Why an update that exists is not offered (an app on another machine); empty when nothing blocks it.
+    blocked_reason: str = ""
     # "mu3lab": the release Mu3Lab approves. "upstream": newer, from the app's makers, passed the checks here.
     source: Literal["mu3lab", "upstream"] = "mu3lab"
 

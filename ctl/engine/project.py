@@ -489,8 +489,12 @@ def _media_folders(app: App, facts: Facts) -> None:
     """Create the app's libraries as this (unprivileged) user, so people can add files to them.
 
     Docker would otherwise create a missing bind-mount source owned by root.
-    Existing folders are left exactly as they are.
+    Existing folders are left exactly as they are. An app on another machine keeps its libraries on that
+    machine, and the agent has no way yet to create folders there, so nothing is made on this one:
+    Docker creates a missing source there when the app first starts.
     """
+    if facts.elsewhere:
+        return
     for folder in app.manifest.media:
         (facts.paths.media / folder.name).mkdir(mode=0o775, parents=True, exist_ok=True)
 

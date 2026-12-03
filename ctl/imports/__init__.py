@@ -22,6 +22,7 @@ from ctl.engine.compose import Compose
 from ctl.engine.hooks import HookContext, load_app_hooks
 from ctl.host.compute import app_mode
 from ctl.host.runtime import RuntimePaths
+from ctl.machines import registry as machine_registry
 from ctl.manifest.catalog import App, CatalogError, cached
 from ctl.sharing import nextcloud_shares
 from ctl.sharing.nextcloud_shares import SharingError, clean_path
@@ -166,7 +167,9 @@ def run(job: dict[str, Any], log, root: Path, paths: RuntimePaths | None = None)
     if folder is None:
         raise ImportFailed("Nextcloud is needed to read the export, and it isn't installed.")
     project = paths.projects / app.id
-    compose = Compose(project, gpu_mode=app_mode(project, app.manifest.service.uses_gpu))
+    compose = Compose(
+        project, gpu_mode=app_mode(project, app.manifest.service.uses_gpu, machine_registry.card_of(app.id, paths))
+    )
     ctx = HookContext(app, project, compose, log, lambda name, detail: log(f"{name}: {detail}"))
     person = {
         "email": params.get("email", ""),

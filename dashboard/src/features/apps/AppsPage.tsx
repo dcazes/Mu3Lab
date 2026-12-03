@@ -416,8 +416,8 @@ export function AppsPage({ discover }: { discover: boolean }) {
           sizes={sizes}
           pending={installBatch.pending}
           onClose={() => setPlanning(false)}
-          onInstall={async (order, parallel) => {
-            if (await installBatch.install(order, parallel)) {
+          onInstall={async (order, parallel, machines) => {
+            if (await installBatch.install(order, parallel, machines)) {
               setSelected([]);
               setPlanning(false);
             }

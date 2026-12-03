@@ -1119,8 +1119,8 @@ Save name, icon and power with `PATCH` when leaving steps 3 and 4.
 
 ### 9.8 Notes from building Phase 3 (for later phases)
 
-Part A (9.1 to 9.4) and part B1 (the back end of 9.5 and 9.6, below) are built; part B2 (the
-dialog's machine select, the leftover `app_mode` callers, `project._media_folders`) is not.
+Part A (9.1 to 9.4), part B1 (the back end of 9.5 and 9.6) and part B2 (the dashboard's machine select,
+"Update all", the leftover `app_mode` callers, `project._media_folders`) are built; see the notes below.
 
 - **One Caddy, one refresh.** `ctl/machines/link.py` renders each machine's `Plan` (Caddyfile,
   `aliases.Caddyfile`, `docker-compose.peers.yml`, environment) from data: the installed apps on each
@@ -1214,6 +1214,24 @@ dialog's machine select, the leftover `app_mode` callers, `project._media_folder
     should skip apps whose `machine` isn't home (part B2). Remove all of this with Phase 9.
   - *Compute switch.* `compute_switch.wanted/info/switch` take the machine's `facts.gpu_kind` through
     `resolved_mode(card)`; `ctl.host` is untouched.
+- **Part B2 (dashboard and leftovers).**
+  - *Install dialog.* `InstallPlanDialog` fetches `/api/v1/install-plan?ids=…` and shows "On: [machine]" per app
+    only when some app has more than one machine to choose from (one machine: nothing asked, no `machines` sent).
+    Disallowed machines are disabled options whose `title` is the reason; "Installs on {machine}" shows while all
+    chosen machines are the same. `useInstallBatch.install` sends `machines` (app id to machine id) with the batch.
+    The install progress labels `choose_machine` and `link_machine` are in `steps.ts`.
+  - *Update all.* The service snapshot (`service_state.status`) now sets `update.update_available` to false and
+    `update.blocked_reason` to `OTHER_MACHINE_UPDATE` for an app on another machine, so "Update ready", the app
+    list and "Update all" never offer it; `canUpdate` also checks `blocked_reason`. The app's own Advanced tab
+    still gets the sentence from the release endpoint. Remove with Phase 9.
+  - *Graphics card for apps with no release record.* `registry.card_of(app_id, paths)` (None for home) feeds
+    `app_mode`/`resolved_mode` in `compose_settings.compose_overrides`, `libraries.project_files/binds`,
+    `service_ops` (the app and its dependencies), `rewire.rewire_one` (`facts.for_app(app).card`), `imports.run` and
+    `service_config.read/write(card=…)` (the configuration routes pass it; `ctl.catalog` may not import machines).
+    `compute_switch._card` uses it too. Core, home-only callers (`core_setup._images`) are unchanged.
+  - *Media libraries.* `project._media_folders` makes nothing on home for an app on another machine: the agent
+    has no way to create folders, so Docker creates a missing source there at first start (root-owned).
+    Needs an agent endpoint (see Questions in the part B2 report) before Mu3Lab can make them as the user.
 - **Live checks** to add for the owner: after joining, the small machine runs the link and relay
   (`docker --context mu3lab-<id> ps`); an app there is reached through home's address and listed as
   running; with the machine off the app shows "<Machine> isn't reachable".

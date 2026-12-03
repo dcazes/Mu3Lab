@@ -195,10 +195,15 @@ def _split(volume: str) -> tuple[str, str, str] | None:
     return source, target, mode
 
 
-def project_files(project: Path) -> list[Path]:
-    """The Compose files that make up a project as it runs, before the libraries override."""
+def project_files(project: Path, paths: RuntimePaths | None = None) -> list[Path]:
+    """The Compose files that make up a project as it runs, before the libraries override.
+
+    An app with no release record yet runs the build its own machine's graphics card runs.
+    """
     files = [project / "docker-compose.yml"]
-    mode = compute.recorded_mode(project) or compute.resolved_mode()
+    mode = compute.recorded_mode(project) or compute.resolved_mode(
+        machine_registry.card_of(project.name, paths or RuntimePaths())
+    )
     gpu = project / f"docker-compose.{mode}.yml"
     if mode != "cpu" and gpu.is_file():
         files.append(gpu)
@@ -208,10 +213,10 @@ def project_files(project: Path) -> list[Path]:
     return [path for path in files if path.is_file()]
 
 
-def binds(project: Path) -> Iterator[tuple[str, Path, str, bool]]:
+def binds(project: Path, paths: RuntimePaths | None = None) -> Iterator[tuple[str, Path, str, bool]]:
     """Every host folder a project binds: (service, host path, container path, read-only)."""
     env = {**os.environ, **read_runtime_env(project / ".env")}
-    for path in project_files(project):
+    for path in project_files(project, paths):
         try:
             document = yaml.safe_load(path.read_text()) or {}
         except (OSError, yaml.YAMLError):
@@ -245,10 +250,12 @@ def _within(path: Path, parent: Path) -> Path | None:
         return None
 
 
-def _mounts(project: Path, moved: dict[Library, Path]) -> dict[str, list[dict[str, Any]]]:
+def _mounts(
+    project: Path, moved: dict[Library, Path], paths: RuntimePaths | None = None
+) -> dict[str, list[dict[str, Any]]]:
     """The extra binds a project needs so every moved library appears where the app expects it."""
     found: dict[str, dict[str, dict[str, Any]]] = {}
-    for service, source, target, read_only in binds(project):
+    for service, source, target, read_only in binds(project, paths):
         for library, place in moved.items():
             inside = _within(library.default, source)  # the library, or the library inside this folder
             around = _within(source, library.default)  # a folder inside the library
@@ -283,7 +290,7 @@ def write_override(project: Path, paths: RuntimePaths | None = None) -> bool:
     """Write (or remove) the project's libraries override; True when it changed."""
     paths = paths or RuntimePaths()
     target = project / LIBRARIES_FILE
-    mounts = _mounts(project, _moved(paths)) if (project / "docker-compose.yml").is_file() else {}
+    mounts = _mounts(project, _moved(paths), paths) if (project / "docker-compose.yml").is_file() else {}
     before = target.read_text() if target.is_file() else ""
     if not mounts:
         target.unlink(missing_ok=True)
@@ -318,7 +325,7 @@ def users(library: Library, paths: RuntimePaths) -> list[str]:
     for project in sorted(paths.projects.iterdir()) if paths.projects.is_dir() else []:
         if not (project / "docker-compose.yml").is_file():
             continue
-        for _service, source, _target, _read_only in binds(project):
+        for _service, source, _target, _read_only in binds(project, paths):
             if _within(library.default, source) is not None or _within(source, library.default) is not None:
                 found.append(project.name)
                 break

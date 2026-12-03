@@ -3,6 +3,8 @@ import { humanize } from '../../lib/format';
 /** What each worker step means, in plain words; the worker's own lines stay in Live activity. */
 const STEP_LABEL: Record<string, string> = {
   validate_service: 'Checking the app',
+  choose_machine: 'Choosing the machine it runs on',
+  link_machine: 'Connecting its machine to this one',
   materialize_runtime: 'Preparing its files',
   validate_configuration: 'Checking its settings',
   pull_images: 'Downloading',
