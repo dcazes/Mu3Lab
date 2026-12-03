@@ -28,7 +28,8 @@ from ctl.host.runtime import RuntimePaths
 from ctl.household.identity import remove_sign_in
 from ctl.integrations.authentik import Authentik, AuthentikError
 from ctl.lifecycle import app_releases
-from ctl.machines import HOME_CONTEXT
+from ctl.machines import HOME_CONTEXT, agent_client, link, registry
+from ctl.store.control_state import ControlState
 
 Log = Callable[[str], None]
 Stage = Callable[[str, str], None]
@@ -147,7 +148,6 @@ def _release_chat_connectors(service_id: str, root: Path, log: Log, *, forget: b
     from ctl.chat.mcp_catalog import load as load_catalog
     from ctl.chat.mcp_ops import sync_application
     from ctl.chat.mcp_registry import credential_path
-    from ctl.store.control_state import ControlState
 
     stopped = sync_application(service_id, running=False, root=root, log=log)
     servers = [server for server in load_catalog(load_registry()) if server.service_id == service_id]
@@ -205,13 +205,56 @@ def _remove_images(images: list[str], log: Log, context: str | None) -> None:
 def _disconnect_calendars(log: Log) -> None:
     """Copy calendars into Mu3Lab and revoke app passwords while Nextcloud is still running."""
     from ctl.calendars import nextcloud_calendar
-    from ctl.store.control_state import ControlState
 
     state = ControlState.runtime()
     for owner_uid in state.calendar_owner_uids() if state else []:
         warning = nextcloud_calendar.disconnect(owner_uid).get("warning")
         if warning:
             log(str(warning))
+
+
+def _machine_of(service_id: str, paths: RuntimePaths) -> registry.Machine | None:
+    """The other machine the app runs on, or None when it runs on home."""
+    try:
+        machine = registry.machine_of(service_id, paths)
+    except LookupError:
+        return None
+    return None if machine.is_home else machine
+
+
+def _connector_projects(service_id: str) -> list[str]:
+    """The project folders of the app's chat connectors, which run beside it."""
+    from ctl.catalog.registry import load as load_registry
+    from ctl.chat.mcp_catalog import load as load_catalog
+    from ctl.chat.mcp_registry import credential_path
+
+    return [
+        credential_path(server.id).parent.name
+        for server in load_catalog(load_registry())
+        if server.service_id == service_id and not server.builtin
+    ]
+
+
+def _leave_machine(service: Service, machine: registry.Machine, paths: RuntimePaths, log: Log) -> str:
+    """Delete the app's project from its machine and forget the placement; "" when done, else why not.
+
+    The placement goes last, so a run that fails here still knows which machine to clean next time.
+    """
+    client = agent_client.AgentClient(machine, paths)
+    try:
+        for name in (service.id, *_connector_projects(service.id)):
+            client.delete_project(name)
+    except agent_client.MachineUnreachable as exc:
+        return f"{service.name}'s files could not be removed from {machine.name}: {exc.detail}"
+    state = ControlState.runtime(paths)
+    if state:
+        state.unplace_app(service.id)
+    try:
+        link.refresh_all(log, paths)
+    except link.LinkError as exc:
+        # Nothing is left to reach: the next change to a machine tidies its link.
+        log(f"The connections between computers could not be tidied now: {exc}")
+    return ""
 
 
 def uninstall_application(
@@ -223,6 +266,13 @@ def uninstall_application(
     compose = project / "docker-compose.yml"
     # The machine its containers, data and images are on, the one its Compose commands go to.
     context = actions.project_context(project)
+    elsewhere = _machine_of(service.id, paths)
+    if elsewhere is not None and elsewhere.state != "on":
+        return (
+            False,
+            "remove_containers",
+            f"{elsewhere.name} isn't available right now. Wake it or turn it on, then remove {service.name}.",
+        )
 
     stage("disconnect_chat", "Disconnecting the app from chat.")
     if not _release_chat_connectors(service.id, root, log, forget=delete):
@@ -257,6 +307,8 @@ def uninstall_application(
         return False, "remove_sign_in", f"Sign-in cleanup failed: {exc}"
 
     if not delete:
+        if elsewhere is not None and (why := _leave_machine(service, elsewhere, paths, log)):
+            return False, "remove_project", why
         return True, "", f"{service.name} uninstalled. Its data is kept; reinstalling picks up where you left off."
 
     stage("delete_data", "Deleting the app's data.")
@@ -264,6 +316,8 @@ def uninstall_application(
     if not ok:
         return False, "delete_data", detail
     _remove_images(images, log, context)
+    if elsewhere is not None and (why := _leave_machine(service, elsewhere, paths, log)):
+        return False, "remove_project", why
     from ctl.store import onboarding as onboarding_state
 
     onboarding_state.forget(service.id, paths)

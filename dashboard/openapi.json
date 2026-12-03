@@ -4899,6 +4899,11 @@
             "title": "Job Id",
             "type": "string"
           },
+          "machine": {
+            "default": "",
+            "title": "Machine",
+            "type": "string"
+          },
           "ordinal": {
             "title": "Ordinal",
             "type": "number"
@@ -4974,6 +4979,14 @@
       "InstallBatchRequest": {
         "additionalProperties": false,
         "properties": {
+          "machines": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 100,
+            "title": "Machines",
+            "type": "object"
+          },
           "parallel_downloads": {
             "default": 3,
             "maximum": 8.0,
@@ -5040,6 +5053,81 @@
           "batch"
         ],
         "title": "InstallBatchResponse",
+        "type": "object"
+      },
+      "InstallPlanApp": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "machine": {
+            "title": "Machine",
+            "type": "string"
+          },
+          "machines": {
+            "items": {
+              "$ref": "#/components/schemas/InstallPlanMachine"
+            },
+            "title": "Machines",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "machine",
+          "machines"
+        ],
+        "title": "InstallPlanApp",
+        "type": "object"
+      },
+      "InstallPlanMachine": {
+        "properties": {
+          "allowed": {
+            "title": "Allowed",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "allowed",
+          "reason"
+        ],
+        "title": "InstallPlanMachine",
+        "type": "object"
+      },
+      "InstallPlanResponse": {
+        "properties": {
+          "apps": {
+            "items": {
+              "$ref": "#/components/schemas/InstallPlanApp"
+            },
+            "title": "Apps",
+            "type": "array"
+          },
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "apps"
+        ],
+        "title": "InstallPlanResponse",
         "type": "object"
       },
       "Job": {
@@ -9235,6 +9323,11 @@
               }
             ],
             "title": "Dependencies"
+          },
+          "machine": {
+            "default": "",
+            "title": "Machine",
+            "type": "string"
           },
           "snapshot_id": {
             "default": "",
@@ -21739,6 +21832,110 @@
         "summary": "Start",
         "tags": [
           "imports"
+        ]
+      }
+    },
+    "/api/v1/install-plan": {
+      "get": {
+        "description": "For each app about to be installed: the machine it starts on, and every machine with whether it may go there.",
+        "operationId": "install_plan_api_v1_install_plan_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "ids",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Ids",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstallPlanResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Install Plan",
+        "tags": [
+          "install-batches"
         ]
       }
     },

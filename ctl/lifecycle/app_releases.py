@@ -43,6 +43,7 @@ from ctl.catalog.registry import Service
 from ctl.engine.compose import Compose
 from ctl.host import actions
 from ctl.host.runtime import RuntimePaths
+from ctl.machines import registry as machines
 from ctl.store import records
 from ctl.store.secret_file import write_atomic
 
@@ -51,6 +52,20 @@ _EXTENSION = "x-mu3lab-release"
 # Tiers the dashboard updates: catalog apps and Mu3Lab's core apps, which keep a
 # release record like catalog apps do. Foundation apps are set up by ./install.sh.
 DASHBOARD_UPDATES = frozenset({"core", "optional"})
+
+
+# Backups of apps on other machines arrive in Phase 9 (docs/multi-machine-plan.md, 15.1); an update or a
+# restore needs one, so until then they are refused. Remove both with that phase.
+OTHER_MACHINE_UPDATE = "Updates of apps on other machines come with backups on other machines."
+OTHER_MACHINE_RESTORE = "Restores of apps on other machines come with backups on other machines."
+
+
+def elsewhere(app_id: str, paths: RuntimePaths | None = None) -> bool:
+    """Whether the app runs on a machine other than home (before any machine is recorded, nothing does)."""
+    try:
+        return not machines.machine_of(app_id, paths or RuntimePaths()).is_home
+    except LookupError:
+        return False
 
 
 def updatable(service: Service) -> bool:

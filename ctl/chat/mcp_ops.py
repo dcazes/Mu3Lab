@@ -22,6 +22,7 @@ from ctl.chat.mcp_credentials import revoke as revoke_credentials
 from ctl.chat.mcp_registry import credential_path, missing_credentials
 from ctl.host import actions, job_guard
 from ctl.host.runtime import RuntimePaths
+from ctl.machines import agent_client, registry
 from ctl.store.control_state import ControlState
 from ctl.store.env_secrets import read_runtime_env, runtime_env_text
 from ctl.store.secrets import SecretStore
@@ -133,6 +134,19 @@ def _ready(server, project: Path) -> bool:
     return (project / (".env" if server.builtin else "docker-compose.yml")).is_file()
 
 
+def _mirror(server, project: Path) -> None:
+    """Send the connector's folder to the machine its app runs on: its containers run beside the app there."""
+    state = ControlState.runtime()
+    placed = state.placed_on(server.service_id) if state else None
+    machine = registry.Machine.from_row(placed) if placed else None
+    if machine is None or machine.is_home:
+        return
+    try:
+        agent_client.sync_folder(machine, project.name)
+    except (agent_client.MachineUnreachable, agent_client.MachineAsleep) as exc:
+        raise ValueError(str(exc)) from exc
+
+
 def _materialize(server, root: Path) -> Path:
     source = server.compose_path(root)
     if not server.builtin and (source is None or not (source / "docker-compose.yml").is_file()):
@@ -160,6 +174,7 @@ def _materialize(server, root: Path) -> Path:
     os.chmod(env_path, 0o600)
     if not server.builtin:
         platform_releases.pin_compose(root, source / "docker-compose.yml", target / "docker-compose.yml")
+    _mirror(server, target)
     return target
 
 

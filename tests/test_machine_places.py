@@ -218,6 +218,9 @@ class UninstallTests(MachineCase):
             patch.object(uninstall.actions, "compose_image_list", return_value=(0, ["nextcloud:33"])),
             patch.object(uninstall.actions, "compose_down", return_value=(0, "")),
             patch("ctl.engine.routes.withdraw", return_value=(True, "removed")),
+            patch.object(uninstall, "_connector_projects", return_value=[]),
+            patch.object(uninstall.agent_client, "AgentClient") as agent,
+            patch.object(uninstall.link, "refresh_all") as refresh,
         ):
             ok, _stage, detail = uninstall.uninstall_application(
                 load().get("nextcloud"), load(), ROOT, lambda _line: None, lambda *_args: None, delete=True
@@ -225,6 +228,10 @@ class UninstallTests(MachineCase):
         self.assertTrue(ok, detail)
         self.assertEqual(self.commands[0][:4], [*ELSEWHERE, "run"])
         self.assertEqual(self.commands[-1], [*ELSEWHERE, "image", "rm", "nextcloud:33"])
+        # Then its project goes from the machine, its placement is forgotten and the links are tidied.
+        agent.return_value.delete_project.assert_called_once_with("nextcloud")
+        self.assertIsNone(self.state.placed_on("nextcloud"))
+        refresh.assert_called_once()
 
 
 class LibraryTests(MachineCase):

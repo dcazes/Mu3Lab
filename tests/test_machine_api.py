@@ -13,6 +13,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from ctl.api import create_app
+from ctl.engine import machine_layout
 from ctl.host.runtime import RuntimePaths
 from ctl.machines import join, link, registry
 from ctl.store import records
@@ -274,3 +275,36 @@ class ReadTests(MachineRoutesCase):
         with patch("ctl.api.routes.machines.records.get", lambda scope, name: RECORD(scope, name, self.paths)):
             body = self.client.get("/api/v1/machines/box/system", headers=OPERATOR).json()
         self.assertEqual((body["cpu_percent"], body["observed_at"]), (3.0, report["observed_at"]))
+
+
+class InstallPlanTests(MachineRoutesCase):
+    """The install dialog's machine list (plan 9.5)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        gather = machine_layout.gather
+        patcher = patch("ctl.api.routes.install_batches.machine_layout.gather", lambda: gather(self.paths))
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_each_app_gets_a_suggestion_and_every_machine_with_its_reason(self) -> None:
+        response = self.client.get("/api/v1/install-plan?ids=mealie", headers=OPERATOR)
+        self.assertEqual(response.status_code, 200, response.text)
+        (app,) = response.json()["apps"]
+        self.assertEqual((app["id"], app["machine"]), ("mealie", "home"))
+        self.assertEqual(
+            app["machines"],
+            [
+                {"id": "home", "name": "Home", "allowed": True, "reason": ""},
+                {
+                    "id": "box",
+                    "name": "Box",
+                    "allowed": False,
+                    "reason": "Box is still joining. Finish adding it first.",
+                },
+            ],
+        )
+
+    def test_an_unknown_app_is_a_404(self) -> None:
+        response = self.client.get("/api/v1/install-plan?ids=nope", headers=OPERATOR)
+        self.assertEqual(response.status_code, 404)

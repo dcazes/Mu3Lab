@@ -1,0 +1,82 @@
+"""Gather what ``ctl.machines.placement`` needs to decide where a new install may go.
+
+The placement rules are pure functions of plain data (docs/multi-machine-plan.md, section 6); this
+reads the machines, the installed apps and the library locations into that data, and answers the
+install flow's two questions: which machine does an app start on, and may it go where it was asked.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+from ctl import __version__
+from ctl.drives import libraries
+from ctl.host.runtime import RuntimePaths
+from ctl.machines import placement, registry
+from ctl.manifest.catalog import COMPOSE_FILE, cached
+from ctl.store.control_state import ControlState
+
+
+def gather(paths: RuntimePaths = RuntimePaths()) -> placement.Layout:
+    """The household's machines and apps; LookupError until the home machine is recorded."""
+    state = ControlState.runtime(paths)
+    if state is None:
+        raise LookupError("Mu3Lab isn't set up on this computer yet.")
+    catalog = cached()
+    machines = tuple(registry.all_machines(paths))
+    home = next((machine for machine in machines if machine.is_home), None)
+    if home is None:
+        raise LookupError("There is no home machine.")
+    placements = state.placements()
+    installed = frozenset(
+        app.id
+        for app in catalog.apps
+        if app.manifest.tier != "optional" or (paths.projects / app.id / COMPOSE_FILE).is_file()
+    )
+    return placement.Layout(
+        catalog=catalog,
+        machines=machines,
+        installed=installed,
+        placements={app_id: machine for app_id, machine in placements.items() if machine != home.id},
+        libraries={
+            name: str(record["machine"]) for name, record in libraries.locations(paths).items() if record.get("machine")
+        },
+        versions={machine.id: __version__ if machine.is_home else machine.agent_version for machine in machines},
+    )
+
+
+def machine_choices(app_id: str, layout: placement.Layout) -> list[dict[str, object]]:
+    """Every machine with whether a new install of the app may go there, and why not (the install dialog's list)."""
+    choices = []
+    for machine in layout.machines:
+        ok, reason = placement.allowed(app_id, machine.id, layout) if not machine.is_home else (True, "")
+        choices.append({"id": machine.id, "name": machine.name, "allowed": ok, "reason": reason})
+    return choices
+
+
+def chooser(paths: RuntimePaths = RuntimePaths()) -> Callable[[str, str], str]:
+    """``choose(app, picked)`` for a new install: the machine id it goes to, or ValueError with the reason.
+
+    ``picked`` is the machine the person chose; empty means the suggestion, which is checked like a
+    choice (a graphics-card machine that is asleep is refused with "wake it first"). Before any
+    machine is recorded everything is on home and the answer is empty. Home needs no check: it is
+    where everything ran before machines existed.
+    """
+    try:
+        layout = gather(paths)
+    except LookupError:
+        return lambda _app, _picked: ""
+
+    def choose(app_id: str, picked: str) -> str:
+        try:
+            target = layout.machine(picked or placement.suggest_machine(app_id, layout, selected=layout.home.id))
+        except LookupError as exc:
+            raise ValueError(str(exc)) from exc
+        if target.is_home:
+            return target.id
+        ok, reason = placement.allowed(app_id, target.id, layout)
+        if not ok:
+            raise ValueError(reason)
+        return target.id
+
+    return choose

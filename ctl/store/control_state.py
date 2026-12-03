@@ -826,6 +826,11 @@ class ControlState:
                 (app_id, machine_id, _now(), None if old_copy is None else json.dumps(old_copy, sort_keys=True)),
             )
 
+    def unplace_app(self, app_id: str) -> None:
+        """Forget where an app runs, so it counts as home's again (it was uninstalled, or its install failed)."""
+        with self._connect() as conn:
+            conn.execute("DELETE FROM app_machines WHERE app_id = ?", (app_id,))
+
     def old_copies(self) -> dict[str, dict[str, Any]]:
         """Each moved app's old copy still on its previous machine, by app id.
 

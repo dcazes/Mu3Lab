@@ -19,6 +19,7 @@ from ctl.host import actions
 from ctl.host.compute import resolved_mode
 from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_control, app_releases
+from ctl.machines import registry
 
 Log = Callable[[str], None]
 Step = Callable[[str, str], None]
@@ -39,11 +40,23 @@ def _render(service: Service, root: Path) -> None:
     render_service(service, root, copy_files=False)
 
 
-def wanted(service: Service, root: Path) -> str:
-    """The build the current compute mode asks for: a GPU build only where the app ships one."""
+def _card(service: Service, paths: RuntimePaths | None) -> str | None:
+    """The graphics card of the other machine the app runs on, or None for home (whose mode is the owner's choice)."""
+    try:
+        machine = registry.machine_of(service.id, paths or RuntimePaths())
+    except LookupError:
+        return None
+    return None if machine.is_home else machine.facts.gpu_kind
+
+
+def wanted(service: Service, root: Path, paths: RuntimePaths | None = None) -> str:
+    """The build the machine asks for: a GPU build only where the app ships one.
+
+    On home that is the compute mode; on another machine it is what its own graphics card runs.
+    """
     if not service.uses_gpu:
         return "cpu"
-    mode = resolved_mode()
+    mode = resolved_mode(_card(service, paths))
     return mode if mode != "cpu" and (service.compose_path(root) / f"docker-compose.{mode}.yml").is_file() else "cpu"
 
 
@@ -54,7 +67,7 @@ def info(service: Service, root: Path, paths: RuntimePaths | None = None) -> dic
     current = app_releases.installed(service, root, paths)
     if not current:
         return None
-    return {"running": current.variant, "wanted": wanted(service, root)}
+    return {"running": current.variant, "wanted": wanted(service, root, paths)}
 
 
 def switch(
@@ -64,7 +77,7 @@ def switch(
     previous = app_releases.installed(service, root, paths)
     if not previous:
         raise SwitchFailed(f"{service.name} is not installed.", "not_installed")
-    variant = wanted(service, root)
+    variant = wanted(service, root, paths)
     if variant == previous.variant:
         raise SwitchFailed(
             f"{service.name} already runs its {LABELS.get(variant, variant)} version.", "already_current"

@@ -122,6 +122,9 @@ def updates(paths: RuntimePaths, root: Path = ROOT) -> list[Alert]:
         installation = control.app_installation(service.id) if control else None
         if not installation or installation.get("state") == "not_installed" or not app_releases.updatable(service):
             continue
+        # An update of an app on another machine can't be installed yet, so it isn't offered (Phase 9).
+        if app_releases.elsewhere(service.id, paths):
+            continue
         release = app_releases.status(service, root, paths)
         if not release["update_available"] or release["files_only"]:
             continue

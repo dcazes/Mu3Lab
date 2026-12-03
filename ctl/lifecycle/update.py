@@ -116,6 +116,8 @@ def _update(
     paths: RuntimePaths | None = None,
 ) -> str:
     paths = paths or RuntimePaths()
+    if app_releases.elsewhere(service.id, paths):
+        raise UpdateFailed(app_releases.OTHER_MACHINE_UPDATE, "other_machine")
     if restore.leftovers(service, root, paths) or in_progress.get(service.id, paths):
         raise UpdateFailed(
             f"Nothing changed: an earlier restore or update of {service.name} was interrupted. Put it back first.",

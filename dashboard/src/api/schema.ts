@@ -1240,6 +1240,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/install-plan': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Install Plan
+     * @description For each app about to be installed: the machine it starts on, and every machine with whether it may go there.
+     */
+    get: operations['install_plan_api_v1_install_plan_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/jobs': {
     parameters: {
       query?: never;
@@ -5073,6 +5093,11 @@ export interface components {
       explicitly_selected: number;
       /** Job Id */
       job_id: string;
+      /**
+       * Machine
+       * @default
+       */
+      machine?: string;
       /** Ordinal */
       ordinal: number;
       /** Priority */
@@ -5099,6 +5124,10 @@ export interface components {
     };
     /** InstallBatchRequest */
     InstallBatchRequest: {
+      /** Machines */
+      machines?: {
+        [key: string]: string;
+      };
       /**
        * Parallel Downloads
        * @default 3
@@ -5115,6 +5144,36 @@ export interface components {
       ok: boolean;
       /** Reset */
       reset?: boolean | null;
+    };
+    /** InstallPlanApp */
+    InstallPlanApp: {
+      /** Id */
+      id: string;
+      /** Machine */
+      machine: string;
+      /** Machines */
+      machines: components['schemas']['InstallPlanMachine'][];
+    };
+    /** InstallPlanMachine */
+    InstallPlanMachine: {
+      /** Allowed */
+      allowed: boolean;
+      /** Id */
+      id: string;
+      /** Name */
+      name: string;
+      /** Reason */
+      reason: string;
+    };
+    /** InstallPlanResponse */
+    InstallPlanResponse: {
+      /** Apps */
+      apps: components['schemas']['InstallPlanApp'][];
+      /**
+       * Ok
+       * @default true
+       */
+      ok?: boolean;
     };
     /** Job */
     Job: {
@@ -6637,6 +6696,11 @@ export interface components {
       confirm?: string;
       /** Dependencies */
       dependencies?: string[] | null;
+      /**
+       * Machine
+       * @default
+       */
+      machine?: string;
       /**
        * Snapshot Id
        * @default
@@ -15296,6 +15360,91 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['JobResponse'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  install_plan_api_v1_install_plan_get: {
+    parameters: {
+      query?: {
+        ids?: string;
+      };
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['InstallPlanResponse'];
         };
       };
       /** @description Bad Request */

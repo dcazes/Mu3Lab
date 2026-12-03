@@ -201,6 +201,8 @@ def restore(
 ) -> str:
     """Put a backup in place; on any failure put the app back as it was. Raises RestoreFailed."""
     paths = paths or RuntimePaths()
+    if app_releases.elsewhere(service.id, paths):
+        raise RestoreFailed(app_releases.OTHER_MACHINE_RESTORE, "other_machine")
     if leftovers(service, root, paths) or in_progress.get(service.id, paths):
         raise RestoreFailed(
             f"Nothing changed: an earlier restore or update of {service.name} was interrupted. "

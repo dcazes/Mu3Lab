@@ -27,6 +27,7 @@ from ctl.engine import image_fetch, update_downloads
 from ctl.engine.image_downloads import ImageDownloadStore
 from ctl.host import actions
 from ctl.host.runtime import RuntimePaths
+from ctl.machines import registry
 from ctl.status import signals
 from ctl.tasks.install_batches import InstallBatchStore
 from ctl.tasks.jobs import JobStore
@@ -150,7 +151,7 @@ class DownloadManager:
             self.log(f"[{service_id}] {line}")
 
         try:
-            context = actions.project_context(RuntimePaths().projects / service_id)
+            context = self._context(item, service_id)
             self.fetch(self.images_for(service_id), workdir, log, report=report, stop=stop, context=context)
             self.batches.set_download_state(batch_id, ordinal, "ready")
         except image_fetch.Paused:
@@ -163,6 +164,16 @@ class DownloadManager:
         shutil.rmtree(workdir, ignore_errors=True)
         self.sizes_stale.set()
         self.batches.continue_batch(batch_id, self.jobs)
+
+    @staticmethod
+    def _context(item: dict[str, Any], service_id: str) -> str | None:
+        """The Docker context to download into: the machine the batch chose for the app, else the app's own.
+
+        The app has no placement yet while it waits for its turn, so the batch's choice decides.
+        """
+        if item.get("machine"):
+            return registry.get(str(item["machine"])).context
+        return actions.project_context(RuntimePaths().projects / service_id)
 
     def measure_sizes(self) -> None:
         """Re-measure app sizes for the Apps page (network only; never blocks downloads)."""

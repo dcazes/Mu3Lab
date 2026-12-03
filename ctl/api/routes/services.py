@@ -28,6 +28,7 @@ from ctl.backup.backups import readiness as backup_readiness
 from ctl.backup.backups import snapshots as list_backups
 from ctl.catalog import service_config
 from ctl.catalog.registry import Service
+from ctl.engine import machine_layout
 from ctl.engine.service_ops import SUPPORTED_ACTIONS, UNINSTALL_ACTIONS, allowed_actions, project_path
 from ctl.engine.service_state import status as service_status
 from ctl.engine.service_state import tailnet_dns_name
@@ -168,6 +169,8 @@ def _queue_service_action(service_id: str, body: dict, request: Request, operato
         raise ApiError(409, "service manifest is not deployable")
     control = ControlState.runtime()
     params: dict[str, str] = {}
+    if action == "install" and service.stage == "optional":
+        params = _install_params(service, body)
     if action in RECOVERY_ACTIONS:
         if not blocking:
             raise ApiError(409, f"{service.name} has nothing to put back.")
@@ -213,6 +216,15 @@ def _queue_service_action(service_id: str, body: dict, request: Request, operato
     return {"ok": True, "job": job}
 
 
+def _install_params(service: Service, body: dict) -> dict[str, str]:
+    """The machine a new install goes to, settled now so a refusal reaches the person before anything is queued."""
+    try:
+        machine = machine_layout.chooser()(service.id, str(body.get("machine") or ""))
+    except ValueError as exc:
+        raise ApiError(409, str(exc), code="machine_not_allowed") from exc
+    return {"machine": machine} if machine else {}
+
+
 def _maintenance_params(service: Service, action: str, body: dict, state: str) -> dict[str, str]:
     """Check a restore or update request before it is queued."""
     if action == "restore" and service.stage != "optional":
@@ -221,6 +233,12 @@ def _maintenance_params(service: Service, action: str, body: dict, state: str) -
         raise ApiError(409, f"{service.name} is updated by ./install.sh, not from here.")
     if state not in MAINTENANCE_STATES:
         raise ApiError(409, "Finish setting up the app first.")
+    if app_releases.elsewhere(service.id):
+        raise ApiError(
+            409,
+            app_releases.OTHER_MACHINE_RESTORE if action == "restore" else app_releases.OTHER_MACHINE_UPDATE,
+            code="other_machine",
+        )
     if action == "restore":
         # Restoring replaces the app's current data: repeat its name, as for deleting data.
         if str(body.get("confirm", "")).strip() != service.name:
@@ -398,6 +416,8 @@ def _release(service: Service) -> dict[str, object]:
         reason = f"{service.name} is part of Mu3Lab's foundation and is updated by ./install.sh."
     elif _effective_state(service, runtime.control_state()) not in MAINTENANCE_STATES:
         reason = f"Install {service.name} before updating it."
+    elif app_releases.elsewhere(service.id):
+        reason = app_releases.OTHER_MACHINE_UPDATE
     elif not backup_readiness().get("available"):
         reason = "Updates need Docker to save a backup first."
     repository = str(service.update.get("repository", ""))

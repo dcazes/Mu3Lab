@@ -1118,8 +1118,8 @@ Save name, icon and power with `PATCH` when leaving steps 3 and 4.
 
 ### 9.8 Notes from building Phase 3 (for later phases)
 
-Part A (9.1 to 9.4) is built; part B (9.5 install onto a chosen machine, 9.6 uninstall, update,
-restore and compute switch, the dialog's machine select) is not.
+Part A (9.1 to 9.4) and part B1 (the back end of 9.5 and 9.6, below) are built; part B2 (the
+dialog's machine select, the leftover `app_mode` callers, `project._media_folders`) is not.
 
 - **One Caddy, one refresh.** `ctl/machines/link.py` renders each machine's `Plan` (Caddyfile,
   `aliases.Caddyfile`, `docker-compose.peers.yml`, environment) from data: the installed apps on each
@@ -1171,6 +1171,47 @@ restore and compute switch, the dialog's machine select) is not.
   home's compute mode where an app has no release record; `project._media_folders` still creates
   libraries on home's disk; connector projects (`mcp-<id>`) are not in the link (their apps call
   them on the machine they share).
+- **Part B1 (install, uninstall, guards).** Back end only; the dashboard still sends no machine.
+  - *Choosing.* `ctl/engine/machine_layout.py` gathers the `placement.Layout` (machines, installed apps,
+    placements, library locations, versions) and offers `chooser()(app, picked) -> machine id` (empty
+    picked = `suggest_machine` with home as the switcher's selection; a non-home answer must pass
+    `placement.allowed`; `ValueError` carries its sentence; "" before a home machine is recorded) and
+    `machine_choices(app, layout)`. It lives in the engine because `ctl.machines` may not import
+    `ctl.drives`.
+  - *Requests.* `InstallBatchRequest.machines` (app id to machine id; apps left out take the suggestion,
+    dependencies too) and `ServiceActionRequest.machine` (install). Both are settled and refused
+    **when queued** (409 `machine_not_allowed` for a single install, 409 for the batch). Batch items
+    store the machine (`install_batch_items.machine`, migration `0012_batch_machine.sql`; the job gets
+    it as the `machine` param); the download manager downloads into that machine's Docker before the
+    app has a placement. **The Phase 10 migration `0012_home_handover.sql` must now be `0013`.**
+  - *New endpoint.* There was no install-plan endpoint, so `GET /api/v1/install-plan?ids=a,b` returns
+    `{apps: [{id, machine, machines: [{id, name, allowed, reason}]}]}` (home is always allowed there).
+  - *Install flow (`ctl/engine/install.py`).* `_settle_machine` runs first: re-checks the rules (a machine
+    may have gone to sleep), then `place_app` (home: any leftover row is removed). `retry_setup` without
+    a machine keeps the app's placement. Images are fetched into the app's machine
+    (`download_images` passes the project's context). `link.refresh_all` runs right **after the first
+    start** (not at the end as 9.5 says): the set-up hooks and `wait_healthy` reach the app through
+    home's loopback listener, and the networks the link joins exist only once the app is up. It runs
+    only when the app is on another machine or any app is. A failed install on another machine that
+    this job placed is cleaned up: compose down, `delete_project` on the agent, placement removed
+    (best effort; the data folder stays, as for a failed install on home).
+  - *Uninstall.* Refuses while the machine isn't `on`. After the data and images go: project folders
+    of the app and its connectors deleted on the agent, `unplace_app` (new `ControlState` method),
+    `link.refresh_all` (a failure there is logged, not fatal). A failed agent call fails the job with the
+    placement kept, so the retry still finds the machine.
+  - *Connectors.* `context_for_project` already resolved them (part A); `mcp_ops._materialize` now also
+    mirrors the connector's folder to the app's machine. **Not done (Phase 7):** `_probe` and tool
+    discovery still talk to the connector on home's loopback, so a connector of an app on another machine
+    can't be verified yet; per-person connector copies (`mcp-<id>--<person>`) are not mirrored or deleted
+    there.
+  - *Guards until Phase 9.* `app_releases.elsewhere(app)` with `OTHER_MACHINE_UPDATE` (the exact sentence)
+    and `OTHER_MACHINE_RESTORE`: `update.update` and `restore.restore` raise, the API refuses with 409
+    `other_machine`, `_release()` reports it as `blocked_reason` (so `update_enabled` is false), and the
+    hourly "update ready" alert skips such apps. No code applies updates by itself, so nothing else
+    needed a guard. The snapshot's `update.update_available` is still true: the dashboard's "Update all"
+    should skip apps whose `machine` isn't home (part B2). Remove all of this with Phase 9.
+  - *Compute switch.* `compute_switch.wanted/info/switch` take the machine's `facts.gpu_kind` through
+    `resolved_mode(card)`; `ctl.host` is untouched.
 - **Live checks** to add for the owner: after joining, the small machine runs the link and relay
   (`docker --context mu3lab-<id> ps`); an app there is reached through home's address and listed as
   running; with the machine off the app shows "<Machine> isn't reachable".

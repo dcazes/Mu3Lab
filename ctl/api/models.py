@@ -1929,6 +1929,8 @@ class InstallBatchItem(ApiModel):
     download_state: Literal[""] | Literal["downloading"] | Literal["paused"] | Literal["ready"]
     download_error: str | None = None
     download: ImageDownload | None = None
+    # The machine id the app installs on; empty on a batch made before machines were recorded (home).
+    machine: str = ""
 
 
 class ImageDownload(ApiModel):
@@ -2010,6 +2012,26 @@ class AppSizesResponse(ApiModel):
     selection: AppSize
     measured: bool
     free_bytes: float
+
+
+class InstallPlanMachine(ApiModel):
+    id: str
+    name: str
+    allowed: bool
+    # Why a new install can't go there, as a sentence; empty when it can.
+    reason: str
+
+
+class InstallPlanApp(ApiModel):
+    id: str
+    # The machine the install starts on unless someone picks another.
+    machine: str
+    machines: list[InstallPlanMachine]
+
+
+class InstallPlanResponse(ApiModel):
+    ok: bool = True
+    apps: list[InstallPlanApp]
 
 
 class RequestModel(BaseModel):
@@ -2255,6 +2277,8 @@ class ServiceActionRequest(RequestModel):
     # Start and restart: which of the stopped apps this one needs start with it. Left out, all of them;
     # the dashboard asks first and the person may leave some stopped.
     dependencies: list[str] | None = Field(default=None, max_length=50)
+    # Install: the machine to install on (its id). Left out, the app goes where it is best placed.
+    machine: str = ""
 
 
 class ConfigurationRequest(RequestModel):
@@ -2312,6 +2336,8 @@ class CalendarDeleteRequest(RequestModel):
 class InstallBatchRequest(RequestModel):
     service_ids: list[str] = Field(min_length=1, max_length=100)
     parallel_downloads: int = Field(default=3, ge=1, le=8)
+    # The machine to install each app on, by app id. An app left out goes where it is best placed.
+    machines: dict[str, str] = Field(default_factory=dict, max_length=100)
 
 
 class BatchOrderRequest(RequestModel):

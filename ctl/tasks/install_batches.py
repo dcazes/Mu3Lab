@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -121,7 +122,8 @@ class InstallBatchStore:
         with self._connect() as conn:
             item = conn.execute(
                 """
-                SELECT i.service_id, b.owner_uid FROM install_batch_items i JOIN install_batches b ON b.id = i.batch_id
+                SELECT i.service_id, i.machine, b.owner_uid FROM install_batch_items i
+                JOIN install_batches b ON b.id = i.batch_id
                 WHERE batch_id = ? AND ordinal = ?
             """,
                 (batch_id, ordinal),
@@ -164,6 +166,7 @@ class InstallBatchStore:
             detail="Queued by a reviewed application install batch.",
             idempotency_key=idempotency_key,
             commit_state=commit_state,
+            params={"machine": str(item["machine"])} if item["machine"] else None,
         )
         return job
 
@@ -179,9 +182,16 @@ class InstallBatchStore:
         jobs: JobStore,
         control: ControlState,
         parallel_downloads: int = DEFAULT_PARALLEL_DOWNLOADS,
+        machines: Mapping[str, str] | None = None,
+        choose_machine: Callable[[str, str], str] | None = None,
     ) -> dict[str, Any]:
         """Record the plan; the worker's download manager then starts downloads,
-        and each app is set up once its download is ready."""
+        and each app is set up once its download is ready.
+
+        ``machines`` is the machine the owner picked for some apps (by app id). ``choose_machine(app,
+        picked)`` settles each planned app's machine, raising ValueError with the reason when an app
+        may not go where it was asked to; without it every app is left on the home machine.
+        """
         parallel_downloads = _clamp_parallel(parallel_downloads)
         if not owner_uid or not actor or len(idempotency_key) > 128:
             raise ValueError("invalid batch request identity")
@@ -189,7 +199,7 @@ class InstallBatchStore:
             "lifecycle",
             "install-batch",
             "install",
-            {"service_ids": service_ids, "parallel_downloads": parallel_downloads},
+            {"service_ids": service_ids, "parallel_downloads": parallel_downloads, "machines": dict(machines or {})},
         )
         with self._connect() as conn:
             existing = self._replay_batch(conn, owner_uid, idempotency_key, fingerprint)
@@ -198,6 +208,11 @@ class InstallBatchStore:
         plan = self.plan(registry, service_ids, control)
         if not plan:
             raise ValueError("all selected applications are already installed")
+        # Settled before anything is recorded, so a refused machine leaves no half-made batch.
+        placed = {
+            slug: choose_machine(slug, (machines or {}).get(slug, "")) if choose_machine else ""
+            for slug, _explicit in plan
+        }
         batch_id, now = uuid4().hex, _now()
         appended = False
         with self._connect() as conn:
@@ -254,8 +269,8 @@ class InstallBatchStore:
             conn.executemany(
                 """
                 INSERT INTO install_batch_items
-                (batch_id, service_id, ordinal, explicitly_selected, state, depends_on_json, priority)
-                VALUES (?, ?, ?, ?, 'pending', ?, ?)
+                (batch_id, service_id, ordinal, explicitly_selected, state, depends_on_json, priority, machine)
+                VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)
                 """,
                 (
                     (
@@ -265,6 +280,7 @@ class InstallBatchStore:
                         int(explicit),
                         json.dumps(list(registry.get(service_id).dependencies)),
                         priority_start + index,
+                        placed[service_id],
                     )
                     for index, (service_id, explicit) in enumerate(plan)
                 ),
@@ -564,7 +580,7 @@ class InstallBatchStore:
         """Apps of running batches that still need their images, in the owner's order."""
         with self._connect() as conn:
             rows = conn.execute("""
-                SELECT i.batch_id, i.ordinal, i.service_id, i.download_state, i.priority, b.parallel_downloads
+                SELECT i.batch_id, i.ordinal, i.service_id, i.machine, i.download_state, i.priority, b.parallel_downloads
                 FROM install_batch_items i JOIN install_batches b ON b.id = i.batch_id
                 WHERE b.state IN ('queued', 'running') AND i.state = 'pending' AND i.download_state != 'ready'
                 ORDER BY b.created_at, i.priority, i.ordinal
