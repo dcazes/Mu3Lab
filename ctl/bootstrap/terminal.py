@@ -44,6 +44,7 @@ from ctl.household import browser_extension
 from ctl.install import common as install_common
 from ctl.install import identity as install_identity
 from ctl.install import ingress as install_ingress
+from ctl.install import join as install_join
 from ctl.install import runner as install_runner
 from ctl.install import steps as install_steps
 
@@ -260,7 +261,7 @@ def sign_in_needs_owner(ctx: dict) -> bool:
 def wait_for_tailscale(screen: Screen, job: dict, ctx: dict) -> None:
     step = next(item for item in job["steps"] if item["id"] == "tailscale_join")
     link = str((step.get("prompt") or {}).get("login_url") or "")
-    meta = next(item for item in install_steps.STEPS if item["id"] == "tailscale_join")
+    meta = next(item for item in install_steps.active_steps() if item["id"] == "tailscale_join")
     screen.pause()
     if (step.get("prompt") or {}).get("connection_pending"):
         print("\nTailscale has started. Waiting for this device to be online with its private DNS name.")
@@ -417,8 +418,12 @@ def verify_dashboard(screen: Screen, host: str, stopped, timeout: float | None =
 
 
 def run(restoring: bool = False) -> int:
+    joining = install_steps.joining()
     if not sys.stdin.isatty():
         print("Run ./install.sh in a terminal window; it needs to ask you a few questions.")
+        return 1
+    if joining and restoring:
+        print("--join can't be combined with --restore.")
         return 1
     log_dir = ROOT / ".state"
     log_dir.mkdir(exist_ok=True)
@@ -428,25 +433,32 @@ def run(restoring: bool = False) -> int:
     account: dict[str, str] = {}
     verified = True
     # A rebuild brings back the old vault account, so no new one is created.
-    fresh = not restoring and not install_identity._vaultwarden_account_exists()
-    # Every question is asked here, before anything is downloaded, so the
-    # owner can walk away once Tailscale (the first step that needs them) is
-    # connected.
-    print_intro(screen, fresh)
-    restore: dict[str, Any] = ask_restore(screen) if restoring else {}
-    from ctl.backup import rebuild
+    # A computer joining an existing Mu3Lab has no account, rebuild or AI choice to ask about.
+    fresh = not joining and not restoring and not install_identity._vaultwarden_account_exists()
+    restore: dict[str, Any] = {}
+    show_restore = False
+    local_ai: dict[str, str] = {}
+    if joining:
+        print_join_intro(screen)
+    else:
+        # Every question is asked here, before anything is downloaded, so the
+        # owner can walk away once Tailscale (the first step that needs them) is
+        # connected.
+        print_intro(screen, fresh)
+        restore = ask_restore(screen) if restoring else {}
+        from ctl.backup import rebuild
 
-    # Shown when rebuilding, or to explain that an earlier rebuild did not finish.
-    show_restore = restoring or rebuild.interrupted()
-    if fresh:
-        account.update(ask_new_account(screen))
-    elif sign_in_needs_owner({"root": ROOT}):
-        verify = install_identity.vaultwarden_health().get("state") == "ready"
-        account.update(ask_existing_account(screen, verify=verify))
-        verified = verify
-    # Asked once, on a computer that has not chosen where its AI runs yet.
-    # A rebuild brings back its own AI settings.
-    local_ai = ask_local_ai(screen) if not restoring and _ai_unchosen() else {}
+        # Shown when rebuilding, or to explain that an earlier rebuild did not finish.
+        show_restore = restoring or rebuild.interrupted()
+        if fresh:
+            account.update(ask_new_account(screen))
+        elif sign_in_needs_owner({"root": ROOT}):
+            verify = install_identity.vaultwarden_health().get("state") == "ready"
+            account.update(ask_existing_account(screen, verify=verify))
+            verified = verify
+        # Asked once, on a computer that has not chosen where its AI runs yet.
+        # A rebuild brings back its own AI settings.
+        local_ai = ask_local_ai(screen) if not restoring and _ai_unchosen() else {}
 
     def get_account() -> dict[str, str]:
         nonlocal verified
@@ -474,7 +486,7 @@ def run(restoring: bool = False) -> int:
         if event.get("type") == "step" and step_id in labels:
             status = event.get("status")
             if status == "installing":
-                phase = install_steps.PHASE_OF[step_id]
+                phase = install_steps.phase_of(step_id)
                 if phase not in shown_phases:
                     shown_phases.add(phase)
                     screen.say("\n" + screen.color(BOLD, phase))
@@ -485,7 +497,7 @@ def run(restoring: bool = False) -> int:
                 note = screen.color(DIM, " (already set up)") if event.get("skipped") and not quiet else ""
                 label = bitwarden_line() if step_id == "browser_extension" else ""
                 screen.finish(screen.color(GREEN, "✓"), (label or labels[step_id]) + note)
-                if step_id == LAST_QUESTION_STEP:
+                if step_id == LAST_QUESTION_STEP and not joining:
                     print_walk_away(screen)
             elif status == "failed":
                 screen.finish(screen.color(RED, "✗"), labels[step_id])
@@ -516,6 +528,8 @@ def run(restoring: bool = False) -> int:
     screen.pause()
     if job["status"] != "ready":
         return report_failure(screen, job, log_path)
+    if joining:
+        return report_joined(screen)
 
     screen.say("\n" + screen.color(BOLD, "Finish setting up"))
     host = tailnet_name()
@@ -637,6 +651,19 @@ def print_intro(screen: Screen, fresh: bool) -> None:
         print("\n  Anything setup needs from you comes first; after that it runs by itself.")
 
 
+def print_join_intro(screen: Screen) -> None:
+    screen.pause()
+    print("\n  Setup connects this computer to your Mu3Lab. It may ask you to approve this computer in")
+    print("  Tailscale in your browser; after that it runs by itself. Nothing is moved or installed")
+    print("  for your apps until you choose to, in the dashboard.")
+
+
+def report_joined(screen: Screen) -> int:
+    print()
+    print(screen.color(BOLD, install_join.JOINED))
+    return 0
+
+
 def print_walk_away(screen: Screen) -> None:
     screen.say("")
     screen.say(screen.color(BOLD, "  That's everything setup needs from you for now."))
@@ -670,8 +697,12 @@ def report_failure(screen: Screen, job: dict, log_path: Path) -> int:
         print(f"  Reason: {message}")
         screen.log(failed["id"] if failed else "install", message)
     print("  Nothing that was already installed has been undone.")
-    print("  Fix the reason above if it names one, then run ./install.sh again;")
-    print("  it continues where it stopped.")
+    if install_steps.joining():
+        print("  Fix the reason above if it names one, then run the same command again. If home says the")
+        print("  code was used or has expired, choose Add a machine in Settings → Machines for a new one.")
+    else:
+        print("  Fix the reason above if it names one, then run ./install.sh again;")
+        print("  it continues where it stopped.")
     print(f"  Technical details were saved to: {log_path}")
     return 1
 

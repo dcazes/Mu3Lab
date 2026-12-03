@@ -41,8 +41,8 @@ from ctl.host.runtime import RuntimePaths
 CORE = "core"
 REMOVED = "removed"
 UNUSED = "unused"
-# Platform pieces that are not catalog apps: the private-network relay and the calendar tools.
-PLATFORM_PROJECTS = {"tailnet-relay", "calendar-tools"}
+# Platform pieces that are not catalog apps: the private-network relay, the calendar tools and machine-link.
+PLATFORM_PROJECTS = {"tailnet-relay", "calendar-tools", "mu3lab-link"}
 # Measured once a day, and again right after an install, update or removal.
 DISK_EVERY = 24 * 3600
 DISK_RECORD = ("status", "disk-usage")

@@ -1445,7 +1445,13 @@ export interface paths {
     get: operations['machine_detail_api_v1_machines__machine_id__get'];
     put?: never;
     post?: never;
-    delete?: never;
+    /**
+     * Remove Machine
+     * @description Remove a computer that never finished joining, undoing everything home made for it.
+     *
+     *     Only that so far; removing a computer that did join comes with the phases that move apps.
+     */
+    delete: operations['remove_machine_api_v1_machines__machine_id__delete'];
     options?: never;
     head?: never;
     /**
@@ -1453,6 +1459,26 @@ export interface paths {
      * @description Rename a machine, change its icon, or set how it uses power.
      */
     patch: operations['change_machine_api_v1_machines__machine_id__patch'];
+    trace?: never;
+  };
+  '/api/v1/machines/{machine_id}/retry-setup': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Retry Setup
+     * @description Try finishing a computer's set-up again, after it stopped part-way.
+     */
+    post: operations['retry_setup_api_v1_machines__machine_id__retry_setup_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   '/api/v1/machines/{machine_id}/system': {
@@ -3131,7 +3157,7 @@ export interface components {
        * Category
        * @enum {string}
        */
-      category: 'backups' | 'storage' | 'apps' | 'updates' | 'network' | 'personal';
+      category: 'backups' | 'storage' | 'apps' | 'updates' | 'network' | 'machines' | 'personal';
       /** Key */
       key: string;
       /** Link */
@@ -3156,7 +3182,7 @@ export interface components {
        * Id
        * @enum {string}
        */
-      id: 'backups' | 'storage' | 'apps' | 'updates' | 'network' | 'personal';
+      id: 'backups' | 'storage' | 'apps' | 'updates' | 'network' | 'machines' | 'personal';
       /** Label */
       label: string;
       /** Muted */
@@ -3165,7 +3191,7 @@ export interface components {
     /** AlertSettingsRequest */
     AlertSettingsRequest: {
       /** Muted */
-      muted: ('backups' | 'storage' | 'apps' | 'updates' | 'network' | 'personal')[];
+      muted: ('backups' | 'storage' | 'apps' | 'updates' | 'network' | 'machines' | 'personal')[];
     };
     /** AlertSettingsResponse */
     AlertSettingsResponse: {
@@ -16325,6 +16351,91 @@ export interface operations {
       };
     };
   };
+  remove_machine_api_v1_machines__machine_id__delete: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        machine_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['JobResponse'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
   change_machine_api_v1_machines__machine_id__patch: {
     parameters: {
       query?: never;
@@ -16347,6 +16458,91 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['MachineView'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  retry_setup_api_v1_machines__machine_id__retry_setup_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        machine_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['JobResponse'];
         };
       };
       /** @description Bad Request */

@@ -248,3 +248,19 @@ def tell(subject: str, key: str, title: str, body: str, link: str = "", paths: R
     push.deliver(fresh, paths)
     # A one-off message: listed as done straight away, so it never waits to be "cleared".
     store.resolve([alert.key], paths)
+
+
+def machine_joined(machine_id: str, name: str, paths: RuntimePaths | None = None) -> None:
+    """Tell the administrators once that a computer finished joining."""
+    paths = paths or RuntimePaths()
+    alert = Alert(
+        f"machines:joined:{machine_id}",
+        "machines",
+        "info",
+        f"{name} joined Mu3Lab",
+        f"{name} is connected. Finish in the dashboard: Settings, then Machines.",
+        "/settings/machines",
+    )
+    fresh = [alert] if store.raise_alert(alert, paths) else []
+    push.deliver(fresh, paths)
+    store.resolve([alert.key], paths)  # a one-off message: listed as done straight away

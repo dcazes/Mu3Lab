@@ -88,6 +88,18 @@ DISPATCH = {
     ("dashboard_protection", "ready"): "skip",
     ("serve", "unshared"): "share_tailnet",
     ("serve", "ready"): "skip",
+    # Only with ./install.sh --join (ctl/install/join.py).
+    ("ssh_server", "missing"): "install_openssh",
+    ("ssh_server", "disabled"): "report_pubkey_off",
+    ("ssh_server", "ready"): "skip",
+    ("wake_on_lan", "missing"): "set_wake_on_lan",
+    ("wake_on_lan", "ready"): "skip",
+    ("suspend_permission", "missing"): "allow_suspend",
+    ("suspend_permission", "ready"): "skip",
+    ("agent_service", "missing"): "start_agent",
+    ("agent_service", "ready"): "skip",
+    ("join_home", "missing"): "join_home",
+    ("join_home", "ready"): "skip",
 }
 
 

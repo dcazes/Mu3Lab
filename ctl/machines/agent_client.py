@@ -84,6 +84,10 @@ class AgentClient:
         """Ask the machine to take home's SSH key out of its ``authorized_keys``."""
         self._call("POST", "/v1/authorized-key", json={"action": "remove"})
 
+    def forget_home(self) -> None:
+        """Ask the machine to forget home (its key and ``agent.json``), so it can join again later."""
+        self._call("DELETE", "/v1/home")
+
     def _call(self, method: str, path: str, *, timeout: float = TIMEOUT, **options: Any) -> dict[str, Any]:
         name = self.machine.name
         token = SecretStore(self.paths).get(f"machine:{self.machine.id}", SECRET_NAME)

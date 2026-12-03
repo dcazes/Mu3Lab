@@ -72,6 +72,10 @@ class HomeCase(unittest.TestCase):
             patcher = patch(target, value)
             patcher.start()
             self.addCleanup(patcher.stop)
+        # Opening and closing the control port runs Docker; tests only look at when it is asked to.
+        refresh = patch("ctl.machines.join.link.refresh", return_value="unchanged")
+        self.link_refresh = refresh.start()
+        self.addCleanup(refresh.stop)
         join._tries.clear()
         self.addCleanup(join._tries.clear)
 
@@ -204,6 +208,7 @@ class AcceptTests(HomeCase):
 
     def test_a_computer_that_already_joined_is_refused_by_name(self) -> None:
         self.accept(join.create("owner", self.paths)["code"])
+        self.state.set_machine_state("power-pc", "on", now=registry.now())
         again = join.create("owner", self.paths)
         with self.assertRaises(join.JoinRefused) as refused:
             self.accept(again["code"], report(hostname="other-name"))
@@ -259,6 +264,10 @@ class SetupTests(HomeCase):
             patcher = patch(target, value)
             patcher.start()
             self.addCleanup(patcher.stop)
+        # Telling the administrators reaches their phones; the one test about it patches only the push.
+        alert = patch("ctl.machines.join.alert_checks.machine_joined")
+        self.alert = alert.start()
+        self.addCleanup(alert.stop)
         self.accept(join.create("owner", self.paths)["code"])
         self.machine = registry.get("power-pc", self.paths)
         self.log: list[str] = []
@@ -291,7 +300,8 @@ class SetupTests(HomeCase):
         ):
             self.assertIn(line, config)
         commands = self.commands()
-        self.assertEqual(commands.count("docker context create mu3lab-power-pc --docker host=ssh://mu3lab-power-pc"), 2)
+        # One copy only: Mu3Lab's Docker folder shares the person's contexts folder (actions._share_contexts).
+        self.assertEqual(commands.count("docker context create mu3lab-power-pc --docker host=ssh://mu3lab-power-pc"), 1)
         self.assertIn("docker --context mu3lab-power-pc info", commands)
         for network in ("mu3lab_frontend", "mu3lab_backend", "mu3lab_mcp", "mu3lab_mcp_upstream", "mu3lab_media"):
             created = [
@@ -333,10 +343,154 @@ class SetupTests(HomeCase):
         self.assertEqual(registry.get("power-pc", self.paths).state, "joining")
         self.assertFalse([c for c in self.commands() if "network create" in c])
 
+    def test_the_administrators_are_told_once_the_machine_is_on(self) -> None:
+        self.run_setup()
+        self.alert.assert_called_once_with("power-pc", "Power Pc", self.paths)
+
+    def test_a_failed_setup_tells_no_one(self) -> None:
+        self.failing = ("--context", "info")
+        with self.assertRaises(join.SetupFailed):
+            self.run_setup()
+        self.alert.assert_not_called()
+
     def test_the_machine_link_is_not_deployed_yet(self) -> None:
         self.run_setup()
         self.assertFalse([c for c in self.commands() if "compose" in c])
         self.assertTrue(re.search(r"is ready", self.log[-1]))
+
+
+class AlertTests(HomeCase):
+    def test_the_machines_category_reaches_the_administrators_once_and_is_listed_as_done(self) -> None:
+        from ctl.alerts import checks, store
+
+        with patch("ctl.alerts.checks.push.deliver") as deliver:
+            checks.machine_joined("power-pc", "Power Pc", self.paths)
+            checks.machine_joined("power-pc", "Power Pc", self.paths)
+        self.assertEqual(deliver.call_count, 2)
+        seen = store.visible("owner", True, self.paths)
+        titles = [item["title"] for item in seen]
+        self.assertEqual(titles.count("Power Pc joined Mu3Lab"), 1)
+        self.assertIn("machines", store.CATEGORIES)
+        self.assertTrue(store.CATEGORIES["machines"][1])  # administrators only
+
+
+class StartingOverTests(HomeCase):
+    """A computer that stopped part-way: trying again, removing it, or running the command again (plan 8.10)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.seen: list[str] = []
+        patcher = patch("ctl.host.privilege._exec", self.exec)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        patcher = patch("ctl.host.preflight._live_group_names", lambda: ["docker"])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.user_config = self.root / "home-ssh" / "config"
+        self.first = self.accept(join.create("owner", self.paths)["code"])
+        self.machine = registry.get("power-pc", self.paths)
+
+    def exec(self, argv, timeout=None, env=None):
+        self.seen.append(" ".join(argv))
+        return (1, "no such network") if "network inspect" in " ".join(argv) else (0, "")
+
+    def test_a_computer_still_joining_that_runs_the_command_again_is_cleared_and_joins_as_new(self) -> None:
+        self.finish_jobs()
+        folder = join.ssh_dir(self.paths)
+        folder.mkdir(parents=True, exist_ok=True)
+        join._write_known_hosts(self.machine, HOST_KEY, folder)
+        join._replace_block(folder / "config", self.machine.context, join._block(self.machine, folder))
+        again = self.accept(join.create("owner", self.paths)["code"])
+        self.assertEqual(again["machine_id"], "power-pc")
+        rows = [row for row in self.state.machines() if row["id"] == "power-pc"]
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["state"], "joining")
+        self.assertEqual((folder / "known_hosts").read_text().count("100.64.0.7"), 0)
+        self.assertNotIn("BEGIN mu3lab-power-pc", (folder / "config").read_text())
+        self.assertIn("docker context rm -f mu3lab-power-pc", self.seen)
+        self.assertEqual(len([job for job in self.jobs() if job["state"] == "queued"]), 1)
+
+    def test_it_waits_while_a_machine_job_is_still_running(self) -> None:
+        made = join.create("owner", self.paths)
+        with self.assertRaises(join.JoinRefused) as busy:
+            self.accept(made["code"])
+        self.assertEqual(busy.exception.status, 409)
+        self.assertEqual(len(self.state.machines()), 2)  # nothing was cleared
+
+    def test_a_computer_that_is_on_keeps_the_old_refusal(self) -> None:
+        self.finish_jobs()
+        self.state.set_machine_state("power-pc", "on", now=registry.now())
+        with self.assertRaises(join.JoinRefused) as refused:
+            self.accept(join.create("owner", self.paths)["code"])
+        self.assertEqual(refused.exception.message, "This computer is already part of Mu3Lab as Power Pc.")
+
+    def test_removing_undoes_everything_home_made_and_is_safe_to_run_twice(self) -> None:
+        folder = join.ssh_dir(self.paths)
+        folder.mkdir(parents=True, exist_ok=True)
+        join._write_known_hosts(self.machine, HOST_KEY, folder)
+        join._replace_block(folder / "config", self.machine.context, join._block(self.machine, folder))
+        (folder / "config").write_text(
+            (folder / "config").read_text() + "# BEGIN mu3lab-other\nHost x\n# END mu3lab-other\n"
+        )
+        asked: list[str] = []
+
+        class Client:
+            def __init__(self, machine, paths) -> None:
+                pass
+
+            def forget_home(self) -> None:
+                asked.append("forget")
+
+        log: list[str] = []
+        join.remove(self.machine, log.append, self.paths, client=Client)
+        self.assertEqual(asked, ["forget"])
+        self.assertEqual([row["id"] for row in self.state.machines()], ["home-server"])
+        self.assertIsNone(SecretStore(self.paths).get("machine:power-pc", "agent_token"))
+        self.assertEqual((folder / "known_hosts").read_text(), "")
+        text = (folder / "config").read_text()
+        self.assertNotIn("mu3lab-power-pc", text)
+        self.assertIn("BEGIN mu3lab-other", text)
+        self.assertIn("docker context rm -f mu3lab-power-pc", self.seen)
+        join.undo(self.machine, self.paths)  # every step copes with its thing already gone
+        join.undo(self.machine, self.paths)
+        self.assertEqual([row["id"] for row in self.state.machines()], ["home-server"])
+
+    def test_a_computer_that_does_not_answer_is_still_removed(self) -> None:
+        from ctl.machines.agent_client import MachineUnreachable
+
+        class Silent:
+            def __init__(self, machine, paths) -> None:
+                pass
+
+            def forget_home(self) -> None:
+                raise MachineUnreachable("Power Pc", "no route")
+
+        log: list[str] = []
+        join.remove(self.machine, log.append, self.paths, client=Silent)
+        self.assertEqual([row["id"] for row in self.state.machines()], ["home-server"])
+        self.assertTrue(any("didn't answer" in line for line in log))
+
+    def test_only_a_computer_still_joining_can_be_removed(self) -> None:
+        self.state.set_machine_state("power-pc", "on", now=registry.now())
+        with self.assertRaises(join.SetupFailed):
+            join.remove(registry.get("power-pc", self.paths), lambda line: None, self.paths)
+        self.assertEqual(len(self.state.machines()), 2)
+
+    def test_the_worker_runs_remove_jobs(self) -> None:
+        from ctl.machines import jobs
+
+        self.finish_jobs()
+        store = JobStore.runtime(self.paths)
+        queued = join.queue(store, "remove", "power-pc", "owner", "Removing Power Pc.")
+        claimed = store.get(queued["id"])
+        with (
+            patch("ctl.machines.jobs.RuntimePaths", lambda: self.paths),
+            patch("ctl.machines.jobs.registry.get", lambda machine_id: self.machine),
+            patch("ctl.machines.jobs.join.remove") as remove,
+        ):
+            jobs.execute_claimed(store, claimed, "worker", Path("."))
+        remove.assert_called_once()
+        self.assertEqual(store.get(queued["id"])["state"], "succeeded")
 
 
 if __name__ == "__main__":

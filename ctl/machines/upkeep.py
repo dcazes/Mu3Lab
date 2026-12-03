@@ -17,7 +17,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import registry
+from ctl.machines import link, registry
 from ctl.machines.agent_client import AgentClient, MachineUnreachable
 from ctl.status import signals
 from ctl.store import records
@@ -93,6 +93,19 @@ def run_once(memory: Memory, paths: RuntimePaths = RuntimePaths(), **options) ->
     return len(machines)
 
 
+def keep_link_right(paths: RuntimePaths = RuntimePaths()) -> str:
+    """Open or close the control port new computers join through, as needed (``link.refresh``).
+
+    This is what closes it after a join code has expired: nothing else is awake at that moment.
+    It rides on the same loop as the machine checks, so it runs every 15 to 60 seconds.
+    """
+    try:
+        return link.refresh(lambda _line: None, paths)
+    except link.LinkError as exc:
+        logging.getLogger(__name__).warning("The joining port wasn't updated: %s", redact(str(exc)))
+        return "unchanged"
+
+
 def start(stopping: threading.Event) -> threading.Thread:
     """Watch the other machines on a thread of their own, paced like the status checks."""
 
@@ -102,6 +115,7 @@ def start(stopping: threading.Event) -> threading.Thread:
         while not stopping.is_set():
             if RuntimePaths().state.is_dir():
                 try:
+                    keep_link_right()
                     run_once(memory)
                 except (OSError, sqlite3.Error, ValueError, RuntimeError) as exc:
                     log.warning("Machine check deferred: %s", redact(str(exc)))

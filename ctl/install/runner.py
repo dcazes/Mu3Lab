@@ -73,12 +73,13 @@ def run_job(job: dict, ctx: dict) -> None:
         job["error"] = privilege.SESSION_EXPIRED
         return
     job["error"] = ""
+    joining = steps.joining()
     start_at = next((i for i, s in enumerate(job["steps"]) if s["status"] not in ("ready",)), 0)
     for step in job["steps"][start_at:]:
         if ctx["stopped"]():
             job["status"] = "cancelled"
             return
-        meta = next(m for m in steps.STEPS if m["id"] == step["id"])
+        meta = next(m for m in steps.active_steps() if m["id"] == step["id"])
         was_waiting = step["status"] == "waiting"
         step["status"] = "installing"
         ctx["emit"]({"type": "step", "id": step["id"], "status": "installing"})
@@ -100,6 +101,8 @@ def run_job(job: dict, ctx: dict) -> None:
                     "detail": check.get("detail", ""),
                 },
             )
+            if joining:
+                continue
             if step["id"] == images.PREFETCH_AFTER:
                 images.start_image_prefetch(ctx)
             elif step["id"] == CORE_LAUNCH_AFTER:
@@ -187,10 +190,17 @@ def run_job(job: dict, ctx: dict) -> None:
                 "detail": verify.get("detail", ""),
             },
         )
+        if joining:
+            continue
         if step["id"] == images.PREFETCH_AFTER:
             images.start_image_prefetch(ctx)
         elif step["id"] == CORE_LAUNCH_AFTER:
             _launch_core_quietly(ctx)
+    if joining:
+        # Joining only connects this computer: nothing of home's core is started here.
+        job["status"] = "ready"
+        ctx["emit"]({"type": "summary", "phase": "done", "status": "ready", "detail": "This computer joined."})
+        return
     # The owner exists now: hand them to the core job before the dashboard
     # is marked protected, which is what lets that job start installing.
     from ctl.engine.provisioning import ProvisioningStore
@@ -294,7 +304,7 @@ def new_job() -> dict:
             {
                 "id": m["id"],
                 "label": m["label"],
-                "phase": steps.PHASE_OF[m["id"]],
+                "phase": steps.phase_of(m["id"]),
                 "status": "pending",
                 "log": [],
                 "prompt": None,
@@ -302,7 +312,7 @@ def new_job() -> dict:
                 "detail": "",
                 "progress": None,
             }
-            for m in steps.STEPS
+            for m in steps.active_steps()
         ],
         "events": [],
         "inputs": {},

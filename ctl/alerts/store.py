@@ -10,7 +10,7 @@ from typing import Any, Literal
 from ctl.host.runtime import RuntimePaths
 from ctl.store import db, records
 
-Category = Literal["backups", "storage", "apps", "updates", "network", "personal"]
+Category = Literal["backups", "storage", "apps", "updates", "network", "machines", "personal"]
 Severity = Literal["problem", "info"]
 CATEGORIES: dict[str, tuple[str, bool]] = {
     # kind: (what the switch says, administrators only)
@@ -19,6 +19,7 @@ CATEGORIES: dict[str, tuple[str, bool]] = {
     "apps": ("An app that stopped by itself", True),
     "updates": ("Updates ready to install", True),
     "network": ("The server's private network sign-in running out", True),
+    "machines": ("A computer joining Mu3Lab", True),
     "personal": ("Things about you, such as an import finishing", False),
 }
 ADMINS = "admins"

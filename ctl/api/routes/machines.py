@@ -1,7 +1,8 @@
 """The computers Mu3Lab runs on: list them, add one, change how one is used (docs/multi-machine-plan.md, 8.6).
 
-Only joining, the list and the settings are here. Waking, sleeping, moving apps, removing a machine
-and making another machine home arrive with the phases that build them.
+Only joining, the list and the settings are here, and starting over with a computer that never
+finished joining (try its set-up again, or remove it). Waking, sleeping, moving apps, removing a
+machine that did join and making another machine home arrive with the phases that build them.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from ctl.api.service_view import service_snapshot
 from ctl.engine.service_state import home_address
 from ctl.machines import join, registry
 from ctl.store import records
+from ctl.tasks.jobs import JobConflict
 
 router = APIRouter(prefix="/api/v1/machines", tags=["machines"], route_class=ContractRoute)
 
@@ -155,6 +157,42 @@ def change_machine(machine_id: str, payload: models.MachinePatch, admin: Operato
         except ValueError as exc:
             raise ApiError(422, str(exc), code="invalid_machine") from exc
     return machine_view.view(_machine(machine_id), len(_installed_on(machine_id, admin)))
+
+
+def _queue_for_joining(machine_id: str, action: str, admin: IdentityData, refusal: str) -> models.JobResponse:
+    """Queue a worker job for a computer still being added; every refusal is a sentence."""
+    machine = _machine(machine_id)
+    if machine.state != "joining":
+        raise ApiError(409, refusal.format(name=machine.name), code="not_joining")
+    if join.machine_job_active():
+        raise ApiError(409, "Mu3Lab is busy with another computer. Try again in a minute.", code="machine_busy")
+    verb = "Setting up" if action == "setup" else "Removing"
+    try:
+        job = join.queue(
+            runtime.job_store(), action, machine.id, str(admin.get("username") or "admin"), f"{verb} {machine.name}."
+        )
+    except JobConflict as exc:
+        raise ApiError(
+            409, "Mu3Lab is busy with another computer. Try again in a minute.", code="machine_busy"
+        ) from exc
+    return models.JobResponse.model_validate({"ok": True, "job": job})
+
+
+@router.post("/{machine_id}/retry-setup", response_model=models.JobResponse, response_model_exclude_none=True)
+def retry_setup(machine_id: str, admin: OperatorMutation) -> models.JobResponse:
+    """Try finishing a computer's set-up again, after it stopped part-way."""
+    return _queue_for_joining(machine_id, "setup", admin, "{name} has already been set up.")
+
+
+@router.delete("/{machine_id}", response_model=models.JobResponse, response_model_exclude_none=True)
+def remove_machine(machine_id: str, admin: OperatorMutation) -> models.JobResponse:
+    """Remove a computer that never finished joining, undoing everything home made for it.
+
+    Only that so far; removing a computer that did join comes with the phases that move apps.
+    """
+    return _queue_for_joining(
+        machine_id, "remove", admin, "{name} has finished joining, so it can't be removed here yet."
+    )
 
 
 @router.get("/{machine_id}/system", response_model=models.SystemResponse, response_model_exclude_none=True)

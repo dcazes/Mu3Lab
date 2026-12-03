@@ -1,0 +1,25 @@
+# machine-link: the one Caddy that joins Mu3Lab's computers (docs/multi-machine-plan.md, 8.5 and 9.1).
+# So far it holds only the link control port on the home machine's tailnet address: the single
+# door a new computer knocks on to join. Phase 3 adds the app links and the Docker-network aliases.
+# The Caddyfile is written by ctl/machines/link.py. The image is the ingress Caddy's, and a test
+# keeps the two the same.
+name: mu3lab-link
+
+services:
+  link:
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      # The key the API trusts from the ingress (ctl/api/security.py); passed in the start command's
+      # environment and never written to a file.
+      MU3LAB_INGRESS_TOKEN: ${MU3LAB_INGRESS_TOKEN:?MU3LAB_INGRESS_TOKEN is required}
+    volumes:
+      - ${MU3LAB_LINK_CADDYFILE:?MU3LAB_LINK_CADDYFILE is required}:/etc/caddy/Caddyfile:ro
+    healthcheck:
+      test: ["CMD", "caddy", "validate", "--config", "/etc/caddy/Caddyfile", "--adapter", "caddyfile"]
+      timeout: 10s
+      start_period: 90s
+      start_interval: 30s
+      interval: 5m
+      retries: 3

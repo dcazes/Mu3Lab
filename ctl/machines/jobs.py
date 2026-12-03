@@ -1,8 +1,8 @@
 """The worker's jobs for machines (docs/multi-machine-plan.md, 8.7).
 
-Each action is queued with the machine's id (``machine``) in its params. Only ``setup`` exists so
-far; the others are named here so a job queued by a later phase fails with a clear sentence rather
-than being skipped.
+Each action is queued with the machine's id (``machine``) in its params. Only ``setup`` and
+``remove`` (of a computer still joining) exist so far; the others are named here so a job queued
+by a later phase fails with a clear sentence rather than being skipped.
 """
 
 from __future__ import annotations
@@ -49,17 +49,30 @@ def resources(job: dict[str, Any]) -> tuple[str, ...]:
 def execute_claimed(store: JobStore, job: dict[str, Any], worker_id: str, root: Path) -> None:
     job_id, action = str(job["id"]), str(job.get("action") or "")
     actor = str(job.get("actor") or worker_id)
-    if action != "setup":
+    if action not in {"setup", "remove"}:
         detail = "Mu3Lab can't do that to a machine yet." if action in ACTIONS else "Mu3Lab doesn't know that job."
         store.transition(job_id, "running", actor=actor, detail="Starting.", step_id=action or "unknown")
         store.transition(job_id, "failed", actor=actor, detail=detail, error_code="not_supported")
         return
-    store.transition(job_id, "running", actor=actor, detail="Setting up the computer.", step_id="setup")
+    removing = action == "remove"
+    store.transition(
+        job_id,
+        "running",
+        actor=actor,
+        detail="Removing the computer." if removing else "Setting up the computer.",
+        step_id=action,
+    )
+
+    def log(line: str) -> None:
+        store.append_event(job_id, "log", redact(line))
+
     try:
         machine = registry.get(job_params(job).get("machine", ""))
-        join.setup(machine, lambda line: store.append_event(job_id, "log", redact(line)), RuntimePaths())
+        (join.remove if removing else join.setup)(machine, log, RuntimePaths())
     except (join.SetupFailed, join.JoinRefused, LookupError, OSError) as exc:
         detail = redact(exc.message if isinstance(exc, join.JoinRefused) else str(exc))
-        store.transition(job_id, "failed", actor=actor, detail=detail, error_code="machine_setup_failed")
+        code = "machine_remove_failed" if removing else "machine_setup_failed"
+        store.transition(job_id, "failed", actor=actor, detail=detail, error_code=code)
         return
-    store.transition(job_id, "succeeded", actor=actor, detail="The computer is ready.", step_id="complete")
+    done = "The computer was removed." if removing else "The computer is ready."
+    store.transition(job_id, "succeeded", actor=actor, detail=done, step_id="complete")

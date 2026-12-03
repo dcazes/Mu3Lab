@@ -23,7 +23,7 @@ fail() {
 
 usage() {
   cat <<'EOF'
-Usage: ./install.sh [--restore]
+Usage: ./install.sh [--restore | --join HOME/CODE]
 
 Installs Mu3Lab, or finishes/updates an existing installation. Finished steps
 are skipped, so it is always safe to run again (for example after `git pull`).
@@ -32,15 +32,28 @@ To remove Mu3Lab, run ./uninstall.sh.
   --restore   Rebuild Mu3Lab on a new computer from a copy of its backups.
               You need the recovery sheet's backup password and a copy of
               the old computer's /srv/mu3lab/backups/kopia folder.
+  --join HOME/CODE  Add this computer to an existing Mu3Lab (code from Settings → Machines).
 EOF
 }
 
-case "${1:-}" in
-  "") ;;
-  --restore) ;;
-  -h|--help) usage; exit 0 ;;
-  *) fail "Unknown option '$1'." "Run ./install.sh --help" ;;
-esac
+RESTORE=0
+JOIN=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --restore) RESTORE=1 ;;
+    --join)
+      [[ -n "${2:-}" && "$2" != -* ]] || fail "--join needs the part from Settings → Machines, like home-name.your-tailnet.ts.net/CODE." "Copy the whole command from Add a machine."
+      JOIN="$2"; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) fail "Unknown option '$1'." "Run ./install.sh --help" ;;
+  esac
+  shift
+done
+[[ -z "$JOIN" || "$RESTORE" -eq 0 ]] || fail "--join can't be combined with --restore." "Use one or the other."
+# A computer that already runs a Mu3Lab home can't also join another one.
+if [[ -n "$JOIN" && -f "${MU3LAB_RUNTIME_ROOT:-/srv/mu3lab}/state/mu3lab.db" ]]; then
+  fail "This computer already runs a Mu3Lab home." "Use a fresh computer, or uninstall first."
+fi
 
 bold "Mu3Lab setup"
 
@@ -70,18 +83,28 @@ trap 'kill "$KEEPALIVE_PID" 2>/dev/null || true' EXIT
 step "Preparing the installer"
 mu3lab_ensure_uv || fail "Could not download the installer's toolchain." "Check the internet connection and run ./install.sh again."
 mu3lab_sync_python || fail "Python packages could not be installed." "Check the internet connection and run ./install.sh again."
-mu3lab_ensure_bw || fail "Bitwarden could not be installed." "Check the internet connection and run ./install.sh again."
+# The password manager's command-line tool is only needed at home.
+if [[ -z "$JOIN" ]]; then
+  mu3lab_ensure_bw || fail "Bitwarden could not be installed." "Check the internet connection and run ./install.sh again."
+fi
 
 # --- 4. Install ---------------------------------------------------------------------
 cd "$ROOT"
 # Mu3Lab turned off (./stop.sh or the dashboard's Turn off) comes back on before setup checks it.
-if [[ -f /srv/mu3lab/state/power.json && -x "$ROOT/.venv/bin/python" ]]; then
+if [[ -z "$JOIN" && -f /srv/mu3lab/state/power.json && -x "$ROOT/.venv/bin/python" ]]; then
   step "Turning Mu3Lab back on"
   "$ROOT/.venv/bin/python" -m ctl.power on \
     || fail "Mu3Lab could not be turned back on." "Run ./start.sh, then ./install.sh again."
 fi
 set +e
-"$ROOT/.venv/bin/python" -m ctl.bootstrap.terminal "$@"
+if [[ -n "$JOIN" ]]; then
+  # The Python installer reads the target from MU3LAB_JOIN and runs its shorter list of steps.
+  MU3LAB_JOIN="$JOIN" "$ROOT/.venv/bin/python" -m ctl.bootstrap.terminal
+elif [[ "$RESTORE" -eq 1 ]]; then
+  "$ROOT/.venv/bin/python" -m ctl.bootstrap.terminal --restore
+else
+  "$ROOT/.venv/bin/python" -m ctl.bootstrap.terminal
+fi
 status=$?
 set -e
 exit "$status"

@@ -249,6 +249,27 @@ class KeyTests(AgentServerCase):
         self.assertEqual(self.call("POST", "/v1/authorized-key", content=b"nope").status_code, 400)
 
 
+class ForgetHomeTests(AgentServerCase):
+    def test_delete_home_removes_the_key_and_the_settings_but_keeps_the_token_and_the_server(self):
+        keys = self.ssh / "authorized_keys"
+        keys.write_text(
+            "ssh-ed25519 AAA person@laptop\n"
+            'restrict,from="100.64.0.1",command="docker system dial-stdio" ssh-ed25519 BBB mu3lab-home\n'
+        )
+        self.assertEqual(self.call("DELETE", "/v1/home").status_code, 200)
+        self.assertEqual(keys.read_text(), "ssh-ed25519 AAA person@laptop\n")
+        self.assertFalse((self.paths.state / "agent.json").exists())
+        self.assertTrue((self.paths.state / "agent.token").is_file())
+        # With no settings the agent answers no one, so the machine can join again with a new code.
+        self.assertEqual(self.call("GET", "/v1/health").status_code, 403)
+
+    def test_it_needs_the_token_and_can_be_asked_twice_in_effect(self):
+        self.assertEqual(self.call("DELETE", "/v1/home", token="wrong").status_code, 403)
+        self.assertTrue((self.paths.state / "agent.json").exists())
+        self.agent.forget_home()
+        self.agent.forget_home()  # nothing left to remove: no error
+
+
 class NoStateTests(unittest.TestCase):
     def test_the_agent_never_opens_the_state_database_or_the_secret_store(self):
         def refuse(*args, **kwargs):

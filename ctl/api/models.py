@@ -2032,7 +2032,7 @@ class StoragePersonRequest(RequestModel):
     folders: dict[str, StorageLevel] = Field(max_length=500)
 
 
-AlertCategory = Literal["backups", "storage", "apps", "updates", "network", "personal"]
+AlertCategory = Literal["backups", "storage", "apps", "updates", "network", "machines", "personal"]
 
 
 class AlertItem(ApiModel):

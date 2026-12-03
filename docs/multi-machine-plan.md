@@ -772,7 +772,8 @@ The Operator dependency is written `Admin` below; use the existing operator depe
 | `POST /api/v1/services/{app}/old-copy/delete` | admin mutation | `JobResponse` |
 | `GET /api/v1/machines/{id}/make-home-plan` | admin | `MakeHomePlan` (Phase 8) |
 | `POST /api/v1/machines/{id}/make-home` | admin mutation | `JobResponse` |
-| `DELETE /api/v1/machines/{id}` | admin mutation | `JobResponse` (remove; refused while apps are placed there) |
+| `POST /api/v1/machines/{id}/retry-setup` | admin mutation | `JobResponse` (queues `setup` again; only for a machine in `joining` with no machine job running; built in Phase 2) |
+| `DELETE /api/v1/machines/{id}` | admin mutation | `JobResponse` (remove; refused while apps are placed there). Phase 2 builds it only for a machine in `joining` (see 8.10, "Starting over"); later phases extend it. |
 | `POST /api/v1/machines/{id}/forget` | admin mutation | `JobResponse`. For a machine that is gone for good: its apps become "Lost" and offer Restore from backup onto another machine. |
 | `GET /machine-asleep` (HTML, no auth beyond Caddy) | anyone reaching an asleep app | Phase 6 |
 
@@ -895,15 +896,20 @@ Save name, icon and power with `PATCH` when leaving steps 3 and 4.
 ### 8.10 Notes from building Phase 2 (for later phases)
 
 - **Home side of joining (8.4, 8.6, 8.7) is built; setup step 5 is not.** `join.setup` does steps
-  1–4 and 6; it deploys neither machine-link nor the tailnet relay. Phase 3 adds that between
-  creating the networks and marking the machine `on`, and the link control port (8.5) with it.
-- **The "<Name> joined Mu3Lab" alert (8.4 step 7) is not raised yet.** `ctl/alerts/store.py` has no
-  category for machines; Phase 6 (12.7) adds the alert keys, and the join alert goes in with them.
+  1–4, 6 and 7; it deploys neither the app links of machine-link nor the tailnet relay. Phase 3 adds
+  those between creating the networks and marking the machine `on`. The link control port (8.5) is built
+  (below).
+- **The "<Name> joined Mu3Lab" alert is built.** `ctl/alerts/store.py` has the category
+  `machines` (administrators only, in `AlertCategory` and the generated dashboard types), and
+  `join.setup` ends by calling `alerts.checks.machine_joined`, which raises it once and lists it as
+  done at once. Phase 6 (12.7) adds its alert keys under the same category.
 - **Hardware reports** are stored with `ctl.store.records` as `("status", "system:<id>")`, beside
   home's `("status", "system")`, not in `status_snapshot`, whose rows are per-app projections.
-- **Docker contexts** are created twice: in Mu3Lab's own Docker settings folder (`docker_cmd`) and
-  in `~/.docker` (where `docker_argv` observations and the person's own `docker context ls` look).
-  The first lives in the temporary folder and is gone after a reboot.
+- **Docker contexts: one copy.** Mu3Lab's own Docker commands use an isolated `DOCKER_CONFIG` in the
+  temporary folder, but its `contexts` folder is a link to the person's own (`~/.docker/contexts`,
+  made 0700 if missing; `actions._docker_config_env`). A context therefore survives a reboot, and
+  the person's `docker context ls` shows the same list. `join._create_context` makes it once.
+  Tests keep both folders inside the test directory (`tests/__init__.py`).
 - **SSH settings** live in `state/ssh/config` (one `# BEGIN/# END mu3lab-<id>` block per machine)
   and `state/ssh/known_hosts`; `~/.ssh/config` only gets one `Include` line at its top.
 - **`POST /api/v1/machines/join`** is left out of the OpenAPI schema, like the backup hooks: only
@@ -912,6 +918,51 @@ Save name, icon and power with `PATCH` when leaving steps 3 and 4.
   `system:machines`, so a second computer can't join while the first one's `setup` is queued or
   running, and later wake or move jobs queue behind each other.
 - **Not in `MachineDetail` yet:** the last backup (Phase 9) and each app's data size.
+- **Part B2 is built (installer and control port).**
+  - `./install.sh --join HOME/CODE` sets `MU3LAB_JOIN` and runs `steps.JOIN_STEPS` (`steps.active_steps()`
+    picks the table; `runner.new_job` and `terminal.py` follow it). It refuses `--restore` with it, and a
+    computer with `state/mu3lab.db`, before asking for a password. It skips the Bitwarden tool, the
+    dashboard, Caddy, Authentik, Vaultwarden and the core apps, and never prefetches core images.
+  - `ctl/install/join.py` holds `ssh_server`, `wake_on_lan`, `suspend_permission`, `agent_service` and
+    `join_home`. `wol=enabled|none` is written into `state/agent.json` (the agent's `/v1/facts` reads it
+    from there); `join_home` adds the home keys to it, never replacing `wol`. The facts home gets are the
+    same `Agent.facts()` answer, taken in-process, because the agent refuses everyone until
+    `agent.json` names home.
+  - **The link control port (8.5) is `ctl/machines/link.py` plus `platform/machine-link/`**, the first
+    piece of machine-link (9.1): Docker project `mu3lab-link`, one `link` service on the ingress Caddy
+    image and digest (a test keeps them equal), Caddyfile rendered from data into
+    `projects/mu3lab-link/Caddyfile` (no secret in it; the ingress key comes from Caddy's environment,
+    passed in the compose command's environment like the ingress does). Phase 3 adds the app listeners
+    and the `aliases` service to the same project and `render`.
+  - **Open and close rules** (`link.refresh`, idempotent): open while a code is open or was used in the last
+    2 minutes (so the answer to that computer isn't cut off), or while a computer past `joining` exists.
+    `join.create` and `join.cancel` call it; `upkeep.keep_link_right` calls it on every pass of the
+    worker's machine loop (15 to 60 seconds), which is what closes it after a code expires.
+
+### Starting over (reset and retry)
+
+- **Home, a failed `setup`:** the machine stays in `joining`. The person's answer is **Try again**
+  (`POST /api/v1/machines/{id}/retry-setup`, queues `setup`) or **Remove** (`DELETE /api/v1/machines/{id}`,
+  queues `remove`). Both are admin mutations, refused (409) unless the state is `joining` and no machine job
+  is queued or running. Removing a machine in any other state arrives with the phases that move apps.
+- **`remove` undoes what home made** (`join.undo`): the Docker context, the machine's block in
+  `state/ssh/config`, its `known_hosts` line, the SecretStore scope `machine:<id>` and the row (wake requests
+  with it; `machine_joins.machine_id` has no foreign key and is left, so the code still reads "joined"). Each
+  step copes with its thing already being gone, so running it twice is safe. Before undoing, `remove` asks the
+  computer to forget home (`DELETE /v1/home`); if it doesn't answer, that is logged and the removal goes on.
+- **Home, running the command again:** `join.accept` meets a `node_id` already held in state `joining`,
+  clears that half-made record with `undo` (no agent needed) and joins the computer as new. A computer in any
+  other state keeps the refusal "This computer is already part of Mu3Lab as <name>." If a machine job is
+  still running, it answers "Mu3Lab is busy with another computer. Try again in a minute." and changes nothing.
+- **The computer, running `./install.sh --join HOME/CODE` again (with a fresh code):** every step is
+  idempotent. `agent.token` is reused; the `authorized_keys` line that ends in `mu3lab-home` is replaced, never
+  added to; `state/agent.json` is swapped in atomically and only after home said yes; the unit is re-rendered
+  and restarted. `join_home` always asks again, because home may have forgotten this computer.
+- **The agent's `DELETE /v1/home`** removes the `mu3lab-home` line and deletes `state/agent.json`. The agent
+  keeps running and keeps its token, answers no one, and can join again with a new code.
+- **Say it to the person this way:** a failed join is answered with "Try again" or "Remove", and then the
+  command is run again (a code works once, so Add a machine gives a new one).
+
 
 ---
 

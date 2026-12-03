@@ -170,6 +170,15 @@ class Agent:
         temporary.chmod(0o600)
         os.replace(temporary, keys)
 
+    def forget_home(self) -> None:
+        """Forget home: take its key out and delete ``state/agent.json``, so this computer can join again.
+
+        The agent keeps running (and keeps its token); with no ``agent.json`` it answers no one
+        until the installer is run again with a new code.
+        """
+        self.remove_key()
+        (self.paths.state / "agent.json").unlink(missing_ok=True)
+
 
 def _check_project(app_id: str) -> None:
     if not (APP_ID.fullmatch(app_id) or CONNECTOR_PROJECT.fullmatch(app_id)):
@@ -330,6 +339,9 @@ def handler(agent: Agent) -> type[BaseHTTPRequestHandler]:
 
         def do_DELETE(self) -> None:
             def route(path: str) -> dict[str, Any]:
+                if path == "/v1/home":
+                    agent.forget_home()
+                    return {"ok": True}
                 agent.delete_project(_project_of(path))
                 return {"ok": True}
 

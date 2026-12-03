@@ -8,6 +8,7 @@ tries a minute are heard from one address.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
 import ipaddress
@@ -24,9 +25,11 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
 
+from ctl.alerts import checks as alert_checks
 from ctl.host import actions, preflight
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import KEY_MARKER, PROTOCOL, SERVICE_ID, registry
+from ctl.machines import KEY_MARKER, PROTOCOL, SERVICE_ID, link, registry
+from ctl.machines.agent_client import AgentClient, MachineUnreachable
 from ctl.machines.registry import Machine
 from ctl.store.control_state import ControlState
 from ctl.store.secrets import SecretStore
@@ -126,6 +129,11 @@ def create(actor: str, paths: RuntimePaths = RuntimePaths(), *, root: Path = ROO
     join_id = secrets.token_hex(6)
     expires_at = (now + CODE_LIFETIME).isoformat()
     state.create_join(join_id, _hash(_normal(code)), actor, now=now.isoformat(), expires_at=expires_at)
+    try:
+        link.refresh(lambda _line: None, paths)
+    except link.LinkError as exc:
+        state.cancel_join(join_id, registry.now())
+        raise JoinRefused(f"Mu3Lab couldn't open its door for new computers. {exc}", 503) from exc
     return {"id": join_id, "code": code, "expires_at": expires_at, "command": command(code, dns_name, root)}
 
 
@@ -148,6 +156,8 @@ def cancel(join_id: str, paths: RuntimePaths = RuntimePaths()) -> None:
     if state.join(join_id) is None:
         raise LookupError("There is no such code.")
     state.cancel_join(join_id, registry.now())
+    with contextlib.suppress(link.LinkError):
+        link.refresh(lambda _line: None, paths)  # closes the port if this was the last open code
 
 
 def _state(paths: RuntimePaths) -> ControlState:
@@ -293,8 +303,14 @@ def accept(
         raise JoinRefused(f"Use Mu3Lab {ref} on the new computer (git checkout {ref}).")
     report = _facts(payload)
     for row in state.machines():
-        if row["node_id"] == report["node_id"]:
+        if row["node_id"] != report["node_id"]:
+            continue
+        if row["state"] != "joining":
             raise JoinRefused(f"This computer is already part of Mu3Lab as {row['name']}.", 409)
+        # A computer that began joining and didn't finish is trying again: clear the half-made record.
+        if machine_job_active(paths):
+            raise JoinRefused("Mu3Lab is busy with another computer. Try again in a minute.", 409)
+        undo(Machine.from_row(row), paths)
     hostname = str(payload.get("hostname") or "").strip() or report["dns_name"].split(".")[0]
     machine_id = _unique_id(state, hostname)
     public_key = home_key(paths)
@@ -327,15 +343,7 @@ def accept(
     try:
         if store is None:
             raise JoinRefused("Mu3Lab's job list isn't ready yet.", 503)
-        queued = store.create(
-            kind="lifecycle",
-            service_id=SERVICE_ID,
-            action="setup",
-            actor="machine-join",
-            namespace="machines.join",
-            params={"machine": machine_id},
-            detail=f"Setting up {registry.readable(hostname)}.",
-        )
+        queued = queue(store, "setup", machine_id, "machine-join", f"Setting up {registry.readable(hostname)}.")
     except (JobConflict, JoinRefused) as exc:
         state.delete_machine(machine_id)
         _forget_secrets(vault, scope)
@@ -364,6 +372,33 @@ def _forget_secrets(vault: SecretStore, scope: str) -> None:
         vault.delete(scope, name)
 
 
+# ---------------------------------------------------------------- machine jobs
+
+
+ACTIVE_JOB_STATES = frozenset({"queued", "running", "waiting_for_confirmation"})
+
+
+def machine_job_active(paths: RuntimePaths = RuntimePaths()) -> bool:
+    """Whether a machine job is queued or running. They share one lock, so only one runs at a time."""
+    store = JobStore.runtime(paths)
+    if store is None:
+        return False
+    return any(job["state"] in ACTIVE_JOB_STATES for job in store.jobs_for_service(SERVICE_ID, limit=100))
+
+
+def queue(store: JobStore, action: str, machine_id: str, actor: str, detail: str) -> dict[str, str]:
+    """Queue a worker job for one machine (``setup``, ``remove``); raises ``JobConflict`` when one is running."""
+    return store.create(
+        kind="lifecycle",
+        service_id=SERVICE_ID,
+        action=action,
+        actor=actor,
+        namespace="machines.join" if actor == "machine-join" else f"machines.{action}",
+        params={"machine": machine_id},
+        detail=detail,
+    )
+
+
 # ---------------------------------------------------------------- finishing the set-up (a worker job)
 
 
@@ -389,6 +424,16 @@ def _replace_block(path: Path, name: str, block: str) -> None:
     _atomic(path, text + block, 0o600)
 
 
+def _drop_block(path: Path, name: str) -> None:
+    """Take the ``# BEGIN name`` block out of the file; nothing happens when the file or block is gone."""
+    if not path.is_file():
+        return
+    text = path.read_text(encoding="utf-8")
+    pattern = re.compile(rf"# BEGIN {re.escape(name)}\n.*?# END {re.escape(name)}\n", re.DOTALL)
+    if pattern.search(text):
+        _atomic(path, pattern.sub("", text), 0o600)
+
+
 def _atomic(path: Path, text: str, mode: int) -> None:
     temporary = path.with_name(f"{path.name}.mu3lab")
     _write_private(temporary, text, mode)
@@ -400,6 +445,16 @@ def _write_known_hosts(machine: Machine, host_key: str, folder: Path) -> None:
     lines = path.read_text(encoding="utf-8").splitlines() if path.is_file() else []
     kept = [line for line in lines if line.split(" ", 1)[0] != machine.tailnet_ip]
     _atomic(path, "".join(f"{line}\n" for line in [*kept, f"{machine.tailnet_ip} {host_key}"]), 0o600)
+
+
+def _drop_known_host(folder: Path, tailnet_ip: str) -> None:
+    path = folder / "known_hosts"
+    if not path.is_file():
+        return
+    lines = path.read_text(encoding="utf-8").splitlines()
+    kept = [line for line in lines if line.split(" ", 1)[0] != tailnet_ip]
+    if len(kept) != len(lines):
+        _atomic(path, "".join(f"{line}\n" for line in kept), 0o600)
 
 
 def _include_in_user_config(config: Path, ssh_settings: Path) -> None:
@@ -421,19 +476,18 @@ def _docker(log: Callable[[str], None], argv: list[str], context: str | None = N
 
 
 def _create_context(machine: Machine, log: Callable[[str], None]) -> None:
-    """Make the Docker context, replacing an old one, where Mu3Lab's own commands and a person's look.
+    """Make the Docker context, replacing an old one.
 
-    Mu3Lab's Docker commands use their own settings folder, other tools use ``~/.docker``; the
-    context goes in both.
+    Mu3Lab's own Docker commands keep their contexts in the person's ``~/.docker/contexts``
+    (``actions._docker_config_env``), so making it once also lets their own ``docker context ls``
+    see it and keeps it after a reboot.
     """
-    user_config = Path(os.environ.get("DOCKER_CONFIG") or Path.home() / ".docker")
-    for env in (None, {"DOCKER_CONFIG": str(user_config)}):
-        _docker(log, ["docker", "context", "rm", "-f", machine.context], env=env)
-        code, output = _docker(
-            log, ["docker", "context", "create", machine.context, "--docker", f"host=ssh://{machine.context}"], env=env
-        )
-        if code != 0:
-            raise SetupFailed(f"Docker wouldn't add {machine.name}: {redact(output)[:300]}")
+    _docker(log, ["docker", "context", "rm", "-f", machine.context])
+    code, output = _docker(
+        log, ["docker", "context", "create", machine.context, "--docker", f"host=ssh://{machine.context}"]
+    )
+    if code != 0:
+        raise SetupFailed(f"Docker wouldn't add {machine.name}: {redact(output)[:300]}")
 
 
 def _create_networks(machine: Machine, log: Callable[[str], None]) -> None:
@@ -479,4 +533,47 @@ def setup(
     now = registry.now()
     state.set_machine_state(machine.id, "on", now=now)
     state.set_machine(machine.id, last_seen=now)
+    alert_checks.machine_joined(machine.id, machine.name, paths)
     log(f"{machine.name} is ready.")
+
+
+# ---------------------------------------------------------------- starting over
+
+
+def undo(
+    machine: Machine, paths: RuntimePaths = RuntimePaths(), log: Callable[[str], None] = lambda _line: None
+) -> None:
+    """Take back everything home made for a machine: Docker context, SSH settings, secrets and its row.
+
+    Every step copes with its thing already being gone, so this can run twice. The computer itself
+    isn't asked here (see ``remove``).
+    """
+    state = _state(paths)
+    _docker(log, ["docker", "context", "rm", "-f", machine.context])
+    folder = ssh_dir(paths)
+    _drop_block(folder / "config", machine.context)
+    _drop_known_host(folder, machine.tailnet_ip)
+    _forget_secrets(SecretStore(paths), f"machine:{machine.id}")
+    state.delete_machine(machine.id)
+
+
+def remove(
+    machine: Machine,
+    log: Callable[[str], None],
+    paths: RuntimePaths = RuntimePaths(),
+    *,
+    client: Callable[[Machine, RuntimePaths], AgentClient] = AgentClient,
+) -> None:
+    """Remove a computer that never finished joining (a worker job).
+
+    The computer is asked to forget home first, while home still holds its token. If it doesn't
+    answer, it keeps trusting home until the installer is run on it again, which replaces that.
+    """
+    if machine.state != "joining":
+        raise SetupFailed(f"{machine.name} can only be removed while it is still being added.")
+    try:
+        client(machine, paths).forget_home()
+    except MachineUnreachable as exc:
+        log(f"{machine.name} didn't answer ({exc.detail}). It will forget Mu3Lab when you run the command on it again.")
+    undo(machine, paths, log)
+    log(f"{machine.name} was removed.")

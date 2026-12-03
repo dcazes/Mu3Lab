@@ -59,6 +59,35 @@ def _run_user(argv: list[str], log: Callable[[str], None], _exec=privilege._exec
     return _exec(argv)
 
 
+def user_contexts_dir() -> Path:
+    """Where the person's own Docker keeps its contexts (``~/.docker/contexts``, or under ``DOCKER_CONFIG``)."""
+    return Path(_os.environ.get("DOCKER_CONFIG") or Path.home() / ".docker") / "contexts"
+
+
+def _share_contexts(config: Path) -> None:
+    """Make ``config/contexts`` the person's own contexts folder, so there is one copy.
+
+    A context made by Mu3Lab then survives a reboot (this folder is temporary, theirs is not), and
+    their own ``docker context ls`` shows the same list. Contexts already made in the temporary
+    folder are moved over first. Quietly leaves things as they are if the folder can't be linked.
+    """
+    shared, link = user_contexts_dir(), config / "contexts"
+    if shared == link:
+        return  # this process already runs with the isolated folder as its Docker folder
+    try:
+        shared.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if link.is_symlink():
+            if link.resolve() == shared.resolve():
+                return
+            link.unlink()
+        elif link.exists():
+            _shutil.copytree(link, shared, dirs_exist_ok=True)
+            _shutil.rmtree(link)
+        link.symlink_to(shared, target_is_directory=True)
+    except OSError:
+        pass
+
+
 def _docker_config_env() -> dict[str, str]:
     """Isolated DOCKER_CONFIG dir for OUR docker invocations.
 
@@ -66,11 +95,13 @@ def _docker_config_env() -> dict[str, str]:
     and user-run docker mix (worker vs direct), the file ends up root-owned
     and later user runs fail with permission denied (Docker's own docs warn
     about this). A per-uid temp dir keeps both worlds separate. 0700.
+    Only its ``contexts`` folder is shared with the person's own Docker (``_share_contexts``).
     """
     import tempfile
 
     path = Path(tempfile.gettempdir()) / f"mu3lab-docker-cfg-{_os.getuid()}"
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _share_contexts(path)
     return {"DOCKER_CONFIG": str(path)}
 
 

@@ -246,6 +246,57 @@ class DockerCmdTests(unittest.TestCase):
         self.assertNotIn(".docker", seen[0]["DOCKER_CONFIG"].replace("mu3lab-docker-cfg", ""))
 
 
+class DockerContextsTests(unittest.TestCase):
+    """Mu3Lab's isolated Docker folder shares the person's contexts folder, so there is one copy."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.theirs = self.root / "person-docker"
+        for item in (
+            patch("tempfile.tempdir", str(self.root / "tmp")),
+            patch.dict("os.environ", {"DOCKER_CONFIG": str(self.theirs)}),
+        ):
+            item.start()
+            self.addCleanup(item.stop)
+        (self.root / "tmp").mkdir()
+
+    def config(self) -> Path:
+        return Path(actions._docker_config_env()["DOCKER_CONFIG"])
+
+    def test_the_contexts_folder_is_a_link_to_the_persons_own_and_is_made_private(self) -> None:
+        config = self.config()
+        self.assertTrue((config / "contexts").is_symlink())
+        self.assertEqual((config / "contexts").resolve(), (self.theirs / "contexts").resolve())
+        self.assertEqual(oct((self.theirs / "contexts").stat().st_mode & 0o777), "0o700")
+        # A context made through Mu3Lab's folder is the person's: it is still there next time and in their listing.
+        (config / "contexts" / "meta").mkdir()
+        (config / "contexts" / "meta" / "abc").write_text("{}")
+        self.assertEqual((self.theirs / "contexts" / "meta" / "abc").read_text(), "{}")
+
+    def test_asking_again_changes_nothing(self) -> None:
+        self.config()
+        before = (self.root / "tmp").rglob("*")
+        names = sorted(str(path) for path in before)
+        self.config()
+        self.assertEqual(sorted(str(path) for path in (self.root / "tmp").rglob("*")), names)
+
+    def test_contexts_made_before_the_link_existed_are_moved_over(self) -> None:
+        config = self.config()
+        (config / "contexts").unlink()
+        (config / "contexts" / "meta").mkdir(parents=True)
+        (config / "contexts" / "meta" / "old").write_text("{}")
+        self.config()
+        self.assertTrue((config / "contexts").is_symlink())
+        self.assertEqual((self.theirs / "contexts" / "meta" / "old").read_text(), "{}")
+
+    def test_the_rest_of_the_folder_stays_apart_from_the_persons_own(self) -> None:
+        config = self.config()
+        (config / "config.json").write_text("{}")
+        self.assertFalse((self.theirs / "config.json").exists())
+
+
 class ComposeTests(unittest.TestCase):
     def test_down_removes_containers_without_volumes(self):
         seen: list[list[str]] = []

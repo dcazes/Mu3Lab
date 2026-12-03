@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 from typing import TypedDict
 
 from ctl.catalog.platform_apps import by_capability
 from ctl.host.runtime import RuntimePaths
 from ctl.install import common, host, identity, images, ingress, restore, services, tailscale
+from ctl.install import join as join_steps
 
 
 class Step(TypedDict, total=False):
@@ -267,3 +269,79 @@ PHASES = (
     ("Finish downloads", ("core_images",)),
 )
 PHASE_OF = {step_id: title for title, ids in PHASES for step_id in ids}
+
+# ./install.sh --join HOME/CODE (docs/multi-machine-plan.md, 8.3): the same steps for Tailscale and
+# Docker, then this computer's own. The dashboard, Caddy, Authentik, Vaultwarden and the core apps are
+# left out: they run at home.
+_BY_ID = {step["id"]: step for step in STEPS}
+JOIN_STEPS: list[Step] = [
+    *(
+        _BY_ID[step_id]
+        for step_id in (
+            "host_supported",
+            "host_base",
+            "tailscale_pkg",
+            "tailscale_operator",
+            "tailscale_join",
+            "docker",
+            "docker_address_pools",
+            "docker_networks",
+            "nvidia_toolkit",
+            "runtime_layout",
+        )
+    ),
+    {
+        "id": "ssh_server",
+        "label": "Allow secure remote access",
+        "check": join_steps.check_ssh_server,
+        "fix": join_steps.fix_ssh_server,
+    },
+    {
+        "id": "wake_on_lan",
+        "label": "Let this computer be woken over the network",
+        "check": join_steps.check_wake_on_lan,
+        "fix": join_steps.fix_wake_on_lan,
+    },
+    {
+        "id": "suspend_permission",
+        "label": "Allow Mu3Lab to put this computer to sleep",
+        "check": join_steps.check_suspend_permission,
+        "fix": join_steps.fix_suspend_permission,
+    },
+    {
+        "id": "agent_service",
+        "label": "Start Mu3Lab on this computer",
+        "check": join_steps.check_agent_service,
+        "fix": join_steps.fix_agent_service,
+    },
+    {
+        "id": "join_home",
+        "label": "Join your Mu3Lab",
+        "check": join_steps.check_join_home,
+        "fix": join_steps.fix_join_home,
+    },
+]
+JOIN_PHASES = (
+    ("Check this computer", ("host_supported",)),
+    ("Install system software", ("host_base",)),
+    ("Connect your private network", ("tailscale_pkg", "tailscale_operator", "tailscale_join")),
+    ("Install Docker", ("docker", "docker_address_pools", "docker_networks", "nvidia_toolkit")),
+    ("Set up this computer", ("runtime_layout", "ssh_server", "wake_on_lan", "suspend_permission", "agent_service")),
+    ("Join your Mu3Lab", ("join_home",)),
+)
+JOIN_PHASE_OF = {step_id: title for title, ids in JOIN_PHASES for step_id in ids}
+
+
+def joining() -> bool:
+    """Whether this run is ``./install.sh --join``: the installer script sets ``MU3LAB_JOIN`` for it."""
+    return bool(os.environ.get("MU3LAB_JOIN"))
+
+
+def active_steps() -> list[Step]:
+    """The steps this run goes through: ``JOIN_STEPS`` when joining, else ``STEPS``."""
+    return JOIN_STEPS if joining() else STEPS
+
+
+def phase_of(step_id: str) -> str:
+    """The title the terminal shows above a step."""
+    return (JOIN_PHASE_OF if joining() else PHASE_OF)[step_id]

@@ -17,6 +17,7 @@ from ctl.host.runtime import RuntimePaths
 from ctl.machines import join, registry
 from ctl.store import records
 from ctl.store.control_state import ControlState
+from ctl.tasks.jobs import JobStore
 from tests.test_app_security import HOUSEHOLD, OPERATOR, PROXY_TOKEN
 
 WRITE = OPERATOR | {"host": "testserver", "origin": "https://testserver", "x-mu3lab-csrf": "bound"}
@@ -62,6 +63,64 @@ class MachineRoutesCase(unittest.TestCase):
 
     def patch(self, body: dict, machine: str = "box", headers: dict | None = None):
         return self.client.patch(f"/api/v1/machines/{machine}", headers=headers or WRITE, json=body)
+
+
+class StartOverTests(MachineRoutesCase):
+    """Retrying a set-up and removing a computer that never finished joining (plan 8.10)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.jobs = JobStore.runtime(self.paths)
+        for item in (
+            patch("ctl.api.runtime.job_store", lambda: self.jobs),
+            patch("ctl.machines.join.machine_job_active", lambda paths=None: self.busy),
+        ):
+            item.start()
+            self.addCleanup(item.stop)
+        self.busy = False
+        self.state.set_machine_state("box", "joining", now=registry.now())
+
+    def queued(self) -> list[dict]:
+        return [job for job in self.jobs.jobs_for_service("system:machines") if job["state"] == "queued"]
+
+    def test_retry_queues_the_setup_job_for_a_machine_still_joining(self) -> None:
+        response = self.client.post("/api/v1/machines/box/retry-setup", headers=WRITE)
+        self.assertEqual(response.status_code, 200, response.text)
+        (job,) = self.queued()
+        self.assertEqual((job["action"], json.loads(job["params_json"])), ("setup", {"machine": "box"}))
+
+    def test_delete_queues_the_remove_job_for_a_machine_still_joining(self) -> None:
+        response = self.client.delete("/api/v1/machines/box", headers=WRITE)
+        self.assertEqual(response.status_code, 200, response.text)
+        (job,) = self.queued()
+        self.assertEqual(job["action"], "remove")
+
+    def test_both_are_refused_for_a_machine_that_finished_joining(self) -> None:
+        self.state.set_machine_state("box", "on", now=registry.now())
+        for response in (
+            self.client.post("/api/v1/machines/box/retry-setup", headers=WRITE),
+            self.client.delete("/api/v1/machines/box", headers=WRITE),
+        ):
+            self.assertEqual((response.status_code, response.json()["code"]), (409, "not_joining"))
+        self.assertFalse(self.queued())
+
+    def test_both_are_refused_while_a_machine_job_runs(self) -> None:
+        self.busy = True
+        for response in (
+            self.client.post("/api/v1/machines/box/retry-setup", headers=WRITE),
+            self.client.delete("/api/v1/machines/box", headers=WRITE),
+        ):
+            self.assertEqual((response.status_code, response.json()["code"]), (409, "machine_busy"))
+        self.assertFalse(self.queued())
+
+    def test_the_home_machine_and_unknown_machines_are_never_touched(self) -> None:
+        self.assertEqual(self.client.delete("/api/v1/machines/home", headers=WRITE).status_code, 409)
+        self.assertEqual(self.client.delete("/api/v1/machines/nope", headers=WRITE).status_code, 404)
+
+    def test_only_an_administrator_with_a_csrf_token_may_ask(self) -> None:
+        self.assertEqual(self.client.post("/api/v1/machines/box/retry-setup", headers=OPERATOR).status_code, 403)
+        self.assertEqual(self.client.delete("/api/v1/machines/box", headers=OPERATOR).status_code, 403)
+        self.assertFalse(self.queued())
 
 
 class PatchTests(MachineRoutesCase):
@@ -147,6 +206,7 @@ class JoinRouteTests(MachineRoutesCase):
             patch.object(join, "status", lambda join_id: STATUS(join_id, self.paths)),
             patch.object(join, "cancel", lambda join_id: CANCEL(join_id, self.paths)),
             patch("ctl.machines.join.release", lambda root=None: "v1"),
+            patch("ctl.machines.join.link.refresh", return_value="unchanged"),
         ):
             made = self.client.post("/api/v1/machines/joins", headers=WRITE)
             self.assertEqual(made.status_code, 200, made.text)

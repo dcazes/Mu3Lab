@@ -136,8 +136,8 @@ class InstallerTests(unittest.TestCase):
             terminal.main([])
             run.assert_called_with(restoring=False)
         script = (Path(__file__).resolve().parents[1] / "install.sh").read_text()
-        self.assertIn("--restore) ;;", script)
-        self.assertIn('-m ctl.bootstrap.terminal "$@"', script)
+        self.assertIn("--restore) RESTORE=1 ;;", script)
+        self.assertIn("-m ctl.bootstrap.terminal --restore", script)
 
 
 class ResumeTests(unittest.TestCase):

@@ -879,6 +879,12 @@ class ControlState:
             ).fetchall()
         return [dict(row) for row in rows]
 
+    def joins_used_since(self, since: str) -> list[dict[str, Any]]:
+        """The codes used at or after ``since`` (written like ``_now()``)."""
+        with self._connect() as conn:
+            rows = conn.execute("SELECT * FROM machine_joins WHERE used_at >= ?", (since,)).fetchall()
+        return [dict(row) for row in rows]
+
     def join(self, join_id: str) -> dict[str, Any] | None:
         with self._connect() as conn:
             row = conn.execute("SELECT * FROM machine_joins WHERE id = ?", (join_id,)).fetchone()
