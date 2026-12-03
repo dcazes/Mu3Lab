@@ -1449,6 +1449,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/machines/make-home': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Make Home Status
+     * @description How the move of Mu3Lab's home is going. Every member may read it: everyone's screen follows the move.
+     */
+    get: operations['make_home_status_api_v1_machines_make_home_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/machines/make-home/allow-rename': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Allow Rename
+     * @description Prove the saved Tailscale credential may rename machines (so the address can be kept without steps by hand).
+     */
+    post: operations['allow_rename_api_v1_machines_make_home_allow_rename_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/machines/{machine_id}': {
     parameters: {
       query?: never;
@@ -1516,7 +1556,13 @@ export interface paths {
      */
     get: operations['make_home_plan_api_v1_machines__machine_id__make_home_get'];
     put?: never;
-    post?: never;
+    /**
+     * Make Home Start
+     * @description Start making this machine the home machine. The job runs as its own unit: this answers once it has started.
+     *
+     *     The dashboard asks the person to type the machine's name first; the plan is checked again here.
+     */
+    post: operations['make_home_start_api_v1_machines__machine_id__make_home_post'];
     delete?: never;
     options?: never;
     head?: never;
@@ -5997,6 +6043,111 @@ export interface components {
       target_name: string;
       /** Total Bytes */
       total_bytes: number;
+    };
+    /** MakeHomeRenameResult */
+    MakeHomeRenameResult: {
+      /** Allowed */
+      allowed: boolean;
+      /**
+       * Message
+       * @default
+       */
+      message?: string;
+    };
+    /**
+     * MakeHomeRequest
+     * @description What the person chose in the "Make this the home machine" dialog.
+     */
+    MakeHomeRequest: {
+      /**
+       * Address
+       * @default keep
+       * @enum {string}
+       */
+      address?: 'keep' | 'target';
+      /**
+       * Backup
+       * @default
+       * @enum {string}
+       */
+      backup?: '' | 'copy' | 'new';
+      /**
+       * Backup Drive
+       * @default
+       */
+      backup_drive?: string;
+      /**
+       * Keep Name
+       * @default
+       */
+      keep_name?: string;
+    };
+    /**
+     * MakeHomeStatus
+     * @description How the move of Mu3Lab's home is going; ``state`` is empty while none has been asked for.
+     */
+    MakeHomeStatus: {
+      /**
+       * Address
+       * @default
+       */
+      address?: string;
+      /**
+       * Detail
+       * @default
+       */
+      detail?: string;
+      /**
+       * Error
+       * @default
+       */
+      error?: string;
+      /**
+       * Minutes
+       * @default 0
+       */
+      minutes?: number;
+      /**
+       * Old Name
+       * @default
+       */
+      old_name?: string;
+      /**
+       * Started At
+       * @default
+       */
+      started_at?: string;
+      /**
+       * State
+       * @default
+       * @enum {string}
+       */
+      state?: '' | 'running' | 'done' | 'failed' | 'rolled_back';
+      /**
+       * Step
+       * @default
+       */
+      step?: string;
+      /**
+       * Steps
+       * @default []
+       */
+      steps?: string[];
+      /**
+       * Target
+       * @default
+       */
+      target?: string;
+      /**
+       * Target Name
+       * @default
+       */
+      target_name?: string;
+      /**
+       * Updated At
+       * @default
+       */
+      updated_at?: string;
     };
     /** MakeHomeStays */
     MakeHomeStays: {
@@ -16972,6 +17123,172 @@ export interface operations {
       };
     };
   };
+  make_home_status_api_v1_machines_make_home_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MakeHomeStatus'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  allow_rename_api_v1_machines_make_home_allow_rename_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MakeHomeRenameResult'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
   machine_detail_api_v1_machines__machine_id__get: {
     parameters: {
       query?: never;
@@ -17342,6 +17659,95 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['MakeHomePlanResponse'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  make_home_start_api_v1_machines__machine_id__make_home_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        machine_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['MakeHomeRequest'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MakeHomeStatus'];
         };
       };
       /** @description Bad Request */

@@ -2662,6 +2662,43 @@ class MakeHomePlanResponse(ApiModel):
     downtime_seconds: int
 
 
+class MakeHomeRequest(RequestModel):
+    """What the person chose in the "Make this the home machine" dialog."""
+
+    address: Literal["keep", "target"] = "keep"
+    # What the old home is called when the address is kept (lowercase letters, digits and dashes).
+    keep_name: str = Field(default="", max_length=63)
+    backup: Literal["", "copy", "new"] = ""
+    backup_drive: str = Field(default="", max_length=300)
+
+
+class MakeHomeStatus(ApiModel):
+    """How the move of Mu3Lab's home is going; ``state`` is empty while none has been asked for."""
+
+    state: Literal["", "running", "done", "failed", "rolled_back"] = ""
+    step: str = ""
+    # What it is doing, in a sentence.
+    detail: str = ""
+    target: str = ""
+    target_name: str = ""
+    old_name: str = ""
+    # Why it failed or was undone, in a sentence.
+    error: str = ""
+    # Where people open Mu3Lab once it has moved.
+    address: str = ""
+    # What the person does in Tailscale while the job waits; empty when nothing is asked of them.
+    steps: list[str] = []
+    # About how long Mu3Lab is unavailable.
+    minutes: int = 0
+    started_at: str = ""
+    updated_at: str = ""
+
+
+class MakeHomeRenameResult(ApiModel):
+    allowed: bool
+    message: str = ""
+
+
 class MachinePatch(RequestModel):
     name: str | None = Field(default=None, min_length=1, max_length=60)
     icon: MachineIcon | None = None

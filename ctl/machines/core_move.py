@@ -238,8 +238,18 @@ def stop_core(log: Log, paths: RuntimePaths | None = None, *, services: Iterable
         power._systemctl("disable", "--now", *power.DASHBOARD_UNITS, log=log)
 
 
-def start_core(log: Log, paths: RuntimePaths | None = None, *, services: Iterable[Service] | None = None) -> None:
-    """Start what ``stop_core`` stopped: sign-in and the core apps, the dashboard and worker, then the front door."""
+def start_core(
+    log: Log,
+    paths: RuntimePaths | None = None,
+    *,
+    services: Iterable[Service] | None = None,
+    before_proxy: Callable[[], None] | None = None,
+) -> None:
+    """Start what ``stop_core`` stopped: sign-in and the core apps, the dashboard and worker, then the front door.
+
+    ``before_proxy`` runs just before the front door starts: a page that answers on its addresses
+    (the wake page) lets go of them there.
+    """
     from ctl.catalog.registry import load
 
     paths = paths or RuntimePaths()
@@ -260,5 +270,7 @@ def start_core(log: Log, paths: RuntimePaths | None = None, *, services: Iterabl
     power._systemctl("start", *power.DASHBOARD_UNITS, log=log)
     if not power._wait_until(lambda: power._answers(power.DASHBOARD_HEALTH), 120):
         log("The dashboard is not answering yet; carrying on.")
+    if before_proxy:
+        before_proxy()
     power.start_levels([item for item in containers if item["rank"] == power.PROXY], log)
     _record(paths).unlink(missing_ok=True)

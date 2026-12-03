@@ -681,3 +681,90 @@ class MakeHomePlanRouteTests(MachineRoutesCase):
 
     def test_an_unknown_machine_is_not_found(self) -> None:
         self.assertEqual(self.client.get("/api/v1/machines/nope/make-home", headers=OPERATOR).status_code, 404)
+
+
+class MakeHomeJobRouteTests(MachineRoutesCase):
+    """POST /machines/{id}/make-home, GET /machines/make-home and the rename permission (plan 14.6)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        from ctl.machines import make_home
+
+        self.make_home = make_home
+        self.asked: list[tuple] = []
+
+        def request(machine_id, choices, actor, **options):
+            self.asked.append((machine_id, choices, actor))
+            if self.refuse:
+                raise make_home.MakeHomeError(self.refuse, "make_home_blocked")
+            return {"state": "running", "step": "queued", "target": machine_id, "target_name": "Box"}
+
+        self.refuse = ""
+        for item in (
+            patch("ctl.machines.make_home.request", request),
+            patch(
+                "ctl.machines.make_home.status",
+                lambda paths=None: {"state": "running", "step": "pause", "detail": "Pausing", "steps": ["a"]},
+            ),
+        ):
+            item.start()
+            self.addCleanup(item.stop)
+
+    def post(self, body: dict, headers: dict | None = None):
+        return self.client.post("/api/v1/machines/box/make-home", headers=headers or WRITE, json=body)
+
+    def test_an_administrator_starts_it_and_the_choices_reach_the_job(self) -> None:
+        response = self.post({"address": "keep", "keep_name": "power-pc", "backup": "copy", "backup_drive": "/mnt/s"})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(response.json()["step"], "queued")
+        machine, choices, _actor = self.asked[0]
+        self.assertEqual(
+            (machine, choices.address, choices.keep_name, choices.backup, choices.backup_drive),
+            ("box", "keep", "power-pc", "copy", "/mnt/s"),
+        )
+
+    def test_a_blocker_is_a_sentence_with_a_conflict_status(self) -> None:
+        self.refuse = "Box is asleep. Wake it first."
+        response = self.post({})
+        self.assertEqual((response.status_code, response.json()["message"]), (409, "Box is asleep. Wake it first."))
+
+    def test_a_member_cannot_start_it_and_a_choice_that_does_not_exist_is_refused(self) -> None:
+        household = WRITE | {"x-authentik-groups": "mu3lab-household"}
+        self.assertEqual(self.post({}, household).status_code, 403)
+        self.assertEqual(self.post({"address": "x"}).status_code, 422)
+        self.assertEqual(self.client.post("/api/v1/machines/nope/make-home", headers=WRITE, json={}).status_code, 404)
+        self.assertEqual(self.asked, [])
+
+    def test_every_signed_in_member_can_read_how_it_is_going(self) -> None:
+        member = OPERATOR | {"x-authentik-groups": "mu3lab-household"}
+        for headers in (member, OPERATOR):
+            response = self.client.get("/api/v1/machines/make-home", headers=headers)
+            self.assertEqual(response.status_code, 200, response.text)
+            self.assertEqual((response.json()["state"], response.json()["detail"]), ("running", "Pausing"))
+        self.assertEqual(self.client.get("/api/v1/machines/make-home").status_code, 403)  # nobody signed in
+
+    def test_allowing_rename_asks_tailscale_and_says_whether_it_is_allowed_now(self) -> None:
+        from ctl.sharing import tailscale_share
+
+        given: list[tuple] = []
+        with (
+            patch("ctl.api.routes.machines.tailnet_node_id", lambda: "nOLD"),
+            patch("ctl.sharing.tailscale_share.allow_rename", lambda node, name: given.append((node, name))),
+            patch("ctl.sharing.tailscale_share.can_rename_devices", lambda: True),
+        ):
+            response = self.client.post("/api/v1/machines/make-home/allow-rename", headers=WRITE)
+        self.assertEqual((response.status_code, response.json()), (200, {"allowed": True, "message": ""}))
+        self.assertEqual(given, [("nOLD", "home")])  # the home machine's own name: nothing changes
+        with (
+            patch("ctl.api.routes.machines.tailnet_node_id", lambda: "nOLD"),
+            patch(
+                "ctl.sharing.tailscale_share.allow_rename",
+                side_effect=tailscale_share.TailscaleError("No write access."),
+            ),
+        ):
+            response = self.client.post("/api/v1/machines/make-home/allow-rename", headers=WRITE)
+        self.assertEqual(response.json(), {"allowed": False, "message": "No write access."})
+        household = WRITE | {"x-authentik-groups": "mu3lab-household"}
+        self.assertEqual(
+            self.client.post("/api/v1/machines/make-home/allow-rename", headers=household).status_code, 403
+        )

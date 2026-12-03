@@ -9,6 +9,10 @@ needs no sign-in (sign-in is off too). Only the household's own Tailscale device
 The button starts ``python -m ctl.power run-on`` as its own systemd unit, which stops this page
 last and hands its addresses back to Caddy.
 
+The same page also answers while Mu3Lab moves its home to another machine
+(``ctl/machines/make_home.py``): "Mu3Lab is moving to {machine}", its progress, and no button, since
+nothing here can be turned on until the move has ended one way or the other.
+
 Standard library only, run with ``python -I``: it stays a few megabytes and never loads the
 dashboard's code.
 """
@@ -29,6 +33,8 @@ from typing import Any
 
 RECORD = "power.json"  # ctl.power.RECORD
 PUBLIC_KEYS = ("state", "step", "done", "total", "since", "error")  # ctl.power.public
+MOVE_RECORD = "make-home.json"  # ctl.machines.make_home.RECORD
+MOVE_KEYS = ("step", "detail", "target_name", "minutes", "address", "error")  # what the page may show of it
 DASHBOARD_PORT = 19460  # ctl.power.DASHBOARD_CADDY_PORT
 RUN_UNIT = "mu3lab-power-on"  # ctl.power.RUN_UNITS["on"]
 POWER_PATH = "/api/v1/power"
@@ -48,7 +54,21 @@ class Wake:
             return None
         return value if isinstance(value, dict) else None
 
+    def moving(self) -> dict[str, Any] | None:
+        """The record of a move of Mu3Lab's home while it has the page's addresses (``paused``), else None."""
+        try:
+            value = json.loads((self.state / MOVE_RECORD).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return value if isinstance(value, dict) and value.get("paused") else None
+
     def status(self) -> dict[str, Any]:
+        if (move := self.moving()) is not None:
+            return (
+                {"state": "moving"}
+                | {key: move[key] for key in MOVE_KEYS if move.get(key) not in (None, "")}
+                | {"wake": True}
+            )
         record = self.record()
         if record is None:  # turning on just finished: Caddy takes these addresses back now
             return {"state": "on", "wake": True}
@@ -56,6 +76,8 @@ class Wake:
 
     def turn_on(self) -> tuple[bool, str]:
         with self.starting:
+            if self.status().get("state") == "moving":
+                return False, "Mu3Lab is moving to another machine. Wait for it to finish."
             if self.status().get("state") in {"turning_on", "on"}:
                 return True, "Mu3Lab is already turning on."
             argv = [
@@ -169,7 +191,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--state", type=Path, required=True, help="Mu3Lab's state folder")
     args = parser.parse_args(argv)
     wake = Wake(args.root, args.state)
-    record = wake.record()
+    record = wake.record() or wake.moving()
     if record is None:
         print("Mu3Lab is on, so the wake page is not needed.", flush=True)
         return 0
@@ -260,7 +282,15 @@ function show(status) {
   $('progress').hidden = !busy;
   $('error').hidden = !status.error;
   $('error').textContent = status.error || '';
-  if (state === 'turning_off') {
+  if (state === 'moving') {
+    busy = true;
+    $('dot').className = 'dot is-busy';
+    $('on').hidden = true;
+    $('progress').hidden = false;
+    $('title').textContent = 'Mu3Lab is moving to ' + (status.target_name || 'another machine');
+    $('detail').textContent = (status.error ? '' : 'Back in about ' + (status.minutes || 5) + ' minutes. ')
+      + (status.detail || 'Moving') + (status.error ? '' : '…');
+  } else if (state === 'turning_off') {
     $('title').textContent = 'Mu3Lab is turning off';
     $('detail').textContent = (status.step || 'Stopping') + '…';
   } else if (busy) {
@@ -273,6 +303,7 @@ function show(status) {
       : 'Your apps, chat assistants and sign-in are turned off. Turning on takes a few minutes.';
     $('on').textContent = status.error ? 'Try again' : 'Turn on Mu3Lab';
   }
+  document.title = $('title').textContent;  // the tab says it too ("Mu3Lab is moving to …")
   const share = status.total ? Math.max(4, Math.round((100 * (status.done || 0)) / status.total)) : 4;
   $('bar').style.width = (state === 'on' ? 100 : share) + '%';
 }

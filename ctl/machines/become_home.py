@@ -59,6 +59,7 @@ OLD_FIELDS = frozenset(
     ]
 )
 _ID = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
+_DNS = re.compile(r"[A-Za-z0-9.-]{1,253}")
 
 Log = Callable[[str], None]
 
@@ -313,6 +314,24 @@ class Run:
     state: ControlState | None = field(default=None, repr=False)
 
 
+def _valid_address(address: Any) -> bool:
+    """The address choice: which one, and the private names the two machines have from now on."""
+    return isinstance(address, dict) and (
+        address.get("choice", "keep") in {"keep", "target"}
+        and all(_DNS.fullmatch(str(address.get(key) or "x")) for key in ("old_dns_name", "new_dns_name"))
+    )
+
+
+def _valid_backup(backup: Any) -> bool:
+    """Where the backups go: nothing said (they came along), start new ones, or a copy at a folder here."""
+    if not isinstance(backup, dict) or backup.get("choice", "") not in {"", "copy", "new"}:
+        return False
+    if backup.get("choice") != "copy":
+        return True
+    path = Path(str(backup.get("path") or ""))
+    return path.is_absolute() and ".." not in path.parts and isinstance(backup.get("drive_name", ""), str)
+
+
 def check_input(data: Any) -> dict[str, Any]:
     """What home sent, checked: it ends up in the database, the secret store and Docker settings."""
     try:
@@ -328,6 +347,8 @@ def check_input(data: Any) -> dict[str, Any]:
             and isinstance(old["ssh_host_key"], str)
             and isinstance(stayed, list)
             and all(isinstance(app, str) for app in stayed)
+            and _valid_address(data.get("address", {}))
+            and _valid_backup(data.get("backup", {}))
         )
     except (KeyError, TypeError, ValueError):
         ok = False
@@ -398,6 +419,32 @@ def swap_boards(run: Run) -> None:
     home_board.swap_home(run.data["old_home"]["id"], run.own_id, run.paths)
 
 
+def apply_backup(run: Run) -> None:
+    """Point the backups at the copy the person chose, or at a fresh place for new ones.
+
+    A copy sits in the folder home sent; its marker file (copied with it) names the choice, as
+    ``backup_location`` writes it. New backups need nothing more: with no choice saved, the backups
+    are in this machine's usual folder, and the backup service creates the repository there when it
+    first starts, with the password that came in Mu3Lab's secrets. The old backups stay at the old home.
+    """
+    from ctl.backup import backup_location
+
+    backup = run.data.get("backup") or {}
+    if backup.get("choice") == "new":
+        backup_location._clear_pointer(run.paths)
+        run.log("Backups start fresh on this machine.")
+    elif backup.get("choice") == "copy":
+        folder = Path(backup["path"])
+        try:
+            marker = (folder / backup_location.MARKER).read_text(encoding="utf-8").strip()
+        except OSError as exc:
+            raise BecomeHomeError("The copied backups aren't on this machine's drive.") from exc
+        if not marker:
+            raise BecomeHomeError("The copied backups aren't on this machine's drive.")
+        backup_location._write_pointer(folder, str(backup.get("drive_name") or folder.parent.name), marker, run.paths)
+        run.log("The backups are kept on the copy.")
+
+
 def connect_machines(run: Run) -> None:
     run.fx.connect(run.paths, registry.all_machines(run.paths), run.own_id, run.log)
 
@@ -437,6 +484,7 @@ START_STEPS: tuple[tuple[str, str, Callable[[Run], None]], ...] = (
     ("swap_state", "Putting Mu3Lab's settings in place", swap_state),
     ("switch_roles", "Making this machine the home machine", switch_roles),
     ("swap_boards", "Keeping everyone's Home boards", swap_boards),
+    ("apply_backup", "Choosing where the backups go", apply_backup),
     ("connect_machines", "Connecting to the other machines", connect_machines),
     ("render_core", "Setting up sign-in, the vault and backups", render_core),
     ("publish_routes", "Opening the private addresses", publish_routes),

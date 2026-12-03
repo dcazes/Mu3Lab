@@ -23,8 +23,9 @@ from ctl.api.security import IdentityData, Member, MemberMutation, Operator, Ope
 from ctl.api.service_view import service_snapshot
 from ctl.catalog import registry as catalog
 from ctl.engine.routes import RETURN_HEADER
-from ctl.engine.service_state import tailnet_dns_name
-from ctl.machines import asleep_page, join, link, make_home, power, registry
+from ctl.engine.service_state import tailnet_dns_name, tailnet_node_id
+from ctl.machines import asleep_page, home_address, join, link, make_home, power, registry
+from ctl.sharing import tailscale_share
 from ctl.store import records
 from ctl.tasks.jobs import JobConflict
 
@@ -136,6 +137,30 @@ def join_machine(payload: models.JoinRequest, request: Request) -> models.JoinAc
     return models.JoinAccepted.model_validate(answer)
 
 
+@router.get("/make-home", response_model=models.MakeHomeStatus, response_model_exclude_none=True)
+def make_home_status(_person: Member) -> models.MakeHomeStatus:
+    """How the move of Mu3Lab's home is going. Every member may read it: everyone's screen follows the move."""
+    return models.MakeHomeStatus.model_validate(make_home.status())
+
+
+@router.post("/make-home/allow-rename", response_model=models.MakeHomeRenameResult, response_model_exclude_none=True)
+def allow_rename(_admin: OperatorMutation) -> models.MakeHomeRenameResult:
+    """Prove the saved Tailscale credential may rename machines (so the address can be kept without steps by hand)."""
+    try:
+        label = home_address.label_of(registry.home().dns_name)
+        node_id = tailnet_node_id()
+        if not label or not node_id:
+            return models.MakeHomeRenameResult(
+                allowed=False, message="Mu3Lab can't tell which machine this is in Tailscale."
+            )
+        tailscale_share.allow_rename(node_id, label)
+    except tailscale_share.TailscaleError as exc:
+        return models.MakeHomeRenameResult(allowed=False, message=str(exc))
+    except LookupError:
+        return models.MakeHomeRenameResult(allowed=False, message="Mu3Lab has no home machine yet.")
+    return models.MakeHomeRenameResult(allowed=tailscale_share.can_rename_devices())
+
+
 @router.get("/{machine_id}", response_model=models.MachineDetail, response_model_exclude_none=True)
 def machine_detail(machine_id: str, admin: Operator) -> models.MachineDetail:
     """One computer: its settings, the apps on it and the old copies a move left on it.
@@ -178,6 +203,21 @@ def make_home_plan(
     machine = _machine(machine_id)
     plan = make_home.plan(machine.id, backup=backup, backup_drive=backup_drive, address=address)
     return models.MakeHomePlanResponse.model_validate(dataclasses.asdict(plan))
+
+
+@router.post("/{machine_id}/make-home", response_model=models.MakeHomeStatus, response_model_exclude_none=True)
+def make_home_start(machine_id: str, payload: models.MakeHomeRequest, admin: OperatorMutation) -> models.MakeHomeStatus:
+    """Start making this machine the home machine. The job runs as its own unit: this answers once it has started.
+
+    The dashboard asks the person to type the machine's name first; the plan is checked again here.
+    """
+    machine = _machine(machine_id)
+    choices = make_home.Choices(payload.address, payload.keep_name, payload.backup, payload.backup_drive)
+    try:
+        started = make_home.request(machine.id, choices, str(admin.get("username") or "admin"))
+    except make_home.MakeHomeError as exc:
+        raise ApiError(409 if exc.code != "invalid_name" else 422, str(exc), code=exc.code) from exc
+    return models.MakeHomeStatus.model_validate(started)
 
 
 def _refuse_power(machine: registry.Machine) -> None:
