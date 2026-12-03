@@ -235,10 +235,12 @@ def _connector_projects(service_id: str) -> list[str]:
     ]
 
 
-def _leave_machine(service: Service, machine: registry.Machine, paths: RuntimePaths, log: Log) -> str:
-    """Delete the app's project from its machine and forget the placement; "" when done, else why not.
+def _leave_machine(service: Service, machine: registry.Machine, paths: RuntimePaths, log: Log, *, forget: bool) -> str:
+    """Delete the app's project from its machine; "" when done, else why not.
 
-    The placement goes last, so a run that fails here still knows which machine to clean next time.
+    With ``forget`` the placement goes too, last, so a run that fails here still knows which machine
+    to clean next time. Without it (the data is kept there) the placement stays, so a reinstall goes
+    back to the machine that holds the data.
     """
     client = agent_client.AgentClient(machine, paths)
     try:
@@ -247,7 +249,7 @@ def _leave_machine(service: Service, machine: registry.Machine, paths: RuntimePa
     except agent_client.MachineUnreachable as exc:
         return f"{service.name}'s files could not be removed from {machine.name}: {exc.detail}"
     state = ControlState.runtime(paths)
-    if state:
+    if state and forget:
         state.unplace_app(service.id)
     try:
         link.refresh_all(log, paths)
@@ -307,7 +309,7 @@ def uninstall_application(
         return False, "remove_sign_in", f"Sign-in cleanup failed: {exc}"
 
     if not delete:
-        if elsewhere is not None and (why := _leave_machine(service, elsewhere, paths, log)):
+        if elsewhere is not None and (why := _leave_machine(service, elsewhere, paths, log, forget=False)):
             return False, "remove_project", why
         return True, "", f"{service.name} uninstalled. Its data is kept; reinstalling picks up where you left off."
 
@@ -316,7 +318,7 @@ def uninstall_application(
     if not ok:
         return False, "delete_data", detail
     _remove_images(images, log, context)
-    if elsewhere is not None and (why := _leave_machine(service, elsewhere, paths, log)):
+    if elsewhere is not None and (why := _leave_machine(service, elsewhere, paths, log, forget=True)):
         return False, "remove_project", why
     from ctl.store import onboarding as onboarding_state
 

@@ -51,15 +51,10 @@ class OnAnotherMachine(InstallTests):
         self.state.ensure_home_machine("Home", "home")
         add_power_pc(self.state)
         self.refreshed: list[bool] = []
-        self.removed: list[str] = []
-        client = MagicMock()
-        client.return_value.delete_project.side_effect = self.removed.append
         for target, value in (
             ("ctl.engine.machine_layout.cached", MagicMock(return_value=self.registry.catalog)),
             ("ctl.engine.project.agent_client.sync_project", MagicMock()),
             ("ctl.engine.install.link.refresh_all", MagicMock(side_effect=lambda *a, **k: self.refreshed.append(True))),
-            ("ctl.engine.install.actions.compose_down", MagicMock(return_value=(0, ""))),
-            ("ctl.engine.install.agent_client.AgentClient", client),
         ):
             patcher = patch(target, value)
             self.mocks[target] = patcher.start()
@@ -84,11 +79,22 @@ class OnAnotherMachine(InstallTests):
         self.assertEqual(self.refreshed, [True])
 
     def test_machine_without_a_choice_the_app_stays_on_home_and_nothing_is_recorded(self) -> None:
-        self.state.place_app(self.app.id, "power-pc", None)  # a leftover from an earlier try
         job = self.install_on()
         self.assertEqual(job["state"], "succeeded")
         self.assertIsNone(self.state.placed_on(self.app.id))
         self.assertEqual(self.refreshed, [])
+
+    def test_machine_without_a_choice_an_app_still_placed_goes_back_there(self) -> None:
+        self.state.place_app(self.app.id, "power-pc", None)  # removed with its data kept there
+        job = self.install_on()
+        self.assertEqual(job["state"], "succeeded")
+        self.assertEqual(self.state.app_machine(self.app.id), "power-pc")
+
+    def test_machine_choosing_home_over_its_old_machine_forgets_that_placement(self) -> None:
+        self.state.place_app(self.app.id, "power-pc", None)
+        job = self.install_on("home")
+        self.assertEqual(job["state"], "succeeded")
+        self.assertIsNone(self.state.placed_on(self.app.id))
 
     def test_machine_a_machine_that_is_asleep_is_refused_with_its_reason(self) -> None:
         self.state.set_machine_state("power-pc", "asleep", now=registry.now())
@@ -98,13 +104,11 @@ class OnAnotherMachine(InstallTests):
         self.assertEqual(job["detail"], "Power PC is asleep. Wake it first.")
         self.assertIsNone(self.state.placed_on(self.app.id))
 
-    def test_machine_a_failed_install_leaves_nothing_placed(self) -> None:
+    def test_machine_a_failed_install_keeps_its_machine_for_the_retry(self) -> None:
         self.mocks["wait_healthy"].return_value = (False, "no answer")
         job = self.install_on("power-pc")
         self.assertEqual(job["state"], "failed")
-        self.assertIsNone(self.state.placed_on(self.app.id))
-        self.assertEqual(self.removed, [self.app.id])
-        self.mocks["ctl.engine.install.actions.compose_down"].assert_called_once()
+        self.assertEqual(self.state.app_machine(self.app.id), "power-pc")
 
     def test_machine_a_failed_retry_keeps_the_app_where_it_was(self) -> None:
         self.state.place_app(self.app.id, "power-pc", None)
@@ -112,7 +116,6 @@ class OnAnotherMachine(InstallTests):
         job = self.install_on(action="retry_setup")
         self.assertEqual(job["state"], "failed")
         self.assertEqual(self.state.app_machine(self.app.id), "power-pc")
-        self.assertEqual(self.removed, [])
 
     def test_machine_images_are_downloaded_into_the_apps_machine(self) -> None:
         folder = self.paths.projects / self.app.id
@@ -297,13 +300,13 @@ class Leaving(Household):
             )
         return result, client.return_value, refresh, docker
 
-    def test_keeping_data_removes_the_project_there_and_forgets_the_placement(self) -> None:
+    def test_keeping_data_removes_the_project_there_and_keeps_the_placement(self) -> None:
         (ok, _stage, detail), agent, refresh, docker = self.run_uninstall(delete=False)
         self.assertTrue(ok, detail)
         self.assertEqual(
             [call.args[0] for call in agent.delete_project.call_args_list], ["mealie", "mcp-mealie-adapter"]
         )
-        self.assertIsNone(self.state.placed_on("mealie"))
+        self.assertEqual(self.state.app_machine("mealie"), "power-pc")  # a reinstall goes back to its data
         refresh.assert_called_once()
         docker.assert_not_called()
 

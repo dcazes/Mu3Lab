@@ -29,7 +29,7 @@ from ctl.integrations.authentik import Authentik, AuthentikError
 from ctl.lifecycle import app_control, app_releases
 from ctl.lifecycle.health import wait_healthy
 from ctl.lifecycle.signin_check import SignInError, verify_sign_in, wait_for_provider
-from ctl.machines import agent_client, link
+from ctl.machines import link
 from ctl.machines import registry as machines
 from ctl.manifest.catalog import App
 from ctl.rules import Rule, rules_for
@@ -74,59 +74,33 @@ def context(
 
 def _settle_machine(
     service: Service, state: ControlState | None, job: dict, paths: RuntimePaths
-) -> tuple[machines.Machine | None, bool]:
-    """The machine a catalog app installs on, with the placement recorded; True when this job placed it.
+) -> machines.Machine | None:
+    """The machine a catalog app installs on, with the placement recorded.
 
     The job names the machine (the person's choice, or the suggestion settled when it was queued).
-    Without one the app stays where it is placed, and a retry of setup stays where it is. The rules
+    Without one the app goes back to the machine it is still placed on (its install failed, or it was
+    removed with its data kept), else to the suggestion; a retry of setup with no placement stays on
+    home. The placement is kept when the install fails, so a retry finds the same machine. The rules
     are checked again now, since a machine may have gone to sleep since the request was made.
     Core apps and a computer with no machines recorded are home's, and nothing is recorded for them.
     """
     if state is None or service.stage != "optional":
-        return None, False
+        return None
     picked = job_params(job).get("machine", "")
-    before = state.placed_on(service.id)
-    if not picked and job.get("action") == "retry_setup":
-        picked = str(before["id"]) if before else ""
-        if not picked:
-            return None, False
+    if not picked and job.get("action") == "retry_setup" and state.placed_on(service.id) is None:
+        return None
     try:
         machine_id = machine_layout.chooser(paths)(service.id, picked)
     except ValueError as exc:
         raise StepFailed("choose_machine", "machine_not_allowed", str(exc)) from exc
     if not machine_id:
-        return None, False
+        return None
     machine = machines.get(machine_id, paths)
     if machine.is_home:
-        state.unplace_app(service.id)  # a leftover placement from an earlier try
-        return machine, False
-    state.place_app(service.id, machine.id, None)
-    return machine, before is None
-
-
-def _abandon_machine(
-    service_id: str,
-    machine: machines.Machine,
-    state: ControlState | None,
-    paths: RuntimePaths,
-    log: Callable[[str], None],
-) -> None:
-    """Take a failed install off another machine: its containers, its project folder there, and its placement.
-
-    Best effort: the machine may be the reason the install failed. The placement goes either way, so
-    nothing is recorded for an app that isn't installed; its data folder is left, as for any failed install.
-    """
-    project = paths.projects / service_id
-    if (project / "docker-compose.yml").is_file():
-        rc, _output = actions.compose_down(project, log)
-        if rc:
-            log(f"Some of {service_id}'s containers may still be on {machine.name}.")
-    try:
-        agent_client.AgentClient(machine, paths).delete_project(service_id)
-    except agent_client.MachineUnreachable as exc:
-        log(f"{service_id}'s files may still be on {machine.name}: {exc.detail}")
-    if state:
-        state.unplace_app(service_id)
+        state.unplace_app(service.id)  # chosen home over the machine it was placed on before
+    else:
+        state.place_app(service.id, machine.id, None)
+    return machine
 
 
 def run_install(
@@ -146,7 +120,6 @@ def run_install(
     log = _job_log(store, job_id)
     project: Path | None = None
     machine: machines.Machine | None = None
-    placed_here = False
 
     def stage(name: str, detail: str) -> None:
         nonlocal stage_name
@@ -194,7 +167,7 @@ def run_install(
             state.set_initialization(app.id, account_mode, initialization, job_id=job_id, owner_uid=owner_uid)
             state.set_installation(app.id, "installing", job_id=job_id)
         stage("validate_service", "Curated service contract accepted.")
-        machine, placed_here = _settle_machine(service, state, job, paths)
+        machine = _settle_machine(service, state, job, paths)
         failure_code = "materialize_failed"
         stage("materialize_runtime", "Preparing the curated runtime project.")
         facts = Facts(tailnet_dns_name(), paths, registry.catalog)
@@ -372,8 +345,6 @@ def run_install(
         failure = exc if isinstance(exc, StepFailed) else StepFailed(stage_name, failure_code, str(exc))
         if project is not None and failure.stage in {"start_service", "verify_application", "verify_sign_in"}:
             _append_runtime_diagnostics(store, job_id, project)
-        if placed_here and machine is not None:
-            _abandon_machine(service.id, machine, state, paths, log)
         _fail(store, state, job_id, service.id, actor, failure.stage, failure.code, failure.message)
         return False
 

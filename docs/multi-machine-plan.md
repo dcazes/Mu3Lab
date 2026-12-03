@@ -1091,7 +1091,8 @@ Save name, icon and power with `PATCH` when leaving steps 3 and 4.
 ### 9.6 Uninstall, update, restore, compute switch on another machine
 
 - `ctl/lifecycle/uninstall.py`: `delete_project(app)` on the agent, data removal through the
-  file-mover with `context`, `place_app` row removed, then `link.refresh_all`.
+  file-mover with `context`, `place_app` row removed (only when the data is deleted: kept data keeps
+  the app's machine), then `link.refresh_all`.
 - `ctl/lifecycle/update.py`: works through contexts. Its backup and restore steps go through Kopia
   per machine (Phase 9). Until Phase 9 ships, refuse updates of apps on another machine with the
   reason "Updates of apps on other machines come with backups on other machines." Remove this guard
@@ -1187,16 +1188,17 @@ dialog's machine select, the leftover `app_mode` callers, `project._media_folder
   - *New endpoint.* There was no install-plan endpoint, so `GET /api/v1/install-plan?ids=a,b` returns
     `{apps: [{id, machine, machines: [{id, name, allowed, reason}]}]}` (home is always allowed there).
   - *Install flow (`ctl/engine/install.py`).* `_settle_machine` runs first: re-checks the rules (a machine
-    may have gone to sleep), then `place_app` (home: any leftover row is removed). `retry_setup` without
-    a machine keeps the app's placement. Images are fetched into the app's machine
+    may have gone to sleep), then `place_app` (choosing home removes an earlier row). **An app keeps its
+    machine while it is placed but not installed** (owner, 2026-12-03): `suggest_machine` returns that
+    placement first, so a retry or a reinstall with no machine named goes back to it. Images are fetched into the app's machine
     (`download_images` passes the project's context). `link.refresh_all` runs right **after the first
     start** (not at the end as 9.5 says): the set-up hooks and `wait_healthy` reach the app through
     home's loopback listener, and the networks the link joins exist only once the app is up. It runs
-    only when the app is on another machine or any app is. A failed install on another machine that
-    this job placed is cleaned up: compose down, `delete_project` on the agent, placement removed
-    (best effort; the data folder stays, as for a failed install on home).
+    only when the app is on another machine or any app is. A failed install on another machine keeps
+    its placement and files there, as a failed install on home does, so "Retry setup" finds it.
   - *Uninstall.* Refuses while the machine isn't `on`. After the data and images go: project folders
-    of the app and its connectors deleted on the agent, `unplace_app` (new `ControlState` method),
+    of the app and its connectors deleted on the agent, `unplace_app` (new `ControlState` method) only
+    when the data is deleted (keeping the data keeps the placement, so a reinstall goes back to it),
     `link.refresh_all` (a failure there is logged, not fatal). A failed agent call fails the job with the
     placement kept, so the retry still finds the machine.
   - *Connectors.* `context_for_project` already resolved them (part A); `mcp_ops._materialize` now also

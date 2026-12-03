@@ -399,6 +399,11 @@ class PlacementRulesTests(unittest.TestCase):
     def test_a_home_app_is_suggested_home(self):
         self.assertEqual(suggest_machine("kopia", self.layout(), selected="power-pc"), "box")
 
+    def test_an_app_still_placed_but_not_installed_goes_back_to_its_machine(self):
+        # Its install failed there, or it was removed with its data kept there.
+        layout = self.layout(placements={"ollama": "power-pc"})
+        self.assertEqual(suggest_machine("ollama", layout, selected="box"), "power-pc")
+
     def test_a_gpu_app_goes_to_the_matching_card_with_the_most_memory(self):
         self.assertEqual(suggest_machine("ollama", self.layout(), selected="box"), "radeon")
         self.assertEqual(suggest_machine("speaches", self.layout(), selected="radeon"), "power-pc")

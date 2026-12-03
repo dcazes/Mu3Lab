@@ -122,6 +122,8 @@ def allowed(app_id: str, machine_id: str, layout: Layout) -> tuple[bool, str]:
 def suggest_machine(app_id: str, layout: Layout, *, selected: str) -> str:
     """The machine a new install starts on, given the machine picked in the switcher.
 
+    An app still placed on a machine goes back to it.
+
     An app with a GPU build goes where a matching graphics card is (the one with the most graphics
     memory), even when that machine is asleep: the install dialog then says to wake it, which beats
     quietly running the app on the processor.
@@ -129,6 +131,10 @@ def suggest_machine(app_id: str, layout: Layout, *, selected: str) -> str:
     app = layout.catalog.get(app_id)
     if app.manifest.home_only:
         return layout.home.id
+    if app_id in layout.placements:
+        # Placed but not installed: its install failed, or it was removed with its data kept. That
+        # machine holds what a retry or a reinstall picks up, so it goes back there.
+        return layout.placements[app_id]
     partner = _installed_partner(app_id, layout)
     if partner is not None:
         return layout.where(partner).id
