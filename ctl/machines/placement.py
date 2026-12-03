@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
+from typing import Literal
 
 from ctl.machines.registry import GPU_KINDS, Machine
 from ctl.manifest.catalog import COMPOSE_FILE, App, Catalog, shared_services
@@ -63,6 +64,23 @@ class Layout:
 
 
 @dataclass(frozen=True)
+class DataItem:
+    """One folder or named volume that moves with an app, with the bytes it holds."""
+
+    app_id: str
+    kind: Literal["folder", "volume"]
+    place: str  # the folder's absolute path, or the volume's name
+    label: str  # a plain-English name for the move dialog
+    bytes: int
+
+
+# What the downtime estimate counts: stopping and starting, and the byte-for-byte check, which reads
+# both copies at about this speed while the apps are stopped.
+_STOP_START_SECONDS = 60
+_CHECK_BYTES_PER_SECOND = 300 * 1000**2
+
+
+@dataclass(frozen=True)
 class MovePlan:
     """What moving an app (and its group) to another machine would do, before anyone confirms it."""
 
@@ -71,10 +89,12 @@ class MovePlan:
     group: tuple[str, ...]  # the app plus its installed group, dependency order
     blockers: tuple[str, ...]  # sentences; non-empty = the Move button stays disabled
     warnings: tuple[str, ...]  # sentences shown before confirming
+    data: tuple[DataItem, ...]  # each folder / named volume that moves, with its bytes
     total_bytes: int
-    target_free_bytes: int
+    target_free_bytes: int  # 0 while the target isn't on, so its free space can't be asked
     gpu_switch: str  # "" | "cpu" (target has no matching GPU; install the CPU build)
     home_port_changes: tuple[str, ...]  # "Jellyfin: http://192.168.1.20:8096 → http://192.168.1.50:8096"
+    downtime_seconds: int  # estimate: stop, the last copy and its check, start
 
 
 def group_of(app_id: str, catalog: Catalog) -> tuple[str, ...]:
@@ -153,15 +173,21 @@ def plan_move(
     layout: Layout,
     *,
     sizes: Mapping[str, int],
-    free_bytes: int,
+    free_bytes: int | None,
     busy: Mapping[str, str],
     builds: Mapping[str, str],
+    items: Mapping[str, tuple[DataItem, ...]] | None = None,
+    old_copies: Mapping[str, str] | None = None,
+    libraries_moved: Mapping[str, tuple[str, ...]] | None = None,
 ) -> MovePlan:
     """What moving the app to ``target_id`` would do, and what stops it.
 
-    ``sizes`` is each app's data in bytes and ``free_bytes`` the target's free space. ``busy`` names
-    the job running for an app ("Updating"), and ``builds`` the build an app runs now (``cpu``,
-    ``nvidia``, ``amd``; missing means ``cpu``).
+    ``sizes`` is each app's data in bytes and ``free_bytes`` the target's free space (None while it
+    can't be asked, because the target isn't on). ``busy`` names the job running for an app
+    ("Updating"), and ``builds`` the build an app runs now (``cpu``, ``nvidia``, ``amd``; missing
+    means ``cpu``). ``items`` are each app's folders and volumes, ``old_copies`` the machine each
+    app still holds an old copy on, and ``libraries_moved`` the titles of an app's own libraries
+    that live somewhere other than their default place.
     """
     target = layout.machine(target_id)
     group = tuple(
@@ -174,7 +200,10 @@ def plan_move(
         *_already_there(app_id, target, layout),
         *_stays_home(group, target, layout),
         *_not_on(target),
+        *(_not_on(layout.where(app_id)) if layout.where(app_id).id != target.id else []),
         *_too_full(total, free_bytes, target),
+        *_old_copies(group, old_copies or {}, layout),
+        *_own_libraries(group, libraries_moved or {}, layout),
         *_libraries_elsewhere(group, target, layout),
         *_unlinkable(group, target, layout),
         *_busy(group, busy, layout),
@@ -193,10 +222,12 @@ def plan_move(
         group=group,
         blockers=tuple(blockers),
         warnings=tuple(warnings),
+        data=tuple(item for member in group for item in (items or {}).get(member, ())),
         total_bytes=total,
-        target_free_bytes=free_bytes,
+        target_free_bytes=free_bytes or 0,
         gpu_switch="cpu" if to_cpu else "",
         home_port_changes=port_changes,
+        downtime_seconds=_STOP_START_SECONDS * len(group) + total // _CHECK_BYTES_PER_SECOND,
     )
 
 
@@ -241,9 +272,30 @@ def _not_on(target: Machine) -> list[str]:
     return [] if target.state == "on" else [_NOT_ON[target.state].format(machine=target.name)]
 
 
-def _too_full(total: int, free: int, target: Machine) -> list[str]:
+def _too_full(total: int, free: int | None, target: Machine) -> list[str]:
     need = total + HEADROOM
-    return [f"{target.name} has {_size(free)} free; this needs {_size(need)}."] if need > free else []
+    return (
+        [f"{target.name} has {_size(free)} free; this needs {_size(need)}."] if free is not None and need > free else []
+    )
+
+
+def _old_copies(group: tuple[str, ...], old_copies: Mapping[str, str], layout: Layout) -> list[str]:
+    """A move records where the old copy is; a second move would lose track of the first one."""
+    return [
+        f"{_name(app_id, layout)} still has an old copy on {layout.machine(old_copies[app_id]).name}. "
+        "Delete it before moving again."
+        for app_id in group
+        if app_id in old_copies
+    ]
+
+
+def _own_libraries(group: tuple[str, ...], moved: Mapping[str, tuple[str, ...]], layout: Layout) -> list[str]:
+    """An app's own library that lives on another drive isn't part of its data folder, so it can't travel with it."""
+    return [
+        f"Move {title} back to the main drive first (Settings → Storage)."
+        for app_id in group
+        for title in moved.get(app_id, ())
+    ]
 
 
 def _libraries_elsewhere(app_ids: tuple[str, ...], target: Machine, layout: Layout) -> list[str]:

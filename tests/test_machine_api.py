@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from ctl.api import create_app
 from ctl.engine import machine_layout
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import join, link, registry
+from ctl.machines import join, link, placement, registry
 from ctl.store import records
 from ctl.store.control_state import ControlState
 from ctl.tasks.jobs import JobStore
@@ -308,3 +308,114 @@ class InstallPlanTests(MachineRoutesCase):
     def test_an_unknown_app_is_a_404(self) -> None:
         response = self.client.get("/api/v1/install-plan?ids=nope", headers=OPERATOR)
         self.assertEqual(response.status_code, 404)
+
+
+class MoveRouteTests(MachineRoutesCase):
+    """Moving an app: the plan, queueing the move, and deleting an old copy (plan 8.6 and 10)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.state.set_machine_state("box", "on", now=registry.now())
+        self.jobs = JobStore.runtime(self.paths)
+        self.plan = placement.MovePlan(
+            app_id="radarr",
+            target="box",
+            group=("radarr",),
+            blockers=(),
+            warnings=("Nothing on Home is deleted. The old copy stays until you delete it.",),
+            data=(placement.DataItem("radarr", "folder", "/srv/mu3lab/data/radarr", "Files in radarr", 7),),
+            total_bytes=7,
+            target_free_bytes=100,
+            gpu_switch="",
+            home_port_changes=(),
+            downtime_seconds=60,
+        )
+        self.asked: list[tuple[str, bool]] = []
+
+        def plan(app_id: str, machine: str, *, measure: bool = True):
+            self.asked.append((machine, measure))
+            if machine == "nowhere":
+                raise LookupError("There is no machine 'nowhere'.")
+            return self.plan
+
+        for item in (
+            patch("ctl.api.runtime.job_store", lambda: self.jobs),
+            patch("ctl.api.routes.services.moves.move_plan", plan),
+            patch("ctl.machines.registry.machine_of", lambda app_id, paths=None: registry.home(self.paths)),
+        ):
+            item.start()
+            self.addCleanup(item.stop)
+
+    def test_the_plan_is_for_administrators_and_lists_what_moves(self) -> None:
+        response = self.client.get("/api/v1/services/radarr/move-plan?machine=box", headers=OPERATOR)
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertEqual(
+            (body["app"], body["target"], body["group"], body["total_bytes"]), ("radarr", "box", ["radarr"], 7)
+        )
+        self.assertEqual(
+            body["data"][0],
+            {
+                "app": "radarr",
+                "kind": "folder",
+                "place": "/srv/mu3lab/data/radarr",
+                "label": "Files in radarr",
+                "bytes": 7,
+            },
+        )
+        self.assertEqual(self.asked, [("box", True)])
+        self.assertEqual(
+            self.client.get("/api/v1/services/radarr/move-plan?machine=box", headers=HOUSEHOLD).status_code, 403
+        )
+
+    def test_an_unknown_machine_or_app_is_a_404(self) -> None:
+        self.assertEqual(
+            self.client.get("/api/v1/services/radarr/move-plan?machine=nowhere", headers=OPERATOR).status_code, 404
+        )
+        self.assertEqual(
+            self.client.get("/api/v1/services/nope/move-plan?machine=box", headers=OPERATOR).status_code, 404
+        )
+
+    def test_moving_queues_one_job_that_holds_the_whole_group(self) -> None:
+        self.plan = placement.MovePlan(**{**self.plan.__dict__, "group": ("radarr", "sonarr")})
+        response = self.client.post("/api/v1/services/radarr/move", headers=WRITE, json={"machine": "box"})
+        self.assertEqual(response.status_code, 200, response.text)
+        (job,) = [item for item in self.jobs.jobs_for_service("system:machines") if item["state"] == "queued"]
+        self.assertEqual(job["action"], "move-app")
+        self.assertEqual(
+            json.loads(job["params_json"]),
+            {"app": "radarr", "apps": "radarr,sonarr", "source": "home", "target": "box"},
+        )
+        self.assertEqual(self.asked, [("box", False)])  # a quick check; the job measures
+
+    def test_a_blocker_refuses_the_move_with_its_sentence(self) -> None:
+        self.plan = placement.MovePlan(**{**self.plan.__dict__, "blockers": ("Box is asleep. Wake it first.",)})
+        response = self.client.post("/api/v1/services/radarr/move", headers=WRITE, json={"machine": "box"})
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json()["message"], "Box is asleep. Wake it first.")
+        self.assertEqual(self.jobs.jobs_for_service("system:machines"), [])
+
+    def test_a_second_machine_job_waits_and_only_an_administrator_with_a_token_may_ask(self) -> None:
+        self.client.post("/api/v1/services/radarr/move", headers=WRITE, json={"machine": "box"})
+        again = self.client.post("/api/v1/services/sonarr/move", headers=WRITE, json={"machine": "box"})
+        self.assertEqual((again.status_code, again.json()["code"]), (409, "machine_busy"))
+        self.assertEqual(
+            self.client.post("/api/v1/services/radarr/move", headers=OPERATOR, json={"machine": "box"}).status_code, 403
+        )
+
+    def test_an_old_copy_is_deleted_by_a_job_on_its_machine(self) -> None:
+        self.state.place_app("radarr", "box", {"machine": "home", "paths": [], "bytes": 0, "moved_at": registry.now()})
+        response = self.client.post("/api/v1/services/radarr/old-copy/delete", headers=WRITE)
+        self.assertEqual(response.status_code, 200, response.text)
+        (job,) = self.jobs.jobs_for_service("system:machines")
+        self.assertEqual(
+            (job["action"], json.loads(job["params_json"])), ("delete-old-copy", {"app": "radarr", "machine": "home"})
+        )
+
+    def test_without_an_old_copy_or_after_moving_back_it_is_refused(self) -> None:
+        none = self.client.post("/api/v1/services/radarr/old-copy/delete", headers=WRITE)
+        self.assertEqual((none.status_code, none.json()["code"]), (409, "no_old_copy"))
+        self.state.place_app("radarr", "home", {"machine": "home", "paths": [], "bytes": 0, "moved_at": registry.now()})
+        back = self.client.post("/api/v1/services/radarr/old-copy/delete", headers=WRITE)
+        self.assertEqual((back.status_code, back.json()["code"]), (409, "in_use"))
+        self.assertEqual(self.jobs.jobs_for_service("system:machines"), [])

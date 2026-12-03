@@ -1358,6 +1358,73 @@ Move {App} to another machine
   3. delete the old copy;
   4. move Immich to the small machine and check the phone app still syncs.
 
+### 10.5 Notes from building Phase 4 (for later phases)
+
+Part A (the back end: 10.1, 10.2, the three routes and the two job kinds) is built. Part B is the dashboard (10.3)
+and the step labels.
+
+- **`ctl/drives/transfer.py`.** `Endpoint(machine, place)` (a `NamedTuple`; machine `None` is home, place a `Path` for a
+  folder or a `str` for a named volume), `copy(source, target, log, *, final, exclude=())`,
+  `compare(...) -> list[str]`, `size(place, log, *, context) -> int | None` (None: not there; a folder is looked at
+  through its parent so a missing one isn't created), `delete(endpoint, log)` and `mover(...)`, the one root file step.
+  Same machine: `docker compose -f platform/file-mover/docker-compose.yml run`, exactly the old command. Anything with a
+  volume, a secret or the host network runs as `docker run` (Compose refuses a named volume it doesn't declare), after a
+  `compose run ... --version` that makes sure the image is on that machine. Between machines the receiver is
+  `docker run -d --rm --name mu3lab-move-<hex> --network host` on the target (read-only for `compare`), the sender a
+  second host-network container on the source that retries while the receiver starts (rsync exit 10). The secret
+  (`MU3LAB_MOVE_SECRET`) is in the environment of the `docker` process and `-e MU3LAB_MOVE_SECRET` names it, so it is
+  never in argv or in the log; each container writes it to `/tmp` with umask 077. `hosts allow` is the source's tailnet
+  address, `hosts deny = *`; the daemon keeps rsync's default chroot (without it rsync rewrites symlinks). The receiver
+  is stopped in `finally`, inside `job_guard.uncancellable()`.
+  `libraries.py` goes through `transfer`; `libraries.LibraryError` is now `transfer.TransferError`, and `libraries.MOVER`
+  and `COPY_TIMEOUT` are re-exports.
+- **`final`** only chooses the log wording: both passes run the same rsync (the second has little left to send).
+- **`ctl/machines/moves.py`.** `move_plan(app, target, ..., measure=True)` gathers everything `placement.plan_move`
+  needs (the folders and volumes with their sizes, free space asked of the target's agent, busy jobs, builds, old copies,
+  libraries off their default drive). `move_app` is the 12 steps; `delete_old_copy` the deletion. Deviations from 10.2:
+  1. **Render before download.** The images are listed from the staged project (`projects/<id>.next`), so rendering comes
+     first. `project.render(..., stage=True)` writes `.next` for `facts.machine` without syncing; the caller copies the
+     live project into `.next` first, so the release record (`docker-compose.digest.yml`) and the rest come along.
+     `build_env(..., project=)` reads the build from that folder.
+  2. **Apps that were stopped stay stopped**; they move, but are not started on the target.
+  3. **The build changes when it must.** An app on an NVIDIA build moving to a machine without that card gets
+     `app_releases.target(...)` for the card's build (or CPU), written into `.next` (`app_releases.write(folder=)`);
+     it refuses when that release isn't the installed version ("update it first"). `gpu_switch` in the plan still only
+     says `"" | "cpu"`, so the dialog can't yet say "AMD version" (open item from section 6).
+  4. **Rollback covers the stop too.** It starts at the first stop, so a failure while stopping also starts the apps again.
+     It puts placement back (`unplace_app` if the app had no row, else `place_app(source)`), restores `.previous`,
+     removes `.next`, takes the apps down on the target (`actions.compose_down(..., context=)`) and deletes the project
+     mirror there, refreshes the link and starts the stopped apps on the source in dependency order. A cancel runs the
+     same rollback inside `uncancellable()` and then goes on; a lost lease does nothing (the other worker owns the job).
+  5. A move **to home** also records the row (`place_app(app, "home", old_copy)`): that row is where the old copy lives.
+     `Layout.placements` already leaves home rows out.
+- **Plan additions** (`placement.py`): `MovePlan.data`, `.downtime_seconds` (60 s per app plus the byte-for-byte check at
+  300 MB/s), `plan_move(items=, old_copies=, libraries_moved=)`, `free_bytes=None` while the target isn't on (no
+  free-space blocker), and two blockers beyond the table in section 6: the source machine must be on too, and the
+  old-copy and own-library blockers below.
+- **Old copies.** `old_copy = {machine, paths: [{kind: "folder"|"volume", place, bytes}], bytes, moved_at}`, one per app of
+  the group. A move is refused while any app of the group has an old copy ("... still has an old copy on X. Delete it
+  before moving again."), as 7.7 asks. `delete_old_copy` refuses when the app runs on that machine again, when the
+  machine isn't on, and for any folder outside the data root.
+- **Routes** (`ctl/api/routes/services.py`): `GET /services/{app}/move-plan?machine=` (measures; can take a while for big
+  data), `POST /services/{app}/move` (quick check with `measure=False`, then queues), `POST /services/{app}/old-copy/delete`.
+  Both jobs are queued under `system:machines` (so the machines' one-job-at-a-time rule applies, 409 `machine_busy`)
+  with params `app`, `apps`, `source`, `target` (move) or `app`, `machine` (delete). `jobs.resources` locks
+  `app:<each>`, `machine:<target>`, `machine:<source>` for a move and `app:<id>`, `machine:<old>` for a deletion.
+  **Part B:** the move is not under the app's own `service_id`, so the app's tile and `jobs_for_service(app)` don't show
+  it; find it by action and the `apps` param. The snapshot has no `old_copy` field yet (`state.old_copies()` has it).
+- **Step ids** for `steps.ts` (stage events `name: detail`): `check_move`, `prepare_files`, `pull_images` (exists),
+  `first_copy`, `stop_apps`, `final_copy`, `compare`, `switch_machine`, `link_machine` (exists), `start_target`,
+  `verify_move`, `finalize`.
+- **Not handled yet.** Per-person chat connector folders and `mcp-<id>` projects are mirrored to the target but their old
+  containers are left stopped on the source (Phase 7). `settings.replace_generated` keeps the target's values after a
+  rolled-back move until the app is rendered again (the next render recomputes them). Docker volumes made on the
+  target before Compose first starts the app carry no Compose labels (Compose only warns). The estimate of
+  `target_free_bytes` is the agent's last `/v1/system` disk reading (`total - used` of the runtime root's drive).
+- **Live checks** to add: the two from 10.4, plus: move an app that has a named volume (Compose-made) and check it starts
+  without data loss; cancel a move during the final copy and check the app is running on the source and no
+  `mu3lab-move-*` container is left on either machine (`docker --context mu3lab-<id> ps -a`).
+
 ---
 
 ## 11. Phase 5: the machine switcher

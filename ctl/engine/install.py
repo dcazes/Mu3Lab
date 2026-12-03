@@ -399,9 +399,19 @@ def run_periodic(
 
 
 def download_images(
-    project: Path, service_id: str, job_id: str, log: Callable[[str], None], *, compose: Compose | None = None
+    project: Path,
+    service_id: str,
+    job_id: str,
+    log: Callable[[str], None],
+    *,
+    compose: Compose | None = None,
+    into: str | None = None,
 ) -> tuple[int, str]:
-    """Download images with Mu3Lab's verified parallel fetcher, else Docker's pull."""
+    """Download images with Mu3Lab's verified parallel fetcher, else Docker's pull.
+
+    The images go into the Docker of the machine the project runs on, or of ``into`` (a Docker
+    context) when a move prepares a project for a machine it is not placed on yet.
+    """
     downloads = ImageDownloadStore.runtime()
 
     def report(snapshot: dict) -> None:
@@ -413,7 +423,7 @@ def download_images(
     if rc == 0 and images:
         try:
             # Into the app's own machine's Docker, which is the one that runs it.
-            context = actions.project_context(project)
+            context = into or actions.project_context(project)
             image_fetch.fetch_images(
                 images, RuntimePaths().runtime / "image-cache", log, report=report, context=context
             )
@@ -422,4 +432,10 @@ def download_images(
             log(f"Fast download unavailable ({exc}); using Docker's own download instead.")
     # Docker's pull reports no totals, so the dashboard shows it without a percentage.
     report({"state": "docker"})
+    if into:
+        for image in images:
+            rc, output = actions.docker_pull(image, log, context=into)
+            if rc:
+                return rc, output
+        return 0, ""
     return actions.compose_pull(project, log, extra_files=compose.overrides())

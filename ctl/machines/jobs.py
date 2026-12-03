@@ -1,8 +1,9 @@
 """The worker's jobs for machines (docs/multi-machine-plan.md, 8.7).
 
-Each action is queued with the machine's id (``machine``) in its params. Only ``setup`` and
-``remove`` (of a computer still joining) exist so far; the others are named here so a job queued
-by a later phase fails with a clear sentence rather than being skipped.
+Each action is queued with the machine's id (``machine``) in its params. ``setup`` and
+``remove`` (of a computer still joining), ``move-app`` and ``delete-old-copy`` (``ctl.machines.moves``)
+exist so far; the others are named here so a job queued by a later phase fails with a clear
+sentence rather than being skipped.
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import join, registry
+from ctl.machines import join, moves, registry
 from ctl.tasks.jobs import JobStore, job_params, redact
 
 ACTIONS = frozenset(
@@ -43,12 +44,17 @@ def resources(job: dict[str, Any]) -> tuple[str, ...]:
             f"machine:{params.get('target', '')}",
             f"machine:{params.get('source', '')}",
         )
+    if action == "delete-old-copy":
+        return (f"app:{params.get('app', '')}", f"machine:{params.get('machine', '')}")
     return (f"machine:{params.get('machine', '')}",)
 
 
 def execute_claimed(store: JobStore, job: dict[str, Any], worker_id: str, root: Path) -> None:
     job_id, action = str(job["id"]), str(job.get("action") or "")
     actor = str(job.get("actor") or worker_id)
+    if action in {"move-app", "delete-old-copy"}:
+        moves.execute_claimed(store, job, worker_id, root)
+        return
     if action not in {"setup", "remove"}:
         detail = "Mu3Lab can't do that to a machine yet." if action in ACTIONS else "Mu3Lab doesn't know that job."
         store.transition(job_id, "running", actor=actor, detail="Starting.", step_id=action or "unknown")

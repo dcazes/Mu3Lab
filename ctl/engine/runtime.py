@@ -16,13 +16,20 @@ from ctl.store.workflows import JobIdentity
 
 
 def render_rules(
-    app: App, facts: Facts, rules: list[Rule], owner: JobIdentity | None, *, copy_files: bool = True
+    app: App,
+    facts: Facts,
+    rules: list[Rule],
+    owner: JobIdentity | None,
+    *,
+    copy_files: bool = True,
+    stage: bool = False,
 ) -> Path:
     return render(
         app,
         facts,
         hooks=[partial(rule.prepare_env, owner=owner, paths=facts.paths) for rule in rules],
         copy_files=copy_files,
+        stage=stage,
     )
 
 

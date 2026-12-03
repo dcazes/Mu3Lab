@@ -6,6 +6,7 @@ agent's and Docker's answers are plain values.
 
 from __future__ import annotations
 
+import shutil
 import tempfile
 import unittest
 import urllib.error
@@ -157,6 +158,32 @@ class FactsForAnAppTests(FactsCase):
             env = project.build_env(self.app, facts, {}, [])
         self.assertEqual((env["MU3LAB_TAILNET_IP"], env["FOLDERS"]), ("100.64.0.7", "Movies"))
         self.assertEqual(env["MU3LAB_TAILNET_HOST"], "home.tail1234.ts.net")  # containers resolve home's name
+
+
+class StagedRenderTests(FactsForAnAppTests):
+    """A move renders the app for its new machine next to the live project (plan 10.2, step 4)."""
+
+    def test_the_staged_project_is_for_the_target_and_nothing_is_sent_or_touched(self) -> None:
+        live = self.paths.projects / "notes"
+        live.mkdir(parents=True)
+        (live / "marker").write_text("live")
+        (self.app.folder / "docker-compose.yml").write_text("services: {}\n")
+        staged = self.paths.projects / "notes.next"
+        shutil.copytree(live, staged)
+        power = registry.get("power-pc", self.paths)
+        with (
+            patch.object(agent_client.AgentClient, "facts", return_value={"media": []}),
+            patch("ctl.engine.project.agent_client.sync_project") as sync,
+            patch("ctl.engine.project.libraries.write_override"),
+        ):
+            result = project.render(
+                self.app, Facts("home.tail1234.ts.net", self.paths, self.catalog, power), stage=True
+            )
+        self.assertEqual(result, staged)
+        self.assertEqual(project.read_runtime_env(staged / ".env")["MU3LAB_TAILNET_IP"], "100.64.0.7")
+        self.assertEqual((live / "marker").read_text(), "live")
+        self.assertFalse((live / ".env").exists())
+        sync.assert_not_called()  # the app isn't placed there yet
 
 
 class ComputeModeTests(FactsCase):

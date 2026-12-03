@@ -361,8 +361,9 @@ def remember(service_id: str, release: Release, paths: RuntimePaths | None = Non
     return release.id
 
 
-def write(service_id: str, release: Release, paths: RuntimePaths | None = None) -> None:
-    project = _project(service_id, paths)
+def write(service_id: str, release: Release, paths: RuntimePaths | None = None, *, folder: Path | None = None) -> None:
+    """Write the app's release record: in its project, or in ``folder`` (a copy a move is preparing)."""
+    project = folder or _project(service_id, paths)
     document: dict[str, Any] = {"services": {name: {"image": image} for name, image in release.images.items()}}
     if release.version:
         document[_EXTENSION] = {

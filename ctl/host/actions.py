@@ -381,9 +381,9 @@ def docker_cmd_with_stdin(
     return result.returncode, output
 
 
-def _compose(projdir: Path) -> list[str]:
-    """``docker compose`` on the machine the project's containers run on."""
-    return _on_machine(["docker", "compose"], project_context(projdir))
+def _compose(projdir: Path, context: str | None = None) -> list[str]:
+    """``docker compose`` on the machine the project's containers run on (or on ``context``'s)."""
+    return _on_machine(["docker", "compose"], context or project_context(projdir))
 
 
 def _compose_project_command(projdir: Path, extra_files: list[Path] | None = None) -> list[str]:
@@ -547,9 +547,16 @@ def compose_action(
 
 
 def compose_down(
-    projdir: Path, log: Callable[[str], None], *, timeout: int = 300, env: dict[str, str] | None = None
+    projdir: Path,
+    log: Callable[[str], None],
+    *,
+    timeout: int = 300,
+    env: dict[str, str] | None = None,
+    context: str | None = None,
 ) -> tuple[int, str]:
     """Remove this curated Compose project's containers and orphans.
+
+    ``context`` names another machine to do it on (a move taking an app down where it must not run).
 
     Volumes are intentionally not passed to Docker.  Resetting a failed
     installation must remove disposable containers while preserving the
@@ -559,7 +566,7 @@ def compose_down(
     digest_override = projdir / "docker-compose.digest.yml"
     if digest_override.is_file():
         files.append(digest_override)
-    command = _compose(projdir)
+    command = _compose(projdir, context)
     for compose_file in files:
         command.extend(["-f", str(compose_file)])
     command.extend(["--project-directory", str(projdir), "down", "--remove-orphans"])
@@ -569,7 +576,7 @@ def compose_down(
     # The file on disk can stop matching its settings (an app's wiring changed
     # after install); Docker still knows the containers by their project label.
     log("Compose file could not be read; removing the containers by project name.")
-    fallback = [*_compose(projdir), "-p", _compose_project_name(projdir), "down", "--remove-orphans"]
+    fallback = [*_compose(projdir, context), "-p", _compose_project_name(projdir), "down", "--remove-orphans"]
     return docker_cmd(fallback, log, timeout=timeout, env=env)
 
 

@@ -37,10 +37,12 @@ from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_releases, compute_switch, in_progress, upstream
 from ctl.lifecycle import restore as app_restore
 from ctl.lifecycle.maintenance import MAINTENANCE_ACTIONS
+from ctl.machines import SERVICE_ID as MACHINES_SERVICE_ID
+from ctl.machines import moves, placement
 from ctl.machines import registry as machine_registry
 from ctl.rules import rules_for
 from ctl.store.control_state import ControlState
-from ctl.tasks.jobs import JobStore, redact
+from ctl.tasks.jobs import JobConflict, JobStore, redact
 
 ROOT = Path(__file__).resolve().parents[3]
 MANUAL_INITIALIZATION_MODES = frozenset(
@@ -523,4 +525,106 @@ def back_up_service(service_id: str, operator: OperatorMutation) -> models.Backu
     store.record_audit(actor=str(operator["username"]), event="backup.requested", detail=f"Back up {service.name} now.")
     return models.BackupStarted(
         ok=True, detail=f"{service.name} stops for a moment while its data is copied, then starts again."
+    )
+
+
+# ---------------------------------------------------------------- moving an app to another machine
+
+
+def _move_plan(service_id: str, machine_id: str, *, measure: bool) -> placement.MovePlan:
+    """The plan for moving an app, every refusal a sentence."""
+    runtime.service(service_id)  # 404 for an app that isn't in the catalog
+    try:
+        return moves.move_plan(service_id, machine_id, measure=measure)
+    except LookupError as exc:
+        raise ApiError(404, str(exc), code="machine_not_found") from exc
+    except moves.MoveFailed as exc:
+        raise ApiError(409, str(exc), code="move_not_possible") from exc
+
+
+@router.get("/{service_id}/move-plan", response_model=models.MovePlanResponse, response_model_exclude_none=True)
+def move_plan(service_id: str, machine: str, _admin: Operator) -> models.MovePlanResponse:
+    """What moving the app (and the apps that move with it) to a machine would copy, change and need."""
+    plan = _move_plan(service_id, machine, measure=True)
+    return models.MovePlanResponse.model_validate(
+        {
+            "app": plan.app_id,
+            "target": plan.target,
+            "group": list(plan.group),
+            "blockers": list(plan.blockers),
+            "warnings": list(plan.warnings),
+            "data": [
+                {"app": item.app_id, "kind": item.kind, "place": item.place, "label": item.label, "bytes": item.bytes}
+                for item in plan.data
+            ],
+            "total_bytes": plan.total_bytes,
+            "target_free_bytes": plan.target_free_bytes,
+            "gpu_switch": plan.gpu_switch,
+            "home_port_changes": list(plan.home_port_changes),
+            "downtime_seconds": plan.downtime_seconds,
+        }
+    )
+
+
+def _queue_machine_job(
+    service_id: str, action: str, params: dict[str, str], detail: str, request: Request, operator: IdentityData
+) -> models.JobResponse:
+    """Queue a machine job; the machines share one lock, so a second one waits for the first."""
+    try:
+        job = runtime.job_store().create(
+            kind="lifecycle",
+            service_id=MACHINES_SERVICE_ID,
+            action=action,
+            actor=str(operator["username"]),
+            actor_subject=runtime.mutation_subject(operator),
+            namespace=f"services.{action}",
+            request={"app": service_id, **params},
+            idempotency_key=runtime.idempotency_key(request),
+            params={"app": service_id, **params},
+            detail=detail,
+        )
+    except JobConflict as exc:
+        raise ApiError(
+            409, "Mu3Lab is busy with another computer. Try again in a minute.", code="machine_busy"
+        ) from exc
+    return models.JobResponse.model_validate({"ok": True, "job": job})
+
+
+@router.post("/{service_id}/move", response_model=models.JobResponse, response_model_exclude_none=True)
+def move_service(
+    payload: models.MoveRequest, service_id: str, request: Request, operator: OperatorMutation
+) -> models.JobResponse:
+    """Move the app, with its data and the apps that move with it, to another machine."""
+    plan = _move_plan(service_id, payload.machine, measure=False)
+    if plan.blockers:
+        raise ApiError(409, plan.blockers[0], code="move_blocked")
+    source = machine_registry.machine_of(service_id)
+    name = runtime.service(service_id).name
+    return _queue_machine_job(
+        service_id,
+        "move-app",
+        {"apps": ",".join(plan.group), "source": source.id, "target": plan.target},
+        f"Moving {name} to {machine_registry.get(plan.target).name}.",
+        request,
+        operator,
+    )
+
+
+@router.post("/{service_id}/old-copy/delete", response_model=models.JobResponse, response_model_exclude_none=True)
+def delete_old_copy(service_id: str, request: Request, operator: OperatorMutation) -> models.JobResponse:
+    """Delete the data a move left on the app's old machine."""
+    runtime.service(service_id)
+    record = runtime.control_state().old_copies().get(service_id)
+    if record is None:
+        raise ApiError(409, "There is no old copy to delete.", code="no_old_copy")
+    if runtime.control_state().app_machine(service_id) == record["machine"]:
+        raise ApiError(409, "The app runs on that machine again, so its data there is not an old copy.", code="in_use")
+    machine = machine_registry.get(str(record["machine"]))
+    return _queue_machine_job(
+        service_id,
+        "delete-old-copy",
+        {"machine": machine.id},
+        f"Deleting the old copy of {runtime.service(service_id).name} on {machine.name}.",
+        request,
+        operator,
     )

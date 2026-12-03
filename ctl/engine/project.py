@@ -58,6 +58,8 @@ OIDC_SECRET_LENGTH = 40
 # Rendering waits this long for a job that holds the app.
 RENDER_LOCK_SECONDS = 600
 TAILNET_HOST = "MU3LAB_TAILNET_HOST"
+# A move renders the app for its new machine into ``projects/<id>.next`` before anything stops.
+STAGED_SUFFIX = ".next"
 
 EnvHook = Callable[[App, dict[str, str]], None]
 
@@ -328,9 +330,15 @@ def build_env(
     existing: dict[str, str],
     hooks: list[EnvHook],
     config: dict[str, str] | None = None,
+    project: Path | None = None,
 ) -> dict[str, str]:
-    """``existing`` holds the stored managed values; ``config`` the operator's, by field key."""
+    """``existing`` holds the stored managed values; ``config`` the operator's, by field key.
+
+    ``project`` is the folder whose release record says which build the app runs (the app's own
+    project unless a move is preparing a copy of it).
+    """
     manifest = app.manifest
+    project = project or facts.paths.projects / app.id
     env = dict(existing)
     env["MU3LAB_DATA_ROOT"] = str(facts.paths.data)
     if facts.dns_name:
@@ -358,7 +366,7 @@ def build_env(
             env[oidc.env.discovery_url] = discovery_url(facts.dns_name, app.id)
     # Asked only when a field has a GPU default: finding the build may ask the graphics driver.
     gpu = any(field.gpu_default is not None for field in manifest.configuration) and gpu_build(
-        app.folder, facts.paths.projects / app.id, manifest.service.uses_gpu, facts.card
+        app.folder, project, manifest.service.uses_gpu, facts.card
     )
     for field in manifest.configuration:
         chosen = (config or {}).get(field.key)
@@ -382,7 +390,7 @@ def build_env(
             # joined); keep any earlier value and fill it in on the next render.
             continue
     if manifest.build_env:
-        mode = build(app.folder, facts.paths.projects / app.id, manifest.service.uses_gpu, facts.card)
+        mode = build(app.folder, project, manifest.service.uses_gpu, facts.card)
         for name, value in manifest.build_env.get(mode, {}).items():
             env[name] = template.render(value, lookup)
     return env
@@ -499,20 +507,27 @@ def _media_folders(app: App, facts: Facts) -> None:
         (facts.paths.media / folder.name).mkdir(mode=0o775, parents=True, exist_ok=True)
 
 
-def render(app: App, facts: Facts, hooks: list[EnvHook] | None = None, *, copy_files: bool = True) -> Path:
+def render(
+    app: App, facts: Facts, hooks: list[EnvHook] | None = None, *, copy_files: bool = True, stage: bool = False
+) -> Path:
     """Write the app's runtime project and return its directory.
 
     ``copy_files=False`` refreshes only settings and templates: re-wiring an
     app for another app's arrival must not slip in newer deployment files
     from the checkout outside its own backed-up update (R12).
+
+    ``stage`` prepares a move: the project is written for the machine ``facts`` names (not the one
+    the app is placed on) into ``projects/<id>.next``, which the caller has already filled with a
+    copy of the live project. Nothing is sent to any machine and the live project is not touched.
     """
-    facts = facts.for_app(app)  # one Facts serves several apps, each on its own machine
-    target = facts.paths.projects / app.id
+    if not stage:
+        facts = facts.for_app(app)  # one Facts serves several apps, each on its own machine
+    target = facts.paths.projects / (f"{app.id}{STAGED_SUFFIX}" if stage else app.id)
     with resource_locks.hold(f"app:{app.id}", timeout=RENDER_LOCK_SECONDS, paths=facts.paths):
         settings = AppSettings(app.id, facts.paths)
         env_path = target / ".env"
         settings.ensure_imported(app.manifest, env_path)
-        env = build_env(app, facts, settings.generated(), hooks or [], settings.config())
+        env = build_env(app, facts, settings.generated(), hooks or [], settings.config(), target)
         # Keep the existing line order, so an unchanged render is byte-for-byte unchanged;
         # new names follow in sorted order, so a fresh render is deterministic too.
         order = [name for name in read_runtime_env(env_path) if name in env]
@@ -538,5 +553,6 @@ def render(app: App, facts: Facts, hooks: list[EnvHook] | None = None, *, copy_f
         # A library already on another drive is bound where this app expects it from its first start.
         libraries.write_override(target, facts.paths)
         # An app on another machine needs its project folder there too, under the same path.
-        agent_client.sync_project(app.id, facts.paths)
+        if not stage:
+            agent_client.sync_project(app.id, facts.paths)
     return target

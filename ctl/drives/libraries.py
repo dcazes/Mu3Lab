@@ -32,9 +32,9 @@ from typing import Any
 
 import yaml
 
-from ctl.drives import storage
+from ctl.drives import storage, transfer
 from ctl.engine.compose import LIBRARIES_FILE, option_files
-from ctl.host import actions, compute
+from ctl.host import compute
 from ctl.host.runtime import RuntimePaths
 from ctl.machines import registry as machine_registry
 from ctl.manifest.catalog import App, cached
@@ -48,16 +48,16 @@ SERVICE_ID = "system:libraries"
 LOCATIONS = "library-locations.json"
 MARKER = ".mu3lab-library"
 FOLDER = "mu3lab-libraries"
-MOVER = Path(__file__).resolve().parents[2] / "platform" / "file-mover" / "docker-compose.yml"
 SOURCES_FILE = "docker-compose.sources.yml"  # the backup service's mounts (ctl/backup/backup_service.py)
 HEADROOM = 2 * 1024**3
-COPY_TIMEOUT = 24 * 3600
+MOVER = transfer.MOVER  # the file mover's Compose file (ctl/drives/transfer.py)
+COPY_TIMEOUT = transfer.COPY_TIMEOUT
 SIZES = ("drives", "library-sizes")
 SIZE_MAX_AGE = 6 * 3600
 
 
-class LibraryError(RuntimeError):
-    """A move or deletion stopped; the message is safe to show."""
+# One error type for a stopped move or deletion, including a file step that failed (ctl/drives/transfer.py).
+LibraryError = transfer.TransferError
 
 
 @dataclass(frozen=True)
@@ -123,15 +123,21 @@ def _save(value: dict[str, dict[str, Any]], paths: RuntimePaths) -> None:
     write_atomic(paths.state / LOCATIONS, json.dumps(value, indent=2, sort_keys=True).encode())
 
 
-def _context(library: Library, paths: RuntimePaths) -> str | None:
-    """The Docker context of the machine holding the library; None is home.
+def _machine(library: Library, paths: RuntimePaths) -> machine_registry.Machine | None:
+    """The machine holding the library; None is home.
 
     A library's record names its machine in ``machine``. Records written before Mu3Lab knew about
     machines have none, and a library without a record is at its default place: both are on home.
     A library moves only between drives of one machine, so its old copies are on that machine too.
     """
     machine = (locations(paths).get(library.id) or {}).get("machine")
-    return machine_registry.get(str(machine), paths).context if machine else None
+    return machine_registry.get(str(machine), paths) if machine else None
+
+
+def _context(library: Library, paths: RuntimePaths) -> str | None:
+    """The Docker context of the machine holding the library; None is home."""
+    machine = _machine(library, paths)
+    return machine.context if machine else None
 
 
 def current(library: Library, paths: RuntimePaths) -> Path:
@@ -335,33 +341,11 @@ def users(library: Library, paths: RuntimePaths) -> list[str]:
 # ---------------------------------------------------------------- root file work
 
 
-def _mover(
-    arguments: list[str],
-    mounts: list[tuple[Path, str, bool]],
-    log: Log,
-    *,
-    shell: bool = False,
-    timeout: int = 600,
-    context: str | None = None,
-) -> str:
-    """One step as root in the file mover on the ``context`` machine, seeing only ``mounts``, with no network."""
-    command = ["docker", "compose", "-f", str(MOVER), "run", "--rm", "--no-deps"]
-    if shell:
-        command.extend(["--entrypoint", "sh"])
-    for source, target, read_only in mounts:
-        command.extend(["-v", f"{source}:{target}{':ro' if read_only else ''}"])
-    command.extend(["mover", *(["-c", arguments[0]] if shell else arguments)])
-    rc, output = actions.docker_cmd_stream(command, log, timeout=timeout, context=context)
-    if rc:
-        raise LibraryError(f"A file step failed: {output.strip()[-400:]}")
-    return output
-
-
 def size(folder: Path, log: Log = lambda _line: None, *, context: str | None = None) -> int:
     """Bytes in a folder on the ``context`` machine, counted as root (apps' files are not the desktop user's to read)."""
     if not folder.is_dir():
         return 0
-    output = _mover(["du -sb /in | cut -f1"], [(folder, "/in", True)], log, shell=True, context=context)
+    output = transfer.mover(["du -sb /in | cut -f1"], [(folder, "/in", True)], log, shell=True, context=context)
     lines = [line for line in output.strip().splitlines() if line.strip().isdigit()]
     return int(lines[-1]) if lines else 0
 
@@ -423,12 +407,11 @@ def move(library_id: str, drive_id: str, root: Path, log: Log, paths: RuntimePat
             f"{needed / 1e9:.0f} GB more there."
         )
     # The drive's own marker stays with the drive: never copied, never deleted at the destination.
-    copy = ["-aHAX", "--numeric-ids", "--delete", f"--exclude=/{MARKER}", "/from/", "/to/"]
-    mounts = [(old, "/from", True), (new.parent, "/parent", False)]
-    _mover([f"mkdir -p '/parent/{new.name}'"], mounts[1:], log, shell=True, context=context)
-    mounts = [(old, "/from", True), (new, "/to", False)]
+    keep = (f"/{MARKER}",)
+    machine = _machine(library, paths)
+    where_from, where_to = transfer.Endpoint(machine, old), transfer.Endpoint(machine, new)
     log(f"Copying {library.title} to {drive['name']} while its apps keep working. This can take a while.")
-    _mover(copy, mounts, log, timeout=COPY_TIMEOUT, context=context)
+    transfer.copy(where_from, where_to, log, final=False, exclude=keep)
 
     registry = load()
     affected = [registry.get(app_id) for app_id in users(library, paths) if app_id in registry.catalog]
@@ -446,18 +429,8 @@ def move(library_id: str, drive_id: str, root: Path, log: Log, paths: RuntimePat
     places = json.loads(json.dumps(before))
     switched = False
     try:
-        log("Copying what changed meanwhile.")
-        _mover(copy, mounts, log, timeout=COPY_TIMEOUT, context=context)
-        log("Comparing every file of the copy with the original, byte for byte. This reads both copies.")
-        differences = _mover(
-            ["-aHAX", "--numeric-ids", "--delete", "--checksum", "--dry-run", "--itemize-changes", *copy[-3:]],
-            mounts,
-            log,
-            timeout=COPY_TIMEOUT,
-            context=context,
-        )
-        # rsync's itemized lines (">fc......... name", "*deleting name"): any at all is a difference.
-        changed = [line for line in differences.splitlines() if re.match(r"^[<>ch.*][fdLDS]", line)]
+        transfer.copy(where_from, where_to, log, final=True, exclude=keep)
+        changed = transfer.compare(where_from, where_to, log, exclude=keep)
         if changed:
             raise LibraryError(
                 f"The copy does not match the original ({len(changed)} differences); nothing was switched."
@@ -469,7 +442,7 @@ def move(library_id: str, drive_id: str, root: Path, log: Log, paths: RuntimePat
             }
         else:
             marker = secrets.token_hex(16)
-            _mover(
+            transfer.mover(
                 [f"printf '%s\\n' '{marker}' > /to/{MARKER}"], [(new, "/to", False)], log, shell=True, context=context
             )
             places[library.id] = {
@@ -537,9 +510,9 @@ def delete_old(library_id: str, old_path: str, log: Log, paths: RuntimePaths | N
             if folder == library.default
             else "rm -rf /old/* /old/.[!.]* /old/..?* 2>/dev/null; true"
         )
-        _mover([command], [(folder, "/old", False)], log, shell=True, timeout=COPY_TIMEOUT, context=context)
+        transfer.mover([command], [(folder, "/old", False)], log, shell=True, timeout=COPY_TIMEOUT, context=context)
         if folder != library.default:
-            _mover(
+            transfer.mover(
                 [f"rmdir '/parent/{folder.name}' 2>/dev/null; true"],
                 [(folder.parent, "/parent", False)],
                 log,

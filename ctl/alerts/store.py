@@ -19,7 +19,7 @@ CATEGORIES: dict[str, tuple[str, bool]] = {
     "apps": ("An app that stopped by itself", True),
     "updates": ("Updates ready to install", True),
     "network": ("The server's private network sign-in running out", True),
-    "machines": ("A computer joining Mu3Lab", True),
+    "machines": ("Computers joining Mu3Lab and apps moving between them", True),
     "personal": ("Things about you, such as an import finishing", False),
 }
 ADMINS = "admins"

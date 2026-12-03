@@ -253,6 +253,20 @@ def tell(subject: str, key: str, title: str, body: str, link: str = "", paths: R
     store.resolve([alert.key], paths)
 
 
+def app_moved(
+    app_id: str, app_name: str, machine_name: str, port_changes: tuple[str, ...], paths: RuntimePaths | None = None
+) -> None:
+    """Tell the administrators once that an app now runs on another machine, and what that changes at home."""
+    paths = paths or RuntimePaths()
+    body = f"{app_name} now runs on {machine_name}."
+    if port_changes:
+        body += " Devices on the home network use a new address: " + "; ".join(port_changes) + "."
+    alert = Alert(f"machines:moved:{app_id}", "machines", "info", f"{app_name} moved", body, f"/apps/{app_id}")
+    fresh = [alert] if store.raise_alert(alert, paths) else []
+    push.deliver(fresh, paths)
+    store.resolve([alert.key], paths)  # a one-off message: listed as done straight away
+
+
 def machine_joined(machine_id: str, name: str, paths: RuntimePaths | None = None) -> None:
     """Tell the administrators once that a computer finished joining."""
     paths = paths or RuntimePaths()

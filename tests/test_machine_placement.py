@@ -346,6 +346,33 @@ class PlacementRulesTests(unittest.TestCase):
             self.plan(sizes=sizes, free_bytes=2 * 10**9).blockers, ("Power PC has 2.0 GB free; this needs 3.1 GB.",)
         )
 
+    def test_an_unknown_free_size_is_not_a_blocker_and_the_downtime_counts_the_check(self):
+        plan = self.plan(sizes={"sonarr": 600 * 10**9}, free_bytes=None)
+        self.assertEqual((plan.blockers, plan.target_free_bytes), ((), 0))
+        # A minute to stop and start each of the seven apps, and the byte-for-byte check at 300 MB/s.
+        self.assertEqual(plan.downtime_seconds, 7 * 60 + 2000)
+
+    def test_the_move_lists_each_apps_folders_and_volumes(self):
+        item = placement.DataItem("sonarr", "volume", "sonarr_config", "Stored data sonarr_config", 5)
+        plan = self.plan(items={"sonarr": (item,), "notes": (item,)})
+        self.assertEqual(plan.data, (item,))  # notes isn't in the group
+
+    def test_an_old_copy_must_be_deleted_before_the_next_move(self):
+        plan = self.plan(old_copies={"sonarr": "box", "notes": "box"})
+        self.assertEqual(plan.blockers, ("Sonarr still has an old copy on Little Box. Delete it before moving again.",))
+
+    def test_an_apps_own_library_on_another_drive_stops_the_move(self):
+        plan = self.plan(libraries_moved={"radarr": ("Radarr: posters",)})
+        self.assertEqual(plan.blockers, ("Move Radarr: posters back to the main drive first (Settings → Storage).",))
+
+    def test_the_machine_the_app_runs_on_must_be_on_too(self):
+        layout = self.layout(
+            placements={"notes": "radeon"},
+            machines=(self.home, self.power, self.radeon.__class__(**{**self.radeon.__dict__, "state": "asleep"})),
+        )
+        plan = self.plan("notes", "power-pc", layout)
+        self.assertEqual(plan.blockers, ("Radeon Box is asleep. Wake it first.",))
+
     def test_media_libraries_must_be_on_the_target_first(self):
         layout = self.layout(libraries={"downloads": "power-pc"})
         self.assertEqual(

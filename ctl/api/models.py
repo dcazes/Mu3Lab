@@ -2040,6 +2040,41 @@ class RequestModel(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
 
+class MoveDataItem(ApiModel):
+    """One folder or named volume that moves with an app."""
+
+    app: str
+    kind: Literal["folder", "volume"]
+    # The folder's path, or the volume's name.
+    place: str
+    label: str
+    bytes: int
+
+
+class MovePlanResponse(ApiModel):
+    """What moving an app to another machine would do, before an administrator confirms it."""
+
+    ok: bool = True
+    app: str
+    target: str
+    # The app and the apps that move with it, in the order they start.
+    group: list[str]
+    # Sentences; while there are any the Move button stays disabled.
+    blockers: list[str]
+    warnings: list[str]
+    data: list[MoveDataItem]
+    total_bytes: int
+    target_free_bytes: int
+    # "" or "cpu": the target has no matching graphics card, so the app runs its CPU version there.
+    gpu_switch: str
+    home_port_changes: list[str]
+    downtime_seconds: int
+
+
+class MoveRequest(RequestModel):
+    machine: str = Field(min_length=1, max_length=60)
+
+
 class StorageAccessRequest(RequestModel):
     everyone: StorageLevel
     people: dict[str, StorageLevel] = Field(default_factory=dict, max_length=500)
