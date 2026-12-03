@@ -7,21 +7,57 @@ another machine home arrive with the phases that build them.
 
 from __future__ import annotations
 
+import secrets
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Request
+from fastapi.responses import HTMLResponse
 
 from ctl.alerts import checks as alert_checks
 from ctl.api import machine_view, models, runtime
 from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
-from ctl.api.security import IdentityData, Member, MemberMutation, Operator, OperatorMutation
+from ctl.api.security import IdentityData, Member, MemberMutation, Operator, OperatorMutation, trusted_proxy
 from ctl.api.service_view import service_snapshot
-from ctl.machines import join, link, power, registry
+from ctl.catalog import registry as catalog
+from ctl.engine.routes import RETURN_HEADER
+from ctl.engine.service_state import tailnet_dns_name
+from ctl.machines import asleep_page, join, link, power, registry
 from ctl.store import records
 from ctl.tasks.jobs import JobConflict
 
 router = APIRouter(prefix="/api/v1/machines", tags=["machines"], route_class=ContractRoute)
+# Caddy's error page for an app on another machine: plain HTML, so it stays out of the API contract.
+asleep = APIRouter(include_in_schema=False)
+
+
+@asleep.get("/machine-asleep")
+def machine_asleep(request: Request, app: str = "") -> HTMLResponse:
+    """What someone sees when an app on another machine doesn't answer. Needs the front door's key, no person."""
+    if not trusted_proxy(request):
+        raise ApiError(401, "This page is shown by Mu3Lab's own web server.", code="unauthorized")
+    nonce = secrets.token_urlsafe(16)
+    title, text, link = asleep_page.UNAVAILABLE, "", ""
+    try:
+        name = catalog.load().get(app).name
+        machine = registry.machine_of(app)
+    except (catalog.RegistryError, LookupError):
+        machine = None
+    if machine and not machine.is_home:
+        host = tailnet_dns_name()
+        link = asleep_page.wake_link(host, machine.id, app, request.headers.get(RETURN_HEADER, ""))
+        if machine.asleep:
+            title, text = f"{name} is asleep", f"{name} runs on {machine.name}, which is asleep to save power."
+        else:
+            title, text = f"{name} isn't available", f"{machine.name} isn't answering."
+    headers = {
+        "Content-Security-Policy": asleep_page.POLICY.replace("{nonce}", nonce),
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "DENY",
+        "Referrer-Policy": "no-referrer",
+    }
+    # 502, so the visitor's own app (a phone app, a TV) sees the same failure it would without this page.
+    return HTMLResponse(asleep_page.render(nonce, title, text, link), status_code=502, headers=headers)
 
 
 def _machine(machine_id: str) -> registry.Machine:

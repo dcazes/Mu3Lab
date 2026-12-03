@@ -273,6 +273,35 @@ def launch(change: str, paths: RuntimePaths | None = None) -> None:
 
 # ---------------------------------------------------------------- turning off
 
+OTHERS_SLEEP_SECONDS = 30  # each other machine has this long to go quiet before turning off carries on
+
+
+def _sleep_others(log: Log, paths: RuntimePaths | None = None) -> None:
+    """Put every other machine that is on and can be woken to sleep, all at once; one that won't stays on.
+
+    Turning on leaves them asleep: administrators wake them (docs/multi-machine-plan.md, 12.5).
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    from ctl.machines import power as machine_power
+    from ctl.machines import registry
+
+    paths = paths or RuntimePaths()
+    try:
+        others = [m for m in registry.all_machines(paths) if not m.is_home and m.power == "sleeps" and m.state == "on"]
+    except LookupError:
+        return
+
+    def sleep(machine: registry.Machine) -> None:
+        try:
+            machine_power.sleep(machine, log, paths, seconds=OTHERS_SLEEP_SECONDS)
+        except Exception as exc:  # best effort: the rest of Mu3Lab turns off anyway
+            log(f"{machine.name} stayed on: {exc}")
+
+    if others:
+        with ThreadPoolExecutor(len(others)) as pool:
+            list(pool.map(sleep, others))
+
 
 def _prepare_wake(log: Log) -> None:
     """Install the wake page's unit for this checkout before anything stops. Without it nothing
@@ -302,6 +331,7 @@ def turn_off(log: Log, paths: RuntimePaths | None = None) -> None:
         if problems:
             raise PowerError(problems[0])
         _prepare_wake(log)
+        _sleep_others(log, paths)
         containers = running_containers()
         # A turn-off or turn-on that stopped part way already stopped some: keep them on the list.
         running = {item["name"] for item in containers}

@@ -114,6 +114,12 @@ class TurningTests(unittest.TestCase):
         ):
             power.turn_off(lambda _line: None, self.paths)
 
+    def test_other_machines_go_to_sleep_before_anything_on_home_stops(self):
+        order: list[str] = []
+        with patch.object(power, "_sleep_others", side_effect=lambda *_a: order.append("sleep others")):
+            self._off([_item("app", "mu3lab-x", power.APPS)], docker=lambda a, *_r, **_k: order.append(a[1]) or (0, ""))
+        self.assertEqual(order[:2], ["sleep others", "stop"])
+
     def test_turning_off_saves_the_list_first_and_stops_the_dashboard_before_sign_in(self):
         containers = [
             _item("mcp", "mu3lab-mcp-x", power.CONNECTORS),

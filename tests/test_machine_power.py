@@ -313,6 +313,39 @@ class SleepTests(PowerCase):
         self.assertGreaterEqual(self.clock.now, power.TEST_PAUSE_SECONDS)
 
 
+class TurnOffTests(PowerCase):
+    def turn_off_others(self) -> None:
+        from ctl import power as whole
+
+        real = power.sleep
+
+        def sleep(machine, log, paths, seconds):
+            real(machine, log, paths, seconds=seconds, **self.options())
+
+        with patch("ctl.machines.power.sleep", side_effect=sleep) as slept:
+            whole._sleep_others(self.lines.append, self.paths)
+        self.slept = slept
+
+    def test_a_machine_that_is_on_and_sleeps_is_put_to_sleep_within_thirty_seconds(self) -> None:
+        self.turn_off_others()
+        self.assertEqual((self.agent.slept, self.box().state), (1, "asleep"))
+        self.assertEqual(self.slept.call_args.kwargs["seconds"], 30)
+
+    def test_machines_that_are_asleep_or_always_on_are_left_alone(self) -> None:
+        self.set_state("asleep")
+        self.turn_off_others()
+        self.state.set_machine("box", power="always_on")
+        self.set_state("on")
+        self.turn_off_others()
+        self.assertEqual((self.slept.call_count, self.agent.slept), (0, 0))
+
+    def test_one_that_will_not_sleep_stays_on_and_does_not_stop_turning_off(self) -> None:
+        self.agent.obeys = False
+        self.turn_off_others()
+        self.assertEqual(self.box().state, "on")
+        self.assertIn("Box stayed on: Sleep was refused by Box.", self.lines)
+
+
 class UpkeepTests(PowerCase):
     def consider(self, memory: upkeep.Memory | None = None, **idle) -> bool:
         self.agent = FakeAgent(self.box(), idle={"since_activity_seconds": 7200} | idle)

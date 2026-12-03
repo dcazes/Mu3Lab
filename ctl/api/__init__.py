@@ -153,6 +153,7 @@ def create_app(dist: Path = DIST) -> FastAPI:
     ):
         app.include_router(module.router)
     app.include_router(camera.live)
+    app.include_router(machines.asleep)
     app.include_router(snapshot.router)
     app.middleware("http")(_nudge_after_changes)
     if dist.is_dir():

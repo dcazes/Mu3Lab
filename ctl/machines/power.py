@@ -165,8 +165,11 @@ def sleep(
     client: Callable[[registry.Machine], AgentClient] = AgentClient,
     pause: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
+    seconds: float = SLEEP_SECONDS,
 ) -> None:
-    """Put a machine to sleep (a worker job); raises ``PowerError`` and leaves it on when it won't."""
+    """Put a machine to sleep (a worker job); raises ``PowerError`` and leaves it on when it won't.
+
+    ``seconds`` is how long it has to stop answering."""
     state = ControlState.runtime(paths)
     if state is None or machine.is_home or machine.state != "on":
         raise PowerError(f"{machine.name} isn't on, so it can't be put to sleep.")
@@ -178,7 +181,7 @@ def sleep(
     except MachineUnreachable as exc:
         state.set_machine_state(machine.id, "on", now=registry.now())
         raise PowerError(str(exc)) from exc
-    if not _wait_until_silent(agent, SLEEP_SECONDS, pause, clock):
+    if not _wait_until_silent(agent, seconds, pause, clock):
         now = datetime.now(UTC)
         state.set_machine_state(machine.id, "on", now=now.isoformat(timespec="seconds"))
         key = _refusals_key(machine)

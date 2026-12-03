@@ -22,6 +22,7 @@ END = "# END MU3LAB GENERATED APP ROUTES"
 # The Authentik outpost header that carries each kind of trusted identity.
 # The dashboard's private port (ctl/install/common.py DASHBOARD_SERVE_PORT), the one page that may frame apps.
 DASHBOARD_PORT = "8446"
+RETURN_HEADER = "X-Mu3Lab-Return"  # the address someone asked for, for the "asleep" page
 IDENTITY_HEADERS = {"username": "X-Authentik-Username", "email": "X-Authentik-Email"}
 
 
@@ -99,7 +100,10 @@ def _write_candidate(registry: Registry, root: Path, exclude: frozenset[str] = f
     candidate = target.with_suffix(".candidate")
     base = source.read_text(encoding="utf-8")
     services = _generated_services(registry, root, exclude)
-    candidate.write_text(render(base, services), encoding="utf-8")
+    state = ControlState.runtime()
+    candidate.write_text(
+        render(base, services, frozenset(state.placements()) if state else frozenset()), encoding="utf-8"
+    )
     ingress_token = platform_values().get("MU3LAB_INGRESS_TOKEN", "")
     return target, candidate, ingress_token
 
@@ -138,8 +142,11 @@ def _activate_candidate(root: Path, target: Path, candidate: Path, ingress_token
     return True, "Caddy routes activated."
 
 
-def _block(service: Service, target: RouteTarget | None = None) -> str:
-    """One Caddy listener: the app's main route, or ``target`` (one of its extra routes)."""
+def _block(service: Service, target: RouteTarget | None = None, *, elsewhere: bool = False) -> str:
+    """One Caddy listener: the app's main route, or ``target`` (one of its extra routes).
+
+    ``elsewhere``: the app runs on another machine, so a failed request shows the "asleep" page.
+    """
     target = target or service.route_targets[0]
     route = target.route
     host = "{http.request." + route.forwarded_host + "}"
@@ -226,11 +233,26 @@ def _block(service: Service, target: RouteTarget | None = None) -> str:
         proxy(indent, trusted=route.access == "trusted_header")
     if route.token_bypass:
         lines.append("\t\t}")
-    lines.extend(["\t}", "}"])
+    lines.append("\t}")
+    if elsewhere:
+        # The page needs no identity: the token only proves the request came through Caddy. The
+        # original address travels in its own header, because the rewrite replaces the URI.
+        lines.extend(
+            [
+                "\thandle_errors 502 503 504 {",
+                f"\t\trewrite * /machine-asleep?app={service.id}",
+                "\t\treverse_proxy 127.0.0.1:8787 {",
+                "\t\t\theader_up X-Mu3Lab-Proxy-Token {env.MU3LAB_INGRESS_TOKEN}",
+                f"\t\t\theader_up {RETURN_HEADER} https://{{http.request.hostport}}{{http.request.orig_uri}}",
+                "\t\t}",
+                "\t}",
+            ]
+        )
+    lines.append("}")
     return "\n".join(lines)
 
 
-def render(base: str, services: list[Service]) -> str:
+def render(base: str, services: list[Service], elsewhere: frozenset[str] = frozenset()) -> str:
     """Replace the owned generated section; preserve hand-reviewed base routes."""
     if START in base:
         before = base.split(START, 1)[0].rstrip()
@@ -238,7 +260,11 @@ def render(base: str, services: list[Service]) -> str:
         after = after_section.split(END, 1)[1].lstrip() if END in after_section else ""
     else:
         before, after = base.rstrip(), ""
-    body = "\n\n".join(_block(service, target) for service in services for target in service.route_targets)
+    body = "\n\n".join(
+        _block(service, target, elsewhere=service.id in elsewhere)
+        for service in services
+        for target in service.route_targets
+    )
     pieces = [before, START, body, END]
     if after:
         pieces.append(after.rstrip())

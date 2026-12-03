@@ -147,6 +147,15 @@ class RouteTests(unittest.TestCase):
     def test_the_main_route_block_is_unchanged_by_default(self):
         self.assertEqual(_block(self.service), _block(self.service, self.service.route_targets[0]))
 
+    def test_every_route_of_an_app_on_another_machine_shows_the_asleep_page_when_it_fails(self):
+        text = render("", [self.service], frozenset({"livekit"}))
+        self.assertEqual(text.count("handle_errors 502 503 504 {"), len(self.service.route_targets))
+        self.assertIn("rewrite * /machine-asleep?app=livekit", text)
+        self.assertIn("header_up X-Mu3Lab-Proxy-Token {env.MU3LAB_INGRESS_TOKEN}", text)
+        self.assertIn("header_up X-Mu3Lab-Return https://{http.request.hostport}{http.request.orig_uri}", text)
+        self.assertNotIn("handle_errors", render("", [self.service]))
+        self.assertNotIn("handle_errors", render("", [self.service], frozenset({"other"})))
+
     def test_the_dashboard_lists_only_linked_extra_addresses(self):
         public = self.service.public()["extra_routes"]
         self.assertEqual([item["name"] for item in public], ["signal", "admin"])

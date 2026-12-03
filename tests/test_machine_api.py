@@ -543,3 +543,80 @@ class SleepRoutesTests(MachineRoutesCase):
             refused = self.post("keep-awake", until=bad)
             self.assertEqual((refused.status_code, refused.json()["code"]), (422, "invalid_time"), bad)
         self.assertEqual(self.post("keep-awake", "nowhere", until="always").status_code, 404)
+
+
+class AsleepPageTests(MachineRoutesCase):
+    """The page Caddy shows for an app on another machine that doesn't answer (plan 12.3)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        for item in (
+            patch("ctl.machines.registry.machine_of", self.machine_of),
+            patch("ctl.api.routes.machines.tailnet_dns_name", lambda: "home.ts.net"),
+        ):
+            item.start()
+            self.addCleanup(item.stop)
+        self.state.place_app("immich", "box", None)
+        self.state.set_machine_state("box", "asleep", now=registry.now())
+
+    def machine_of(self, app_id: str, paths=None) -> registry.Machine:
+        return registry.Machine.from_row(self.state.placed_on(app_id) or self.state.home_machine())
+
+    def page(self, app: str = "immich", back: str | None = None, headers: dict | None = None):
+        headers = {"x-mu3lab-proxy-token": PROXY_TOKEN} if headers is None else headers
+        return self.client.get(
+            "/machine-asleep", params={"app": app}, headers=headers | ({"x-mu3lab-return": back} if back else {})
+        )
+
+    def test_it_needs_the_front_doors_key_but_no_person(self) -> None:
+        self.assertEqual(self.page(headers={}).status_code, 401)
+        self.assertEqual(self.page(headers={"x-mu3lab-proxy-token": "wrong"}).status_code, 401)
+        self.assertEqual(self.page().status_code, 502)
+
+    def test_an_asleep_machine_and_one_that_is_offline_say_different_things(self) -> None:
+        asleep = self.page()
+        self.assertIn("Immich is asleep", asleep.text)
+        self.assertIn("Immich runs on Box, which is asleep to save power.", asleep.text)
+        self.state.set_machine_state("box", "offline", now=registry.now())
+        gone = self.page()
+        self.assertIn("Box isn&#x27;t answering.", gone.text)
+        self.assertNotIn("is asleep", gone.text)
+        self.assertIn("Open Mu3Lab to wake it", gone.text)
+
+    def test_the_button_opens_the_dashboards_page_and_keeps_only_an_address_of_ours(self) -> None:
+        good = "https://home.ts.net:8450/albums?x=1"
+        link = self.page(back=good).text
+        self.assertIn(
+            "https://home.ts.net:8446/asleep/box?app=immich&amp;return=https%3A%2F%2Fhome.ts.net%3A8450%2Falbums%3Fx%3D1",
+            link,
+        )
+        for foreign in (
+            "https://evil.example/x",
+            "http://home.ts.net:8450/x",
+            "https://home.ts.net.evil.example/x",
+            "https://evil.example@home.ts.net/x",
+            "https://home.ts.net@evil.example/x",
+            "https://home.ts.net:8450\\@evil.example/",
+            "//evil.example/x",
+            "javascript:alert(1)",
+            "https://home.ts.net:abc/x",
+        ):
+            text = self.page(back=foreign).text
+            self.assertIn("/asleep/box?app=immich", text, foreign)
+            self.assertNotIn("return=", text, foreign)
+
+    def test_everything_is_escaped_and_nothing_can_run(self) -> None:
+        self.state.set_machine("box", name="<b>Box</b>")
+        answer = self.page(back='https://home.ts.net/"><script>alert(1)</script>')
+        self.assertNotIn("<script", answer.text)
+        self.assertNotIn("<b>Box", answer.text)
+        self.assertIn("&lt;b&gt;Box&lt;/b&gt;", answer.text)
+        self.assertIn("default-src 'none'", answer.headers["content-security-policy"])
+        self.assertNotIn("script-src", answer.headers["content-security-policy"])
+
+    def test_an_unknown_app_or_one_on_home_gets_a_plain_short_page(self) -> None:
+        for app in ("nothing-like-it", "paperless-ngx", ""):
+            answer = self.page(app)
+            self.assertEqual(answer.status_code, 502)
+            self.assertIn("This app isn&#x27;t available right now.", answer.text)
+            self.assertNotIn("Open Mu3Lab", answer.text)
