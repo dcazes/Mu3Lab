@@ -37,6 +37,7 @@ from typing import Any
 
 from ctl.home import app_widgets, home_widgets
 from ctl.home.widget_fields import Field, check, describe
+from ctl.machines import registry
 from ctl.store import records
 
 SCOPE = "home_board"
@@ -126,7 +127,19 @@ TICKERS = Field(
 )
 
 KINDS: dict[str, Kind] = {
-    "apps": Kind((2, 2), (12, 8), (6, 2)),
+    "apps": Kind(
+        (2, 2),
+        (12, 8),
+        (6, 2),
+        fields=(
+            Field(
+                "machine",
+                "choice",
+                "Shows apps from",
+                options=(("board", "This board's machine"), ("all", "All machines")),
+            ),
+        ),
+    ),
     "weather": Kind(
         (2, 2),
         (12, 8),
@@ -253,7 +266,9 @@ KINDS: dict[str, Kind] = {
         read=home_widgets.feeds_view,
         refresh_seconds=900,
     ),
-    "resources": Kind((2, 2), (12, 6), (4, 2)),
+    # Hidden fields and the Machine widget follow the board's machine; an empty ``machine`` means that.
+    "resources": Kind((2, 2), (12, 6), (4, 2), fields=(Field("machine", "text", hidden=True, max_length=60),)),
+    "machine": Kind((2, 2), (12, 8), (4, 3), admin_only=True),
     "movers": Kind(
         (2, 1),
         (12, 4),
@@ -591,9 +606,32 @@ def _record(uid: str) -> dict[str, Any]:
     return records.get(SCOPE, uid) if uid else {}
 
 
-def _saved_tabs(uid: str) -> list[dict[str, Any]]:
-    """The person's tabs as stored; a board saved before tabs is its first and only tab."""
-    saved = _record(uid)
+def _home_id() -> str:
+    try:
+        return registry.home().id
+    except LookupError:
+        return "home"
+
+
+def _upgrade_record(saved: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """A stored record as boards by machine id. A record saved before machines (tabs, or a board, at
+    the top) is the home machine's; the new shape is written on the next save."""
+    if not isinstance(saved.get("machines"), dict):
+        return {_home_id(): saved} if saved else {}
+    boards = {key: value for key, value in saved["machines"].items() if isinstance(value, dict)}
+    # Saved before the home machine was recorded: it was under "home" and is home's.
+    if "home" in boards and _home_id() != "home":
+        boards.setdefault(_home_id(), boards.pop("home"))
+    return boards
+
+
+def _entry(saved: dict[str, Any], machine: str) -> dict[str, Any]:
+    return _upgrade_record(saved).get(machine or _home_id(), {})
+
+
+def _saved_tabs(uid: str, machine: str = "") -> list[dict[str, Any]]:
+    """The person's tabs on a machine as stored; a board saved before tabs is its first and only tab."""
+    saved = _entry(_record(uid), machine)
     if isinstance(saved.get("tabs"), list):
         tabs = []
         for value in saved["tabs"]:
@@ -615,10 +653,12 @@ def _saved_tabs(uid: str) -> list[dict[str, Any]]:
     return []
 
 
-def _store(uid: str, tabs: list[dict[str, Any]], shown: str | None = None) -> None:
-    saved = _record(uid)
-    keep = saved.get("shown") if shown is None else shown
-    records.put(SCOPE, uid, {"tabs": tabs} | ({"shown": keep} if keep else {}))
+def _store(uid: str, tabs: list[dict[str, Any]], machine: str = "", shown: str | None = None) -> None:
+    boards = _upgrade_record(_record(uid))
+    key = machine or _home_id()
+    keep = boards.get(key, {}).get("shown") if shown is None else shown
+    boards[key] = {"tabs": tabs} | ({"shown": keep} if keep else {})
+    records.put(SCOPE, uid, {"machines": boards})
 
 
 def _pick(tabs: list[dict[str, Any]], tab: str) -> dict[str, Any] | None:
@@ -640,32 +680,56 @@ def _shape(tab: dict[str, Any], *, is_admin: bool) -> tuple[list[dict[str, Any]]
 # --- The household board ---------------------------------------------------------------
 
 
-def household() -> dict[str, Any] | None:
-    """The board an administrator shared for the household, as stored (None when there is none)."""
-    saved = records.get(SCOPE, HOUSEHOLD)
+def household(machine: str = "") -> dict[str, Any] | None:
+    """The board an administrator shared for the household on a machine, as stored (None when there is none)."""
+    saved = _entry(records.get(SCOPE, HOUSEHOLD), machine)
     return saved if isinstance(saved.get("widgets"), list) else None
 
 
-def share_household(uid: str, tab: str = "") -> None:
+def share_household(uid: str, tab: str = "", machine: str = "") -> None:
     """Make one of this administrator's boards the household board: its widgets, columns and look."""
-    tabs = _saved_tabs(uid)
+    tabs = _saved_tabs(uid, machine)
     chosen = _pick(tabs, tab)
     if chosen is None:
         widgets, columns, placement, look = [dict(item) for item in STARTER], BASE_COLUMNS, PLACEMENTS[0], {}
     else:
         widgets, columns = _shape(chosen, is_admin=True)
         placement, look = placement_of(chosen.get("placement")), look_of(chosen.get("look"))
-    records.put(SCOPE, HOUSEHOLD, {"widgets": widgets, "columns": columns, "placement": placement, "look": look})
+    shared = _upgrade_record(records.get(SCOPE, HOUSEHOLD))
+    shared[machine or _home_id()] = {"widgets": widgets, "columns": columns, "placement": placement, "look": look}
+    records.put(SCOPE, HOUSEHOLD, {"machines": shared})
 
 
-def stop_household() -> None:
-    records.delete(SCOPE, HOUSEHOLD)
+def stop_household(machine: str = "") -> None:
+    shared = _upgrade_record(records.get(SCOPE, HOUSEHOLD))
+    shared.pop(machine or _home_id(), None)
+    if shared:
+        records.put(SCOPE, HOUSEHOLD, {"machines": shared})
+    else:
+        records.delete(SCOPE, HOUSEHOLD)
 
 
-def _start() -> dict[str, Any]:
-    """Where a board starts: the household board when there is one, else the starter set."""
-    shared = household()
+def _start_for_machine(machine: str) -> dict[str, Any]:
+    """A first visit to another machine: its apps, its resources and (for administrators; ``clean``
+    drops it for anyone else) its Machine widget. Each follows the board's machine."""
+    return {
+        "widgets": [
+            {"id": "apps", "kind": "apps", "x": 0, "y": 0, "w": 6, "h": 3, "settings": {}},
+            {"id": "resources", "kind": "resources", "x": 6, "y": 0, "w": 6, "h": 3, "settings": {}},
+            {"id": "machine", "kind": "machine", "x": 0, "y": 3, "w": 6, "h": 3, "settings": {}},
+        ],
+        "columns": BASE_COLUMNS,
+        "placement": PLACEMENTS[0],
+    }
+
+
+def _start(machine: str = "") -> dict[str, Any]:
+    """Where a board starts: the household board when there is one, else the starter set (another
+    machine: its own starting board)."""
+    shared = household(machine)
     if shared is None:
+        if machine and machine != _home_id():
+            return _start_for_machine(machine)
         return {"widgets": [dict(item) for item in STARTER], "columns": BASE_COLUMNS, "placement": PLACEMENTS[0]}
     return {
         "widgets": shared["widgets"],
@@ -675,15 +739,15 @@ def _start() -> dict[str, Any]:
     }
 
 
-def load(uid: str, *, is_admin: bool, tab: str = "") -> Board:
+def load(uid: str, *, is_admin: bool, tab: str = "", machine: str = "") -> Board:
     """One of the person's boards (``tab``, else the one they had open last, else the first): its
     widgets, columns, placement and look, the names of all their tabs, and whether they changed
-    anything from where they started."""
-    tabs = _saved_tabs(uid)
-    shared = household() is not None
-    chosen = _pick(tabs, tab or str(_record(uid).get("shown") or ""))
+    anything from where they started. ``machine``: whose boards ("" is the home machine's)."""
+    tabs = _saved_tabs(uid, machine)
+    shared = household(machine) is not None
+    chosen = _pick(tabs, tab or str(_entry(_record(uid), machine).get("shown") or ""))
     if chosen is None:
-        start = _start()
+        start = _start(machine)
         columns = start["columns"]
         return Board(
             clean(start["widgets"], is_admin=is_admin, columns=columns),
@@ -709,8 +773,8 @@ def load(uid: str, *, is_admin: bool, tab: str = "") -> Board:
     )
 
 
-def _first_tabs() -> list[dict[str, Any]]:
-    return [{"id": FIRST_TAB, "name": "Home"} | _start()]
+def _first_tabs(machine: str = "") -> list[dict[str, Any]]:
+    return [{"id": FIRST_TAB, "name": "Home"} | _start(machine)]
 
 
 def save(
@@ -722,50 +786,56 @@ def save(
     placement: Any = PLACEMENTS[0],
     tab: str = "",
     look: Any = None,
+    machine: str = "",
 ) -> list[dict[str, Any]]:
     """Save one tab's board (``tab``, else the first); the other tabs stay as they are. ``look`` left
     out keeps the tab's look."""
     chosen = columns_of(columns)
     board = clean(widgets, is_admin=is_admin, columns=chosen)
-    tabs = _saved_tabs(uid) or _first_tabs()
+    tabs = _saved_tabs(uid, machine) or _first_tabs(machine)
     target = _pick(tabs, tab)
     if target is None or (tab and target["id"] != tab):
         raise BoardError("That board was removed. Reload the page.")
     target.update({"columns": chosen, "placement": placement_of(placement), "widgets": board})
     if look is not None:
         target["look"] = look_of(look)
-    _store(uid, tabs)
+    _store(uid, tabs, machine)
     return board
 
 
-def show(uid: str, tab: str) -> None:
+def show(uid: str, tab: str, machine: str = "") -> None:
     """Remember the board the person has open, so Home opens there next time, on any device."""
-    tabs = _saved_tabs(uid)
-    if any(item["id"] == tab for item in tabs) and _record(uid).get("shown") != tab:
-        _store(uid, tabs, shown=tab)
+    tabs = _saved_tabs(uid, machine)
+    if any(item["id"] == tab for item in tabs) and _entry(_record(uid), machine).get("shown") != tab:
+        _store(uid, tabs, machine, shown=tab)
 
 
-def reset(uid: str, tab: str = "") -> None:
+def reset(uid: str, tab: str = "", machine: str = "") -> None:
     """Back to where boards start (the household board, else the starter set): the whole record when
     there is one tab, else only that tab's widgets."""
-    tabs = _saved_tabs(uid)
+    tabs = _saved_tabs(uid, machine)
     if len(tabs) <= 1:
-        records.delete(SCOPE, uid)
+        boards = _upgrade_record(_record(uid))
+        boards.pop(machine or _home_id(), None)
+        if boards:
+            records.put(SCOPE, uid, {"machines": boards})
+        else:
+            records.delete(SCOPE, uid)
         return
     target = _pick(tabs, tab)
     if target is not None:
-        target.update(_start())
-        _store(uid, tabs)
+        target.update(_start(machine))
+        _store(uid, tabs, machine)
 
 
-def save_tabs(uid: str, wanted: Any) -> tuple[dict[str, str], ...]:
+def save_tabs(uid: str, wanted: Any, machine: str = "") -> tuple[dict[str, str], ...]:
     """Rename, reorder, add and remove tabs in one go: ``wanted`` is the whole list, in order. A tab
     without a known id is new (and empty); a tab left out is removed with its widgets."""
     if not isinstance(wanted, list) or not wanted:
         raise BoardError("Keep at least one board.")
     if len(wanted) > MAX_TABS:
         raise BoardError(f"Keep at most {MAX_TABS} boards.")
-    tabs = _saved_tabs(uid) or _first_tabs()
+    tabs = _saved_tabs(uid, machine) or _first_tabs(machine)
     known = {item["id"]: item for item in tabs}
     result: list[dict[str, Any]] = []
     for value in wanted:
@@ -780,7 +850,7 @@ def save_tabs(uid: str, wanted: Any) -> tuple[dict[str, str], ...]:
         result.append({"id": new, "name": name, "columns": BASE_COLUMNS, "placement": PLACEMENTS[0], "widgets": []})
     if not result:
         raise BoardError("Keep at least one board.")
-    _store(uid, result)
+    _store(uid, result, machine)
     return _names(result)
 
 

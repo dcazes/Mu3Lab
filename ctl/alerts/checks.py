@@ -281,3 +281,19 @@ def machine_joined(machine_id: str, name: str, paths: RuntimePaths | None = None
     fresh = [alert] if store.raise_alert(alert, paths) else []
     push.deliver(fresh, paths)
     store.resolve([alert.key], paths)  # a one-off message: listed as done straight away
+
+
+def wake_requested(
+    machine_id: str, machine: str, uid: str, person: str, app_id: str, app: str, paths: RuntimePaths | None = None
+) -> None:
+    """Tell the administrators that a person wants a sleeping computer on. It stays until the computer wakes."""
+    paths = paths or RuntimePaths()
+    alert = Alert(
+        f"machine:wake-request:{machine_id}:{uid}",
+        "machines",
+        "info",
+        f"{person} wants {machine} on",
+        f"{person} wants {machine} on to use {app}." if app else f"{person} asked for {machine} to be woken.",
+        f"/asleep/{machine_id}" + (f"?app={app_id}" if app_id else ""),
+    )
+    push.deliver([alert] if store.raise_alert(alert, paths) else [], paths)

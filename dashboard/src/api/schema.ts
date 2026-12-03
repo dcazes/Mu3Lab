@@ -1521,6 +1521,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/machines/{machine_id}/wake': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Wake Machine
+     * @description Wake a sleeping computer. The worker has no wake job yet, so for now it fails with a sentence.
+     */
+    post: operations['wake_machine_api_v1_machines__machine_id__wake_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/machines/{machine_id}/wake-requests': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Ask To Wake
+     * @description A member asks the administrators to wake a computer (for an app, when that is why).
+     */
+    post: operations['ask_to_wake_api_v1_machines__machine_id__wake_requests_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/mcp/servers': {
     parameters: {
       query?: never;
@@ -8317,6 +8357,29 @@ export interface components {
       /** Ok */
       ok: boolean;
     };
+    /**
+     * WakeRequest
+     * @description A member asking the administrators to wake a machine, for an app when that is why.
+     */
+    WakeRequest: {
+      /**
+       * App
+       * @default
+       */
+      app?: string;
+    };
+    /** WakeRequestResult */
+    WakeRequestResult: {
+      /** Already */
+      already: boolean;
+      /** Asked */
+      asked: boolean;
+      /**
+       * Ok
+       * @default true
+       */
+      ok?: boolean;
+    };
     /** WeatherDay */
     WeatherDay: {
       /** Code */
@@ -13061,6 +13124,7 @@ export interface operations {
     parameters: {
       query?: {
         tab?: string;
+        machine?: string;
       };
       header?: never;
       path?: never;
@@ -13144,7 +13208,9 @@ export interface operations {
   };
   save_board_api_v1_home_board_put: {
     parameters: {
-      query?: never;
+      query?: {
+        machine?: string;
+      };
       header?: never;
       path?: never;
       cookie?: never;
@@ -13233,6 +13299,7 @@ export interface operations {
     parameters: {
       query?: {
         tab?: string;
+        machine?: string;
       };
       header?: never;
       path?: never;
@@ -13318,6 +13385,7 @@ export interface operations {
     parameters: {
       query?: {
         tab?: string;
+        machine?: string;
       };
       header?: never;
       path?: never;
@@ -13403,6 +13471,7 @@ export interface operations {
     parameters: {
       query?: {
         tab?: string;
+        machine?: string;
       };
       header?: never;
       path?: never;
@@ -13486,7 +13555,9 @@ export interface operations {
   };
   stop_household_api_v1_home_board_household_delete: {
     parameters: {
-      query?: never;
+      query?: {
+        machine?: string;
+      };
       header?: never;
       path?: never;
       cookie?: never;
@@ -13737,7 +13808,9 @@ export interface operations {
   };
   show_board_api_v1_home_board_shown_put: {
     parameters: {
-      query?: never;
+      query?: {
+        machine?: string;
+      };
       header?: never;
       path?: never;
       cookie?: never;
@@ -13824,7 +13897,9 @@ export interface operations {
   };
   save_board_tabs_api_v1_home_board_tabs_put: {
     parameters: {
-      query?: never;
+      query?: {
+        machine?: string;
+      };
       header?: never;
       path?: never;
       cookie?: never;
@@ -16989,6 +17064,180 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['SystemResponse'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  wake_machine_api_v1_machines__machine_id__wake_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        machine_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['JobResponse'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  ask_to_wake_api_v1_machines__machine_id__wake_requests_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        machine_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['WakeRequest'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['WakeRequestResult'];
         };
       };
       /** @description Bad Request */

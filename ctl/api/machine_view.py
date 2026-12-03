@@ -71,6 +71,18 @@ def for_person(person: IdentityData, services: Sequence[models.Service]) -> list
     return summaries(machines, services, is_admin=bool(person.get("is_admin")))
 
 
+def require_visible(machine_id: str, person: IdentityData) -> None:
+    """404 with a sentence unless this person may use that machine (empty is home: always allowed)."""
+    from ctl.api.service_view import service_snapshot
+
+    if not machine_id:
+        return
+    is_admin = bool(person.get("is_admin"))
+    shown = for_person(person, [] if is_admin else service_snapshot(person).services)
+    if machine_id not in {machine.id for machine in shown}:
+        raise ApiError(404, "There is no such machine.", code="machine_not_found")
+
+
 def summaries(
     machines: Sequence[Machine], services: Sequence[models.Service], *, is_admin: bool
 ) -> list[models.MachineSummary]:

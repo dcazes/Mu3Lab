@@ -2589,6 +2589,19 @@ class MachinePatch(RequestModel):
     wake_for_backups: bool | None = None
 
 
+class WakeRequest(RequestModel):
+    """A member asking the administrators to wake a machine, for an app when that is why."""
+
+    app: str = Field(default="", max_length=60)
+
+
+class WakeRequestResult(ApiModel):
+    ok: bool = True
+    # False when the same person already asked recently and nobody has answered: no new alert.
+    asked: bool
+    already: bool
+
+
 class JoinCode(ApiModel):
     """A code that lets one computer join, with the command to run on it."""
 

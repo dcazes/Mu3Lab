@@ -9,10 +9,11 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Request
 
+from ctl.alerts import checks as alert_checks
 from ctl.api import machine_view, models, runtime
 from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
-from ctl.api.security import IdentityData, Member, Operator, OperatorMutation
+from ctl.api.security import IdentityData, Member, MemberMutation, Operator, OperatorMutation
 from ctl.api.service_view import service_snapshot
 from ctl.engine.service_state import home_address
 from ctl.machines import join, link, registry
@@ -165,13 +166,15 @@ def _queue_for_joining(machine_id: str, action: str, admin: IdentityData, refusa
     machine = _machine(machine_id)
     if machine.state != "joining":
         raise ApiError(409, refusal.format(name=machine.name), code="not_joining")
+    verb = "Setting up" if action == "setup" else "Removing"
+    return _queue(machine, action, admin, f"{verb} {machine.name}.")
+
+
+def _queue(machine: registry.Machine, action: str, admin: IdentityData, detail: str) -> models.JobResponse:
     if join.machine_job_active():
         raise ApiError(409, "Mu3Lab is busy with another computer. Try again in a minute.", code="machine_busy")
-    verb = "Setting up" if action == "setup" else "Removing"
     try:
-        job = join.queue(
-            runtime.job_store(), action, machine.id, str(admin.get("username") or "admin"), f"{verb} {machine.name}."
-        )
+        job = join.queue(runtime.job_store(), action, machine.id, str(admin.get("username") or "admin"), detail)
     except JobConflict as exc:
         raise ApiError(
             409, "Mu3Lab is busy with another computer. Try again in a minute.", code="machine_busy"
@@ -208,3 +211,33 @@ def machine_system(machine_id: str, person: Member) -> models.SystemResponse:
     if not report:
         raise ApiError(404, f"{machine.name} hasn't reported yet.", code="no_report")
     return models.SystemResponse.model_validate({"backup": {}, "tailnet_dns_name": machine.dns_name} | report)
+
+
+def _refuse_wake(machine: registry.Machine) -> None:
+    if machine.is_home:
+        raise ApiError(409, "The home machine is always on.", code="home_stays_on")
+    if machine.state == "on":
+        raise ApiError(409, f"{machine.name} is already on.", code="already_on")
+
+
+@router.post("/{machine_id}/wake", response_model=models.JobResponse, response_model_exclude_none=True)
+def wake_machine(machine_id: str, admin: OperatorMutation) -> models.JobResponse:
+    """Wake a sleeping computer. The worker has no wake job yet, so for now it fails with a sentence."""
+    machine = _machine(machine_id)
+    _refuse_wake(machine)
+    return _queue(machine, "wake", admin, f"Waking {machine.name}.")
+
+
+@router.post("/{machine_id}/wake-requests", response_model=models.WakeRequestResult, response_model_exclude_none=True)
+def ask_to_wake(machine_id: str, payload: models.WakeRequest, person: MemberMutation) -> models.WakeRequestResult:
+    """A member asks the administrators to wake a computer (for an app, when that is why)."""
+    machine_view.require_visible(machine_id, person)
+    machine = _machine(machine_id)
+    _refuse_wake(machine)
+    uid = str(person["subject_id"])
+    app = next((item for item in service_snapshot(person).services if item.id == payload.app), None)
+    asked = runtime.control_state().ask_to_wake(machine.id, uid, app.id if app else "", registry.now())
+    if asked:
+        name = str(person.get("display_name") or person.get("username") or "Someone")
+        alert_checks.wake_requested(machine.id, machine.name, uid, name, app.id if app else "", app.name if app else "")
+    return models.WakeRequestResult(asked=asked, already=not asked)

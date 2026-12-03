@@ -309,5 +309,7 @@ export type VoiceSpeech = components['schemas']['VoiceSpeech'];
 export type VoiceSpeechRequest = components['schemas']['VoiceSpeechRequest'];
 export type VoiceToolCheck = components['schemas']['VoiceToolCheck'];
 export type VoiceToolChecks = components['schemas']['VoiceToolChecks'];
+export type WakeRequest = components['schemas']['WakeRequest'];
+export type WakeRequestResult = components['schemas']['WakeRequestResult'];
 export type WeatherDay = components['schemas']['WeatherDay'];
 export type WeatherResponse = components['schemas']['WeatherResponse'];

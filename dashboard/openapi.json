@@ -13570,6 +13570,43 @@
         "title": "VoiceToolChecks",
         "type": "object"
       },
+      "WakeRequest": {
+        "additionalProperties": false,
+        "description": "A member asking the administrators to wake a machine, for an app when that is why.",
+        "properties": {
+          "app": {
+            "default": "",
+            "maxLength": 60,
+            "title": "App",
+            "type": "string"
+          }
+        },
+        "title": "WakeRequest",
+        "type": "object"
+      },
+      "WakeRequestResult": {
+        "properties": {
+          "already": {
+            "title": "Already",
+            "type": "boolean"
+          },
+          "asked": {
+            "title": "Asked",
+            "type": "boolean"
+          },
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "asked",
+          "already"
+        ],
+        "title": "WakeRequestResult",
+        "type": "object"
+      },
       "WeatherDay": {
         "properties": {
           "code": {
@@ -19159,6 +19196,17 @@
               "title": "Tab",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "machine",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 60,
+              "title": "Machine",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -19261,6 +19309,17 @@
               "title": "Tab",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "machine",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 60,
+              "title": "Machine",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -19352,6 +19411,19 @@
       },
       "put": {
         "operationId": "save_board_api_v1_home_board_put",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "machine",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 60,
+              "title": "Machine",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -19465,6 +19537,17 @@
               "title": "Tab",
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "machine",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 60,
+              "title": "Machine",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -19558,6 +19641,19 @@
     "/api/v1/home/board/household": {
       "delete": {
         "operationId": "stop_household_api_v1_home_board_household_delete",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "machine",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 60,
+              "title": "Machine",
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -19657,6 +19753,17 @@
               "default": "",
               "maxLength": 40,
               "title": "Tab",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "machine",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 60,
+              "title": "Machine",
               "type": "string"
             }
           }
@@ -19943,6 +20050,19 @@
       "put": {
         "description": "The board the person has open: Home opens on it next time, on any device.",
         "operationId": "show_board_api_v1_home_board_shown_put",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "machine",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 60,
+              "title": "Machine",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -20045,6 +20165,19 @@
       "put": {
         "description": "The person's boards renamed, reordered, added or removed, all at once.",
         "operationId": "save_board_tabs_api_v1_home_board_tabs_put",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "machine",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 60,
+              "title": "Machine",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -23836,6 +23969,222 @@
           }
         },
         "summary": "Machine System",
+        "tags": [
+          "machines"
+        ]
+      }
+    },
+    "/api/v1/machines/{machine_id}/wake": {
+      "post": {
+        "description": "Wake a sleeping computer. The worker has no wake job yet, so for now it fails with a sentence.",
+        "operationId": "wake_machine_api_v1_machines__machine_id__wake_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "machine_id",
+            "required": true,
+            "schema": {
+              "title": "Machine Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Wake Machine",
+        "tags": [
+          "machines"
+        ]
+      }
+    },
+    "/api/v1/machines/{machine_id}/wake-requests": {
+      "post": {
+        "description": "A member asks the administrators to wake a computer (for an app, when that is why).",
+        "operationId": "ask_to_wake_api_v1_machines__machine_id__wake_requests_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "machine_id",
+            "required": true,
+            "schema": {
+              "title": "Machine Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WakeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WakeRequestResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Ask To Wake",
         "tags": [
           "machines"
         ]

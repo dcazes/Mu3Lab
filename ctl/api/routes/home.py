@@ -6,13 +6,13 @@ import asyncio
 import hashlib
 import json
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 
-from ctl.api import models, runtime
+from ctl.api import machine_view, models, runtime
 from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
 from ctl.api.security import IdentityData, Member, MemberMutation, Operator, OperatorMutation, Owner, OwnerMutation
@@ -23,8 +23,17 @@ from ctl.host.runtime import RuntimePaths
 router = APIRouter(prefix="/api/v1/home", tags=["home"], route_class=ContractRoute)
 
 
-def _board(uid: str, is_admin: bool, tab: str = "") -> models.HomeBoard:
-    board = home_board.load(uid, is_admin=is_admin, tab=tab)
+# Whose boards: a machine's id; empty is the home machine's.
+Machine = Annotated[str, Query(max_length=60)]
+
+
+def _machine(machine: str, person: IdentityData) -> str:
+    machine_view.require_visible(machine, person)
+    return machine
+
+
+def _board(uid: str, is_admin: bool, tab: str = "", machine: str = "") -> models.HomeBoard:
+    board = home_board.load(uid, is_admin=is_admin, tab=tab, machine=machine)
     return models.HomeBoard.model_validate(
         {
             "widgets": board.widgets,
@@ -43,13 +52,14 @@ def _board(uid: str, is_admin: bool, tab: str = "") -> models.HomeBoard:
 
 
 @router.get("/board", response_model=models.HomeBoard)
-def read_board(person: Owner, tab: str = Query(default="", max_length=40)) -> models.HomeBoard:
-    return _board(str(person["subject_id"]), bool(person.get("is_admin")), tab)
+def read_board(person: Owner, tab: str = Query(default="", max_length=40), machine: Machine = "") -> models.HomeBoard:
+    return _board(str(person["subject_id"]), bool(person.get("is_admin")), tab, _machine(machine, person))
 
 
 @router.put("/board", response_model=models.HomeBoard)
-def save_board(payload: models.HomeBoardRequest, person: OwnerMutation) -> models.HomeBoard:
+def save_board(payload: models.HomeBoardRequest, person: OwnerMutation, machine: Machine = "") -> models.HomeBoard:
     uid, is_admin = str(person["subject_id"]), bool(person.get("is_admin"))
+    machine = _machine(machine, person)
     try:
         home_board.save(
             uid,
@@ -59,25 +69,33 @@ def save_board(payload: models.HomeBoardRequest, person: OwnerMutation) -> model
             placement=payload.placement,
             tab=payload.tab,
             look=payload.look,
+            machine=machine,
         )
     except home_board.BoardError as exc:
         raise ApiError(400, str(exc), code="board_invalid") from None
-    return _board(uid, is_admin, payload.tab)
+    return _board(uid, is_admin, payload.tab, machine)
 
 
 @router.delete("/board", response_model=models.HomeBoard)
-def reset_board(person: OwnerMutation, tab: str = Query(default="", max_length=40)) -> models.HomeBoard:
+def reset_board(
+    person: OwnerMutation, tab: str = Query(default="", max_length=40), machine: Machine = ""
+) -> models.HomeBoard:
     """Back to the household board, or the starter set when there is none (that board only, when the
     person keeps several)."""
-    home_board.reset(str(person["subject_id"]), tab)
-    return _board(str(person["subject_id"]), bool(person.get("is_admin")), tab)
+    machine = _machine(machine, person)
+    home_board.reset(str(person["subject_id"]), tab, machine)
+    return _board(str(person["subject_id"]), bool(person.get("is_admin")), tab, machine)
 
 
 @router.put("/board/tabs", response_model=models.HomeBoardTabs)
-def save_board_tabs(payload: models.HomeBoardTabsRequest, person: OwnerMutation) -> models.HomeBoardTabs:
+def save_board_tabs(
+    payload: models.HomeBoardTabsRequest, person: OwnerMutation, machine: Machine = ""
+) -> models.HomeBoardTabs:
     """The person's boards renamed, reordered, added or removed, all at once."""
     try:
-        tabs = home_board.save_tabs(str(person["subject_id"]), [tab.model_dump() for tab in payload.tabs])
+        tabs = home_board.save_tabs(
+            str(person["subject_id"]), [tab.model_dump() for tab in payload.tabs], _machine(machine, person)
+        )
     except home_board.BoardError as exc:
         raise ApiError(400, str(exc), code="board_invalid") from None
     return models.HomeBoardTabs.model_validate({"tabs": list(tabs)})
@@ -132,13 +150,17 @@ async def widget_data(
 
 
 @router.get("/board/data", response_model=models.HomeBoardData)
-async def board_data(person: Owner, tab: str = Query(default="", max_length=40)) -> models.HomeBoardData:
+async def board_data(
+    person: Owner, tab: str = Query(default="", max_length=40), machine: Machine = ""
+) -> models.HomeBoardData:
     """Every widget's data on one of the person's boards, read at once. Each widget's data is still
     kept for its own time (an app widget's ``refresh_seconds``), so asking often costs little."""
     from ctl.api.service_view import service_states
 
     uid, is_admin = str(person["subject_id"]), bool(person.get("is_admin"))
-    board = await run_in_threadpool(home_board.load, uid, is_admin=is_admin, tab=tab)
+    board = await run_in_threadpool(
+        lambda: home_board.load(uid, is_admin=is_admin, tab=tab, machine=_machine(machine, person))
+    )
     states = await run_in_threadpool(service_states, person)
     widgets = [child for widget in board.widgets for child in [widget, *widget.get("children", [])]]
     found = await asyncio.gather(
@@ -150,31 +172,35 @@ async def board_data(person: Owner, tab: str = Query(default="", max_length=40))
 
 
 @router.put("/board/shown", response_model=models.HomeBoardShown)
-def show_board(payload: models.HomeBoardShown, person: OwnerMutation) -> models.HomeBoardShown:
+def show_board(payload: models.HomeBoardShown, person: OwnerMutation, machine: Machine = "") -> models.HomeBoardShown:
     """The board the person has open: Home opens on it next time, on any device."""
-    home_board.show(str(person["subject_id"]), payload.tab)
+    home_board.show(str(person["subject_id"]), payload.tab, _machine(machine, person))
     return payload
 
 
 @router.post("/board/household", response_model=models.HomeBoard)
-def share_household(admin: OperatorMutation, tab: str = Query(default="", max_length=40)) -> models.HomeBoard:
+def share_household(
+    admin: OperatorMutation, tab: str = Query(default="", max_length=40), machine: Machine = ""
+) -> models.HomeBoard:
     """Share one of this administrator's boards with the household: new people start from it, and
     anyone can go back to it. Only its layout and settings are shared; each person's widgets still
     show only what that person may see."""
     uid = str(admin["subject_id"])
-    home_board.share_household(uid, tab)
-    look = home_board.load(uid, is_admin=True, tab=tab).look or {}
+    machine = _machine(machine, admin)
+    home_board.share_household(uid, tab, machine)
+    look = home_board.load(uid, is_admin=True, tab=tab, machine=machine).look or {}
     if look.get("picture"):
         _share_picture(uid, str(look["picture"]))
     _audit(admin, "home.household_shared", "Shared a board as the household board.")
-    return _board(uid, True, tab)
+    return _board(uid, True, tab, machine)
 
 
 @router.delete("/board/household", response_model=models.HomeBoard)
-def stop_household(admin: OperatorMutation) -> models.HomeBoard:
-    home_board.stop_household()
+def stop_household(admin: OperatorMutation, machine: Machine = "") -> models.HomeBoard:
+    machine = _machine(machine, admin)
+    home_board.stop_household(machine)
     _audit(admin, "home.household_stopped", "Stopped sharing the household board.")
-    return _board(str(admin["subject_id"]), True)
+    return _board(str(admin["subject_id"]), True, machine=machine)
 
 
 # --- Pictures behind a board ------------------------------------------------------------
