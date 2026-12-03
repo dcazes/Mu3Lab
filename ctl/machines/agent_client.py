@@ -95,6 +95,23 @@ class AgentClient:
         """Ask the machine to forget home (its key and ``agent.json``), so it can join again later."""
         self._call("DELETE", "/v1/home")
 
+    def set_home(self, tailnet_ip: str) -> None:
+        """Tell the machine where home is now: its new address, in the machine's settings and in its key line for home."""
+        self._call("PUT", "/v1/home", json={"home_tailnet_ip": tailnet_ip})
+
+    def become_home(self, action: str, body: dict[str, Any] | None = None) -> None:
+        """Start ``prepare``, ``start`` or ``abort`` of making this machine home; its progress is ``become_home_record``.
+
+        ``start``'s body carries tokens: it is sent as it is and never kept or logged here.
+        """
+        if action not in {"prepare", "start", "abort"}:
+            raise ValueError(action)
+        self._call("POST", f"/v1/become-home/{action}", json=body)
+
+    def become_home_record(self) -> dict[str, Any]:
+        """The machine's progress in becoming home (``state``: running, done or failed; ``step``, ``detail``, ``error``)."""
+        return self._call("GET", "/v1/become-home")
+
     def _call(self, method: str, path: str, *, timeout: float = TIMEOUT, **options: Any) -> dict[str, Any]:
         name = self.machine.name
         token = SecretStore(self.paths).get(f"machine:{self.machine.id}", SECRET_NAME)

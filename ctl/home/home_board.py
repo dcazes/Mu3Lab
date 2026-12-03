@@ -37,6 +37,7 @@ from typing import Any
 
 from ctl.home import app_widgets, home_widgets
 from ctl.home.widget_fields import Field, check, describe
+from ctl.host.runtime import RuntimePaths
 from ctl.machines import registry
 from ctl.store import records
 
@@ -623,6 +624,42 @@ def _upgrade_record(saved: dict[str, Any]) -> dict[str, dict[str, Any]]:
     if "home" in boards and _home_id() != "home":
         boards.setdefault(_home_id(), boards.pop("home"))
     return boards
+
+
+def swap_machine_boards(saved: dict[str, Any], first: str, second: str) -> dict[str, Any]:
+    """A stored record with the boards of two machines exchanged; what the record held for any other machine stays.
+
+    A record from before machines is the first machine's (it was home), and one saved under
+    ``"home"`` before the home machine was recorded is too.
+    """
+    if not saved:
+        return saved
+    boards = (
+        {key: value for key, value in saved["machines"].items() if isinstance(value, dict)}
+        if isinstance(saved.get("machines"), dict)
+        else {first: saved}
+    )
+    if "home" in boards and first != "home":
+        boards.setdefault(first, boards.pop("home"))
+    swapped = {key: value for key, value in boards.items() if key not in {first, second}}
+    if first in boards:
+        swapped[second] = boards[first]
+    if second in boards:
+        swapped[first] = boards[second]
+    return {"machines": swapped}
+
+
+def swap_home(old_home: str, new_home: str, paths: RuntimePaths = RuntimePaths()) -> None:
+    """The home machine changed: give the new home each board the old home had, and the old home the new home's.
+
+    Boards are kept by machine id, and a person's Home board is the one of the machine they are
+    looking at, so without this everyone would lose theirs. The household board moves the same way.
+    """
+    for name in records.names(SCOPE, paths):
+        saved = records.get(SCOPE, name, paths)
+        swapped = swap_machine_boards(saved, old_home, new_home)
+        if swapped != saved:
+            records.put(SCOPE, name, swapped, paths)
 
 
 def _entry(saved: dict[str, Any], machine: str) -> dict[str, Any]:

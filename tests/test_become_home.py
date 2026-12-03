@@ -1,0 +1,315 @@
+"""The program that runs on the machine becoming home: the order of its steps, the swap of Mu3Lab's state and putting it back (plan 14.6)."""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from typing import Any
+
+from cryptography.fernet import Fernet
+
+from ctl.home import home_board
+from ctl.host.runtime import RuntimePaths
+from ctl.machines import become_home, registry
+from ctl.machines.agent import _PathsWithState
+from ctl.machines.become_home import BecomeHomeError, Effects
+from ctl.store import records
+from ctl.store.control_state import ControlState
+from ctl.store.secrets import SecretStore
+
+NOW = "2026-12-03T10:00:00+00:00"
+TOKEN = "t" * 64
+DATA: dict[str, Any] = {
+    "old_home": {
+        "id": "big",
+        "fields": {
+            "node_id": "n-big",
+            "tailnet_ip": "100.64.0.1",
+            "dns_name": "power-pc.tail1.ts.net",
+            "ssh_user": "dak",
+            "lan_ip": "192.168.1.10",
+            "agent_version": "v1",
+        },
+        "agent_token": "a" * 64,
+        "ssh_host_key": "ssh-ed25519 " + "A" * 60,
+        "link_token": "l" * 64,
+    },
+    "stayed": ["immich", "jellyfin"],
+    "address": {"choice": "keep", "old_dns_name": "power-pc.tail1.ts.net", "new_dns_name": "dak-desktop.tail1.ts.net"},
+}
+
+
+class Fakes(Effects):
+    """Every outside effect, recorded in the order it happens."""
+
+    def __init__(self, *, fail: str = "") -> None:
+        self.calls: list[str] = []
+        self.machines: list[registry.Machine] = []
+        self.alerted: tuple[str, str] | None = None
+        for name in ("prepare_units", "build_dashboard", "download_images"):
+            setattr(self, name, self.note(name, fail))
+        for name in (
+            "render_core",
+            "publish_routes",
+            "start_apps",
+            "start_services",
+            "refresh_links",
+            "verify",
+            "stop_agent_later",
+            "stop_here",
+        ):
+            setattr(self, name, self.note(name, fail))
+
+        def connect(paths, machines, own, log):
+            self.calls.append("connect")
+            self.machines = machines
+
+        def alert(machine_id, name, paths):
+            self.calls.append("alert")
+            self.alerted = (machine_id, name)
+
+        self.connect, self.alert = connect, alert
+
+    def note(self, name: str, fail: str):
+        def run(paths, log):
+            self.calls.append(name)
+            if name == fail:
+                raise BecomeHomeError(f"{name} failed.")
+
+        return run
+
+
+class BecomeHomeCase(unittest.TestCase):
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.paths = RuntimePaths(Path(folder.name) / "mu3lab")
+        root = self.paths.root
+        # This machine's own state: what its agent needs.
+        self.paths.state.mkdir(parents=True)
+        (self.paths.state / "agent.json").write_text(
+            json.dumps({"home_tailnet_ip": "100.64.0.1", "machine_id": "small"})
+        )
+        (self.paths.state / "agent.token").write_text(TOKEN + "\n")
+        (self.paths.state / "own-only.txt").write_text("mine")
+        # Home's state, as the copy leaves it.
+        incoming = root / "state.incoming"
+        incoming.mkdir()
+        (incoming / "secrets.key").write_bytes(Fernet.generate_key())
+        self.incoming = _PathsWithState(self.paths.root, incoming)
+        state = ControlState(incoming / "mu3lab.db")
+        state.ensure_home_machine("Dak Desktop", "big")
+        state.set_machine("big", dns_name="dak-desktop.tail1.ts.net", tailnet_ip="100.64.0.1")
+        state.add_machine("small", "Small", NOW, node_id="n-small", tailnet_ip="100.64.0.2", dns_name="small.t.ts.net")
+        state.set_machine_state("small", "on", now=NOW)
+        state.add_machine("third", "Third", NOW, node_id="n-third", tailnet_ip="100.64.0.3")
+        state.place_app("outline", "third", None)
+        state.place_app("kept", "small", {"machine": "big", "paths": [], "bytes": 1, "moved_at": NOW})
+        self.fx = Fakes()
+
+    def start(self, fx: Effects | None = None) -> None:
+        become_home.start(self.paths, json.loads(json.dumps(DATA)), lambda _line: None, fx or self.fx)
+
+
+class StartTests(BecomeHomeCase):
+    def test_the_steps_run_in_the_plans_order_and_the_record_says_done(self) -> None:
+        self.start()
+        self.assertEqual(
+            self.fx.calls,
+            [
+                "connect",
+                "render_core",
+                "publish_routes",
+                "start_apps",
+                "start_services",
+                "refresh_links",
+                "verify",
+                "alert",
+                "stop_agent_later",
+            ],
+        )
+        record = become_home.read_record(self.paths)
+        self.assertEqual((record["state"], record["action"]), ("done", "start"))
+        self.assertEqual(self.fx.alerted, ("small", "Small"))
+
+    def test_the_other_machines_are_connected_but_not_this_one_nor_home(self) -> None:
+        self.start()
+        self.assertEqual({machine.id for machine in self.fx.machines if not machine.is_home}, {"big", "third"})
+
+    def test_home_s_state_takes_the_place_of_state_and_the_agents_files_come_along(self) -> None:
+        self.start()
+        root = self.paths.root
+        self.assertFalse((root / "state.incoming").exists())
+        self.assertEqual((root / "state.joined-previous" / "own-only.txt").read_text(), "mine")
+        self.assertFalse((self.paths.state / "own-only.txt").exists())
+        self.assertEqual((self.paths.state / "agent.token").read_text().strip(), TOKEN)
+        self.assertEqual(json.loads((self.paths.state / "agent.json").read_text())["machine_id"], "small")
+        self.assertEqual(self.paths.state.stat().st_mode & 0o777, 0o700)
+
+    def test_this_machine_is_home_the_old_home_an_ordinary_machine_that_is_on(self) -> None:
+        self.start()
+        home, big = registry.home(self.paths), registry.get("big", self.paths)
+        self.assertEqual(home.id, "small")
+        self.assertEqual((big.role, big.state, big.tailnet_ip, big.ssh_user), ("helper", "on", "100.64.0.1", "dak"))
+        self.assertEqual(big.dns_name, "power-pc.tail1.ts.net")  # the name it was given
+        self.assertEqual(home.dns_name, "dak-desktop.tail1.ts.net")  # the address everyone knows
+
+    def test_apps_that_stayed_are_placed_on_the_old_home_and_other_placements_are_kept(self) -> None:
+        self.start()
+        placed = ControlState(self.paths.state / "mu3lab.db").placements()
+        self.assertEqual(placed["immich"], "big")
+        self.assertEqual(placed["jellyfin"], "big")
+        self.assertEqual(placed["outline"], "third")
+        self.assertEqual(placed["kept"], "small")  # an app already here: now simply the home machine's
+        state = ControlState(self.paths.state / "mu3lab.db")
+        self.assertEqual(state.placed_on("kept")["role"], "home")
+        self.assertEqual(state.old_copies()["kept"]["machine"], "big")
+
+    def test_secrets_for_the_old_home_are_stored_and_this_machines_own_are_dropped(self) -> None:
+        for name in ("agent_token", "ssh_host_key", "link_token"):
+            SecretStore(self.incoming).put("machine:small", name, "was-here")
+        self.start()
+        vault = SecretStore(self.paths)
+        self.assertEqual(vault.get("machine:big", "agent_token"), "a" * 64)
+        self.assertEqual(vault.get("machine:big", "link_token"), "l" * 64)
+        self.assertTrue(str(vault.get("machine:big", "ssh_host_key")).startswith("ssh-ed25519"))
+        self.assertIsNone(vault.get("machine:small", "agent_token"))
+        self.assertIsNone(vault.get("machine:small", "ssh_host_key"))
+        self.assertEqual(vault.get("machine:small", "link_token"), "was-here")  # its link keeps its own key
+
+    def test_boards_are_swapped_between_the_two_machines_for_everyone(self) -> None:
+        records.put(
+            "home_board", "uid1", {"machines": {"big": {"tabs": ["B"]}, "small": {"tabs": ["S"]}}}, self.incoming
+        )
+        records.put(
+            "home_board",
+            "household",
+            {"machines": {"big": {"widgets": ["hb"]}, "third": {"widgets": []}}},
+            self.incoming,
+        )
+        records.put("home_board", "old", {"tabs": ["legacy"]}, self.incoming)
+        self.start()
+        self.assertEqual(
+            records.get("home_board", "uid1", self.paths)["machines"],
+            {"big": {"tabs": ["S"]}, "small": {"tabs": ["B"]}},
+        )
+        shared = records.get("home_board", "household", self.paths)["machines"]
+        self.assertEqual(shared, {"small": {"widgets": ["hb"]}, "third": {"widgets": []}})
+        self.assertEqual(records.get("home_board", "old", self.paths), {"machines": {"small": {"tabs": ["legacy"]}}})
+
+    def test_a_failing_step_stops_the_rest_and_the_record_says_why(self) -> None:
+        fx = Fakes(fail="publish_routes")
+        with self.assertRaises(BecomeHomeError):
+            self.start(fx)
+        self.assertEqual(fx.calls, ["connect", "render_core", "publish_routes"])
+        record = become_home.read_record(self.paths)
+        self.assertEqual(
+            (record["state"], record["step"], record["error"]), ("failed", "publish_routes", "publish_routes failed.")
+        )
+
+    def test_an_unexpected_error_is_a_plain_sentence_in_the_record(self) -> None:
+        fx = Fakes()
+
+        def boom(paths, log):
+            raise RuntimeError("secret detail")
+
+        fx.render_core = boom
+        with self.assertRaises(RuntimeError):
+            self.start(fx)
+        self.assertNotIn("secret", become_home.read_record(self.paths)["error"])
+
+    def test_it_refuses_when_home_s_state_has_not_arrived_or_an_earlier_try_left_one(self) -> None:
+        (self.paths.root / "state.incoming" / "mu3lab.db").rename(self.paths.root / "elsewhere.db")
+        (self.paths.root / "state.incoming").rename(self.paths.root / "gone")
+        with self.assertRaises(BecomeHomeError):
+            self.start()
+        (self.paths.root / "gone").rename(self.paths.root / "state.incoming")
+        (self.paths.root / "state.joined-previous").mkdir()
+        with self.assertRaises(BecomeHomeError):
+            self.start()
+        self.assertTrue((self.paths.state / "own-only.txt").exists())  # nothing was moved
+
+    def test_what_home_sent_is_checked(self) -> None:
+        for broken in (
+            None,
+            {},
+            {"old_home": {"id": "../x", "fields": {}, "agent_token": "", "ssh_host_key": ""}, "stayed": []},
+            {**DATA, "old_home": {**DATA["old_home"], "fields": {"bogus": 1, "tailnet_ip": "100.64.0.1"}}},
+            {**DATA, "old_home": {**DATA["old_home"], "fields": {"tailnet_ip": "not an address"}}},
+            {**DATA, "stayed": "immich"},
+        ):
+            with self.assertRaises(BecomeHomeError, msg=broken):
+                become_home.check_input(broken)
+        self.assertIs(become_home.check_input(DATA), DATA)
+
+
+class AbortTests(BecomeHomeCase):
+    def test_abort_after_a_failure_gives_this_machine_its_own_state_back(self) -> None:
+        with self.assertRaises(BecomeHomeError):
+            self.start(Fakes(fail="start_apps"))
+        fx = Fakes()
+        become_home.abort(self.paths, lambda _line: None, fx)
+        root = self.paths.root
+        self.assertEqual(fx.calls, ["stop_here"])
+        self.assertEqual((self.paths.state / "own-only.txt").read_text(), "mine")
+        self.assertEqual((self.paths.state / "agent.token").read_text().strip(), TOKEN)
+        self.assertFalse((root / "state.joined-previous").exists())
+        (failed,) = root.glob("state.failed-home-*")
+        self.assertTrue((failed / "mu3lab.db").is_file())
+        self.assertEqual(failed.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(become_home.read_record(self.paths)["state"], "done")
+        self.assertEqual(become_home.read_record(self.paths)["action"], "abort")
+
+    def test_abort_before_the_swap_moves_nothing_and_can_run_twice(self) -> None:
+        for _ in range(2):
+            become_home.abort(self.paths, lambda _line: None, Fakes())
+        self.assertEqual((self.paths.state / "own-only.txt").read_text(), "mine")
+        self.assertTrue((self.paths.root / "state.incoming").is_dir())
+        self.assertFalse(list(self.paths.root.glob("state.failed-home-*")))
+
+
+class LaunchTests(unittest.TestCase):
+    def test_the_agent_starts_each_program_as_its_own_user_unit(self) -> None:
+        paths = RuntimePaths(Path("/srv/x"))
+        argv = become_home.launch_argv("start", paths, Path("/srv/x/projects/.in.json"))
+        self.assertEqual(argv[:4], ["systemd-run", "--user", "--collect", "--unit=mu3lab-become-home"])
+        self.assertIn("--setenv=MU3LAB_RUNTIME_ROOT=/srv/x", argv)
+        self.assertEqual(argv[-5:], ["-m", "ctl.machines.become_home", "start", "--input", "/srv/x/projects/.in.json"])
+        self.assertEqual(become_home.launch_argv("abort", paths)[-3:], ["-m", "ctl.machines.become_home", "abort"])
+        with self.assertRaises(ValueError):
+            become_home.launch_argv("rm", paths)
+
+
+class BoardSwapTests(unittest.TestCase):
+    def test_the_two_machines_exchange_boards_and_others_are_left_alone(self) -> None:
+        saved = {"machines": {"a": {"x": 1}, "b": {"x": 2}, "c": {"x": 3}}}
+        self.assertEqual(
+            home_board.swap_machine_boards(saved, "a", "b")["machines"], {"a": {"x": 2}, "b": {"x": 1}, "c": {"x": 3}}
+        )
+
+    def test_a_machine_with_no_board_gives_the_other_none(self) -> None:
+        self.assertEqual(
+            home_board.swap_machine_boards({"machines": {"a": {"x": 1}}}, "a", "b"), {"machines": {"b": {"x": 1}}}
+        )
+
+    def test_an_old_record_and_one_saved_under_home_were_the_first_machines(self) -> None:
+        self.assertEqual(home_board.swap_machine_boards({"tabs": [1]}, "a", "b"), {"machines": {"b": {"tabs": [1]}}})
+        self.assertEqual(
+            home_board.swap_machine_boards({"machines": {"home": {"x": 1}}}, "a", "b"), {"machines": {"b": {"x": 1}}}
+        )
+
+    def test_an_empty_record_stays_empty(self) -> None:
+        self.assertEqual(home_board.swap_machine_boards({}, "a", "b"), {})
+
+
+class SwapHomeStateTests(BecomeHomeCase):
+    def test_only_another_machine_can_take_over_from_the_home_machine(self) -> None:
+        state = ControlState(self.paths.root / "state.incoming" / "mu3lab.db")
+        for old, new in (("small", "big"), ("big", "big"), ("big", "nobody"), ("third", "small")):
+            with self.assertRaises(ValueError, msg=(old, new)):
+                state.swap_home_machine(old, new, {}, now=NOW)
+        with self.assertRaises(ValueError):
+            state.swap_home_machine("big", "small", {"role": "home"}, now=NOW)  # not a column it may set
+        self.assertEqual(state.home_machine()["id"], "big")  # nothing changed

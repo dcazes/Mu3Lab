@@ -774,6 +774,33 @@ class ControlState:
             raise LookupError(f"There is no machine {machine_id!r}.")
         return self.machine(machine_id) or {}
 
+    def swap_home_machine(self, old_id: str, new_id: str, old_fields: dict[str, Any], *, now: str) -> None:
+        """Make ``new_id`` the home machine and ``old_id`` an ordinary machine that is on.
+
+        One transaction, because exactly one machine is home at every moment (a unique index holds
+        that). ``old_fields`` are what the old home's row must now say about it as another machine
+        (its addresses, hardware report, SSH user): home's row never held them. ValueError when
+        the machines aren't the home machine and another one.
+        """
+        unknown = set(old_fields) - _MACHINE_FIELDS
+        if unknown:
+            raise ValueError(f"a machine has no changeable {', '.join(sorted(unknown))}")
+        assignments = "".join(f"{column} = ?, " for column in old_fields)
+        with self._connect() as conn:
+            roles = {row["id"]: row["role"] for row in conn.execute("SELECT id, role FROM machines")}
+            if roles.get(old_id) != "home" or roles.get(new_id) != "helper":
+                raise ValueError("Only another machine can take over from the home machine.")
+            conn.execute(
+                f"UPDATE machines SET {assignments}role = 'helper', state = 'on', state_since = ?, updated_at = ? "
+                "WHERE id = ?",
+                (*old_fields.values(), now, now, old_id),
+            )
+            conn.execute(
+                "UPDATE machines SET role = 'home', power = 'always_on', state = 'on', keep_awake_until = NULL, "
+                "updated_at = ? WHERE id = ?",
+                (now, new_id),
+            )
+
     def delete_machine(self, machine_id: str) -> None:
         """Forget a machine, its wake requests and which join code it used.
 

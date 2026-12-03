@@ -7,8 +7,10 @@ another machine home arrive with the phases that build them.
 
 from __future__ import annotations
 
+import dataclasses
 import secrets
 from datetime import UTC, datetime
+from typing import Literal
 
 from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
@@ -22,7 +24,7 @@ from ctl.api.service_view import service_snapshot
 from ctl.catalog import registry as catalog
 from ctl.engine.routes import RETURN_HEADER
 from ctl.engine.service_state import tailnet_dns_name
-from ctl.machines import asleep_page, join, link, power, registry
+from ctl.machines import asleep_page, join, link, make_home, power, registry
 from ctl.store import records
 from ctl.tasks.jobs import JobConflict
 
@@ -159,6 +161,23 @@ def machine_detail(machine_id: str, admin: Operator) -> models.MachineDetail:
             "lan_ip": machine.lan_ip,
         }
     )
+
+
+@router.get("/{machine_id}/make-home", response_model=models.MakeHomePlanResponse, response_model_exclude_none=True)
+def make_home_plan(
+    machine_id: str,
+    _admin: Operator,
+    backup: Literal["", "copy", "new"] = "",
+    backup_drive: str = "",
+    address: Literal["keep", "target"] = "keep",
+) -> models.MakeHomePlanResponse:
+    """What making this machine the home machine would move, leave and need, and what stops it.
+
+    Counts the data, so it can take a while.
+    """
+    machine = _machine(machine_id)
+    plan = make_home.plan(machine.id, backup=backup, backup_drive=backup_drive, address=address)
+    return models.MakeHomePlanResponse.model_validate(dataclasses.asdict(plan))
 
 
 def _refuse_power(machine: registry.Machine) -> None:

@@ -2591,6 +2591,77 @@ class MachineDetail(MachineView):
     lan_ip: str = ""
 
 
+class MakeHomeMove(ApiModel):
+    """Something that moves to the new home machine."""
+
+    kind: Literal["state", "folder", "volume", "project", "repository"]
+    label: str
+    app_id: str = ""
+    bytes: int
+
+
+class MakeHomeStays(ApiModel):
+    id: str
+    name: str
+
+
+class MakeHomeDrive(ApiModel):
+    """A drive on the new home machine, for the backups."""
+
+    id: str
+    name: str
+    mount: str
+    free_bytes: int | None = None
+    # Why the backups can't go there; empty when they can.
+    problem: str = ""
+
+
+class MakeHomeBackup(ApiModel):
+    installed: bool
+    folder: str
+    # The drive the backups are on now; empty for the main drive.
+    drive_name: str = ""
+    # On a drive of their own: they only move when the person picks "copy".
+    separate: bool
+    bytes: int
+    choice: Literal["", "copy", "new"] = ""
+    drive: str = ""
+
+
+class MakeHomeAddress(ApiModel):
+    id: Literal["keep", "target"]
+    title: str
+    detail: str
+    problem: str = ""
+
+
+class MakeHomePlanResponse(ApiModel):
+    """What making a machine the home machine would move, leave and need (docs/multi-machine-plan.md, 14.6)."""
+
+    target: str
+    target_name: str
+    old_home: str
+    old_name: str
+    moves: list[MakeHomeMove]
+    total_bytes: int
+    # Installed apps that stay on the old home and run there as apps on another machine.
+    stays: list[MakeHomeStays]
+    drives: list[MakeHomeDrive]
+    target_free_bytes: int
+    backup: MakeHomeBackup
+    addresses: list[MakeHomeAddress]
+    address: Literal["keep", "target"]
+    # What the old home is called when the name is kept: the new home's own name now.
+    keep_name_default: str
+    # Whether Mu3Lab may rename machines in Tailscale itself; otherwise the person is walked through it.
+    can_rename: bool
+    # Sentences; any at all means it can't start.
+    blockers: list[str]
+    # One blocker is that nothing was backed up in the last 24 hours: "Back up now" fixes it.
+    backup_stale: bool
+    downtime_seconds: int
+
+
 class MachinePatch(RequestModel):
     name: str | None = Field(default=None, min_length=1, max_length=60)
     icon: MachineIcon | None = None

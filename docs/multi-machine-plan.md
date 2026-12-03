@@ -2061,6 +2061,119 @@ button to it.
   6. set it to Sleeps;
   7. test wake.
 
+### 14.6 Build design (2026-12-03, replaces the parts of 14.1–14.4 it contradicts)
+
+**Owner's decision (2026-12-03): core only.** Make home moves Mu3Lab's state and the `home_only` apps
+(foundation: Caddy, Authentik, Vaultwarden; plus `placement.machine: home`: Kopia). Every other app
+stays on the old home, keeps running there through the pause, and becomes an app on another machine;
+the person moves any of them afterwards with Move (Phase 4). There are **no "come along" checkboxes**.
+The dialog lists what stays and says "Move them afterwards from each app's page if you want them on
+{target}".
+
+**Why the target is driven through its agent.** Home's SSH key on another machine is restricted to
+`command="docker system dial-stdio"` (`ctl/install/join.py` `KEY_OPTIONS`): Docker only, never a shell.
+So:
+
+- files go to the target with `ctl/drives/transfer.py` (`copy`/`compare` between `Endpoint`s, root
+  containers through the target's Docker context, as moves do);
+- anything that must run **as the user on the target** (systemd user units, Tailscale Serve, the
+  dashboard build, rendering projects with the target's own checkout path) runs there as
+  `python -m ctl.machines.become_home <prepare|start|abort>`, started by the target's **agent** with
+  `systemd-run --user --unit mu3lab-become-home …` and followed through the agent;
+- the old home is local to the job, so its own changes are plain local calls.
+
+**Pieces** (each its own module, so Phase 10 can reuse them):
+
+- `ctl/machines/make_home.py`: `plan(target_id) -> MakeHomePlan` (what moves with sizes, what stays,
+  the target's drives and free space, the backup choice, blockers, the address choices); `request(...)`
+  validates and starts the job as the systemd unit `mu3lab-make-home` (like `ctl/power.py` does:
+  `systemd-run --user`), `status()` reads `state/make-home.json`; `run()` is the job (below).
+- `ctl/machines/core_move.py`: the helpers Phase 10 extracts: `core_items(paths, catalog)` (what moves:
+  `state/` and, per `home_only` app, its `data/<app>` folders, named volumes via `moves.volumes`, and its
+  `projects/<app>`), `copy_core(items, target, log, *, final)`, `compare_core(...)`, `stop_core(log)` /
+  `start_core(log)` (reuse `ctl/power.py`'s ordering: Caddy last to stop... the core tiers only, never the
+  apps that stay), `copy_state(paths, scratch)` (SQLite files `mu3lab.db`, `jobs.sqlite3` copied with the
+  backup API like `platform_backup._sqlite_copy` into a scratch folder first, then that folder is what
+  `transfer.copy` sends; never raw-copy a live database).
+- `ctl/machines/home_address.py`: `move_address(old, new, choice, log)` and `undo_address(...)`.
+  `choice` is `"keep"` (swap Tailscale names: old → `<name>-old`, target → `<name>`, old → the name the
+  admin picked) or `"target"` (use the target's own name; everything re-renders with it and OIDC
+  redirect URIs are registered again). Renaming uses Tailscale's API when the saved client
+  (`ctl/sharing/tailscale_share.py`) has `devices:core` write; otherwise the dialog shows the three
+  manual steps and the job waits (polling `tailscale status --json`, up to 30 minutes) until both new
+  names are seen. Pure `rename_plan(...)` for tests.
+- `ctl/machines/become_home.py` (runs **on the target**):
+  - `prepare`: write the ctl, worker and wake user units (`ctl/install/services.write_service_units`)
+    **without enabling them**, build the dashboard (`tools.dashboard build`), download the core's images.
+    Progress in `state/become-home.json` there.
+  - `start`, given a JSON file (0600) from the job with what only the old home knows: the old home's
+    machine row values (LAN facts, host key), its new agent and link tokens, the address choice:
+    0. home's `state/` arrives on the target as `state.incoming/` (copying over the target's own `state/`
+       would delete the agent's `agent.json` and `agent.token`, and the job would lose the target). `start`
+       moves the target's `state/` to `state.joined-previous/` and `state.incoming/` to `state/`, then copies
+       `agent.json`, `agent.token` and `become-home.json` into the new `state/` so the agent keeps answering
+       until step 7 disables it. `abort` reverses this (`state/` → `state.failed-home-<stamp>/`,
+       `state.joined-previous/` → `state/`);
+    1. in the copied `state/mu3lab.db`: target role `home`, old home role `helper` with its facts and
+       `state` `on`; `app_machines` rows for every app that stayed (their machine is the old home);
+       the secrets for the old home (`machine:<old id>` `agent_token`, `link_token`, `ssh_host_key`);
+    2. re-key the Home boards (11.7): the old home id's personal and household board entries become
+       the target's, and the target's become the old home's (a swap);
+    3. SSH config, known hosts and the Docker context for the old home (and every other machine) from
+       the target's side (`join._create_context` and friends);
+    4. render every `home_only` app for this machine, Tailscale Serve for every private port (the
+       install `*_serve` fixes and `fix_serve`), start Caddy, Authentik, Vaultwarden, Kopia in order,
+       waiting for health;
+    5. `daemon-reload`, enable and start ctl and worker; wait for `/health`;
+    6. `link.refresh_all` so the stayed apps are reached on the old home; verify (`/health`, sign-in check
+       `ctl/lifecycle/signin_check.py`, every route answers, Kopia server answers);
+    7. disable this machine's own agent unit (home runs none), delayed so its answer gets out.
+  - `abort`: stop whatever `start` started (ctl, worker, core containers), disable the units, reset
+    Tailscale Serve, and move the copied `state/` aside to `state.failed-home-<stamp>/` (0700), so a
+    later try starts clean. The old home's data is never touched by any of this.
+- **Agent endpoints** (`ctl/machines/agent.py`, `agent_client.py`; home-only callers as today):
+  `POST /v1/become-home/{prepare,start,abort}` (start takes the JSON body, written 0600, never logged),
+  `GET /v1/become-home` (the progress record), and `PUT /v1/home` `{home_tailnet_ip}` for every
+  **other** machine: it rewrites `agent.json` and the home key line's `from=` (`install_home_key`).
+
+**The job** (`make_home.run`, on the old home, unit `mu3lab-make-home`; record `state/make-home.json`
+with `step`, `detail`, `target`, `error`, `address` (the address people should use after)):
+
+1. Prepare (nothing stopped): agent `prepare` on the target; first `copy_core` while running.
+2. Pause: the wake page answers on Caddy's ports with the "moving" message (`ctl/power_wake.py`, a
+   message variant); stop the core apps, ctl and worker (`stop_core`), never the apps that stay.
+3. Final `copy_state` + `copy_core(final=True)` + `compare_core`; any difference fails.
+4. The old home becomes a helper **locally**, without starting yet what would clash: write
+   `state.helper/agent.json` (home = target's tailnet IP) and `agent.token`, authorize home's SSH key
+   with `from=<target ip>`, write the agent unit (`ctl/install/join.fix_agent_service` logic). Other
+   machines: `PUT /v1/home`.
+5. Address: `move_address`.
+6. Agent `start` on the target; follow `GET /v1/become-home` until done or failed (timeout 30 min).
+7. Done: swap `state/` → `state.previous-home/` (0700) and `state.helper/` → `state/`, start the agent,
+   stop the wake page, disable ctl and worker here, `tailscale serve reset` here. Alert (on the new home,
+   by `become_home`): "Mu3Lab's home is now {target}".
+
+**Rollback** for any failure before step 6 succeeds: agent `abort` on the target, `undo_address`,
+other machines `PUT /v1/home` back, remove the helper files and the authorized key line, then
+`start_core` here, stop the wake page, start ctl and worker. The record says
+"Mu3Lab stayed on {old}: {reason}". A failure after step 6 succeeded is not rolled back: it is reported
+with what to do by hand.
+
+**Blockers** (plan): target not `on` or set to Sleeps; target not Always on; versions differ
+(`agent_version` vs `join.release()`); any active job; no successful backup of everything in the last
+24 hours (offer "Back up now"); not enough free space on the target's Mu3Lab drive for what moves;
+the Kopia repository choice is missing; the Tailscale names would clash (a machine already called
+`<name>-old`).
+
+**Backups.** The Kopia repository is not part of `core_items` when it sits on a separate drive (it is
+large). The dialog asks: copy it to a drive on {target} (drive picker, from the target's agent facts),
+or "Start new backups on {target}; the old backups stay on {old}". Copying uses `transfer.copy` in the
+first and final copies.
+
+**Dashboard** (`MakeHomeDialog.tsx`, `MakeHomeOverlay.tsx`): as 14.4 without checkboxes. The overlay
+follows `GET /api/v1/machines/make-home` while the old home answers, then the wake page's
+`/api/v1/power` (the wake page serves the record's step and detail), then waits for the address to answer.
+
 ---
 
 ## 15. Phase 9: backups, updates and the remaining places

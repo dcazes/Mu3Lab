@@ -503,6 +503,29 @@ def _create_networks(machine: Machine, log: Callable[[str], None]) -> None:
             raise SetupFailed(f"{machine.name} wouldn't create its {network} network.")
 
 
+def connect(
+    machine: Machine,
+    log: Callable[[str], None],
+    paths: RuntimePaths = RuntimePaths(),
+    *,
+    user_ssh_config: Path | None = None,
+) -> None:
+    """Make another machine's Docker reachable from this computer: pin its SSH key, write the SSH settings
+    and the Docker context. Joining does it, and so does a machine becoming home (the others are reached
+    from the new home the same way)."""
+    host_key = SecretStore(paths).get(f"machine:{machine.id}", "ssh_host_key")
+    if not isinstance(host_key, str) or not host_key:
+        raise SetupFailed(f"Mu3Lab has no record of {machine.name}'s SSH key.")
+    folder = ssh_dir(paths)
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    log(f"Pinning {machine.name}'s SSH key.")
+    _write_known_hosts(machine, host_key, folder)
+    _replace_block(folder / "config", machine.context, _block(machine, folder))
+    _include_in_user_config(user_ssh_config or Path.home() / ".ssh" / "config", folder / "config")
+    log(f"Adding {machine.name} to Docker.")
+    _create_context(machine, log)
+
+
 def setup(
     machine: Machine,
     log: Callable[[str], None],
@@ -516,17 +539,7 @@ def setup(
     the new machine are made after its Docker networks.
     """
     state = _state(paths)
-    host_key = SecretStore(paths).get(f"machine:{machine.id}", "ssh_host_key")
-    if not isinstance(host_key, str) or not host_key:
-        raise SetupFailed(f"Mu3Lab has no record of {machine.name}'s SSH key.")
-    folder = ssh_dir(paths)
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    log(f"Pinning {machine.name}'s SSH key.")
-    _write_known_hosts(machine, host_key, folder)
-    _replace_block(folder / "config", machine.context, _block(machine, folder))
-    _include_in_user_config(user_ssh_config or Path.home() / ".ssh" / "config", folder / "config")
-    log(f"Adding {machine.name} to Docker.")
-    _create_context(machine, log)
+    connect(machine, log, paths, user_ssh_config=user_ssh_config)
     code, output = _docker(log, ["docker", "info"], machine.context, timeout=60)
     if code != 0:
         raise SetupFailed(f"Mu3Lab can't reach Docker on {machine.name}: {redact(output)[-300:]}")

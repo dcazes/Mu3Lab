@@ -620,3 +620,64 @@ class AsleepPageTests(MachineRoutesCase):
             self.assertEqual(answer.status_code, 502)
             self.assertIn("This app isn&#x27;t available right now.", answer.text)
             self.assertNotIn("Open Mu3Lab", answer.text)
+
+
+class MakeHomePlanRouteTests(MachineRoutesCase):
+    """GET /machines/{id}/make-home: operators only, and what was asked reaches the plan (plan 14.6)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.asked: list[tuple[str, dict]] = []
+
+        def plan(machine_id, **options):
+            from ctl.machines import make_home
+
+            self.asked.append((machine_id, options))
+            return make_home.MakeHomePlan(
+                target="box",
+                target_name="Box",
+                old_home="home",
+                old_name="Home",
+                moves=(make_home.MoveItem("state", "Mu3Lab's settings and accounts", "", 5),),
+                total_bytes=5,
+                stays=(make_home.StayingApp("immich", "Immich"),),
+                drives=(make_home.TargetDrive("main", "Main drive", "/", None, ""),),
+                target_free_bytes=0,
+                backup=make_home.BackupInfo(True, "/srv/mu3lab/backups", "", False, 0, "", ""),
+                addresses=(make_home.AddressChoice("keep", "Keep", "x"), make_home.AddressChoice("target", "Use", "y")),
+                address=options["address"],
+                keep_name_default="box",
+                can_rename=False,
+                blockers=("Box is asleep. Wake it first.",),
+                backup_stale=False,
+                downtime_seconds=300,
+            )
+
+        patcher = patch("ctl.machines.make_home.plan", plan)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_an_administrator_gets_the_plan_in_the_models_shape(self) -> None:
+        response = self.client.get("/api/v1/machines/box/make-home?backup=new&address=target", headers=OPERATOR)
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertEqual(
+            (body["target_name"], body["blockers"], body["address"]),
+            ("Box", ["Box is asleep. Wake it first."], "target"),
+        )
+        self.assertEqual(
+            body["moves"], [{"kind": "state", "label": "Mu3Lab's settings and accounts", "app_id": "", "bytes": 5}]
+        )
+        self.assertEqual(body["stays"], [{"id": "immich", "name": "Immich"}])
+        self.assertEqual(self.asked, [("box", {"backup": "new", "backup_drive": "", "address": "target"})])
+
+    def test_a_member_is_refused_and_so_is_a_choice_that_does_not_exist(self) -> None:
+        self.assertEqual(self.client.get("/api/v1/machines/box/make-home", headers=HOUSEHOLD).status_code, 403)
+        self.assertEqual(
+            self.client.get("/api/v1/machines/box/make-home?backup=maybe", headers=OPERATOR).status_code, 422
+        )
+        self.assertEqual(self.client.get("/api/v1/machines/box/make-home?address=x", headers=OPERATOR).status_code, 422)
+        self.assertEqual(self.asked, [])
+
+    def test_an_unknown_machine_is_not_found(self) -> None:
+        self.assertEqual(self.client.get("/api/v1/machines/nope/make-home", headers=OPERATOR).status_code, 404)

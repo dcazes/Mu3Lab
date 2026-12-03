@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import re
 import threading
 import time
 from datetime import datetime, timedelta
@@ -39,6 +40,8 @@ SCOPE_LABELS = (
     "Devices, Posture Attributes: Read",
 )
 CLIENTS_PAGE = "https://login.tailscale.com/admin/settings/trust-credentials"
+RENAME_LABEL = "Devices, Core: Write"  # to rename machines when the home machine moves
+_LABEL = re.compile(r"[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?")
 TIMEOUT = 15
 # Tokens last an hour; one is reused until a minute before.
 _token: dict[str, Any] = {}
@@ -115,12 +118,21 @@ def _access_token() -> str:
         return str(_token["token"])
 
 
-def _request(method: str, path: str, *, token: str = "", accept: str = "application/json") -> httpx.Response:
+def _request(
+    method: str,
+    path: str,
+    *,
+    token: str = "",
+    accept: str = "application/json",
+    body: dict[str, Any] | None = None,
+    needs: tuple[str, ...] = SCOPE_LABELS,
+) -> httpx.Response:
     try:
         response = httpx.request(
             method,
             f"{API}{path}",
             headers={"Authorization": f"Bearer {token or _access_token()}", "Accept": accept},
+            json=body,
             timeout=TIMEOUT,
         )
     except httpx.HTTPError as exc:
@@ -129,7 +141,7 @@ def _request(method: str, path: str, *, token: str = "", accept: str = "applicat
         raise TailscaleError(_refused(response))
     if response.status_code == 403:
         raise TailscaleError(
-            "Tailscale refused: the credential is missing a permission. It needs " + "; ".join(SCOPE_LABELS) + "."
+            "Tailscale refused: the credential is missing a permission. It needs " + "; ".join(needs) + "."
         )
     if response.status_code >= 400 and response.status_code != 404:
         raise TailscaleError(f"Tailscale answered {response.status_code}.")
@@ -269,6 +281,29 @@ def withdraw(invite_id: str) -> None:
     if not invite_id.isdigit():
         raise TailscaleError("That share link's ID is not one Tailscale issues.")
     _request("DELETE", f"/device-invites/{invite_id}")
+
+
+def can_rename_devices(paths: RuntimePaths | None = None) -> bool:
+    """Whether the saved credential is known to rename devices (``allow_rename`` proved it once).
+
+    Tailscale can't be asked which permissions a credential holds, so anything not proved is "no"
+    and renaming falls back to steps the administrator does by hand.
+    """
+    return bool(_credentials(paths).get("rename"))
+
+
+def rename_device(node_id: str, name: str) -> None:
+    """Give a device (by its Tailscale ID) a new machine name; its private address changes with it."""
+    if not re.fullmatch(r"[A-Za-z0-9]+", node_id) or not _LABEL.fullmatch(name):
+        raise TailscaleError("That isn't a name Tailscale accepts for a machine.")
+    _request("POST", f"/device/{node_id}/name", body={"name": name}, needs=(RENAME_LABEL,))
+
+
+def allow_rename(node_id: str, name: str, paths: RuntimePaths | None = None) -> None:
+    """Prove the saved credential may rename devices, by giving this server the name it already has, and remember it."""
+    rename_device(node_id, name)
+    creds = _credentials(paths)
+    SecretStore(paths or RuntimePaths()).put(SCOPE, NAME, {**creds, "rename": True})
 
 
 def machine_page() -> str:

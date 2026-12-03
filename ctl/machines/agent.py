@@ -19,6 +19,7 @@ import contextlib
 import getpass
 import hashlib
 import hmac
+import ipaddress
 import json
 import os
 import platform
@@ -31,6 +32,8 @@ import tempfile
 import threading
 import time
 from collections import deque
+from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -49,6 +52,7 @@ from ctl.manifest.models import APP_ID
 from ctl.status import resource_usage
 from ctl.status.host import observe_machine
 
+MAX_REQUEST = 256 * 1024  # a JSON request body, such as home's hand-over to a machine that becomes home
 MAX_UPLOAD = 200 * 1024 * 1024
 MAX_UNPACKED = 2 * 1024**3  # a gzip bomb must not fill the disk
 BIND_WAIT_SECONDS = 120  # the tailnet address can appear late after a boot
@@ -79,6 +83,7 @@ class Agent:
         self.swapping = threading.Lock()  # two syncs of one project must not interleave
         self.cpu: deque[float] = deque(maxlen=CPU_WINDOW)
         self.last_activity = time.monotonic()
+        self.launch: Callable[[list[str]], subprocess.CompletedProcess[str]] = _launch
 
     # ------------------------------------------------------------ who may ask
 
@@ -90,9 +95,20 @@ class Agent:
             return {}
         return value if isinstance(value, dict) else {}
 
-    def allows(self, client: str, authorization: str) -> bool:
-        """Whether this request comes from home's tailnet address with the right token."""
-        home = self.settings().get("home_tailnet_ip")
+    def allows(self, client: str, authorization: str, *, previous_ok: bool = False) -> bool:
+        """Whether this request comes from home's tailnet address with the right token.
+
+        ``previous_ok`` also accepts the address home had before its last move, which is how a move
+        that fails is told back to the machines that were told about the new home.
+        """
+        settings = self.settings()
+        home = settings.get("home_tailnet_ip")
+        if (
+            previous_ok
+            and client == settings.get("previous_home_tailnet_ip")
+            and settings.get("previous_home_tailnet_ip")
+        ):
+            home = client
         try:
             token = (self.paths.state / "agent.token").read_text(encoding="utf-8").strip()
         except OSError:
@@ -223,6 +239,63 @@ class Agent:
         temporary.chmod(0o600)
         os.replace(temporary, keys)
 
+    def set_home(self, tailnet_ip: str) -> None:
+        """Home moved: trust its new address, in ``agent.json`` and in the ``from=`` of home's key line.
+
+        The key stays the same (home's key pair moves with it). The address home had is kept, so a
+        move that fails can be told back from there.
+        """
+        from ctl.install import join as install_join
+
+        try:
+            address = str(ipaddress.ip_address(tailnet_ip))
+        except ValueError:
+            raise BadRequest("That isn't a private network address.") from None
+        try:
+            lines = (self.ssh_dir / "authorized_keys").read_text(encoding="utf-8").splitlines()
+        except OSError:
+            lines = []
+        line = next((item.split() for item in lines if item.split()[-1:] == [KEY_MARKER]), None)
+        if line is None:
+            raise BadRequest("This machine has no key from home to update.")
+        install_join.install_home_key(" ".join(line[-3:-1]), address, self.ssh_dir)
+        before = self.settings().get("home_tailnet_ip")
+        install_join.write_settings(self.paths, home_tailnet_ip=address, previous_home_tailnet_ip=before)
+
+    def become_home(self, action: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Start, as its own unit, the program that makes this machine the home machine (``ctl.machines.become_home``).
+
+        ``start``'s body (home's tokens among it) is written to a private file the program deletes
+        once read; it is never logged.
+        """
+        from ctl.machines import become_home
+
+        input_file = None
+        if action == "start":
+            if not isinstance(body, dict) or not body:
+                raise BadRequest("That is not a request.")
+            descriptor, name = tempfile.mkstemp(dir=_scratch(self.paths), prefix=".become-home-input-", suffix=".json")
+            with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+                json.dump(body, handle)
+            input_file = Path(name)
+        try:
+            result = self.launch(become_home.launch_argv(action, self.paths, input_file))
+        except (OSError, subprocess.SubprocessError) as exc:
+            _drop(input_file)
+            raise BadRequest(f"This machine couldn't start that: {exc}") from exc
+        if result.returncode:
+            _drop(input_file)
+            said = (result.stdout + result.stderr).strip()
+            if "already" in said.lower() or "exists" in said.lower():
+                raise BadRequest("This machine is already busy with it.")
+            raise BadRequest(f"This machine couldn't start that: {said[-200:]}")
+        return {"ok": True}
+
+    def become_home_record(self) -> dict[str, Any]:
+        from ctl.machines import become_home
+
+        return {"ok": True, **become_home.read_record(self.paths)}
+
     def forget_home(self) -> None:
         """Forget home: take its key out and delete ``state/agent.json``, so this computer can join again.
 
@@ -260,6 +333,15 @@ def established_apps(text: str, ports: dict[int, str], home: str) -> list[str]:
         if port.isdigit() and int(port) in ports and not peer.startswith("127.") and peer not in {"::1", home}:
             found.append(ports[int(port)])
     return found
+
+
+def _launch(argv: list[str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(argv, capture_output=True, text=True, timeout=60, check=False)
+
+
+def _drop(path: Path | None) -> None:
+    if path is not None:
+        path.unlink(missing_ok=True)
 
 
 def _suspend() -> None:
@@ -410,9 +492,18 @@ def handler(agent: Agent) -> type[BaseHTTPRequestHandler]:
             self.end_headers()
             self.wfile.write(body)
 
-        def _run(self, route: Any) -> None:
+        def _body(self, limit: int) -> dict[str, Any]:
+            try:
+                body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), limit)))
+            except ValueError as exc:
+                raise BadRequest("That is not a request.") from exc
+            if not isinstance(body, dict):
+                raise BadRequest("That is not a request.")
+            return body
+
+        def _run(self, route: Any, *, previous_ok: bool = False) -> None:
             """Answer one request: the check comes first, so a stranger learns nothing, not even the paths."""
-            if not agent.allows(self.client_address[0], self.headers.get("Authorization", "")):
+            if not agent.allows(self.client_address[0], self.headers.get("Authorization", ""), previous_ok=previous_ok):
                 self._send(HTTPStatus.FORBIDDEN)
                 return
             path = self.path.split("?", 1)[0]
@@ -433,6 +524,7 @@ def handler(agent: Agent) -> type[BaseHTTPRequestHandler]:
                     "/v1/facts": agent.facts,
                     "/v1/system": agent.system,
                     "/v1/idle": agent.idle,
+                    "/v1/become-home": agent.become_home_record,
                 }
                 if path not in answers:
                     raise LookupError(path)
@@ -442,6 +534,9 @@ def handler(agent: Agent) -> type[BaseHTTPRequestHandler]:
 
         def do_PUT(self) -> None:
             def route(path: str) -> dict[str, Any]:
+                if path == "/v1/home":
+                    agent.set_home(str(self._body(4096).get("home_tailnet_ip") or ""))
+                    return {"ok": True}
                 app_id = _project_of(path)
                 length = int(raw) if (raw := self.headers.get("Content-Length", "")).isdigit() else 0
                 if not 0 < length <= MAX_UPLOAD:
@@ -458,7 +553,8 @@ def handler(agent: Agent) -> type[BaseHTTPRequestHandler]:
                     agent.put_project(app_id, Path(upload.name), self.headers.get(HASH_HEADER, ""))
                 return {"ok": True}
 
-            self._run(route)
+            # A move that failed is told back from the address home had before, so this call allows it.
+            self._run(route, previous_ok=self.path.split("?", 1)[0] == "/v1/home")
 
         def do_DELETE(self) -> None:
             def route(path: str) -> dict[str, Any]:
@@ -474,13 +570,12 @@ def handler(agent: Agent) -> type[BaseHTTPRequestHandler]:
             def route(path: str) -> dict[str, Any]:
                 if path == "/v1/power/sleep":
                     return agent.sleep()
+                action = path.removeprefix("/v1/become-home/")
+                if action in {"prepare", "start", "abort"} and path.startswith("/v1/become-home/"):
+                    return agent.become_home(action, self._body(MAX_REQUEST) if action == "start" else None)
                 if path != "/v1/authorized-key":
                     raise LookupError(path)
-                try:
-                    body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 4096)))
-                except ValueError as exc:
-                    raise BadRequest("That is not a request.") from exc
-                if not isinstance(body, dict) or body.get("action") != "remove":
+                if self._body(4096).get("action") != "remove":
                     raise BadRequest("That is not a request.")
                 agent.remove_key()
                 return {"ok": True}
@@ -532,12 +627,26 @@ def _sample_forever(agent: Agent) -> None:
         time.sleep(SAMPLE_SECONDS)
 
 
+@dataclass(frozen=True)
+class _PathsWithState(RuntimePaths):
+    """The usual folders, with ``state`` somewhere else: the old home machine answers as an ordinary
+    machine from ``state.helper`` while its own ``state`` is still the home's."""
+
+    state_folder: Path = Path()
+
+    @property
+    def state(self) -> Path:
+        return self.state_folder
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--listen", default="", help="<ip>:<port>; default: this machine's tailnet address")
+    parser.add_argument("--state", type=Path, help="read agent.json and agent.token from this folder instead of state/")
     args = parser.parse_args(argv)
     address, _, port = args.listen.partition(":")
-    agent = Agent(RuntimePaths())
+    paths = RuntimePaths()
+    agent = Agent(_PathsWithState(paths.root, args.state) if args.state else paths)
     threading.Thread(target=_sample_forever, args=(agent,), daemon=True).start()
     server = bind(address, agent, int(port) if port else AGENT_PORT)
     print(f"The agent answers on port {server.server_port}.", flush=True)

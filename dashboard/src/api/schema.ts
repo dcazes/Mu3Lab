@@ -1501,6 +1501,28 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/machines/{machine_id}/make-home': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Make Home Plan
+     * @description What making this machine the home machine would move, leave and need, and what stops it.
+     *
+     *     Counts the data, so it can take a while.
+     */
+    get: operations['make_home_plan_api_v1_machines__machine_id__make_home_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/machines/{machine_id}/retry-setup': {
     parameters: {
       query?: never;
@@ -5850,6 +5872,138 @@ export interface components {
       home: string;
       /** Machines */
       machines: components['schemas']['MachineView'][];
+    };
+    /** MakeHomeAddress */
+    MakeHomeAddress: {
+      /** Detail */
+      detail: string;
+      /**
+       * Id
+       * @enum {string}
+       */
+      id: 'keep' | 'target';
+      /**
+       * Problem
+       * @default
+       */
+      problem?: string;
+      /** Title */
+      title: string;
+    };
+    /** MakeHomeBackup */
+    MakeHomeBackup: {
+      /** Bytes */
+      bytes: number;
+      /**
+       * Choice
+       * @default
+       * @enum {string}
+       */
+      choice?: '' | 'copy' | 'new';
+      /**
+       * Drive
+       * @default
+       */
+      drive?: string;
+      /**
+       * Drive Name
+       * @default
+       */
+      drive_name?: string;
+      /** Folder */
+      folder: string;
+      /** Installed */
+      installed: boolean;
+      /** Separate */
+      separate: boolean;
+    };
+    /**
+     * MakeHomeDrive
+     * @description A drive on the new home machine, for the backups.
+     */
+    MakeHomeDrive: {
+      /** Free Bytes */
+      free_bytes?: number | null;
+      /** Id */
+      id: string;
+      /** Mount */
+      mount: string;
+      /** Name */
+      name: string;
+      /**
+       * Problem
+       * @default
+       */
+      problem?: string;
+    };
+    /**
+     * MakeHomeMove
+     * @description Something that moves to the new home machine.
+     */
+    MakeHomeMove: {
+      /**
+       * App Id
+       * @default
+       */
+      app_id?: string;
+      /** Bytes */
+      bytes: number;
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: 'state' | 'folder' | 'volume' | 'project' | 'repository';
+      /** Label */
+      label: string;
+    };
+    /**
+     * MakeHomePlanResponse
+     * @description What making a machine the home machine would move, leave and need (docs/multi-machine-plan.md, 14.6).
+     */
+    MakeHomePlanResponse: {
+      /**
+       * Address
+       * @enum {string}
+       */
+      address: 'keep' | 'target';
+      /** Addresses */
+      addresses: components['schemas']['MakeHomeAddress'][];
+      backup: components['schemas']['MakeHomeBackup'];
+      /** Backup Stale */
+      backup_stale: boolean;
+      /** Blockers */
+      blockers: string[];
+      /** Can Rename */
+      can_rename: boolean;
+      /** Downtime Seconds */
+      downtime_seconds: number;
+      /** Drives */
+      drives: components['schemas']['MakeHomeDrive'][];
+      /** Keep Name Default */
+      keep_name_default: string;
+      /** Moves */
+      moves: components['schemas']['MakeHomeMove'][];
+      /** Old Home */
+      old_home: string;
+      /** Old Name */
+      old_name: string;
+      /** Stays */
+      stays: components['schemas']['MakeHomeStays'][];
+      /** Target */
+      target: string;
+      /** Target Free Bytes */
+      target_free_bytes: number;
+      /** Target Name */
+      target_name: string;
+      /** Total Bytes */
+      total_bytes: number;
+    };
+    /** MakeHomeStays */
+    MakeHomeStays: {
+      /** Id */
+      id: string;
+      /** Name */
+      name: string;
     };
     /** McpJobsResponse */
     McpJobsResponse: {
@@ -17099,6 +17253,95 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['KeepAwakeResult'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  make_home_plan_api_v1_machines__machine_id__make_home_get: {
+    parameters: {
+      query?: {
+        backup?: '' | 'copy' | 'new';
+        backup_drive?: string;
+        address?: 'keep' | 'target';
+      };
+      header?: never;
+      path: {
+        machine_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MakeHomePlanResponse'];
         };
       };
       /** @description Bad Request */

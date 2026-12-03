@@ -283,6 +283,22 @@ def machine_joined(machine_id: str, name: str, paths: RuntimePaths | None = None
     store.resolve([alert.key], paths)  # a one-off message: listed as done straight away
 
 
+def home_moved(machine_id: str, name: str, paths: RuntimePaths | None = None) -> None:
+    """Tell the administrators once that Mu3Lab's home is now another machine."""
+    paths = paths or RuntimePaths()
+    alert = Alert(
+        f"machines:home-moved:{machine_id}",
+        "machines",
+        "info",
+        f"Mu3Lab's home is now {name}",
+        f"Mu3Lab now runs from {name}. The old home machine is an ordinary machine now.",
+        "/settings/machines",
+    )
+    fresh = [alert] if store.raise_alert(alert, paths) else []
+    push.deliver(fresh, paths)
+    store.resolve([alert.key], paths)  # a one-off message: listed as done straight away
+
+
 def wake_requested(
     machine_id: str, machine: str, uid: str, person: str, app_id: str, app: str, paths: RuntimePaths | None = None
 ) -> None:

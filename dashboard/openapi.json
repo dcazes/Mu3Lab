@@ -6315,6 +6315,292 @@
         "title": "MachinesResponse",
         "type": "object"
       },
+      "MakeHomeAddress": {
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "id": {
+            "enum": [
+              "keep",
+              "target"
+            ],
+            "title": "Id",
+            "type": "string"
+          },
+          "problem": {
+            "default": "",
+            "title": "Problem",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "detail"
+        ],
+        "title": "MakeHomeAddress",
+        "type": "object"
+      },
+      "MakeHomeBackup": {
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "choice": {
+            "default": "",
+            "enum": [
+              "",
+              "copy",
+              "new"
+            ],
+            "title": "Choice",
+            "type": "string"
+          },
+          "drive": {
+            "default": "",
+            "title": "Drive",
+            "type": "string"
+          },
+          "drive_name": {
+            "default": "",
+            "title": "Drive Name",
+            "type": "string"
+          },
+          "folder": {
+            "title": "Folder",
+            "type": "string"
+          },
+          "installed": {
+            "title": "Installed",
+            "type": "boolean"
+          },
+          "separate": {
+            "title": "Separate",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "installed",
+          "folder",
+          "separate",
+          "bytes"
+        ],
+        "title": "MakeHomeBackup",
+        "type": "object"
+      },
+      "MakeHomeDrive": {
+        "description": "A drive on the new home machine, for the backups.",
+        "properties": {
+          "free_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Free Bytes"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "mount": {
+            "title": "Mount",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "problem": {
+            "default": "",
+            "title": "Problem",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "mount"
+        ],
+        "title": "MakeHomeDrive",
+        "type": "object"
+      },
+      "MakeHomeMove": {
+        "description": "Something that moves to the new home machine.",
+        "properties": {
+          "app_id": {
+            "default": "",
+            "title": "App Id",
+            "type": "string"
+          },
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "state",
+              "folder",
+              "volume",
+              "project",
+              "repository"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "label",
+          "bytes"
+        ],
+        "title": "MakeHomeMove",
+        "type": "object"
+      },
+      "MakeHomePlanResponse": {
+        "description": "What making a machine the home machine would move, leave and need (docs/multi-machine-plan.md, 14.6).",
+        "properties": {
+          "address": {
+            "enum": [
+              "keep",
+              "target"
+            ],
+            "title": "Address",
+            "type": "string"
+          },
+          "addresses": {
+            "items": {
+              "$ref": "#/components/schemas/MakeHomeAddress"
+            },
+            "title": "Addresses",
+            "type": "array"
+          },
+          "backup": {
+            "$ref": "#/components/schemas/MakeHomeBackup"
+          },
+          "backup_stale": {
+            "title": "Backup Stale",
+            "type": "boolean"
+          },
+          "blockers": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Blockers",
+            "type": "array"
+          },
+          "can_rename": {
+            "title": "Can Rename",
+            "type": "boolean"
+          },
+          "downtime_seconds": {
+            "title": "Downtime Seconds",
+            "type": "integer"
+          },
+          "drives": {
+            "items": {
+              "$ref": "#/components/schemas/MakeHomeDrive"
+            },
+            "title": "Drives",
+            "type": "array"
+          },
+          "keep_name_default": {
+            "title": "Keep Name Default",
+            "type": "string"
+          },
+          "moves": {
+            "items": {
+              "$ref": "#/components/schemas/MakeHomeMove"
+            },
+            "title": "Moves",
+            "type": "array"
+          },
+          "old_home": {
+            "title": "Old Home",
+            "type": "string"
+          },
+          "old_name": {
+            "title": "Old Name",
+            "type": "string"
+          },
+          "stays": {
+            "items": {
+              "$ref": "#/components/schemas/MakeHomeStays"
+            },
+            "title": "Stays",
+            "type": "array"
+          },
+          "target": {
+            "title": "Target",
+            "type": "string"
+          },
+          "target_free_bytes": {
+            "title": "Target Free Bytes",
+            "type": "integer"
+          },
+          "target_name": {
+            "title": "Target Name",
+            "type": "string"
+          },
+          "total_bytes": {
+            "title": "Total Bytes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "target",
+          "target_name",
+          "old_home",
+          "old_name",
+          "moves",
+          "total_bytes",
+          "stays",
+          "drives",
+          "target_free_bytes",
+          "backup",
+          "addresses",
+          "address",
+          "keep_name_default",
+          "can_rename",
+          "blockers",
+          "backup_stale",
+          "downtime_seconds"
+        ],
+        "title": "MakeHomePlanResponse",
+        "type": "object"
+      },
+      "MakeHomeStays": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "MakeHomeStays",
+        "type": "object"
+      },
       "McpJobsResponse": {
         "properties": {
           "jobs": {
@@ -23953,6 +24239,148 @@
           }
         },
         "summary": "Keep Awake",
+        "tags": [
+          "machines"
+        ]
+      }
+    },
+    "/api/v1/machines/{machine_id}/make-home": {
+      "get": {
+        "description": "What making this machine the home machine would move, leave and need, and what stops it.\n\nCounts the data, so it can take a while.",
+        "operationId": "make_home_plan_api_v1_machines__machine_id__make_home_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "machine_id",
+            "required": true,
+            "schema": {
+              "title": "Machine Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "backup",
+            "required": false,
+            "schema": {
+              "default": "",
+              "enum": [
+                "",
+                "copy",
+                "new"
+              ],
+              "title": "Backup",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "backup_drive",
+            "required": false,
+            "schema": {
+              "default": "",
+              "title": "Backup Drive",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "address",
+            "required": false,
+            "schema": {
+              "default": "keep",
+              "enum": [
+                "keep",
+                "target"
+              ],
+              "title": "Address",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MakeHomePlanResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Make Home Plan",
         "tags": [
           "machines"
         ]

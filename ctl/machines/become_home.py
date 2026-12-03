@@ -1,0 +1,540 @@
+"""The part of making another machine home that runs on that machine (docs/multi-machine-plan.md, 14.6).
+
+Home's key on another machine is restricted to Docker (``ctl/install/join.py`` ``KEY_OPTIONS``), so
+anything that must run here as the user (units, Tailscale Serve, the dashboard build, rendering with
+this checkout's paths) is a program the machine's own agent starts:
+
+    python -m ctl.machines.become_home prepare
+    python -m ctl.machines.become_home start --input FILE
+    python -m ctl.machines.become_home abort
+
+Progress goes to ``state/become-home.json``, which the agent hands to home. ``start`` swaps Mu3Lab's
+state in: home's copy arrives as ``state.incoming/`` (never over this machine's own ``state/``, which
+holds what the agent answers with), and each step below is its own function so the order can be
+tested with fakes. ``abort`` puts this machine back as it was; home's data is never touched here.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import ipaddress
+import json
+import os
+import re
+import subprocess
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from ctl import power
+from ctl.host.runtime import RuntimePaths
+from ctl.machines import core_move, registry
+from ctl.store.control_state import ControlState
+from ctl.store.secret_file import write_atomic
+from ctl.store.secrets import SecretStore
+
+ROOT = Path(__file__).resolve().parents[2]
+RECORD = "become-home.json"
+UNIT = "mu3lab-become-home"
+AGENT_UNIT = "mu3lab-agent.service"
+PREVIOUS = "state.joined-previous"  # this machine's own state while home's is in use
+KEEP = ("agent.json", "agent.token", RECORD)  # what the agent needs, carried into the state that replaces it
+AGENT_STOP_DELAY = 15  # seconds: the answer to home goes out before the agent stops
+OLD_FIELDS = frozenset(
+    [
+        "node_id",
+        "tailnet_ip",
+        "dns_name",
+        "ssh_user",
+        "lan_ip",
+        "lan_mac",
+        "lan_iface",
+        "lan_cidr",
+        "facts_json",
+        "agent_version",
+    ]
+)
+_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
+
+Log = Callable[[str], None]
+
+
+class BecomeHomeError(RuntimeError):
+    """A step stopped; the message is safe to show."""
+
+
+# ---------------------------------------------------------------- the record
+
+
+def read_record(paths: RuntimePaths) -> dict[str, Any]:
+    try:
+        value = json.loads((paths.state / RECORD).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def write_record(paths: RuntimePaths, **changes: Any) -> None:
+    """Merge into ``state/become-home.json``: ``action``, ``state`` (running, done, failed), ``step``, ``detail``, ``error``."""
+    record = read_record(paths) | changes | {"updated_at": datetime.now(UTC).isoformat(timespec="seconds")}
+    write_atomic(paths.state / RECORD, json.dumps(record, indent=2).encode())
+
+
+def launch_argv(action: str, paths: RuntimePaths, input_file: Path | None = None) -> list[str]:
+    """How the agent starts one of the three programs: its own user unit, which outlives the agent's request."""
+    if action not in {"prepare", "start", "abort"}:
+        raise ValueError(action)
+    return [
+        "systemd-run",
+        "--user",
+        "--collect",
+        f"--unit={UNIT}",
+        f"--working-directory={ROOT}",
+        f"--setenv=MU3LAB_RUNTIME_ROOT={paths.root}",
+        str(ROOT / ".venv" / "bin" / "python"),
+        "-m",
+        "ctl.machines.become_home",
+        action,
+        *(["--input", str(input_file)] if input_file else []),
+    ]
+
+
+# ---------------------------------------------------------------- what touches the machine
+
+
+def _systemctl(*argv: str, log: Log) -> bool:
+    return power._systemctl(*argv, log=log)
+
+
+def _prepare_units(paths: RuntimePaths, log: Log) -> None:
+    """Write the dashboard, worker and wake-page units for this checkout, and load them, without starting any."""
+    from ctl.install import services
+
+    if error := services.write_service_units(ROOT, log):
+        raise BecomeHomeError(f"This machine couldn't be set up to run the dashboard: {error}")
+    _systemctl("daemon-reload", log=log)
+
+
+def _build_dashboard(paths: RuntimePaths, log: Log) -> None:
+    from ctl.install import services
+
+    if services._build_check(ROOT)["state"] == "ready":
+        log("The dashboard is already built.")
+        return
+    result = services.fix_dashboard_build({}, {"log_fn": lambda _name: log, "root": ROOT})
+    if not result.get("ok"):
+        raise BecomeHomeError(f"The dashboard couldn't be built here: {result.get('error', '')}")
+
+
+def _download_images(paths: RuntimePaths, log: Log) -> None:
+    """Download the core apps' images, so starting them later waits for nothing."""
+    from ctl.catalog.registry import load
+    from ctl.engine import core_setup, image_fetch
+
+    wanted: list[str] = []
+    for service in core_move.core_services(load().services):
+        wanted += core_setup._images(service, ROOT)
+    try:
+        image_fetch.fetch_images(list(dict.fromkeys(wanted)), paths.runtime / "image-cache", log)
+    except image_fetch.FetchError as exc:
+        log(f"The fast download isn't available ({exc}). The images are fetched when the apps start.")
+
+
+def _connect(paths: RuntimePaths, machines: list[registry.Machine], own_id: str, log: Log) -> None:
+    """SSH settings, pinned keys and a Docker context for every other machine, and none for this one."""
+    from ctl.machines import join
+
+    folder = join.ssh_dir(paths)
+    own = f"{registry.CONTEXT_PREFIX}{own_id}"
+    join._drop_block(folder / "config", own)
+    for machine in machines:
+        if machine.is_home:
+            continue
+        try:
+            join.connect(machine, log, paths)
+        except join.SetupFailed as exc:
+            raise BecomeHomeError(str(exc)) from exc
+
+
+def _render_core(paths: RuntimePaths, log: Log) -> None:
+    """Write each core app's project for this machine, from the settings that came with the state."""
+    from ctl.catalog.registry import load
+    from ctl.engine.project import Facts, render
+    from ctl.engine.service_state import tailnet_dns_name
+    from ctl.manifest.catalog import COMPOSE_FILE
+
+    found = load()
+    facts = Facts(tailnet_dns_name(), paths, found.catalog)
+    for service in core_move.core_services(found.services):
+        if service.manifest.tier == "foundation" or (paths.projects / service.id / COMPOSE_FILE).is_file():
+            log(f"Setting up {service.name}.")
+            render(found.catalog.get(service.id), facts, copy_files=False)
+
+
+def _publish_routes(paths: RuntimePaths, log: Log) -> None:
+    """Caddy's routes and every private address (Tailscale Serve), as an install does."""
+    from ctl.catalog.registry import load
+    from ctl.engine import routes
+    from ctl.install import tailscale
+
+    ok, detail = routes.reconcile_core(load(), ROOT, log)
+    if not ok:
+        raise BecomeHomeError(f"The private addresses couldn't be opened: {detail}")
+    served = tailscale.fix_serve({}, {"log_fn": lambda _name: log})
+    if not served.get("ok"):
+        command = (served.get("prompt") or {}).get("terminal_command", "")
+        raise BecomeHomeError(
+            "Tailscale needs one administrator command on this machine: " + command
+            if command
+            else "The dashboard's private address couldn't be opened."
+        )
+
+
+def _start_apps(paths: RuntimePaths, log: Log) -> None:
+    """Sign-in first, then the vault, backups and the rest of the core, each waiting for its health check."""
+    from ctl.catalog.registry import load
+    from ctl.lifecycle import app_control
+
+    core = core_move.core_services(load().services)
+    # Caddy came up with its routes; sign-in is what the others need next.
+    ordered = sorted(core, key=lambda s: "identity_provider" not in s.manifest.capabilities)
+    for service in ordered:
+        if "private_proxy" in service.manifest.capabilities:
+            continue
+        log(f"Starting {service.name}.")
+        healthy, detail = app_control.start(service, ROOT, log)
+        if not healthy:
+            raise BecomeHomeError(f"{service.name} didn't start: {detail}")
+
+
+def _start_services(paths: RuntimePaths, log: Log) -> None:
+    _systemctl("daemon-reload", log=log)
+    if not _systemctl("enable", *power.DASHBOARD_UNITS, log=log) or not _systemctl(
+        "start", *power.DASHBOARD_UNITS, log=log
+    ):
+        raise BecomeHomeError("The dashboard couldn't be started on this machine.")
+    if not power._wait_until(lambda: power._answers(power.DASHBOARD_HEALTH), 180):
+        raise BecomeHomeError("The dashboard started but isn't answering.")
+
+
+def _refresh_links(paths: RuntimePaths, log: Log) -> None:
+    from ctl.machines import link
+
+    try:
+        link.refresh_all(log, paths)
+    except link.LinkError as exc:
+        raise BecomeHomeError(f"The apps on the other machines couldn't be linked: {exc}") from exc
+
+
+def _verify(paths: RuntimePaths, log: Log) -> None:
+    """The dashboard answers, and each core app passes its health check and its sign-in check."""
+    from ctl.catalog.registry import load
+    from ctl.engine.service_state import tailnet_dns_name
+    from ctl.lifecycle.health import wait_healthy
+    from ctl.lifecycle.signin_check import SignInError, verify_sign_in
+
+    if not power._answers(power.DASHBOARD_HEALTH):
+        raise BecomeHomeError("The dashboard isn't answering.")
+    host = tailnet_dns_name()
+    for service in core_move.core_services(load().services):
+        healthy, detail = wait_healthy(service, timeout=120)
+        if not healthy:
+            raise BecomeHomeError(f"{service.name} isn't answering: {detail}")
+        try:
+            verify_sign_in(service.id, host, log, patience=0)
+        except SignInError as exc:
+            raise BecomeHomeError(f"Signing in to {service.name} doesn't work yet: {exc}") from exc
+
+
+def _stop_agent_later(paths: RuntimePaths, log: Log) -> None:
+    """Home runs no agent: stop it in a moment (so this answer gets out), and drop the old home's key from here."""
+    from ctl.machines.agent import Agent
+
+    Agent(paths).remove_key()
+    subprocess.run(
+        ["systemd-run", "--user", "--collect", f"--on-active={AGENT_STOP_DELAY}", *stop_agent_argv()],
+        capture_output=True,
+        timeout=30,
+        check=False,
+    )
+    log("The agent on this machine stops in a moment: the home machine runs none.")
+
+
+def stop_agent_argv() -> list[str]:
+    return ["systemctl", "--user", "disable", "--now", AGENT_UNIT]
+
+
+def _alert(machine_id: str, name: str, paths: RuntimePaths) -> None:
+    from ctl.alerts import checks
+
+    checks.home_moved(machine_id, name, paths)
+
+
+def _stop_here(paths: RuntimePaths, log: Log) -> None:
+    """Abort: stop the dashboard, the worker and the core apps this machine started, and clear its Tailscale Serve."""
+    core_move.stop_core(log, paths)
+    (paths.state / core_move.STOPPED).unlink(missing_ok=True)
+    subprocess.run(["tailscale", "serve", "reset"], capture_output=True, timeout=60, check=False)
+
+
+@dataclass
+class Effects:
+    """Everything that reaches outside the state folder, so the order of the steps can be tested with fakes."""
+
+    prepare_units: Callable[[RuntimePaths, Log], None] = _prepare_units
+    build_dashboard: Callable[[RuntimePaths, Log], None] = _build_dashboard
+    download_images: Callable[[RuntimePaths, Log], None] = _download_images
+    connect: Callable[[RuntimePaths, list[registry.Machine], str, Log], None] = _connect
+    render_core: Callable[[RuntimePaths, Log], None] = _render_core
+    publish_routes: Callable[[RuntimePaths, Log], None] = _publish_routes
+    start_apps: Callable[[RuntimePaths, Log], None] = _start_apps
+    start_services: Callable[[RuntimePaths, Log], None] = _start_services
+    refresh_links: Callable[[RuntimePaths, Log], None] = _refresh_links
+    verify: Callable[[RuntimePaths, Log], None] = _verify
+    stop_agent_later: Callable[[RuntimePaths, Log], None] = _stop_agent_later
+    alert: Callable[[str, str, RuntimePaths], None] = _alert
+    stop_here: Callable[[RuntimePaths, Log], None] = _stop_here
+
+
+# ---------------------------------------------------------------- the steps of start
+
+
+@dataclass
+class Run:
+    paths: RuntimePaths
+    data: dict[str, Any]
+    log: Log
+    fx: Effects
+    own_id: str = ""  # this machine's id in the state it now runs on
+    state: ControlState | None = field(default=None, repr=False)
+
+
+def check_input(data: Any) -> dict[str, Any]:
+    """What home sent, checked: it ends up in the database, the secret store and Docker settings."""
+    try:
+        old = data["old_home"]
+        fields = old["fields"]
+        stayed = data["stayed"]
+        ok = (
+            _ID.fullmatch(str(old["id"]))
+            and isinstance(fields, dict)
+            and set(fields) <= OLD_FIELDS
+            and ipaddress.ip_address(str(fields["tailnet_ip"]))
+            and isinstance(old["agent_token"], str)
+            and isinstance(old["ssh_host_key"], str)
+            and isinstance(stayed, list)
+            and all(isinstance(app, str) for app in stayed)
+        )
+    except (KeyError, TypeError, ValueError):
+        ok = False
+    if not ok:
+        raise BecomeHomeError("Home sent a request this machine can't read.")
+    return data
+
+
+def swap_state(run: Run) -> None:
+    """Home's ``state.incoming/`` becomes ``state/``; this machine's own is kept as ``state.joined-previous/``.
+
+    The agent's files are copied across, so the agent keeps answering home until the end.
+    """
+    root, state = run.paths.root, run.paths.state
+    incoming, previous = root / core_move.INCOMING, root / PREVIOUS
+    if not incoming.is_dir():
+        raise BecomeHomeError("Home's settings haven't arrived on this machine.")
+    if previous.exists():
+        raise BecomeHomeError(f"A folder called {PREVIOUS} is left from an earlier try. Move it away and try again.")
+    os.rename(state, previous)
+    os.rename(incoming, state)
+    state.chmod(0o700)
+    for name in KEEP:
+        with contextlib.suppress(FileNotFoundError):
+            data = (previous / name).read_bytes()
+            write_atomic(state / name, data)
+    run.log("Mu3Lab's settings are in place.")
+
+
+def switch_roles(run: Run) -> None:
+    """In the copied database: this machine is home, the old home an ordinary machine, and the apps that stayed are its."""
+    paths, old = run.paths, run.data["old_home"]
+    try:
+        own = json.loads((paths.state / "agent.json").read_text(encoding="utf-8"))["machine_id"]
+    except (OSError, ValueError, KeyError) as exc:
+        raise BecomeHomeError("This machine doesn't know its own name in Mu3Lab.") from exc
+    run.own_id = str(own)
+    state = ControlState(paths.state / "mu3lab.db")
+    run.state = state
+    now = registry.now()
+    try:
+        state.swap_home_machine(old["id"], run.own_id, dict(old["fields"]), now=now)
+    except ValueError as exc:
+        raise BecomeHomeError(str(exc)) from exc
+    address = run.data.get("address") or {}
+    if address.get("old_dns_name"):
+        state.set_machine(old["id"], dns_name=str(address["old_dns_name"]))
+    if address.get("new_dns_name"):
+        state.set_machine(run.own_id, dns_name=str(address["new_dns_name"]))
+    vault = SecretStore(paths)
+    scope = f"machine:{old['id']}"
+    vault.put(scope, "agent_token", old["agent_token"])
+    vault.put(scope, "ssh_host_key", old["ssh_host_key"])
+    if old.get("link_token"):
+        vault.put(scope, "link_token", old["link_token"])
+    for name in ("agent_token", "ssh_host_key"):
+        vault.delete(f"machine:{run.own_id}", name)  # home needs neither for itself
+    placed = state.placements()
+    for app_id in run.data["stayed"]:
+        if app_id not in placed:
+            state.place_app(app_id, old["id"], None)
+    run.log("This machine is now the home machine.")
+
+
+def swap_boards(run: Run) -> None:
+    from ctl.home import home_board
+
+    home_board.swap_home(run.data["old_home"]["id"], run.own_id, run.paths)
+
+
+def connect_machines(run: Run) -> None:
+    run.fx.connect(run.paths, registry.all_machines(run.paths), run.own_id, run.log)
+
+
+def render_core(run: Run) -> None:
+    run.fx.render_core(run.paths, run.log)
+
+
+def publish_routes(run: Run) -> None:
+    run.fx.publish_routes(run.paths, run.log)
+
+
+def start_apps(run: Run) -> None:
+    run.fx.start_apps(run.paths, run.log)
+
+
+def start_services(run: Run) -> None:
+    run.fx.start_services(run.paths, run.log)
+
+
+def refresh_links(run: Run) -> None:
+    run.fx.refresh_links(run.paths, run.log)
+
+
+def verify(run: Run) -> None:
+    run.fx.verify(run.paths, run.log)
+
+
+def finish(run: Run) -> None:
+    name = registry.get(run.own_id, run.paths).name
+    run.fx.alert(run.own_id, name, run.paths)
+    run.fx.stop_agent_later(run.paths, run.log)
+
+
+# (id, words shown to people, function): the order is the plan's steps 0 to 7.
+START_STEPS: tuple[tuple[str, str, Callable[[Run], None]], ...] = (
+    ("swap_state", "Putting Mu3Lab's settings in place", swap_state),
+    ("switch_roles", "Making this machine the home machine", switch_roles),
+    ("swap_boards", "Keeping everyone's Home boards", swap_boards),
+    ("connect_machines", "Connecting to the other machines", connect_machines),
+    ("render_core", "Setting up sign-in, the vault and backups", render_core),
+    ("publish_routes", "Opening the private addresses", publish_routes),
+    ("start_apps", "Starting sign-in, the vault and backups", start_apps),
+    ("start_services", "Starting the dashboard", start_services),
+    ("refresh_links", "Linking the apps on the other machines", refresh_links),
+    ("verify", "Checking that everything answers", verify),
+    ("finish", "Finishing", finish),
+)
+
+
+def _run_steps(
+    action: str, steps: Any, run: Run, fail: str = "Something went wrong on this machine. Its log has the details."
+) -> None:
+    for step_id, label, function in steps:
+        write_record(run.paths, action=action, state="running", step=step_id, detail=label, error="")
+        run.log(label)
+        try:
+            function(run)
+        except BecomeHomeError as exc:
+            write_record(run.paths, state="failed", error=str(exc))
+            raise
+        except Exception as exc:
+            run.log(f"{label} failed: {type(exc).__name__}: {exc}")
+            write_record(run.paths, state="failed", error=fail)
+            raise
+    write_record(run.paths, state="done", step="done", detail="This machine is the home machine now.", error="")
+
+
+def prepare(paths: RuntimePaths, log: Log, fx: Effects | None = None) -> None:
+    """Get this machine ready while Mu3Lab still runs at home: the units (not started), the dashboard and the images."""
+    fx = fx or Effects()
+    steps = (
+        ("units", "Setting up the dashboard's services", lambda run: run.fx.prepare_units(run.paths, run.log)),
+        ("dashboard", "Building the dashboard", lambda run: run.fx.build_dashboard(run.paths, run.log)),
+        ("images", "Downloading the apps", lambda run: run.fx.download_images(run.paths, run.log)),
+    )
+    _run_steps("prepare", steps, Run(paths, {}, log, fx))
+
+
+def start(paths: RuntimePaths, data: dict[str, Any], log: Log, fx: Effects | None = None) -> None:
+    _run_steps("start", START_STEPS, Run(paths, check_input(data), log, fx or Effects()))
+
+
+def abort(paths: RuntimePaths, log: Log, fx: Effects | None = None) -> None:
+    """Put this machine back as it was before ``start``: stop what it started and give back its own state.
+
+    Safe to run twice, and when ``start`` never got as far as swapping the state.
+    """
+    fx = fx or Effects()
+    run = Run(paths, {}, log, fx)
+    write_record(paths, action="abort", state="running", step="abort", detail="Putting this machine back.", error="")
+    fx.stop_here(paths, log)
+    previous = paths.root / PREVIOUS
+    if previous.is_dir():
+        stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+        failed = paths.root / f"state.failed-home-{stamp}"
+        os.rename(paths.state, failed)
+        failed.chmod(0o700)
+        os.rename(previous, paths.state)
+        log(f"Home's settings were moved aside to {failed.name}.")
+    write_record(paths, action="abort", state="done", step="done", detail="This machine is as it was.", error="")
+    run.log("This machine is as it was.")
+
+
+# ---------------------------------------------------------------- the command line
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("action", choices=("prepare", "start", "abort"))
+    parser.add_argument("--input", type=Path, help="a JSON file from home (start); it is deleted once read")
+    args = parser.parse_args(argv)
+    paths = RuntimePaths()
+
+    def log(line: str) -> None:
+        print(line, file=sys.stderr, flush=True)
+
+    try:
+        if args.action == "start":
+            if args.input is None:
+                parser.error("start needs --input")
+            try:
+                data = json.loads(args.input.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                data = None
+            finally:
+                args.input.unlink(missing_ok=True)  # it holds tokens
+            start(paths, data, log)
+        elif args.action == "prepare":
+            prepare(paths, log)
+        else:
+            abort(paths, log)
+    except BecomeHomeError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
