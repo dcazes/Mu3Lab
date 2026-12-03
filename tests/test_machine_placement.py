@@ -357,9 +357,19 @@ class PlacementRulesTests(unittest.TestCase):
         plan = self.plan(items={"sonarr": (item,), "notes": (item,)})
         self.assertEqual(plan.data, (item,))  # notes isn't in the group
 
-    def test_an_old_copy_must_be_deleted_before_the_next_move(self):
+    def test_an_old_copy_must_be_deleted_before_moving_somewhere_else(self):
         plan = self.plan(old_copies={"sonarr": "box", "notes": "box"})
-        self.assertEqual(plan.blockers, ("Sonarr still has an old copy on Little Box. Delete it before moving again.",))
+        self.assertEqual(
+            plan.blockers, ("Sonarr still has an old copy on Little Box. Delete it before moving somewhere else.",)
+        )
+
+    def test_moving_back_to_the_old_copy_reuses_it(self):
+        plan = self.plan(old_copies={"sonarr": "power-pc"})
+        self.assertEqual(plan.blockers, ())
+        self.assertIn(
+            "The old copy of Sonarr on Power PC is brought up to date and used again, so moving back is quick.",
+            plan.warnings,
+        )
 
     def test_an_apps_own_library_on_another_drive_stops_the_move(self):
         plan = self.plan(libraries_moved={"radarr": ("Radarr: posters",)})

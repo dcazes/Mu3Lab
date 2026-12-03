@@ -202,7 +202,7 @@ def plan_move(
         *_not_on(target),
         *(_not_on(layout.where(app_id)) if layout.where(app_id).id != target.id else []),
         *_too_full(total, free_bytes, target),
-        *_old_copies(group, old_copies or {}, layout),
+        *_old_copies(group, old_copies or {}, target, layout),
         *_own_libraries(group, libraries_moved or {}, layout),
         *_libraries_elsewhere(group, target, layout),
         *_unlinkable(group, target, layout),
@@ -214,6 +214,7 @@ def plan_move(
         *(note for member in group if (note := layout.catalog.get(member).manifest.placement.move_note)),
         *port_changes,
         *(_cpu_instead(layout.catalog.get(member), target, builds) for member in to_cpu),
+        *_reused_copies(group, old_copies or {}, target, layout),
         f"Nothing on {layout.where(app_id).name} is deleted. The old copy stays until you delete it.",
     ]
     return MovePlan(
@@ -279,13 +280,26 @@ def _too_full(total: int, free: int | None, target: Machine) -> list[str]:
     )
 
 
-def _old_copies(group: tuple[str, ...], old_copies: Mapping[str, str], layout: Layout) -> list[str]:
-    """A move records where the old copy is; a second move would lose track of the first one."""
+def _old_copies(group: tuple[str, ...], old_copies: Mapping[str, str], target: Machine, layout: Layout) -> list[str]:
+    """A move records where the old copy is; a move to a third machine would lose track of it.
+
+    Moving back to the machine that holds the old copy is fine: the copy brings it up to date and it
+    is the app's data again (owner, 2026-12-03).
+    """
     return [
         f"{_name(app_id, layout)} still has an old copy on {layout.machine(old_copies[app_id]).name}. "
-        "Delete it before moving again."
+        "Delete it before moving somewhere else."
         for app_id in group
-        if app_id in old_copies
+        if app_id in old_copies and old_copies[app_id] != target.id
+    ]
+
+
+def _reused_copies(group: tuple[str, ...], old_copies: Mapping[str, str], target: Machine, layout: Layout) -> list[str]:
+    return [
+        f"The old copy of {_name(app_id, layout)} on {target.name} is brought up to date and used again, so "
+        "moving back is quick."
+        for app_id in group
+        if old_copies.get(app_id) == target.id
     ]
 
 

@@ -590,8 +590,9 @@ they observe, loop over machines that are `on`:
 
 - **Phase 2 (8.4):** record which machine used a join code: `machine_joins.machine_id` has no
   setter yet; add one to `ControlState` when `accept` creates the machine.
-- **Phase 4 (10.2):** refuse a move while the app has an `old_copy`; `place_app` replaces the
-  record, so a second move would lose track of the first old copy on disk.
+- **Phase 4 (10.2):** refuse a move to a third machine while the app has an `old_copy`; `place_app`
+  replaces the record, so that move would lose track of the first old copy on disk. Moving back to
+  the machine holding the old copy is allowed (owner, 2026-12-03): the copy reuses it.
 - **Phase 9 (15.4):** "forget" can't leave `app_machines` rows pointing at a deleted machine:
   `app_machines.machine_id` is a foreign key and `delete_machine` refuses. Keep the machine row
   with a forgotten marker (a new state or column) instead of deleting it.
@@ -1403,8 +1404,9 @@ and the step labels.
   free-space blocker), and two blockers beyond the table in section 6: the source machine must be on too, and the
   old-copy and own-library blockers below.
 - **Old copies.** `old_copy = {machine, paths: [{kind: "folder"|"volume", place, bytes}], bytes, moved_at}`, one per app of
-  the group. A move is refused while any app of the group has an old copy ("... still has an old copy on X. Delete it
-  before moving again."), as 7.7 asks. `delete_old_copy` refuses when the app runs on that machine again, when the
+  the group. A move to a third machine is refused while any app of the group has an old copy ("... still has an old
+  copy on X. Delete it before moving somewhere else."); moving back to the machine that holds it is allowed and reuses
+  it, with a warning saying so (owner, 2026-12-03). `delete_old_copy` refuses when the app runs on that machine again, when the
   machine isn't on, and for any folder outside the data root.
 - **Routes** (`ctl/api/routes/services.py`): `GET /services/{app}/move-plan?machine=` (measures; can take a while for big
   data), `POST /services/{app}/move` (quick check with `measure=False`, then queues), `POST /services/{app}/old-copy/delete`.
