@@ -6,11 +6,13 @@ from collections import Counter
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
 
-from ctl.api import models
+from ctl.api import models, runtime
+from ctl.api.errors import ApiError
 from ctl.api.security import IdentityData
-from ctl.machines import registry
+from ctl.machines import SERVICE_ID, registry
 from ctl.machines.registry import Machine
 from ctl.store.control_state import ControlState
+from ctl.tasks.jobs import job_params
 
 
 @dataclass(frozen=True)
@@ -91,6 +93,25 @@ def views(
     return [view(machine, apps[machine.id]) for machine in machines if is_admin or machine.is_home or apps[machine.id]]
 
 
+def _setup_job(machine: Machine) -> dict[str, str] | None:
+    """The latest set-up or removal job of a machine still joining, with its failure sentence."""
+    if machine.state != "joining":
+        return None
+    try:
+        store = runtime.job_store()
+    except ApiError:
+        return None
+    for job in store.jobs_for_service(SERVICE_ID, limit=100):
+        if job.get("action") in {"setup", "remove"} and job_params(job).get("machine") == machine.id:
+            return {
+                "job_id": str(job["id"]),
+                "action": str(job["action"]),
+                "state": str(job["state"]),
+                "detail": str(job.get("detail") or ""),
+            }
+    return None
+
+
 def view(machine: Machine, apps: int) -> models.MachineView:
     """One machine with its hardware and power settings; ``apps`` counts its installed apps."""
     summary = _summary(machine, apps).model_dump()
@@ -105,5 +126,6 @@ def view(machine: Machine, apps: int) -> models.MachineView:
             "keep_awake_until": machine.keep_awake_until,
             "last_seen": machine.last_seen,
             "lan_cidr": machine.lan_cidr,
+            "setup": _setup_job(machine),
         }
     )

@@ -65,8 +65,9 @@ export function Routes() {
   if (path === '/calendar') return <CalendarPage />;
   if (path === '/people' || path === '/people/send') return <PeoplePage />;
   if (MOVED[path]) return <Moved to={MOVED[path]} />;
-  const settings = path.match(/^\/settings\/([^/]+)$/);
-  if (settings) return <SettingsPage section={settings[1]} />;
+  const settings = path.match(/^\/settings\/([^/]+)(?:\/([^/]+))?$/);
+  if (settings && (!settings[2] || settings[1] === 'machine'))
+    return <SettingsPage section={settings[1]} id={settings[2]} />;
   return (
     <EmptyState title="Page not found" action={<LinkButton to="/">Go home</LinkButton>}>
       This page doesn’t exist in Mu3Lab.

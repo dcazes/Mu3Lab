@@ -1,0 +1,111 @@
+.machine-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.machine-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-2);
+}
+
+.machine-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.machine-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.machine-title h2 {
+  margin: 0;
+  font-size: var(--text-md);
+  overflow-wrap: anywhere;
+}
+
+.machine-title p,
+.machine-card > p {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.machine-card {
+  gap: 8px;
+}
+
+.machine-progress,
+.machine-ready {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  color: var(--text-2);
+}
+
+.machine-ready {
+  color: var(--green-text);
+  font-weight: 500;
+}
+
+.machine-failed p {
+  margin: 0 0 8px;
+}
+
+.machine-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.machine-checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.machine-checklist li {
+  display: flex;
+  gap: 10px;
+}
+
+.machine-checklist svg {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  color: var(--text-2);
+}
+
+.machine-icons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.machine-icon-choice {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.machine-icon-choice.selected {
+  border-color: var(--accent);
+  color: var(--accent);
+}

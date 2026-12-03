@@ -250,10 +250,12 @@ def _os_name() -> str:
 
 def _drives() -> list[dict[str, Any]]:
     """Each real drive's mount point and size (not tmpfs, snaps or loop devices)."""
-    found = []
+    found, seen = [], set()
     for part in psutil.disk_partitions(all=False):
-        if not part.device.startswith("/dev/") or part.device.startswith("/dev/loop"):
+        # A drive mounted in several places (bind mounts, subvolumes) is counted once.
+        if not part.device.startswith("/dev/") or part.device.startswith("/dev/loop") or part.device in seen:
             continue
+        seen.add(part.device)
         try:
             usage = psutil.disk_usage(part.mountpoint)
         except OSError:

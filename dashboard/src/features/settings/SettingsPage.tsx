@@ -7,6 +7,8 @@ import { AiSettings } from './AiSettings';
 import { AppearanceSettings } from './AppearanceSettings';
 import { IntegrationsSettings } from './IntegrationsSettings';
 import { useIsAdmin } from '../../state/dashboard';
+import { MachinePage } from '../machines/MachinePage';
+import { MachinesSettings } from '../machines/MachinesSettings';
 import { HomeDevicesSettings } from './HomeDevicesSettings';
 import { MoveInSettings } from './MoveInSettings';
 import { NotificationsSettings } from './NotificationsSettings';
@@ -19,7 +21,7 @@ import { SystemSettings } from './SystemSettings';
 import { VoiceSettings } from './VoiceSettings';
 import { WhatsNew } from './WhatsNew';
 
-const PAGES: Record<string, () => JSX.Element> = {
+const PAGES: Record<string, (props: { id?: string }) => JSX.Element> = {
   'get-started': GetStartedSettings,
   ai: AiSettings,
   integrations: IntegrationsSettings,
@@ -31,13 +33,16 @@ const PAGES: Record<string, () => JSX.Element> = {
   backups: BackupsSettings,
   activity: ActivitySettings,
   system: SystemSettings,
+  machines: MachinesSettings,
+  machine: MachinePage,
   ports: PortsSettings,
   'home-devices': HomeDevicesSettings,
   appearance: AppearanceSettings,
   'whats-new': WhatsNew,
 };
 
-export function SettingsPage({ section }: { section: string }) {
+/** `id` is the second part of /settings/machine/<id>. */
+export function SettingsPage({ section, id }: { section: string; id?: string }) {
   const sections = settingsSectionsFor(useIsAdmin());
   const current = sections.find((item) => item.id === section);
   const Page = current ? PAGES[section] : undefined;
@@ -64,7 +69,9 @@ export function SettingsPage({ section }: { section: string }) {
             </Fragment>
           ))}
       </nav>
-      <div className="settings-content page">{Page ? <Page /> : <EmptyState title="Settings page not found" />}</div>
+      <div className="settings-content page">
+        {Page ? <Page id={id} /> : <EmptyState title="Settings page not found" />}
+      </div>
     </div>
   );
 }

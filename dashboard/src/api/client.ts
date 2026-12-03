@@ -149,5 +149,6 @@ export const postJsonApi = <T>(path: string, body: unknown) => mutate<T>('POST',
 export const postFileApi = <T>(path: string, file: Blob) => mutate<T>('POST', path, file);
 /** A file of any size, sent as itself, with time for a slow connection. */
 export const uploadFileApi = <T>(path: string, file: Blob) => mutate<T>('POST', path, file, true, UPLOAD_TIMEOUT_MS);
+export const patchJsonApi = <T>(path: string, body: unknown) => mutate<T>('PATCH', path, body);
 export const putJsonApi = <T>(path: string, body: unknown) => mutate<T>('PUT', path, body, false);
 export const deleteApi = <T>(path: string, body?: unknown) => mutate<T>('DELETE', path, body);

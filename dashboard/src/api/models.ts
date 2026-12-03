@@ -143,6 +143,7 @@ export type MachineDetail = components['schemas']['MachineDetail'];
 export type MachineFacts = components['schemas']['MachineFacts'];
 export type MachineOldCopy = components['schemas']['MachineOldCopy'];
 export type MachinePatch = components['schemas']['MachinePatch'];
+export type MachineSetup = components['schemas']['MachineSetup'];
 export type MachineSummary = components['schemas']['MachineSummary'];
 export type MachineView = components['schemas']['MachineView'];
 export type MachinesResponse = components['schemas']['MachinesResponse'];

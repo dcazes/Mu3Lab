@@ -95,6 +95,21 @@ class StartOverTests(MachineRoutesCase):
         (job,) = self.queued()
         self.assertEqual(job["action"], "remove")
 
+    def test_a_machine_still_joining_carries_its_latest_job_and_failure_sentence(self) -> None:
+        self.assertNotIn("setup", self.client.get("/api/v1/machines/home", headers=OPERATOR).json())
+        self.assertNotIn("setup", self.client.get("/api/v1/machines/box", headers=OPERATOR).json())
+        job = self.client.post("/api/v1/machines/box/retry-setup", headers=WRITE).json()["job"]
+        queued = self.client.get("/api/v1/machines/box", headers=OPERATOR).json()["setup"]
+        self.assertEqual((queued["job_id"], queued["action"], queued["state"]), (job["id"], "setup", "queued"))
+        self.jobs.transition(job["id"], "running", actor="t")
+        self.jobs.transition(
+            job["id"], "failed", actor="t", detail="Docker said no.", error_code="machine_setup_failed"
+        )
+        failed = self.client.get("/api/v1/machines", headers=OPERATOR).json()["machines"][1]["setup"]
+        self.assertEqual((failed["state"], failed["detail"]), ("failed", "Docker said no."))
+        self.state.set_machine_state("box", "on", now=registry.now())
+        self.assertNotIn("setup", self.client.get("/api/v1/machines/box", headers=OPERATOR).json())
+
     def test_both_are_refused_for_a_machine_that_finished_joining(self) -> None:
         self.state.set_machine_state("box", "on", now=registry.now())
         for response in (

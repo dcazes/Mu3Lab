@@ -77,7 +77,7 @@ IDENTITY_STATES = frozenset(
 # the CHECK in migrations/0011_machines.sql.
 MACHINE_STATES = ("joining", "on", "going_to_sleep", "asleep", "waking", "offline", "updating", "leaving")
 MACHINE_POWER = ("always_on", "sleeps")
-MACHINE_ICONS = ("server", "desktop", "laptop", "box", "cpu")
+MACHINE_ICONS = ("server", "desktop", "laptop", "box", "cpu", "drive", "games", "power")
 # The columns set_machine may change. Only these names are ever put into its SQL; id and role never
 # change there, and state has set_machine_state so state_since stays right.
 _MACHINE_FIELDS = frozenset(

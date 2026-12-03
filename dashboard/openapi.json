@@ -5551,7 +5551,10 @@
               "desktop",
               "laptop",
               "box",
-              "cpu"
+              "cpu",
+              "drive",
+              "games",
+              "power"
             ],
             "title": "Icon",
             "type": "string"
@@ -5622,6 +5625,16 @@
             ],
             "title": "Role",
             "type": "string"
+          },
+          "setup": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MachineSetup"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "state": {
             "enum": [
@@ -5787,7 +5800,10 @@
                   "desktop",
                   "laptop",
                   "box",
-                  "cpu"
+                  "cpu",
+                  "drive",
+                  "games",
+                  "power"
                 ],
                 "type": "string"
               },
@@ -5853,6 +5869,39 @@
         "title": "MachinePatch",
         "type": "object"
       },
+      "MachineSetup": {
+        "description": "The latest set-up or removal job of a computer still being added.",
+        "properties": {
+          "action": {
+            "enum": [
+              "setup",
+              "remove"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "detail": {
+            "default": "",
+            "title": "Detail",
+            "type": "string"
+          },
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "action",
+          "state"
+        ],
+        "title": "MachineSetup",
+        "type": "object"
+      },
       "MachineSummary": {
         "description": "One computer Mu3Lab runs on, as the dashboard lists it (docs/multi-machine-plan.md).",
         "properties": {
@@ -5866,7 +5915,10 @@
               "desktop",
               "laptop",
               "box",
-              "cpu"
+              "cpu",
+              "drive",
+              "games",
+              "power"
             ],
             "title": "Icon",
             "type": "string"
@@ -5959,7 +6011,10 @@
               "desktop",
               "laptop",
               "box",
-              "cpu"
+              "cpu",
+              "drive",
+              "games",
+              "power"
             ],
             "title": "Icon",
             "type": "string"
@@ -6022,6 +6077,16 @@
             ],
             "title": "Role",
             "type": "string"
+          },
+          "setup": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MachineSetup"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "state": {
             "enum": [

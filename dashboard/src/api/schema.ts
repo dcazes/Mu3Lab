@@ -5326,7 +5326,7 @@ export interface components {
        * Icon
        * @enum {string}
        */
-      icon: 'server' | 'desktop' | 'laptop' | 'box' | 'cpu';
+      icon: 'server' | 'desktop' | 'laptop' | 'box' | 'cpu' | 'drive' | 'games' | 'power';
       /** Id */
       id: string;
       /** Idle Minutes */
@@ -5359,6 +5359,7 @@ export interface components {
        * @enum {string}
        */
       role: 'home' | 'helper';
+      setup?: components['schemas']['MachineSetup'] | null;
       /**
        * State
        * @enum {string}
@@ -5457,7 +5458,7 @@ export interface components {
     /** MachinePatch */
     MachinePatch: {
       /** Icon */
-      icon?: ('server' | 'desktop' | 'laptop' | 'box' | 'cpu') | null;
+      icon?: ('server' | 'desktop' | 'laptop' | 'box' | 'cpu' | 'drive' | 'games' | 'power') | null;
       /** Idle Minutes */
       idle_minutes?: number | null;
       /** Name */
@@ -5466,6 +5467,26 @@ export interface components {
       power?: ('always_on' | 'sleeps') | null;
       /** Wake For Backups */
       wake_for_backups?: boolean | null;
+    };
+    /**
+     * MachineSetup
+     * @description The latest set-up or removal job of a computer still being added.
+     */
+    MachineSetup: {
+      /**
+       * Action
+       * @enum {string}
+       */
+      action: 'setup' | 'remove';
+      /**
+       * Detail
+       * @default
+       */
+      detail?: string;
+      /** Job Id */
+      job_id: string;
+      /** State */
+      state: string;
     };
     /**
      * MachineSummary
@@ -5478,7 +5499,7 @@ export interface components {
        * Icon
        * @enum {string}
        */
-      icon: 'server' | 'desktop' | 'laptop' | 'box' | 'cpu';
+      icon: 'server' | 'desktop' | 'laptop' | 'box' | 'cpu' | 'drive' | 'games' | 'power';
       /** Id */
       id: string;
       /** Is Home */
@@ -5517,7 +5538,7 @@ export interface components {
        * Icon
        * @enum {string}
        */
-      icon: 'server' | 'desktop' | 'laptop' | 'box' | 'cpu';
+      icon: 'server' | 'desktop' | 'laptop' | 'box' | 'cpu' | 'drive' | 'games' | 'power';
       /** Id */
       id: string;
       /** Idle Minutes */
@@ -5545,6 +5566,7 @@ export interface components {
        * @enum {string}
        */
       role: 'home' | 'helper';
+      setup?: components['schemas']['MachineSetup'] | null;
       /**
        * State
        * @enum {string}

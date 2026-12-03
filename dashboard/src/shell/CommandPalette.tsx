@@ -106,15 +106,17 @@ export function CommandPalette({
           <Command.Item value="share files with someone outside send" onSelect={() => go('/people/send')}>
             <Share2 /> Share files…
           </Command.Item>
-          {settingsSectionsFor(isAdmin).map((section) => (
-            <Command.Item
-              key={section.id}
-              value={`settings ${section.label}`}
-              onSelect={() => go(`/settings/${section.id}`)}
-            >
-              <Settings /> Settings: {section.label}
-            </Command.Item>
-          ))}
+          {settingsSectionsFor(isAdmin)
+            .filter((section) => section.id !== 'machine')
+            .map((section) => (
+              <Command.Item
+                key={section.id}
+                value={`settings ${section.label}`}
+                onSelect={() => go(`/settings/${section.id}`)}
+              >
+                <Settings /> Settings: {section.label}
+              </Command.Item>
+            ))}
         </Command.Group>
         <Command.Group heading="Manage app">
           {installed.map((service) => (

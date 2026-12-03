@@ -2383,7 +2383,7 @@ class BackupAttention(ApiModel):
 
 # Keep in step with ctl.store.control_state (MACHINE_ICONS, MACHINE_POWER, MACHINE_STATES and the
 # role CHECK in migrations/0011_machines.sql).
-MachineIcon = Literal["server", "desktop", "laptop", "box", "cpu"]
+MachineIcon = Literal["server", "desktop", "laptop", "box", "cpu", "drive", "games", "power"]
 MachineRole = Literal["home", "helper"]
 MachinePower = Literal["always_on", "sleeps"]
 MachineState = Literal["joining", "on", "going_to_sleep", "asleep", "waking", "offline", "updating", "leaving"]
@@ -2422,10 +2422,23 @@ class MachineFacts(ApiModel):
     kernel: str = ""
 
 
+class MachineSetup(ApiModel):
+    """The latest set-up or removal job of a computer still being added."""
+
+    job_id: str
+    action: Literal["setup", "remove"]
+    # queued, running, failed, cancelled or succeeded.
+    state: str
+    # What it is doing, or for a failed job why it stopped (a sentence).
+    detail: str = ""
+
+
 class MachineView(MachineSummary):
     """A machine as Settings lists it: the summary plus hardware and power settings."""
 
     facts: MachineFacts
+    # Only while the machine is still joining.
+    setup: MachineSetup | None = None
     idle_minutes: int
     wake_for_backups: bool
     keep_awake_until: str | None = None

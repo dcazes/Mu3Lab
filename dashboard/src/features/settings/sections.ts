@@ -12,6 +12,7 @@ import {
   Palette,
   Plug,
   Rocket,
+  Server,
   ServerCog,
   ShieldCheck,
   Sparkles,
@@ -45,9 +46,12 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { id: 'integrations', label: 'Chat integrations', icon: Plug, group: 'AI' },
   { id: 'voice', label: 'Voice assistant', icon: Mic, group: 'AI' },
   { id: 'system', label: 'System', icon: ServerCog, adminOnly: true, group: 'Server' },
+  { id: 'machines', label: 'Machines', icon: Server, adminOnly: true, group: 'Server' },
   { id: 'storage', label: 'Storage', icon: HardDrive, adminOnly: true, group: 'Server' },
   { id: 'backups', label: 'Backups', icon: ShieldCheck, group: 'Server' },
   { id: 'activity', label: 'Activity', icon: History, adminOnly: true, group: 'Server' },
+  // One computer, from Machines (/settings/machine/<id>).
+  { id: 'machine', label: 'Machine', icon: Server, adminOnly: true, within: 'machines', group: 'Server' },
   // System's Advanced part: every port each app uses.
   { id: 'ports', label: 'Ports', icon: Network, adminOnly: true, within: 'system', group: 'Server' },
   // Linked from System's Mu3Lab updates card and the user menu.
