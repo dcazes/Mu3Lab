@@ -24,7 +24,7 @@ import os
 import re
 import secrets
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -134,10 +134,25 @@ def _machine(library: Library, paths: RuntimePaths) -> machine_registry.Machine 
     return machine_registry.get(str(machine), paths) if machine else None
 
 
+def _home_id(paths: RuntimePaths) -> str:
+    try:
+        return machine_registry.home(paths).id
+    except LookupError:
+        return ""
+
+
+def _machine_id(record: dict[str, Any], paths: RuntimePaths) -> str:
+    """The id of the machine a location record is on (home when it names none)."""
+    return str(record.get("machine") or _home_id(paths))
+
+
+machine_holding = _machine  # the machine a library is on (None: home), for the move job
+record_machine = _machine_id  # the id of the machine a location record is on
+
+
 def _context(library: Library, paths: RuntimePaths) -> str | None:
     """The Docker context of the machine holding the library; None is home."""
-    machine = _machine(library, paths)
-    return machine.context if machine else None
+    return transfer.context_of(_machine(library, paths))
 
 
 def current(library: Library, paths: RuntimePaths) -> Path:
@@ -150,6 +165,8 @@ def missing(library: Library, paths: RuntimePaths) -> bool:
     place = locations(paths).get(library.id) or {}
     if not place.get("path"):
         return False
+    if place.get("machine") and _machine_id(place, paths) != _home_id(paths):
+        return False  # another machine's drive can't be looked at from here
     try:
         return (Path(place["path"]) / MARKER).read_text().strip() != place.get("marker")
     except OSError:
@@ -283,20 +300,53 @@ def _mounts(
     return {service: [mounts[key] for key in sorted(mounts)] for service, mounts in found.items()}
 
 
-def _moved(paths: RuntimePaths) -> dict[Library, Path]:
+def _moved(
+    paths: RuntimePaths, machine_id: str | None = None, planned: Mapping[str, Path | None] | None = None
+) -> dict[Library, Path]:
+    """Each library living away from its default place, and where.
+
+    ``machine_id`` keeps only the libraries on that machine: an app binds the folders of its own machine
+    (Nextcloud, say, must not bind a drive that another computer has). ``planned`` says where a library
+    will be (None: at its default place) before its record is written, so a move can render the app for
+    the place the library is going to.
+    """
     places = locations(paths)
-    return {
-        library: Path(places[library.id]["path"])
-        for library in catalog(paths)
-        if places.get(library.id, {}).get("path")
-    }
+    found: dict[Library, Path] = {}
+    for library in catalog(paths):
+        if planned is not None and library.id in planned:
+            place = planned[library.id]
+            if place is not None and place != library.default:
+                found[library] = place
+            continue
+        record = places.get(library.id) or {}
+        if record.get("path") and (machine_id is None or _machine_id(record, paths) == machine_id):
+            found[library] = Path(record["path"])
+    return found
 
 
-def write_override(project: Path, paths: RuntimePaths | None = None) -> bool:
-    """Write (or remove) the project's libraries override; True when it changed."""
+def _project_machine(project: Path, paths: RuntimePaths) -> str:
+    try:
+        return machine_registry.machine_of(project.name, paths).id
+    except LookupError:
+        return _home_id(paths)
+
+
+def write_override(
+    project: Path,
+    paths: RuntimePaths | None = None,
+    *,
+    machine_id: str | None = None,
+    planned: Mapping[str, Path | None] | None = None,
+) -> bool:
+    """Write (or remove) the project's libraries override; True when it changed.
+
+    Only libraries on the project's machine are bound (``machine_id``, or the machine its app runs on).
+    """
     paths = paths or RuntimePaths()
     target = project / LIBRARIES_FILE
-    mounts = _mounts(project, _moved(paths), paths) if (project / "docker-compose.yml").is_file() else {}
+    here = machine_id if machine_id is not None else _project_machine(project, paths)
+    moved = _moved(paths, here, planned)
+    mounts = _mounts(project, moved, paths) if (project / "docker-compose.yml").is_file() else {}
     before = target.read_text() if target.is_file() else ""
     if not mounts:
         target.unlink(missing_ok=True)
@@ -343,6 +393,8 @@ def users(library: Library, paths: RuntimePaths) -> list[str]:
 
 def size(folder: Path, log: Log = lambda _line: None, *, context: str | None = None) -> int:
     """Bytes in a folder on the ``context`` machine, counted as root (apps' files are not the desktop user's to read)."""
+    if context is not None:
+        return transfer.size(folder, log, context=context) or 0  # the folder is on another machine's disk
     if not folder.is_dir():
         return 0
     output = transfer.mover(["du -sb /in | cut -f1"], [(folder, "/in", True)], log, shell=True, context=context)
@@ -372,7 +424,7 @@ def _running(state: ControlState | None, app_id: str) -> bool:
     return bool(installation and installation.get("state") in {"running", "degraded"})
 
 
-def _destination(library: Library, drive: dict[str, Any]) -> Path:
+def destination(library: Library, drive: dict[str, Any]) -> Path:
     if drive["id"] == storage.MAIN:
         return library.default
     return Path(str(drive["path"])) / FOLDER / library.id
@@ -391,12 +443,18 @@ def move(library_id: str, drive_id: str, root: Path, log: Log, paths: RuntimePat
     library = _find(library_id, paths)
     if missing(library, paths):
         raise LibraryError(f"{library.title} is on a drive that is not connected. Connect it first.")
+    holder = _machine(library, paths)
+    if holder is not None and not holder.is_home:
+        raise LibraryError(
+            f"{library.title} is on {holder.name}, whose drives can't be chosen from here yet. "
+            "Move its app to another machine to move it."
+        )
     drive = next((item for item in storage.drives(paths) if item["id"] == drive_id), None)
     if drive is None:
         raise LibraryError("That drive is not connected.")
     if drive.get("problem") or drive.get("state") != "ok":
         raise LibraryError(drive.get("problem") or "That drive can't be used right now.")
-    old, new = current(library, paths), _destination(library, drive)
+    old, new = current(library, paths), destination(library, drive)
     if new == old:
         raise LibraryError(f"{library.title} is already on {drive['name']}.")
     context = _context(library, paths)
@@ -441,10 +499,7 @@ def move(library_id: str, drive_id: str, root: Path, log: Log, paths: RuntimePat
                 key: value for key, value in places.get(library.id, {}).items() if key in {"machine", "old"}
             }
         else:
-            marker = secrets.token_hex(16)
-            transfer.mover(
-                [f"printf '%s\\n' '{marker}' > /to/{MARKER}"], [(new, "/to", False)], log, shell=True, context=context
-            )
+            marker = mark(new, log, context=context)
             places[library.id] = {
                 **places.get(library.id, {}),
                 "path": str(new),
@@ -480,6 +535,69 @@ def move(library_id: str, drive_id: str, root: Path, log: Log, paths: RuntimePat
     return {"title": library.title, "drive": drive["name"], "path": str(new)}
 
 
+def mark(folder: Path, log: Log, *, context: str | None = None) -> str:
+    """Write a new marker into a moved library's folder, on the ``context`` machine; returns it."""
+    marker = secrets.token_hex(16)
+    transfer.mover(
+        [f"printf '%s\\n' '{marker}' > /to/{MARKER}"], [(folder, "/to", False)], log, shell=True, context=context
+    )
+    return marker
+
+
+def save(places: dict[str, dict[str, Any]], paths: RuntimePaths | None = None) -> None:
+    """Write the location records (a move to another machine writes them itself, at its switch)."""
+    _save(places, paths or RuntimePaths())
+    records.delete(*SIZES, paths or RuntimePaths())
+
+
+def relocate(
+    places: dict[str, dict[str, Any]],
+    library: Library,
+    *,
+    source: machine_registry.Machine,
+    old: Path,
+    target: machine_registry.Machine,
+    new: Path,
+    drive: dict[str, Any],
+    marker: str,
+) -> None:
+    """Change the records in ``places`` for a library that moved to another machine; the caller saves them.
+
+    The library's record names the target machine (none for home) and, when it isn't at its default
+    place there, the folder, drive and marker. The folder it left becomes an old copy on the machine
+    it was on: kept until someone deletes it, like one left by a move between drives. An old copy
+    already on the target at the folder the library moved into is the library again, so it goes.
+    """
+    before = places.get(library.id, {})
+    left = str(before.get("machine") or source.id)
+    kept = [
+        {**item, "machine": str(item.get("machine") or left)}
+        for item in before.get("old", [])
+        if not (str(item.get("machine") or left) == target.id and item.get("path") == str(new))
+        and not (str(item.get("machine") or left) == source.id and item.get("path") == str(old))
+    ]
+    kept.append(
+        {
+            "path": str(old),
+            "drive_name": str(before.get("drive_name") or "the main drive"),
+            "machine": source.id,
+            "moved_at": _stamp(),
+        }
+    )
+    record: dict[str, Any] = {"old": kept}
+    if not target.is_home:
+        record["machine"] = target.id
+    if new != library.default:
+        record |= {
+            "path": str(new),
+            "drive": drive["id"],
+            "drive_name": drive["name"],
+            "marker": marker,
+            "moved_at": _stamp(),
+        }
+    places[library.id] = record
+
+
 def _drive_name(folder: Path, paths: RuntimePaths) -> str:
     best = ("", 0)
     for drive in storage.drives(paths):
@@ -495,13 +613,20 @@ def delete_old(library_id: str, old_path: str, log: Log, paths: RuntimePaths | N
     library = _find(library_id, paths)
     places = locations(paths)
     kept = places.get(library_id, {}).get("old", [])
-    if not any(item.get("path") == old_path for item in kept):
+    found = next((item for item in kept if item.get("path") == old_path), None)
+    if found is None:
         raise LibraryError("That old copy is not on Mu3Lab's list.")
     folder = Path(old_path)
-    if folder == current(library, paths):
+    # An old copy is on the machine it was left on, which may not be where the library is now.
+    holder = machine_registry.get(str(found["machine"]), paths) if found.get("machine") else _machine(library, paths)
+    here = _machine_id(places.get(library_id, {}), paths)
+    if folder == current(library, paths) and (holder is None or holder.id == here):
         raise LibraryError("That is where the library is now; it can't be deleted.")
-    context = _context(library, paths)
-    if folder.is_dir():
+    if holder is not None and not holder.is_home and holder.state != "on":
+        raise LibraryError(f"{holder.name} isn't available ({holder.state.replace('_', ' ')}). Wake it first.")
+    context = transfer.context_of(holder)
+    present = folder.is_dir() if context is None else transfer.size(folder, log, context=context) is not None
+    if present:
         log(f"Deleting the old copy of {library.title} in {folder}.")
         # Its contents go; the folder itself stays when it is the library's default place, as the
         # point the apps' own files bind it at.
@@ -525,6 +650,16 @@ def delete_old(library_id: str, old_path: str, log: Log, paths: RuntimePaths | N
         places.pop(library_id)
     _save(places, paths)
     records.delete(*SIZES, paths)
+
+
+def _where_old(item: dict[str, Any], paths: RuntimePaths) -> str:
+    """An old copy's drive, with its machine when that isn't home."""
+    drive = str(item.get("drive_name") or "")
+    try:
+        holder = machine_registry.get(str(item["machine"]), paths) if item.get("machine") else None
+    except LookupError:
+        return drive
+    return f"{drive} on {holder.name}".strip() if holder is not None and not holder.is_home else drive
 
 
 def overview(paths: RuntimePaths | None = None) -> list[dict[str, Any]]:
@@ -551,7 +686,7 @@ def overview(paths: RuntimePaths | None = None) -> list[dict[str, Any]]:
                 "old": [
                     {
                         "path": str(item["path"]),
-                        "drive_name": str(item.get("drive_name") or ""),
+                        "drive_name": _where_old(item, paths),
                         "moved_at": str(item.get("moved_at") or ""),
                     }
                     for item in place.get("old", [])

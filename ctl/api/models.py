@@ -723,11 +723,21 @@ class Service(ApiModel):
     # has recorded its home machine.
     machine: str = ""
     machine_state: str = ""
+    machine_name: str = ""
+    # What a move left on the machine the app came from, until an administrator deletes it.
+    old_copy: ServiceOldCopy | None = None
 
     display_state: DisplayState
     reason: str
     installed: bool
     observed_at: str
+
+
+class ServiceOldCopy(ApiModel):
+    machine: str
+    machine_name: str
+    bytes: int
+    moved_at: str
 
 
 class ServiceIdentity(ApiModel):
@@ -2051,6 +2061,34 @@ class MoveDataItem(ApiModel):
     bytes: int
 
 
+class MoveDriveChoice(ApiModel):
+    """A drive on the target machine a library can be sent to."""
+
+    id: str
+    name: str
+    free_bytes: int | None = None
+    allowed: bool
+    # Why it can't be picked; empty when it can.
+    reason: str
+
+
+class MoveLibrary(ApiModel):
+    """A library that moves with the app, and where on the target machine it can go."""
+
+    id: str
+    title: str
+    bytes: int
+    # The machine and drive it is on now.
+    machine: str
+    machine_name: str
+    drive_name: str
+    choices: list[MoveDriveChoice]
+    # The drive the plan suggests, why, and the drive this plan has it going to.
+    default_drive: str
+    default_reason: str
+    drive: str
+
+
 class MovePlanResponse(ApiModel):
     """What moving an app to another machine would do, before an administrator confirms it."""
 
@@ -2065,14 +2103,18 @@ class MovePlanResponse(ApiModel):
     data: list[MoveDataItem]
     total_bytes: int
     target_free_bytes: int
-    # "" or "cpu": the target has no matching graphics card, so the app runs its CPU version there.
-    gpu_switch: str
+    # The build the app runs on the target when it changes: "" (it keeps its build), "cpu", "nvidia" or "amd".
+    gpu_switch: Literal["", "cpu", "nvidia", "amd"]
     home_port_changes: list[str]
     downtime_seconds: int
+    libraries: list[MoveLibrary]
 
 
 class MoveRequest(RequestModel):
     machine: str = Field(min_length=1, max_length=60)
+    # The drive on that machine for each library that moves with the app (library id to drive id);
+    # a library left out goes to the drive the move plan suggests.
+    libraries: dict[str, str] = Field(default_factory=dict, max_length=50)
 
 
 class StorageAccessRequest(RequestModel):

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Sequence
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
+from typing import Any
 
 from ctl.api import models, runtime
 from ctl.api.errors import ApiError
@@ -22,10 +23,24 @@ class Placements:
     home: Machine
     machines: dict[str, Machine]
     placed: dict[str, str]  # app id -> machine id; an app not listed runs on home
+    old_copies: dict[str, dict[str, Any]] = field(default_factory=dict)  # app id -> what its last move left behind
 
     def machine_of(self, app_id: str) -> Machine:
         machine_id = self.placed.get(app_id)
         return self.machines[machine_id] if machine_id else self.home
+
+    def old_copy_of(self, app_id: str) -> dict[str, object] | None:
+        """What the app's last move left on its old machine (it still holds it), for the app page."""
+        record = self.old_copies.get(app_id)
+        machine = self.machines.get(str(record["machine"])) if record else None
+        if record is None or machine is None:
+            return None
+        return {
+            "machine": machine.id,
+            "machine_name": machine.name,
+            "bytes": int(record.get("bytes") or 0),
+            "moved_at": str(record.get("moved_at") or ""),
+        }
 
 
 def placements(control_state: ControlState | None) -> Placements | None:
@@ -39,7 +54,9 @@ def placements(control_state: ControlState | None) -> Placements | None:
     home = next((machine for machine in machines if machine.is_home), None)
     if home is None:
         return None
-    return Placements(home, {machine.id: machine for machine in machines}, control_state.placements())
+    return Placements(
+        home, {machine.id: machine for machine in machines}, control_state.placements(), control_state.old_copies()
+    )
 
 
 def for_person(person: IdentityData, services: Sequence[models.Service]) -> list[models.MachineSummary]:

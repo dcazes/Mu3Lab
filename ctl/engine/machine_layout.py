@@ -38,8 +38,11 @@ def gather(paths: RuntimePaths = RuntimePaths()) -> placement.Layout:
         machines=machines,
         installed=installed,
         placements={app_id: machine for app_id, machine in placements.items() if machine != home.id},
+        # Media libraries by name (their records are keyed ``media-<name>``).
         libraries={
-            name: str(record["machine"]) for name, record in libraries.locations(paths).items() if record.get("machine")
+            library_id.removeprefix("media-"): str(record["machine"])
+            for library_id, record in libraries.locations(paths).items()
+            if record.get("machine") and library_id.startswith("media-")
         },
         versions={machine.id: __version__ if machine.is_home else machine.agent_version for machine in machines},
     )

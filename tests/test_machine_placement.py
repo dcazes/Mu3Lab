@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +17,18 @@ import yaml
 from pydantic import ValidationError
 
 from ctl.machines import STATES, placement
-from ctl.machines.placement import Layout, allowed, group_of, plan_move, suggest_machine
+from ctl.machines.placement import (
+    Drive,
+    DriveChoice,
+    Layout,
+    LibraryMove,
+    allowed,
+    drive_choices,
+    group_of,
+    plan_move,
+    suggest_drives,
+    suggest_machine,
+)
 from ctl.machines.registry import Machine
 from ctl.manifest import catalog
 from ctl.manifest.catalog import App, Catalog, CatalogError
@@ -212,6 +224,7 @@ class PlacementRulesTests(unittest.TestCase):
             manifest("ollama", port=11434, service={"local_port": 11434, "uses_gpu": True}),
             manifest("speaches", port=8092, service={"local_port": 8092, "uses_gpu": True}),
             manifest("notes", port=3000),
+            manifest("nextcloud", port=8085, placement={"shows_media": True}),
         ]
         self.catalog = Catalog(
             apps=tuple(App(AppManifest.model_validate(item), self.app_folder(item)) for item in apps)
@@ -307,9 +320,16 @@ class PlacementRulesTests(unittest.TestCase):
             "Radeon Box has no NVIDIA graphics card, so Jellyfin will run its CPU version there.", plan.warnings
         )
 
+    def test_an_nvidia_build_moving_to_an_amd_card_takes_the_amd_build(self):
+        plan = self.plan("ollama", "radeon", builds={"ollama": "nvidia"})
+        self.assertEqual(plan.gpu_switch, "amd")
+        self.assertIn(
+            "Radeon Box has an AMD graphics card, so Ollama will run its AMD version there instead of its NVIDIA one.",
+            plan.warnings,
+        )
+
     def test_a_matching_card_or_a_cpu_build_needs_no_switch(self):
         self.assertEqual(self.plan(builds={"jellyfin": "nvidia"}).gpu_switch, "")
-        self.assertEqual(self.plan("ollama", "radeon", builds={"ollama": "nvidia"}).gpu_switch, "")
         layout = self.layout(libraries={"movies": "radeon", "shows": "radeon", "downloads": "radeon"})
         self.assertEqual(self.plan(target="radeon", layout=layout).gpu_switch, "")
 
@@ -371,10 +391,6 @@ class PlacementRulesTests(unittest.TestCase):
             plan.warnings,
         )
 
-    def test_an_apps_own_library_on_another_drive_stops_the_move(self):
-        plan = self.plan(libraries_moved={"radarr": ("Radarr: posters",)})
-        self.assertEqual(plan.blockers, ("Move Radarr: posters back to the main drive first (Settings → Storage).",))
-
     def test_the_machine_the_app_runs_on_must_be_on_too(self):
         layout = self.layout(
             placements={"notes": "radeon"},
@@ -383,18 +399,14 @@ class PlacementRulesTests(unittest.TestCase):
         plan = self.plan("notes", "power-pc", layout)
         self.assertEqual(plan.blockers, ("Radeon Box is asleep. Wake it first.",))
 
-    def test_media_libraries_must_be_on_the_target_first(self):
-        layout = self.layout(libraries={"downloads": "power-pc"})
+    def test_a_new_install_needs_the_media_libraries_on_the_target_first(self):
+        layout = self.layout(libraries={"downloads": "power-pc"}, placements=dict.fromkeys(self.media, "power-pc"))
         self.assertEqual(
-            self.plan(layout=layout).blockers,
-            (
-                "Move the Movies library to Power PC first (Settings → Storage on Power PC).",
-                "Move the Shows library to Power PC first (Settings → Storage on Power PC).",
-            ),
+            allowed("jellyfin", "power-pc", layout),
+            (False, "Move the Movies library to Power PC first (Settings → Storage on Power PC)."),
         )
-        # Back to home, where every library still is.
-        layout = self.layout(libraries={}, placements=dict.fromkeys(self.media, "power-pc"))
-        self.assertEqual(self.plan(target="box", layout=layout).blockers, ())
+        # A move carries its libraries instead (see the library tests).
+        self.assertEqual(self.plan(layout=self.layout(libraries={"downloads": "power-pc"})).blockers, ())
 
     def test_an_app_cannot_move_to_the_machine_it_is_on(self):
         self.assertEqual(self.plan("notes", "box").blockers, ("Notes already runs on Little Box.",))
@@ -408,6 +420,125 @@ class PlacementRulesTests(unittest.TestCase):
     def test_the_target_must_run_homes_version(self):
         layout = self.layout(versions={"box": "v2", "power-pc": "v1"})
         self.assertEqual(self.plan(layout=layout).blockers, ("Power PC needs updating first.",))
+
+    # ------------------------------------------------------------ libraries that go with the group
+
+    DRIVES = (
+        Drive("main", "Main drive", "", 500 * GIB),
+        Drive("/mnt/big", "Big", "/mnt/big", 4000 * GIB),
+        Drive("/media/usb", "Usb", "/media/usb", 900 * GIB, "Connected only while someone is signed in."),
+    )
+
+    def libplan(self, app_id: str = "radarr", **inputs: Any):
+        return self.plan(app_id, **({"free_bytes": 1000 * GIB} | inputs))
+
+    def library(self, library_id: str = "media-movies", size: int = 100 * GIB, **changes: Any) -> LibraryMove:
+        default, why = suggest_drives({library_id: size}, self.DRIVES, 0)[library_id]
+        values: dict[str, Any] = {
+            "id": library_id,
+            "title": "Movies",
+            "bytes": size,
+            "apps": ("radarr",),
+            "machine": "box",
+            "drive_name": "Main drive",
+            "path": "/srv/mu3lab/media/movies",
+            "choices": drive_choices(size, self.DRIVES),
+            "default": default,
+            "default_reason": why,
+        }
+        return LibraryMove(**(values | changes))
+
+    def test_a_library_goes_to_the_drive_with_mu3labs_files_when_it_fits(self):
+        picked = suggest_drives({"media-movies": 100 * GIB}, self.DRIVES, 10 * GIB)
+        self.assertEqual(picked, {"media-movies": ("main", "Main drive is where Mu3Lab keeps its files.")})
+
+    def test_a_library_that_does_not_fit_there_goes_to_the_drive_with_most_room(self):
+        picked = suggest_drives({"media-movies": 600 * GIB}, self.DRIVES, 0)
+        self.assertEqual(
+            picked["media-movies"],
+            ("/mnt/big", "Main drive has no room for it, so Big, the drive with the most free space, is suggested."),
+        )
+
+    def test_the_biggest_library_is_placed_first_and_what_is_placed_counts_against_the_room(self):
+        picked = suggest_drives({"a": 300 * GIB, "b": 250 * GIB}, self.DRIVES, 0)
+        self.assertEqual((picked["a"][0], picked["b"][0]), ("main", "/mnt/big"))
+
+    def test_with_no_room_anywhere_the_plan_says_so(self):
+        picked = suggest_drives({"a": 9000 * GIB}, self.DRIVES, 0)
+        self.assertEqual(picked["a"], ("main", "No drive has room for it."))
+
+    def test_a_machine_that_reported_no_drives_still_gets_a_suggestion(self):
+        self.assertEqual(suggest_drives({"a": GIB}, (), 0), {"a": ("main", "No drive has room for it.")})
+
+    def test_each_drive_says_whether_a_library_fits_and_why_not(self):
+        choices = {choice.id: choice for choice in drive_choices(600 * GIB, self.DRIVES)}
+        self.assertEqual(
+            (choices["main"].allowed, choices["/mnt/big"].allowed, choices["/media/usb"].allowed), (False, True, False)
+        )
+        self.assertEqual(choices["main"].reason, "Main drive has 536.9 GB free; this needs 646.4 GB.")
+        self.assertEqual(choices["/media/usb"].reason, "Connected only while someone is signed in.")
+
+    def test_the_plan_carries_the_libraries_with_the_drive_picked_and_counts_their_bytes(self):
+        library = self.library(apps=("radarr",))
+        plan = self.libplan("radarr", libraries=[library], sizes={"radarr": 5 * GIB, "sonarr": 0})
+        self.assertEqual(plan.blockers, ())
+        self.assertEqual([(item.id, item.drive) for item in plan.libraries], [("media-movies", "main")])
+        self.assertEqual(plan.total_bytes, 105 * GIB)
+        picked = self.libplan("radarr", libraries=[library], library_drives={"media-movies": "/mnt/big"})
+        self.assertEqual(picked.libraries[0].drive, "/mnt/big")
+
+    def test_a_drive_that_is_not_there_or_cannot_take_the_library_stops_the_move(self):
+        library = self.library()
+        unknown = self.libplan("radarr", libraries=[library], library_drives={"media-movies": "/mnt/gone"})
+        self.assertEqual(unknown.blockers, ("Movies: Power PC has no such drive.",))
+        usb = self.libplan("radarr", libraries=[library], library_drives={"media-movies": "/media/usb"})
+        self.assertEqual(usb.blockers, ("Movies can't go to Usb. Connected only while someone is signed in.",))
+
+    def test_libraries_on_one_drive_must_fit_together(self):
+        movies, shows = self.library(size=300 * GIB), self.library("media-shows", 300 * GIB, title="Shows")
+        plan = self.plan(
+            "radarr",
+            libraries=[movies, shows],
+            library_drives={"media-movies": "/mnt/big", "media-shows": "/mnt/big"},
+            sizes={"radarr": 0},
+        )
+        self.assertEqual(plan.blockers, ())
+        big = tuple(
+            DriveChoice(c.id, c.name, c.path, 500 * GIB if c.id == "/mnt/big" else c.free_bytes, True, "")
+            for c in movies.choices
+        )
+        tight = [replace(movies, choices=big), replace(shows, choices=big)]
+        plan = self.plan(
+            "radarr", libraries=tight, library_drives={"media-movies": "/mnt/big", "media-shows": "/mnt/big"}
+        )
+        self.assertEqual(
+            plan.blockers, ("Big on Power PC has 536.9 GB free; Movies and Shows need 646.4 GB together.",)
+        )
+
+    def test_the_libraries_on_the_main_drive_count_with_the_apps_own_data(self):
+        library = self.library(size=400 * GIB)
+        plan = self.libplan("radarr", libraries=[library], sizes={"radarr": 150 * GIB}, free_bytes=500 * GIB)
+        self.assertEqual(len(plan.blockers), 1)
+        self.assertTrue(plan.blockers[0].startswith("Power PC has 536.9 GB free; this needs"), plan.blockers)
+
+    def test_a_library_shared_with_an_app_that_stays_cannot_follow(self):
+        plan = self.libplan("radarr", libraries_apart={"Movies": ("notes",)})
+        self.assertEqual(
+            plan.blockers,
+            (
+                "The Movies library is also used by Notes, which doesn't move with Radarr, so it can't follow. "
+                "A library moves only when all the apps that use it do.",
+            ),
+        )
+
+    def test_a_media_library_leaving_nextcloud_is_said_to_disappear_there(self):
+        nextcloud = replace(self.library(), apps=("radarr",))
+        plan = self.plan(
+            "radarr", libraries=[nextcloud], layout=self.layout(installed=frozenset({*self.media, "nextcloud"}))
+        )
+        self.assertTrue(
+            any("Nextcloud only shows libraries on its own machine" in line for line in plan.warnings), plan.warnings
+        )
 
     # ------------------------------------------------------------ allowed and suggest_machine
 

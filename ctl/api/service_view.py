@@ -185,6 +185,7 @@ def _service_snapshot(identity: IdentityData | None = None) -> object:
             # Before the display state: an app on a machine that is away shows that instead.
             machine = placements.machine_of(service.id)
             item |= {"machine": machine.id, "machine_state": machine.state, "machine_name": machine.name}
+            item["old_copy"] = placements.old_copy_of(service.id)
         item.update(display_projection(item))
         for legacy in (
             "state",

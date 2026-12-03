@@ -13,6 +13,7 @@ import {
   type CoreSetupResponse,
   type IdentityResponse,
   type JobsResponse,
+  type MachineSummary,
   onSignedOut,
   type ProvisioningResponse,
   type ServicesResponse,
@@ -38,6 +39,8 @@ export interface DashboardData {
   model_runner?: string;
   /** Home warnings this person dismissed, on every device; each hides until it changes. */
   dismissed?: string[];
+  /** The machines this person may switch to, the home machine first; one while nothing else has joined. */
+  machines?: MachineSummary[];
 }
 
 export type Connection = 'connecting' | 'online' | 'offline' | 'signed_out' | 'server_error';

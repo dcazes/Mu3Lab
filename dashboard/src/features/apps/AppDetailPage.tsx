@@ -16,6 +16,7 @@ import { useDashboard, useIsAdmin } from '../../state/dashboard';
 import { McpPanel } from '../integrations/McpPanel';
 import { connectorsFor, useMcpRegistry } from '../integrations/mcp';
 import { AdvancedTab } from './AdvancedTab';
+import { OldCopy, RunsOn } from './AppMachine';
 import { ConfigurationForm } from './ConfigurationForm';
 import { DevicesSection } from './DevicesSection';
 import { InstallOnDialog } from './InstallOnDialog';
@@ -223,6 +224,8 @@ function Overview({ service, address, devices }: { service: Service; address: st
   const { data } = useDashboard();
   const info = data.catalog.services[service.id];
   const summary = info?.summary || service.detail;
+  // With more than one machine, "Runs on" names the machine and the graphics-card build says "Version".
+  const manyMachines = (data.machines?.length ?? 0) > 1;
   const note = service.identity_note && service.identity_note !== summary ? service.identity_note : '';
   const dependencies = service.dependencies
     .map((id) => data.services.services.find((item) => item.id === id))
@@ -257,8 +260,16 @@ function Overview({ service, address, devices }: { service: Service; address: st
                   },
                 ]
               : []),
+            ...(manyMachines && isInstalled(service) && service.machine
+              ? [{ label: 'Runs on', value: <RunsOn service={service} /> }]
+              : []),
             ...(service.compute
-              ? [{ label: 'Runs on', value: COMPUTE_LABEL[service.compute.running] || service.compute.running }]
+              ? [
+                  {
+                    label: manyMachines ? 'Version' : 'Runs on',
+                    value: COMPUTE_LABEL[service.compute.running] || service.compute.running,
+                  },
+                ]
               : []),
             ...(isInstalled(service) && Object.keys(service.parts || {}).length
               ? [{ label: 'Includes', value: <Parts service={service} /> }]
@@ -274,6 +285,7 @@ function Overview({ service, address, devices }: { service: Service; address: st
             { label: 'Resources', value: <Resources service={service} /> },
           ]}
         />
+        <OldCopy service={service} />
       </Card>
       {devices && <DevicesSection service={service} address={address} />}
     </div>

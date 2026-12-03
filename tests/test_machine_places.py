@@ -258,7 +258,10 @@ class LibraryTests(MachineCase):
 
     def test_a_library_on_another_machine_is_worked_on_there_and_keeps_its_machine(self):
         self.add_power_pc()
-        self.assertEqual(self.delete_old_copy({"machine": "power"}), {self.movies.id: {"machine": "power", "old": []}})
+        with patch.object(libraries.transfer, "size", return_value=10):  # the folder is there, on the other machine
+            self.assertEqual(
+                self.delete_old_copy({"machine": "power"}), {self.movies.id: {"machine": "power", "old": []}}
+            )
         mover = [*ELSEWHERE, "compose", "-f", str(libraries.MOVER), "run"]
         self.assertEqual([command[:7] for command in self.commands], [mover, mover])
 

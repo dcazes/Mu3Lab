@@ -6958,6 +6958,108 @@
         "title": "MoveDataItem",
         "type": "object"
       },
+      "MoveDriveChoice": {
+        "description": "A drive on the target machine a library can be sent to.",
+        "properties": {
+          "allowed": {
+            "title": "Allowed",
+            "type": "boolean"
+          },
+          "free_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Free Bytes"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "allowed",
+          "reason"
+        ],
+        "title": "MoveDriveChoice",
+        "type": "object"
+      },
+      "MoveLibrary": {
+        "description": "A library that moves with the app, and where on the target machine it can go.",
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/MoveDriveChoice"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "default_drive": {
+            "title": "Default Drive",
+            "type": "string"
+          },
+          "default_reason": {
+            "title": "Default Reason",
+            "type": "string"
+          },
+          "drive": {
+            "title": "Drive",
+            "type": "string"
+          },
+          "drive_name": {
+            "title": "Drive Name",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "machine": {
+            "title": "Machine",
+            "type": "string"
+          },
+          "machine_name": {
+            "title": "Machine Name",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "bytes",
+          "machine",
+          "machine_name",
+          "drive_name",
+          "choices",
+          "default_drive",
+          "default_reason",
+          "drive"
+        ],
+        "title": "MoveLibrary",
+        "type": "object"
+      },
       "MovePlanResponse": {
         "description": "What moving an app to another machine would do, before an administrator confirms it.",
         "properties": {
@@ -6984,6 +7086,12 @@
             "type": "integer"
           },
           "gpu_switch": {
+            "enum": [
+              "",
+              "cpu",
+              "nvidia",
+              "amd"
+            ],
             "title": "Gpu Switch",
             "type": "string"
           },
@@ -6999,6 +7107,13 @@
               "type": "string"
             },
             "title": "Home Port Changes",
+            "type": "array"
+          },
+          "libraries": {
+            "items": {
+              "$ref": "#/components/schemas/MoveLibrary"
+            },
+            "title": "Libraries",
             "type": "array"
           },
           "ok": {
@@ -7037,7 +7152,8 @@
           "target_free_bytes",
           "gpu_switch",
           "home_port_changes",
-          "downtime_seconds"
+          "downtime_seconds",
+          "libraries"
         ],
         "title": "MovePlanResponse",
         "type": "object"
@@ -7045,6 +7161,14 @@
       "MoveRequest": {
         "additionalProperties": false,
         "properties": {
+          "libraries": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "maxProperties": 50,
+            "title": "Libraries",
+            "type": "object"
+          },
           "machine": {
             "maxLength": 60,
             "minLength": 1,
@@ -9230,6 +9354,11 @@
             "title": "Machine",
             "type": "string"
           },
+          "machine_name": {
+            "default": "",
+            "title": "Machine Name",
+            "type": "string"
+          },
           "machine_state": {
             "default": "",
             "title": "Machine State",
@@ -9252,6 +9381,16 @@
           "observed_at": {
             "title": "Observed At",
             "type": "string"
+          },
+          "old_copy": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ServiceOldCopy"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "parts": {
             "additionalProperties": {
@@ -10035,6 +10174,34 @@
           "clients"
         ],
         "title": "ServiceMobile0",
+        "type": "object"
+      },
+      "ServiceOldCopy": {
+        "properties": {
+          "bytes": {
+            "title": "Bytes",
+            "type": "integer"
+          },
+          "machine": {
+            "title": "Machine",
+            "type": "string"
+          },
+          "machine_name": {
+            "title": "Machine Name",
+            "type": "string"
+          },
+          "moved_at": {
+            "title": "Moved At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "machine",
+          "machine_name",
+          "bytes",
+          "moved_at"
+        ],
+        "title": "ServiceOldCopy",
         "type": "object"
       },
       "ServiceRecovery": {

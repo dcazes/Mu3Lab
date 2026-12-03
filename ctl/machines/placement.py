@@ -8,8 +8,8 @@ every rule testable with plain data, and the sentences are shown to the administ
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping
-from dataclasses import dataclass
+from collections.abc import Iterator, Mapping, Sequence
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from ctl.machines.registry import GPU_KINDS, Machine
@@ -72,6 +72,55 @@ class DataItem:
     place: str  # the folder's absolute path, or the volume's name
     label: str  # a plain-English name for the move dialog
     bytes: int
+    # What a library that lives inside this folder takes with it: rsync patterns the copy leaves alone.
+    exclude: tuple[str, ...] = ()
+
+
+# The drive that holds Mu3Lab's data folder, as ``ctl.drives.storage`` and every machine's agent name it.
+MAIN = "main"
+
+
+@dataclass(frozen=True)
+class Drive:
+    """A drive on the target machine as the rules see it."""
+
+    id: str  # MAIN, or its mount point
+    name: str
+    path: str  # where it is mounted ("" for MAIN: a library goes to its default place there)
+    free_bytes: int | None  # None while it can't be asked
+    problem: str = ""  # why a library can't go there; empty: it can
+
+
+@dataclass(frozen=True)
+class DriveChoice:
+    """One drive a library may be sent to, for the move dialog's drop-down."""
+
+    id: str
+    name: str
+    path: str
+    free_bytes: int | None
+    allowed: bool
+    reason: str  # why it isn't allowed; empty when it is
+
+
+@dataclass(frozen=True)
+class LibraryMove:
+    """A library that moves with the group, and where on the target machine it can go.
+
+    The caller fills everything but ``drive``, which ``plan_move`` sets to the drive picked (or the default).
+    """
+
+    id: str
+    title: str
+    bytes: int
+    apps: tuple[str, ...]  # every app that uses it; all of them move
+    machine: str  # id of the machine it is on now
+    drive_name: str  # the drive it is on now, in words
+    path: str  # the folder it is in now
+    choices: tuple[DriveChoice, ...]
+    default: str  # id of the drive suggested
+    default_reason: str  # why that one
+    drive: str = ""  # id of the drive it will go to
 
 
 # What the downtime estimate counts: stopping and starting, and the byte-for-byte check, which reads
@@ -92,9 +141,13 @@ class MovePlan:
     data: tuple[DataItem, ...]  # each folder / named volume that moves, with its bytes
     total_bytes: int
     target_free_bytes: int  # 0 while the target isn't on, so its free space can't be asked
-    gpu_switch: str  # "" | "cpu" (target has no matching GPU; install the CPU build)
+    # The build the app runs on the target when it isn't the one it runs now: "" (it keeps its build),
+    # "cpu", "nvidia" or "amd". The first app of the group that changes build decides.
+    gpu_switch: str
     home_port_changes: tuple[str, ...]  # "Jellyfin: http://192.168.1.20:8096 → http://192.168.1.50:8096"
     downtime_seconds: int  # estimate: stop, the last copy and its check, start
+    # The libraries that go with the group (``total_bytes`` counts them), each with the drive picked.
+    libraries: tuple[LibraryMove, ...] = ()
 
 
 def group_of(app_id: str, catalog: Catalog) -> tuple[str, ...]:
@@ -178,33 +231,45 @@ def plan_move(
     builds: Mapping[str, str],
     items: Mapping[str, tuple[DataItem, ...]] | None = None,
     old_copies: Mapping[str, str] | None = None,
-    libraries_moved: Mapping[str, tuple[str, ...]] | None = None,
+    libraries: Sequence[LibraryMove] = (),
+    library_drives: Mapping[str, str] | None = None,
+    libraries_apart: Mapping[str, tuple[str, ...]] | None = None,
 ) -> MovePlan:
     """What moving the app to ``target_id`` would do, and what stops it.
 
     ``sizes`` is each app's data in bytes and ``free_bytes`` the target's free space (None while it
     can't be asked, because the target isn't on). ``busy`` names the job running for an app
     ("Updating"), and ``builds`` the build an app runs now (``cpu``, ``nvidia``, ``amd``; missing
-    means ``cpu``). ``items`` are each app's folders and volumes, ``old_copies`` the machine each
-    app still holds an old copy on, and ``libraries_moved`` the titles of an app's own libraries
-    that live somewhere other than their default place.
+    means ``cpu``). ``items`` are each app's folders and volumes (without the libraries in them),
+    and ``old_copies`` the machine each app still holds an old copy on.
+
+    ``libraries`` are the libraries that go with the group, each with the target's drives to choose
+    from; ``library_drives`` is the person's choice (library id to drive id), and a library without
+    one goes to its suggested drive. ``libraries_apart`` names, by title, the libraries the group
+    shares with apps that stay: those can't follow it.
     """
     target = layout.machine(target_id)
     group = tuple(
         member for member in group_of(app_id, layout.catalog) if member == app_id or member in layout.installed
     )
-    total = sum(sizes.get(member, 0) for member in group)
-    to_cpu = [member for member in group if _loses_graphics(layout.catalog.get(member), target, builds)]
+    app_total = sum(sizes.get(member, 0) for member in group)
+    chosen = tuple(
+        replace(library, drive=(library_drives or {}).get(library.id) or library.default) for library in libraries
+    )
+    total = app_total + sum(library.bytes for library in chosen)
+    switches = {
+        member: build for member in group if (build := _target_build(layout.catalog.get(member), target, builds))
+    }
     port_changes = tuple(_home_port_changes(group, target, layout))
     blockers = [
         *_already_there(app_id, target, layout),
         *_stays_home(group, target, layout),
         *_not_on(target),
         *(_not_on(layout.where(app_id)) if layout.where(app_id).id != target.id else []),
-        *_too_full(total, free_bytes, target),
+        *_too_full(app_total + sum(library.bytes for library in chosen if library.drive == MAIN), free_bytes, target),
         *_old_copies(group, old_copies or {}, target, layout),
-        *_own_libraries(group, libraries_moved or {}, layout),
-        *_libraries_elsewhere(group, target, layout),
+        *_library_drives(chosen, app_total, target),
+        *_libraries_apart(libraries_apart or {}, app_id, layout),
         *_unlinkable(group, target, layout),
         *_busy(group, busy, layout),
         *_out_of_date(target, layout),
@@ -213,7 +278,8 @@ def plan_move(
         *_moves_with(app_id, group, layout),
         *(note for member in group if (note := layout.catalog.get(member).manifest.placement.move_note)),
         *port_changes,
-        *(_cpu_instead(layout.catalog.get(member), target, builds) for member in to_cpu),
+        *(_build_switched(layout.catalog.get(member), target, build, builds) for member, build in switches.items()),
+        *_hidden_from_nextcloud(chosen, target, layout),
         *_reused_copies(group, old_copies or {}, target, layout),
         f"Nothing on {layout.where(app_id).name} is deleted. The old copy stays until you delete it.",
     ]
@@ -226,9 +292,10 @@ def plan_move(
         data=tuple(item for member in group for item in (items or {}).get(member, ())),
         total_bytes=total,
         target_free_bytes=free_bytes or 0,
-        gpu_switch="cpu" if to_cpu else "",
+        gpu_switch=next(iter(switches.values()), ""),
         home_port_changes=port_changes,
         downtime_seconds=_STOP_START_SECONDS * len(group) + total // _CHECK_BYTES_PER_SECOND,
+        libraries=chosen,
     )
 
 
@@ -303,13 +370,86 @@ def _reused_copies(group: tuple[str, ...], old_copies: Mapping[str, str], target
     ]
 
 
-def _own_libraries(group: tuple[str, ...], moved: Mapping[str, tuple[str, ...]], layout: Layout) -> list[str]:
-    """An app's own library that lives on another drive isn't part of its data folder, so it can't travel with it."""
+def _libraries_apart(apart: Mapping[str, tuple[str, ...]], app_id: str, layout: Layout) -> list[str]:
+    """A library moves with its apps only when every app that uses it moves too."""
     return [
-        f"Move {title} back to the main drive first (Settings → Storage)."
-        for app_id in group
-        for title in moved.get(app_id, ())
+        f"The {title} library is also used by {_listed([_name(user, layout) for user in users])}, which "
+        f"{'does' if len(users) == 1 else 'do'}n't move with {_name(app_id, layout)}, so it can't follow. "
+        "A library moves only when all the apps that use it do."
+        for title, users in apart.items()
     ]
+
+
+def _library_drives(libraries: Sequence[LibraryMove], app_total: int, target: Machine) -> list[str]:
+    """Each library's drive must be one of the target's, usable, with room for it and the others going there."""
+    blockers: list[str] = []
+    for library in libraries:
+        choice = next((item for item in library.choices if item.id == library.drive), None)
+        if choice is None:
+            blockers.append(f"{library.title}: {target.name} has no such drive.")
+        elif not choice.allowed:
+            blockers.append(f"{library.title} can't go to {choice.name}. {choice.reason}")
+    for drive in dict.fromkeys(library.drive for library in libraries if library.drive != MAIN):
+        # The main drive is checked with the apps' own data (``_too_full``).
+        going = [library for library in libraries if library.drive == drive]
+        choice = next((item for item in going[0].choices if item.id == drive), None)
+        need = sum(library.bytes for library in going) + HEADROOM
+        if choice is not None and len(going) > 1 and choice.free_bytes is not None and need > choice.free_bytes:
+            blockers.append(
+                f"{choice.name} on {target.name} has {_size(choice.free_bytes)} free; {_listed([library.title for library in going])} need {_size(need)} together."
+            )
+    return blockers
+
+
+def drive_choices(size: int, drives: Sequence[Drive]) -> tuple[DriveChoice, ...]:
+    """The target's drives for a library of ``size`` bytes, each with whether it fits and why not."""
+    need = size + HEADROOM
+    choices = []
+    for drive in drives:
+        if drive.problem:
+            reason = drive.problem
+        elif drive.free_bytes is not None and need > drive.free_bytes:
+            reason = f"{drive.name} has {_size(drive.free_bytes)} free; this needs {_size(need)}."
+        else:
+            reason = ""
+        choices.append(DriveChoice(drive.id, drive.name, drive.path, drive.free_bytes, not reason, reason))
+    return tuple(choices)
+
+
+def suggest_drives(sizes: Mapping[str, int], drives: Sequence[Drive], app_bytes: int) -> dict[str, tuple[str, str]]:
+    """The drive each library goes to unless the person picks another, and the sentence that says why.
+
+    The drive that holds Mu3Lab's data folder, as long as everything going there fits; otherwise the
+    usable drive with the most room left. The biggest library is placed first, and what is placed
+    counts against a drive's room, so three libraries aren't all sent where only one fits.
+    """
+    room = {drive.id: drive.free_bytes for drive in drives}
+    if MAIN in room and room[MAIN] is not None:
+        room[MAIN] = max(0, room[MAIN] - app_bytes)  # type: ignore[operator]
+    names = {drive.id: drive.name for drive in drives}
+    usable = [drive for drive in drives if not drive.problem]
+    picked: dict[str, tuple[str, str]] = {}
+    for library_id, size in sorted(sizes.items(), key=lambda item: -item[1]):
+        fits = [drive for drive in usable if room[drive.id] is None or size + HEADROOM <= room[drive.id]]  # type: ignore[operator]
+        main = next((drive for drive in fits if drive.id == MAIN), None)
+        if main is not None:
+            drive, why = main, f"{main.name} is where Mu3Lab keeps its files."
+        elif fits:
+            drive = max(fits, key=lambda item: room[item.id] or 0)
+            why = (
+                f"{names[MAIN]} has no room for it, so {drive.name}, the drive with the most free space, is suggested."
+                if MAIN in names
+                else f"{drive.name} has the most free space."
+            )
+        else:
+            picked[library_id] = (MAIN, "No drive has room for it.")
+            if room.get(MAIN) is not None:
+                room[MAIN] = max(0, room[MAIN] - size)  # type: ignore[operator]
+            continue
+        picked[library_id] = (drive.id, why)
+        if room[drive.id] is not None:
+            room[drive.id] = max(0, room[drive.id] - size)  # type: ignore[operator]
+    return picked
 
 
 def _libraries_elsewhere(app_ids: tuple[str, ...], target: Machine, layout: Layout) -> list[str]:
@@ -408,14 +548,39 @@ def _gpu_builds(app: App) -> tuple[str, ...]:
     return tuple(kind for kind in GPU_KINDS if kind != "cpu" and (app.folder / f"docker-compose.{kind}.yml").is_file())
 
 
-def _loses_graphics(app: App, target: Machine, builds: Mapping[str, str]) -> bool:
-    """It runs a GPU build now, and none of its GPU builds fits the target's graphics card (if any)."""
-    return builds.get(app.id, "cpu") != "cpu" and target.facts.gpu_kind not in _gpu_builds(app)
+def _target_build(app: App, target: Machine, builds: Mapping[str, str]) -> str:
+    """The build the app must change to on the target; "" when it keeps the one it runs now.
+
+    An app keeps its processor build; one on a graphics-card build takes the build that fits the
+    target's card (``docker-compose.<kind>.yml``), or the processor build when none does.
+    """
+    current = builds.get(app.id, "cpu")
+    if current == "cpu":
+        return ""
+    card = target.facts.gpu_kind
+    wanted = card if card in _gpu_builds(app) else "cpu"
+    return wanted if wanted != current else ""
 
 
-def _cpu_instead(app: App, target: Machine, builds: Mapping[str, str]) -> str:
-    card = _GRAPHICS[builds[app.id]]
-    return f"{target.name} has no {card} graphics card, so {app.manifest.name} will run its CPU version there."
+def _build_switched(app: App, target: Machine, wanted: str, builds: Mapping[str, str]) -> str:
+    if wanted == "cpu":
+        return f"{target.name} has no {_GRAPHICS[builds[app.id]]} graphics card, so {app.manifest.name} will run its CPU version there."
+    return (
+        f"{target.name} has {'an' if wanted == 'amd' else 'a'} {_GRAPHICS[wanted]} graphics card, so "
+        f"{app.manifest.name} will run its {_GRAPHICS[wanted]} version there instead of its {_GRAPHICS[builds[app.id]]} one."
+    )
+
+
+def _hidden_from_nextcloud(libraries: Sequence[LibraryMove], target: Machine, layout: Layout) -> list[str]:
+    """Apps that show the media libraries (``placement.shows_media``, Nextcloud) show only those on their own
+    machine, so a library that leaves it disappears there."""
+    return [
+        f"{app.manifest.name} only shows libraries on its own machine, so {library.title} will no longer appear there."
+        for app in layout.catalog.apps
+        if app.manifest.placement.shows_media and app.id in layout.installed and layout.where(app.id).id != target.id
+        for library in libraries
+        if library.id.startswith("media-")
+    ]
 
 
 def _size(value: int) -> str:

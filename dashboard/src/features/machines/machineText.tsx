@@ -42,7 +42,8 @@ export const STATE: Record<MachineView['state'], { label: string; tone: Tone }> 
   leaving: { label: 'Leaving', tone: 'blue' },
 };
 
-const freeBytes = (machine: MachineView) =>
+/** Space left on the machine's drives, as it last reported them. */
+export const freeBytes = (machine: MachineView) =>
   (machine.facts.drives ?? []).reduce(
     (sum, drive) => sum + Math.max(0, Number(drive.total ?? 0) - Number(drive.used ?? 0)),
     0,

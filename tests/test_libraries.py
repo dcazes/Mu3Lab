@@ -6,7 +6,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import yaml
 
@@ -97,6 +97,99 @@ class OverrideTests(unittest.TestCase):
             (self.paths.state / libraries.LOCATIONS).write_text(json.dumps({self.movies.id: {"old": []}}))
             self.assertTrue(libraries.write_override(self.project, self.paths))
             self.assertFalse((self.project / LIBRARIES_FILE).exists())
+
+    def write_places(self, record: dict) -> None:
+        self.paths.state.mkdir(parents=True, exist_ok=True)
+        (self.paths.state / libraries.LOCATIONS).write_text(json.dumps({self.movies.id: record}))
+
+    def override(self, **options) -> bool:
+        with (
+            patch("ctl.drives.libraries.catalog", return_value=[self.movies]),
+            patch("ctl.drives.libraries.compute.recorded_mode", return_value="cpu"),
+            patch("ctl.drives.libraries._home_id", return_value="home"),
+        ):
+            return libraries.write_override(self.project, self.paths, **options)
+
+    def test_an_app_binds_only_the_libraries_on_its_own_machine(self):
+        self.write_places({"machine": "power-pc", "path": "/mnt/big/mu3lab-libraries/media-movies", "marker": "m"})
+        self.assertFalse(self.override(machine_id="home"))  # a drive another computer has can't be bound here
+        self.assertTrue(self.override(machine_id="power-pc"))
+        self.assertIn("/mnt/big/mu3lab-libraries/media-movies", (self.project / LIBRARIES_FILE).read_text())
+
+    def test_a_planned_place_is_bound_before_the_record_changes(self):
+        place = Path("/mnt/big/mu3lab-libraries/media-movies")
+        self.assertTrue(self.override(machine_id="power-pc", planned={self.movies.id: place}))
+        self.assertIn(str(place), (self.project / LIBRARIES_FILE).read_text())
+        # Planned at the default place: nothing to bind, whatever the record says now.
+        self.write_places({"path": "/mnt/old", "marker": "m"})
+        self.assertTrue(self.override(machine_id="home", planned={self.movies.id: None}))
+        self.assertFalse((self.project / LIBRARIES_FILE).exists())
+
+    def test_a_library_on_another_machine_is_not_missing_from_here(self):
+        self.write_places({"machine": "power-pc", "path": "/mnt/big/x", "marker": "m"})
+        with patch("ctl.drives.libraries._home_id", return_value="home"):
+            self.assertFalse(libraries.missing(self.movies, self.paths))
+
+    def test_a_move_to_another_machine_records_where_it_went_and_keeps_the_old_folder(self):
+        places = {self.movies.id: {"path": "/mnt/old", "drive_name": "Old", "old": [{"path": "/mnt/older"}]}}
+        home = MagicMock(id="home", is_home=True)
+        power = MagicMock(id="power-pc", is_home=False)
+        libraries.relocate(
+            places,
+            self.movies,
+            source=home,
+            old=Path("/mnt/old"),
+            target=power,
+            new=Path("/mnt/big/mu3lab-libraries/media-movies"),
+            drive={"id": "/mnt/big", "name": "Big"},
+            marker="m1",
+        )
+        record = places[self.movies.id]
+        self.assertEqual(
+            (record["machine"], record["path"], record["drive_name"]),
+            ("power-pc", "/mnt/big/mu3lab-libraries/media-movies", "Big"),
+        )
+        self.assertEqual(
+            [(item["path"], item["machine"], item.get("drive_name")) for item in record["old"]],
+            [("/mnt/older", "home", None), ("/mnt/old", "home", "Old")],
+        )
+
+    def test_moving_back_to_a_folder_that_was_an_old_copy_there_takes_it_off_the_list(self):
+        places = {
+            self.movies.id: {
+                "machine": "power-pc",
+                "path": "/mnt/big/x",
+                "old": [{"path": str(self.movies.default), "machine": "home"}],
+            }
+        }
+        home = MagicMock(id="home", is_home=True)
+        power = MagicMock(id="power-pc", is_home=False)
+        libraries.relocate(
+            places,
+            self.movies,
+            source=power,
+            old=Path("/mnt/big/x"),
+            target=home,
+            new=self.movies.default,
+            drive={"id": "main", "name": "Main drive"},
+            marker="",
+        )
+        record = places[self.movies.id]
+        self.assertNotIn("machine", record)  # home needs none
+        self.assertNotIn("path", record)  # it is at its default place
+        self.assertEqual([item["path"] for item in record["old"]], ["/mnt/big/x"])
+
+    def test_a_library_on_another_machine_cannot_be_moved_between_homes_drives(self):
+        self.write_places({"machine": "power-pc"})
+        power = MagicMock(is_home=False)
+        power.name = "Power PC"
+        with (
+            patch("ctl.drives.libraries.catalog", return_value=[self.movies]),
+            patch("ctl.drives.libraries._machine", return_value=power),
+            self.assertRaises(libraries.LibraryError) as caught,
+        ):
+            libraries.move(self.movies.id, "main", Path("."), lambda _line: None, self.paths)
+        self.assertIn("is on Power PC", str(caught.exception))
 
     def test_a_library_whose_marker_is_gone_counts_as_missing(self):
         drive = Path(self.paths.root) / "drive"

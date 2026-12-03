@@ -551,7 +551,7 @@ def render(
         for path, text in outputs.items():
             _write_private(path, text)
         # A library already on another drive is bound where this app expects it from its first start.
-        libraries.write_override(target, facts.paths)
+        libraries.write_override(target, facts.paths, machine_id=facts.machine.id if facts.machine else None)
         # An app on another machine needs its project folder there too, under the same path.
         if not stage:
             agent_client.sync_project(app.id, facts.paths)

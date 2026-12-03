@@ -113,7 +113,7 @@ class Agent:
             "gpu_kind": kind,
             "gpu_name": (gpu or {}).get("name", ""),
             "gpu_memory_bytes": (gpu or {}).get("total", 0),
-            "drives": _drives(),
+            "drives": _drives(self.paths),
             "media": _media(self.paths),
             "timezone": hostinfo.timezone(),
             "wol": self.settings().get("wol", "none"),
@@ -259,8 +259,18 @@ def _os_name() -> str:
         return ""
 
 
-def _drives() -> list[dict[str, Any]]:
-    """Each real drive's mount point and size (not tmpfs, snaps or loop devices)."""
+def _drives(paths: RuntimePaths) -> list[dict[str, Any]]:
+    """Each real drive (not tmpfs, snaps or loop devices): where it is mounted, its size and what home needs to choose one.
+
+    ``main`` marks the drive that holds Mu3Lab's data folder, ``writable`` whether this user can write to
+    it and ``fstype`` its filesystem. Home picks where a moved library goes from these; the first three
+    keys are what older homes read.
+    """
+    data = paths.data if paths.data.exists() else paths.root
+    try:
+        data_device = os.stat(data).st_dev
+    except OSError:
+        data_device = None
     found, seen = [], set()
     for part in psutil.disk_partitions(all=False):
         # A drive mounted in several places (bind mounts, subvolumes) is counted once.
@@ -269,9 +279,20 @@ def _drives() -> list[dict[str, Any]]:
         seen.add(part.device)
         try:
             usage = psutil.disk_usage(part.mountpoint)
+            device = os.stat(part.mountpoint).st_dev
         except OSError:
             continue
-        found.append({"mount": part.mountpoint, "total": usage.total, "used": usage.used})
+        found.append(
+            {
+                "mount": part.mountpoint,
+                "total": usage.total,
+                "used": usage.used,
+                "free_bytes": usage.free,
+                "fstype": part.fstype,
+                "main": data_device is not None and device == data_device,
+                "writable": os.access(part.mountpoint, os.W_OK),
+            }
+        )
     return found
 
 

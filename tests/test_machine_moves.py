@@ -6,17 +6,19 @@ The state database, the job store, the project folders and the order of the step
 
 from __future__ import annotations
 
+import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from ctl.catalog.registry import load
-from ctl.drives import transfer
+from ctl.drives import libraries, transfer
+from ctl.drives.libraries import Library
 from ctl.host import job_guard
 from ctl.host.runtime import RuntimePaths
 from ctl.machines import RSYNC_PORT, jobs, moves, registry
-from ctl.machines.placement import DataItem, Layout, MovePlan
+from ctl.machines.placement import DataItem, DriveChoice, Layout, LibraryMove, MovePlan
 from ctl.manifest.catalog import cached
 from ctl.store import db
 from ctl.store.control_state import ControlState
@@ -378,6 +380,195 @@ class SuccessfulMove(MoveCase):
         self.assertEqual(self.state.app_machine("radarr"), "home")
 
 
+class MoveWithLibraries(MoveCase):
+    """A library goes with its app, to the drive the person picked, and is recorded at the switch."""
+
+    apps = ("radarr",)
+    GB = 10**9
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.movies = Library("media-movies", "Movies", self.paths.media / "movies", ("radarr",))
+        for target, value in (
+            ("ctl.machines.moves.libraries.catalog", MagicMock(return_value=[self.movies])),
+            ("ctl.machines.moves.libraries.mark", MagicMock(return_value="marker-1")),
+        ):
+            patcher = patch(target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.choose("/mnt/big")
+
+    def choose(self, drive: str) -> None:
+        choices = (
+            DriveChoice("main", "Main drive", "", 900 * self.GB, True, ""),
+            DriveChoice("/mnt/big", "Big", "/mnt/big", 4000 * self.GB, True, ""),
+        )
+        library = LibraryMove(
+            id="media-movies",
+            title="Movies",
+            bytes=300 * self.GB,
+            apps=("radarr",),
+            machine="home",
+            drive_name="Main drive",
+            path=str(self.movies.default),
+            choices=choices,
+            default="main",
+            default_reason="Main drive is where Mu3Lab keeps its files.",
+            drive=drive,
+        )
+        self.mocks["move_plan"].return_value = MovePlan(
+            **{**self.plan.__dict__, "libraries": (library,), "data": self.items}
+        )
+
+    def test_the_library_is_copied_to_the_drive_with_the_apps_data_and_compared(self):
+        self.run_move()
+        where = self.paths.media / "movies"
+        copied = [call.args for call in self.mocks["copy"].call_args_list]
+        self.assertEqual(
+            [(args[0].place, args[1].place, args[1].machine.id) for args in copied if args[0].place == where],
+            [(where, Path("/mnt/big/mu3lab-libraries/media-movies"), "power-pc")] * 2,
+        )
+        for call in (*self.mocks["copy"].call_args_list, *self.mocks["compare"].call_args_list):
+            if call.args[0].place == where:
+                self.assertEqual(call.kwargs["exclude"], (f"/{libraries.MARKER}",))
+        self.assertIn("compare movies", self.calls)
+
+    def test_the_apps_are_prepared_for_where_the_library_will_be(self):
+        self.run_move()
+        self.assertEqual(
+            self.mocks["prepare"].call_args.args[-1], {"media-movies": Path("/mnt/big/mu3lab-libraries/media-movies")}
+        )
+
+    def test_the_switch_records_the_new_place_and_keeps_the_old_one_as_an_old_copy(self):
+        self.run_move()
+        record = libraries.locations(self.paths)["media-movies"]
+        self.assertEqual(
+            {key: value for key, value in record.items() if key != "moved_at"},
+            {
+                "machine": "power-pc",
+                "path": "/mnt/big/mu3lab-libraries/media-movies",
+                "drive": "/mnt/big",
+                "drive_name": "Big",
+                "marker": "marker-1",
+                "old": [
+                    {
+                        "path": str(self.movies.default),
+                        "drive_name": "the main drive",
+                        "machine": "home",
+                        "moved_at": record["old"][0]["moved_at"],
+                    }
+                ],
+            },
+        )
+        copy = self.state.old_copies()["radarr"]
+        self.assertIn(
+            {"kind": "library", "library": "media-movies", "place": str(self.movies.default), "bytes": 300 * self.GB},
+            copy["paths"],
+        )
+        self.assertEqual(copy["bytes"], 10 + 300 * self.GB)
+
+    def test_on_the_main_drive_it_stays_at_its_default_place_and_only_names_the_machine(self):
+        self.choose("main")
+        self.run_move()
+        record = libraries.locations(self.paths)["media-movies"]
+        self.assertEqual((record["machine"], "path" in record), ("power-pc", False))
+        # A marker is only written into a folder that isn't the default one.
+        self.assertFalse(libraries.mark.called)
+
+    def test_a_failure_after_the_switch_puts_the_library_records_back(self):
+        self.start_result["radarr"] = (False, "no answer")
+        starts = iter([(False, "no answer"), (True, "")])
+        self.mocks["start"].side_effect = lambda service, *_a: next(starts)
+        with self.assertRaises(moves.MoveFailed):
+            self.run_move()
+        self.assertEqual(libraries.locations(self.paths), {})
+        self.assertEqual(self.state.old_copies(), {})
+
+    def test_a_copy_that_does_not_match_leaves_the_records_alone(self):
+        self.differences = ["*deleting movies/a.mkv"]
+        with self.assertRaises(moves.MoveFailed):
+            self.run_move()
+        self.assertEqual(libraries.locations(self.paths), {})
+
+
+class LibrariesInThePlan(Household):
+    """Which libraries go with a group, what the apps' folders leave out, and the drives to choose from."""
+
+    def test_a_folder_leaves_out_a_library_inside_it_and_does_not_count_its_bytes(self):
+        folder = self.paths.data / "immich"
+        library = folder / "library"
+        sizes = {"immich": 1000}
+        with (
+            patch(
+                "ctl.machines.moves.transfer.size",
+                side_effect=lambda place, _log, **_k: sizes.get(Path(str(place)).name),
+            ),
+            patch("ctl.machines.moves.data_directories", return_value=[folder]),
+            patch("ctl.machines.moves.volumes", return_value=[]),
+        ):
+            (item,) = moves.data_items(load().get("immich"), self.home, self.paths, Path("."), no_log, {library: 900})
+        self.assertEqual((item.bytes, item.exclude), (100, ("/library",)))
+
+    def test_a_library_used_by_an_app_that_stays_is_named_so_the_move_can_refuse_it(self):
+        shared = Library("media-movies", "Movies", self.paths.media / "movies", ("jellyfin", "radarr"))
+        own = Library("radarr-posters", "Radarr: posters", self.paths.data / "radarr" / "p", ("radarr",))
+        layout = MagicMock()
+        with (
+            patch("ctl.machines.moves.libraries.catalog", return_value=[shared, own]),
+            patch("ctl.machines.moves.transfer.size", return_value=7),
+        ):
+            going, apart = moves._library_plan(("radarr",), self.power, layout, self.paths, no_log, measure=True)
+        self.assertEqual([(library.id, held) for library, held in going], [("radarr-posters", 7)])
+        self.assertEqual(apart, {"Movies": ("jellyfin",)})
+
+    def test_a_library_already_on_the_target_is_left_where_it_is(self):
+        movies = Library("media-movies", "Movies", self.paths.media / "movies", ("radarr",))
+        (self.paths.state / libraries.LOCATIONS).write_text('{"media-movies": {"machine": "power-pc"}}')
+        with patch("ctl.machines.moves.libraries.catalog", return_value=[movies]):
+            going, apart = moves._library_plan(("radarr",), self.power, MagicMock(), self.paths, no_log, measure=False)
+        self.assertEqual((going, apart), ([], {}))
+
+    def test_an_agent_that_does_not_say_which_drive_is_main_is_read_by_where_the_data_folder_is(self):
+        reported = [
+            {"mount": "/", "total": 1000, "used": 400},
+            {"mount": "/mnt/big", "total": 5000, "used": 1000, "fstype": "ext4"},
+            {"mount": "/mnt/win", "total": 5000, "used": 1000, "fstype": "ntfs"},
+        ]
+        drives = moves._reported_drives(self.power, reported, self.paths)
+        self.assertEqual(
+            [(drive.id, drive.name, drive.path, drive.free_bytes) for drive in drives[:2]],
+            [("main", "Main drive", "", 600), ("/mnt/big", "big", "/mnt/big", 4000)],
+        )
+        self.assertIn("isn't formatted for Linux", drives[2].problem)
+
+    def test_a_newer_agent_names_the_main_drive_and_a_drive_that_cannot_be_written(self):
+        reported = [
+            {"mount": "/data", "total": 10, "used": 1, "free_bytes": 9, "main": True, "writable": True},
+            {"mount": "/mnt/ro", "total": 10, "used": 1, "free_bytes": 9, "main": False, "writable": False},
+        ]
+        drives = moves._reported_drives(self.power, reported, self.paths)
+        self.assertEqual([drive.id for drive in drives], ["main", "/mnt/ro"])
+        self.assertEqual(drives[1].problem, "Mu3Lab can't write to /mnt/ro on Power PC.")
+
+    def test_a_machine_that_reported_no_drive_for_the_data_folder_still_has_a_main_drive(self):
+        (drive,) = moves._reported_drives(self.power, [], self.paths)
+        self.assertEqual((drive.id, drive.free_bytes), ("main", None))
+
+    def test_the_layout_names_a_moved_media_library_by_its_folder_name(self):
+        from ctl.engine import machine_layout
+
+        (self.paths.state / libraries.LOCATIONS).write_text(
+            json.dumps({"media-movies": {"machine": "power-pc"}, "immich-photos": {"machine": "power-pc"}})
+        )
+        self.assertEqual(machine_layout.gather(self.paths).libraries, {"movies": "power-pc"})
+
+    def test_the_drives_a_job_was_queued_with_are_read_back(self):
+        self.assertEqual(moves.parse_drives('{"media-movies": "/mnt/big"}'), {"media-movies": "/mnt/big"})
+        self.assertEqual(
+            (moves.parse_drives(""), moves.parse_drives("nonsense"), moves.parse_drives("[1]")), ({}, {}, {})
+        )
+
+
 class FailedMove(MoveCase):
     def assert_back_on_home(self) -> None:
         for app_id in GROUP:
@@ -509,6 +700,25 @@ class OldCopies(Household):
         self.assertEqual(self.state.old_copies(), {})
         self.assertEqual(self.state.app_machine("radarr"), "power-pc")  # the app itself is untouched
 
+    def test_a_library_is_deleted_through_its_own_record_and_not_twice(self):
+        library = str(self.paths.media / "movies")
+        item = {"kind": "library", "library": "media-movies", "place": library, "bytes": 9}
+        self.state.place_app("radarr", "power-pc", self.record(paths=[item, *self.record()["paths"]]))
+        (self.paths.state / libraries.LOCATIONS).write_text(
+            json.dumps({"media-movies": {"machine": "power-pc", "old": [{"path": library, "machine": "home"}]}})
+        )
+        with patch("ctl.machines.moves.libraries.delete_old") as delete:
+            moves.delete_old_copy("radarr", no_log, self.paths)
+        delete.assert_called_once_with("media-movies", library, no_log, self.paths)
+        # The library's folder goes first; the app's own folder and volume after.
+        self.assertEqual(len(self.deleted), 2)
+        # A second old copy with the same library (already deleted from its list) is skipped.
+        self.state.place_app("radarr", "power-pc", self.record(paths=[item]))
+        (self.paths.state / libraries.LOCATIONS).write_text("{}")
+        with patch("ctl.machines.moves.libraries.delete_old") as delete:
+            moves.delete_old_copy("radarr", no_log, self.paths)
+        delete.assert_not_called()
+
     def test_it_is_refused_once_the_app_runs_on_the_old_machine_again(self):
         self.state.place_app("radarr", "home", self.record())
         with self.assertRaises(moves.MoveFailed) as caught:
@@ -619,19 +829,6 @@ class WhatMoves(Household):
         with patch("ctl.machines.moves.transfer.size", return_value=1) as size:
             moves.data_items(self.service, self.power, self.paths, Path("."), no_log)
         self.assertEqual({call.kwargs["context"] for call in size.call_args_list}, {"mu3lab-power-pc"})
-
-    def test_a_library_on_another_drive_is_named_so_the_move_can_refuse_it(self):
-        from ctl.drives.libraries import Library
-
-        moved = Library("radarr-posters", "Radarr: posters", self.paths.data / "radarr" / "p", ("radarr",))
-        stay = Library("radarr-art", "Radarr: art", self.paths.data / "radarr" / "a", ("radarr",))
-        places = {"radarr-posters": {"path": "/mnt/big/p"}, "radarr-art": {"path": str(stay.default)}}
-        with (
-            patch("ctl.machines.moves.libraries.catalog", return_value=[moved, stay]),
-            patch("ctl.machines.moves.libraries.locations", return_value=places),
-        ):
-            self.assertEqual(moves.libraries_moved("radarr", self.paths), ("Radarr: posters",))
-            self.assertEqual(moves.libraries_moved("sonarr", self.paths), ())
 
 
 class VolumeNames(Household):

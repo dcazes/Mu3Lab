@@ -654,6 +654,9 @@ class Placement(Model):
     with_apps: tuple[str, ...] = ()
     # Shown in the move dialog when moving changes something people notice.
     move_note: str = ""
+    # The app shows the media libraries on its own machine (as shared folders), so a library that moves
+    # away from that machine disappears from it; the move dialog says so.
+    shows_media: bool = False
 
     @field_validator("with_apps")
     @classmethod

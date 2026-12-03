@@ -332,8 +332,9 @@ class MoveRouteTests(MachineRoutesCase):
         )
         self.asked: list[tuple[str, bool]] = []
 
-        def plan(app_id: str, machine: str, *, measure: bool = True):
+        def plan(app_id: str, machine: str, *, measure: bool = True, drives=None):
             self.asked.append((machine, measure))
+            self.drives_asked = drives
             if machine == "nowhere":
                 raise LookupError("There is no machine 'nowhere'.")
             return self.plan
@@ -368,6 +369,64 @@ class MoveRouteTests(MachineRoutesCase):
             self.client.get("/api/v1/services/radarr/move-plan?machine=box", headers=HOUSEHOLD).status_code, 403
         )
 
+    def test_the_plan_lists_each_library_with_the_drives_it_can_go_to(self) -> None:
+        library = placement.LibraryMove(
+            id="media-movies",
+            title="Movies",
+            bytes=5,
+            apps=("radarr",),
+            machine="home",
+            drive_name="Main drive",
+            path="/srv/mu3lab/media/movies",
+            choices=(
+                placement.DriveChoice("main", "Main drive", "", 100, True, ""),
+                placement.DriveChoice("/mnt/big", "Big", "/mnt/big", 3, False, "Big has 3 B free."),
+            ),
+            default="main",
+            default_reason="Main drive is where Mu3Lab keeps its files.",
+            drive="main",
+        )
+        self.plan = placement.MovePlan(**{**self.plan.__dict__, "libraries": (library,)})
+        body = self.client.get("/api/v1/services/radarr/move-plan?machine=box", headers=OPERATOR).json()
+        (found,) = body["libraries"]
+        self.assertEqual(
+            (found["id"], found["machine_name"], found["default_drive"], found["drive"]),
+            ("media-movies", "Home", "main", "main"),
+        )
+        self.assertEqual(
+            found["choices"][1],
+            {"id": "/mnt/big", "name": "Big", "free_bytes": 3, "allowed": False, "reason": "Big has 3 B free."},
+        )
+
+    def test_the_drives_picked_are_checked_and_queued_with_the_job(self) -> None:
+        library = placement.LibraryMove(
+            id="media-movies",
+            title="Movies",
+            bytes=5,
+            apps=("radarr",),
+            machine="home",
+            drive_name="Main drive",
+            path="/x",
+            choices=(),
+            default="main",
+            default_reason="",
+            drive="/mnt/big",
+        )
+        self.plan = placement.MovePlan(**{**self.plan.__dict__, "libraries": (library,)})
+        response = self.client.post(
+            "/api/v1/services/radarr/move",
+            headers=WRITE,
+            json={"machine": "box", "libraries": {"media-movies": "/mnt/big"}},
+        )
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual(self.drives_asked, {"media-movies": "/mnt/big"})
+        (job,) = self.jobs.jobs_for_service("system:machines")
+        self.assertEqual(json.loads(json.loads(job["params_json"])["libraries"]), {"media-movies": "/mnt/big"})
+        refused = self.client.post(
+            "/api/v1/services/radarr/move", headers=WRITE, json={"machine": "box", "libraries": {"nope": "main"}}
+        )
+        self.assertEqual((refused.status_code, refused.json()["code"]), (409, "move_blocked"))
+
     def test_an_unknown_machine_or_app_is_a_404(self) -> None:
         self.assertEqual(
             self.client.get("/api/v1/services/radarr/move-plan?machine=nowhere", headers=OPERATOR).status_code, 404
@@ -384,7 +443,7 @@ class MoveRouteTests(MachineRoutesCase):
         self.assertEqual(job["action"], "move-app")
         self.assertEqual(
             json.loads(job["params_json"]),
-            {"app": "radarr", "apps": "radarr,sonarr", "source": "home", "target": "box"},
+            {"app": "radarr", "apps": "radarr,sonarr", "source": "home", "target": "box", "libraries": "{}"},
         )
         self.assertEqual(self.asked, [("box", False)])  # a quick check; the job measures
 

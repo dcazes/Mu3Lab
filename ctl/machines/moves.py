@@ -12,6 +12,7 @@ files. Apps that were stopped stay stopped; they only change machine.
 
 from __future__ import annotations
 
+import copy
 import json
 import os
 import shutil
@@ -21,8 +22,9 @@ from pathlib import Path
 from typing import Any
 
 from ctl.alerts import checks as alert_checks
+from ctl.backup import backup_location
 from ctl.catalog.registry import ROOT, Registry, Service, load
-from ctl.drives import libraries, transfer
+from ctl.drives import libraries, storage, transfer
 from ctl.engine import install, machine_layout
 from ctl.engine.compose import Compose
 from ctl.engine.project import STAGED_SUFFIX, Facts
@@ -88,18 +90,36 @@ def volumes(service: Service, project: Path, paths: RuntimePaths, log: Log) -> l
     ]
 
 
-def data_items(service: Service, source: registry.Machine, paths: RuntimePaths, root: Path, log: Log) -> list[DataItem]:
+def data_items(
+    service: Service,
+    source: registry.Machine,
+    paths: RuntimePaths,
+    root: Path,
+    log: Log,
+    inside: Mapping[Path, int] | None = None,
+) -> list[DataItem]:
     """Every folder and named volume that is the app's, as the source machine holds them.
 
     The folders are the ones the app's Compose files bind under the data root, as an uninstall
-    deletes them. A library that lives on another drive isn't one (see ``libraries_moved``).
+    deletes them. ``inside`` names the libraries that travel on their own (their default folder, and
+    the bytes of it that sit in the app's folder now): a folder's copy leaves them out and its size
+    doesn't count them.
     """
     context = transfer.context_of(source)
     items: list[DataItem] = []
     for folder in data_directories(service, root, paths=paths):
         held = transfer.size(folder, log, context=context)
         if held is not None:  # a folder the app never made has nothing to move
-            items.append(DataItem(service.id, "folder", str(folder), f"Files in {folder.name}", held))
+            leave, taken = [], 0
+            for default, bytes_there in (inside or {}).items():
+                if default != folder and folder in default.parents:
+                    leave.append(f"/{default.relative_to(folder)}")
+                    taken += bytes_there
+            items.append(
+                DataItem(
+                    service.id, "folder", str(folder), f"Files in {folder.name}", max(0, held - taken), tuple(leave)
+                )
+            )
     for name in volumes(service, paths.projects / service.id, paths, log):
         held = transfer.size(name, log, context=context)
         if held is not None:
@@ -107,17 +127,123 @@ def data_items(service: Service, source: registry.Machine, paths: RuntimePaths, 
     return items
 
 
-def libraries_moved(app_id: str, paths: RuntimePaths) -> tuple[str, ...]:
-    """The titles of the app's own libraries that live somewhere other than their default place."""
+def _drives(target: registry.Machine, paths: RuntimePaths, *, live: bool) -> list[placement.Drive]:
+    """The drives of the target machine a library may be sent to, the one that holds Mu3Lab's data first.
+
+    Home's come from Settings > Storage. Another machine's come from its agent (asked now when ``live``,
+    otherwise what it reported when it joined); an agent that doesn't say which drive holds the data
+    folder is read by where that folder is mounted.
+    """
+    if target.is_home:
+        return [
+            placement.Drive(
+                str(drive["id"]),
+                "Main drive" if drive["id"] == storage.MAIN else str(drive["name"]),
+                "" if drive["id"] == storage.MAIN else str(drive["path"]),
+                int(drive["free_bytes"]),
+                str(drive.get("problem") or ""),
+            )
+            for drive in storage.drives(paths)
+        ]
+    reported = list(target.facts.drives)
+    if live:
+        try:
+            reported = list(agent_client.AgentClient(target, paths).facts().get("drives") or [])
+        except agent_client.MachineUnreachable as exc:
+            raise MoveFailed(str(exc)) from exc
+    return _reported_drives(target, [drive for drive in reported if isinstance(drive, dict)], paths)
+
+
+def _reported_drives(
+    target: registry.Machine, reported: list[dict[str, Any]], paths: RuntimePaths
+) -> list[placement.Drive]:
+    reported = [drive for drive in reported if str(drive.get("mount") or "").startswith("/")]
+    if not any("main" in drive for drive in reported):
+        data = str(paths.data)
+        holder = max(
+            (
+                drive
+                for drive in reported
+                if data == drive["mount"] or data.startswith(str(drive["mount"]).rstrip("/") + "/")
+            ),
+            key=lambda drive: len(str(drive["mount"])),
+            default=None,
+        )
+        reported = [{**drive, "main": drive is holder} for drive in reported]
+    found: list[placement.Drive] = []
+    for drive in reported:
+        mount = str(drive["mount"])
+        if mount.startswith(("/boot", "/snap", "/var/snap")) and not drive.get("main"):
+            continue
+        free = drive.get("free_bytes")
+        free = (
+            int(free) if isinstance(free, int) else max(0, int(drive.get("total") or 0) - int(drive.get("used") or 0))
+        )
+        fstype = str(drive.get("fstype") or "")
+        if mount.startswith(("/media/", "/run/media/")):
+            problem = f"{mount} is connected only while someone is signed in to the desktop on {target.name}."
+        elif drive.get("writable") is False:
+            problem = f"Mu3Lab can't write to {mount} on {target.name}."
+        elif fstype and fstype not in backup_location.FILESYSTEMS:
+            problem = f"{mount} on {target.name} isn't formatted for Linux (a Windows drive can't hold a library)."
+        else:
+            problem = ""
+        main = bool(drive.get("main"))
+        found.append(
+            placement.Drive(
+                placement.MAIN if main else mount,
+                "Main drive" if main else Path(mount).name or mount,
+                "" if main else mount,
+                free,
+                problem,
+            )
+        )
+    if not any(drive.id == placement.MAIN for drive in found):
+        # A machine that reported no drive holding the data folder: its free space isn't known.
+        found.append(placement.Drive(placement.MAIN, "Main drive", "", None))
+    found.sort(key=lambda drive: drive.id != placement.MAIN)
+    return found
+
+
+def _library_plan(
+    group: tuple[str, ...],
+    target: registry.Machine,
+    layout: placement.Layout,
+    paths: RuntimePaths,
+    log: Log,
+    *,
+    measure: bool,
+) -> tuple[list[tuple[libraries.Library, int]], dict[str, tuple[str, ...]]]:
+    """The libraries that go with the group (with their sizes), and those it shares with apps that stay.
+
+    A library moves only when every app that declares it moves too. Nextcloud isn't one of them for a
+    media library: it only shows them (its ``move_note``) and declares none.
+    A library already on the target stays where it is.
+    """
     places = libraries.locations(paths)
-    return tuple(
-        library.title
-        for library in libraries.catalog(paths)
-        if library.apps == (app_id,)
-        and library.id.startswith(f"{app_id}-")
-        and (places.get(library.id) or {}).get("path")
-        and Path(places[library.id]["path"]) != library.default
-    )
+    going: list[tuple[libraries.Library, int]] = []
+    apart: dict[str, tuple[str, ...]] = {}
+    for library in libraries.catalog(paths):
+        if not set(library.apps) & set(group):
+            continue
+        staying = tuple(app for app in library.apps if app not in group)
+        if staying:
+            apart[library.title] = staying
+            continue
+        record = places.get(library.id) or {}
+        if libraries.record_machine(record, paths) == target.id:
+            continue
+        held = (
+            transfer.size(
+                libraries.current(library, paths),
+                log,
+                context=transfer.context_of(libraries.machine_holding(library, paths)),
+            )
+            if measure
+            else 0
+        )
+        going.append((library, held or 0))
+    return going, apart
 
 
 def _free_bytes(machine: registry.Machine, paths: RuntimePaths) -> int | None:
@@ -160,12 +286,15 @@ def move_plan(
     layout: placement.Layout | None = None,
     ignore_job: str = "",
     measure: bool = True,
+    drives: Mapping[str, str] | None = None,
 ) -> placement.MovePlan:
     """What moving the app to the machine would do (``placement.plan_move`` with everything measured).
 
     ``ignore_job`` is the move job asking again, so its own lock doesn't make the app busy.
     ``measure=False`` skips counting the data and asking the target's free space (a quick check
     when the move is queued); the job measures them again when it starts.
+    ``drives`` is where the person wants each library (library id to drive id); the others go to the
+    drive the plan suggests.
     LookupError: no such machine or app. MoveFailed: the app isn't installed, or a machine can't be asked.
     """
     paths = paths or RuntimePaths()
@@ -181,10 +310,38 @@ def move_plan(
         if member == app_id or member in layout.installed
     )
     services = load()
+    going, apart = _library_plan(group, target, layout, paths, log, measure=measure)
+    inside = {library.default: held if not _away(library, paths) else 0 for library, held in going}
     items = {
-        member: tuple(data_items(services.get(member), layout.where(member), paths, root, log) if measure else ())
+        member: tuple(
+            data_items(services.get(member), layout.where(member), paths, root, log, inside) if measure else ()
+        )
         for member in group
     }
+    app_bytes = sum(item.bytes for found in items.values() for item in found)
+    moving: list[placement.LibraryMove] = []
+    if going:
+        offered = _drives(target, paths, live=measure and target.state == "on")
+        suggested = placement.suggest_drives({library.id: held for library, held in going}, offered, app_bytes)
+        places = libraries.locations(paths)
+        for library, held in going:
+            record = places.get(library.id) or {}
+            holder = libraries.machine_holding(library, paths) or layout.home
+            drive, why = suggested[library.id]
+            moving.append(
+                placement.LibraryMove(
+                    id=library.id,
+                    title=library.title,
+                    bytes=held,
+                    apps=library.apps,
+                    machine=holder.id,
+                    drive_name=str(record.get("drive_name") or "Main drive") if record.get("path") else "Main drive",
+                    path=str(libraries.current(library, paths)),
+                    choices=placement.drive_choices(held, offered),
+                    default=drive,
+                    default_reason=why,
+                )
+            )
     state = ControlState.runtime(paths)
     return placement.plan_move(
         app_id,
@@ -202,9 +359,16 @@ def move_plan(
             for member in group
         },
         items=items,
-        old_copies={member: copy["machine"] for member, copy in (state.old_copies() if state else {}).items()},
-        libraries_moved={member: found for member in group if (found := libraries_moved(member, paths))},
+        old_copies={member: record["machine"] for member, record in (state.old_copies() if state else {}).items()},
+        libraries=moving,
+        library_drives=drives,
+        libraries_apart=apart,
     )
+
+
+def _away(library: libraries.Library, paths: RuntimePaths) -> bool:
+    """Whether the library lives somewhere other than its default folder (so its app's folder doesn't hold it)."""
+    return bool((libraries.locations(paths).get(library.id) or {}).get("path"))
 
 
 # ---------------------------------------------------------------- the move
@@ -214,9 +378,34 @@ def _stamp() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
-def _endpoints(item: DataItem, source: registry.Machine, target: registry.Machine) -> tuple[Any, Any]:
-    place: Path | str = Path(item.place) if item.kind == "folder" else item.place
-    return transfer.Endpoint(source, place), transfer.Endpoint(target, place)
+def _destination(library_move: placement.LibraryMove, library: libraries.Library) -> Path:
+    """The folder on the target drive the person (or the plan) picked for a library."""
+    choice = next(item for item in library_move.choices if item.id == library_move.drive)
+    return libraries.destination(library, {"id": choice.id, "path": choice.path})
+
+
+# What a library's copy leaves alone: the drive's own marker stays with the drive (ctl/drives/libraries.py).
+_KEEP = (f"/{libraries.MARKER}",)
+
+Copy = tuple[Any, Any, tuple[str, ...]]
+
+
+def _copies(
+    plan: placement.MovePlan,
+    relocations: list[tuple[placement.LibraryMove, libraries.Library, Path]],
+    layout: placement.Layout,
+    source: registry.Machine,
+    target: registry.Machine,
+) -> list[Copy]:
+    """Every copy a move makes: the apps' folders and volumes, then each library, as (from, to, left out)."""
+    copies: list[Copy] = []
+    for item in plan.data:
+        place: Path | str = Path(item.place) if item.kind == "folder" else item.place
+        copies.append((transfer.Endpoint(source, place), transfer.Endpoint(target, place), item.exclude))
+    for library_move, _library, new in relocations:
+        where_from = transfer.Endpoint(layout.machine(library_move.machine), Path(library_move.path))
+        copies.append((where_from, transfer.Endpoint(target, new), _KEEP))
+    return copies
 
 
 def _build_for(app: App, service: Service, target: registry.Machine, paths: RuntimePaths) -> str:
@@ -242,8 +431,13 @@ def _prepare(
     paths: RuntimePaths,
     log: Log,
     stage: Stage,
+    planned: Mapping[str, Path | None] | None = None,
 ) -> None:
-    """Render the app for the target into ``projects/<id>.next``, send it there and download its images."""
+    """Render the app for the target into ``projects/<id>.next``, send it there and download its images.
+
+    ``planned`` is where each library will be on the target, so the app is bound to it from its first start
+    there (the library's record changes only at the switch).
+    """
     live = paths.projects / app.id
     staged = paths.projects / f"{app.id}{STAGED_SUFFIX}"
     shutil.rmtree(staged, ignore_errors=True)
@@ -266,6 +460,7 @@ def _prepare(
         onboarding_state.read(app.id, paths).get("owner"),
         stage=True,
     )
+    libraries.write_override(staged, paths, machine_id=target.id, planned=planned)
     if not target.is_home:
         agent_client.AgentClient(target, paths).put_project(app.id, staged)
     stage("pull_images", f"Downloading {service.name} on {target.name}.")
@@ -309,10 +504,12 @@ def move_app(
     stage: Stage,
     root: Path = ROOT,
     paths: RuntimePaths | None = None,
+    drives: Mapping[str, str] | None = None,
 ) -> str:
     """Move the app and its group to the machine; returns the sentence that says it is done.
 
-    Raises ``MoveFailed``. Once the apps are stopped, any failure (or a cancel) puts them back
+    ``drives`` is the drive the person picked for each library that goes with the group (library id to
+    drive id). Raises ``MoveFailed``. Once the apps are stopped, any failure (or a cancel) puts them back
     where they were first, and the message then ends with "{App} is running on {machine} again."
     """
     paths = paths or RuntimePaths()
@@ -322,7 +519,9 @@ def move_app(
     stage("check_move", "Checking that the move is still possible.")
     layout = machine_layout.gather(paths)
     try:
-        plan = move_plan(app_id, target_id, log, paths=paths, root=root, layout=layout, ignore_job=job_id)
+        plan = move_plan(
+            app_id, target_id, log, paths=paths, root=root, layout=layout, ignore_job=job_id, drives=drives
+        )
     except LookupError as exc:
         raise MoveFailed(str(exc)) from exc
     if plan.blockers:
@@ -335,16 +534,32 @@ def move_app(
     names = {member: services.get(member).name for member in group}
     running = [member for member in group if _running(state, member)]
     previous_places = {member: state.placed_on(member) for member in group}
+    found = {library.id: library for library in libraries.catalog(paths)}
+    relocations = [(item, found[item.id], _destination(item, found[item.id])) for item in plan.libraries]
+    copies = _copies(plan, relocations, layout, source, target)
+    owners = {item.id: next(app for app in item.apps if app in group) for item in plan.libraries}
+    places_before = copy.deepcopy(libraries.locations(paths))
+    restore: dict[str, dict[str, Any]] | None = None  # the library records as they were, once they are changed
 
     try:
         stage("prepare_files", f"Preparing {_listed(names.values())} for {target.name}.")
+        planned = {item.id: new for item, _library, new in relocations}
         for member in group:
             _prepare(
-                services.get(member), layout.catalog.get(member), services, target, job_id, root, paths, log, stage
+                services.get(member),
+                layout.catalog.get(member),
+                services,
+                target,
+                job_id,
+                root,
+                paths,
+                log,
+                stage,
+                planned,
             )
         stage("first_copy", f"Copying to {target.name} while the apps keep working.")
-        for item in plan.data:
-            transfer.copy(*_endpoints(item, source, target), log, final=False)
+        for where_from, where_to, leave in copies:
+            transfer.copy(where_from, where_to, log, final=False, exclude=leave)
     except BaseException:
         _discard_staging(group, target, paths, log)
         raise
@@ -363,24 +578,49 @@ def move_app(
                 if rc:
                     raise MoveFailed(f"{service.name} could not be stopped: {output.strip()[-300:]}")
         stage("final_copy", "Copying what changed while the apps were stopping.")
-        for item in plan.data:
-            transfer.copy(*_endpoints(item, source, target), log, final=True)
+        for where_from, where_to, leave in copies:
+            transfer.copy(where_from, where_to, log, final=True, exclude=leave)
         stage("compare", f"Comparing the copy on {target.name} with the original.")
-        for item in plan.data:
-            differences = transfer.compare(*_endpoints(item, source, target), log)
+        for where_from, where_to, leave in copies:
+            differences = transfer.compare(where_from, where_to, log, exclude=leave)
             if differences:
                 raise MoveFailed(f"The copy on {target.name} doesn't match: {differences[0].strip()}.")
         stage("switch_machine", f"Switching to {target.name}.")
         moved_at = _stamp()
+        if relocations:
+            places = copy.deepcopy(places_before)
+            for item, library, new in relocations:
+                choice = next(option for option in item.choices if option.id == item.drive)
+                marker = "" if new == library.default else libraries.mark(new, log, context=transfer.context_of(target))
+                libraries.relocate(
+                    places,
+                    library,
+                    source=layout.machine(item.machine),
+                    old=Path(item.path),
+                    target=target,
+                    new=new,
+                    drive={"id": choice.id, "name": choice.name},
+                    marker=marker,
+                )
+            restore = places_before
+            libraries.save(places, paths)
         for member in group:
             mine = [item for item in plan.data if item.app_id == member]
+            leftovers: list[dict[str, Any]] = [
+                {"kind": "library", "library": item.id, "place": item.path, "bytes": item.bytes}
+                for item in plan.libraries
+                if owners[item.id] == member
+            ]
             state.place_app(
                 member,
                 target.id,
                 {
                     "machine": source.id,
-                    "paths": [{"kind": item.kind, "place": item.place, "bytes": item.bytes} for item in mine],
-                    "bytes": sum(item.bytes for item in mine),
+                    "paths": [
+                        *({"kind": item.kind, "place": item.place, "bytes": item.bytes} for item in mine),
+                        *leftovers,
+                    ],
+                    "bytes": sum(item.bytes for item in mine) + sum(int(item["bytes"]) for item in leftovers),
                     "moved_at": moved_at,
                 },
             )
@@ -410,7 +650,21 @@ def move_app(
             if member in running:
                 _verify(services, services.get(member), root, log)
     except BaseException as failure:
-        _roll_back(failure, group, stopped, swapped, source, target, previous_places, services, root, paths, state, log)
+        _roll_back(
+            failure,
+            group,
+            stopped,
+            swapped,
+            source,
+            target,
+            previous_places,
+            services,
+            root,
+            paths,
+            state,
+            log,
+            restore,
+        )
         raise  # a cancel: the apps are back, and the cancel goes on
 
     for member in group:
@@ -429,6 +683,15 @@ def move_app(
         f"{_listed(names.values())} now {'runs' if len(names) == 1 else 'run'} on {target.name}. "
         f"The old copy stays on {source.name} until you delete it."
     )
+
+
+def parse_drives(text: str) -> dict[str, str]:
+    """The library-to-drive choices a move job was queued with (JSON in its ``libraries`` param)."""
+    try:
+        value = json.loads(text) if text else {}
+    except ValueError:
+        return {}
+    return {str(key): str(item) for key, item in value.items()} if isinstance(value, dict) else {}
 
 
 def _listed(names: Iterable[str]) -> str:
@@ -478,8 +741,11 @@ def _roll_back(
     paths: RuntimePaths,
     state: ControlState,
     log: Log,
+    restore: dict[str, dict[str, Any]] | None = None,
 ) -> None:
     """Put the apps back where they were and start them there (the steps of plan 10.2).
+
+    ``restore`` is the library records as they were, when the move had changed them.
 
     Raises ``MoveFailed`` with the reason and what became of the apps. Returns instead when the job
     was cancelled (the cancel then goes on, with the apps back) or lost its lease (another worker
@@ -492,6 +758,8 @@ def _roll_back(
     failed: list[tuple[str, str]] = []
     with job_guard.uncancellable():
         log(f"The move failed: {redact(reason)}")
+        if restore is not None:
+            libraries.save(restore, paths)
         for member in group:
             if previous_places[member] is None:
                 state.unplace_app(member)
@@ -562,7 +830,11 @@ def delete_old_copy(app_id: str, log: Log, paths: RuntimePaths | None = None) ->
     if machine.state != "on":
         raise MoveFailed(f"{machine.name} isn't available ({machine.state.replace('_', ' ')}). Wake it first.")
     data = paths.data.resolve() if machine.is_home else paths.data
-    for item in record["paths"]:
+    # Libraries first: they may sit inside an app's folder, which is deleted whole after them.
+    for item in sorted(record["paths"], key=lambda found: found["kind"] != "library"):
+        if item["kind"] == "library":
+            _delete_library_copy(item, log, paths)
+            continue
         place = os.path.normpath(item["place"])
         if item["kind"] == "folder" and data not in Path(place).parents:
             raise MoveFailed("Mu3Lab won't delete a folder outside its data folder.")
@@ -570,6 +842,15 @@ def delete_old_copy(app_id: str, log: Log, paths: RuntimePaths | None = None) ->
         transfer.delete(transfer.Endpoint(machine, Path(place) if item["kind"] == "folder" else place), log)
     state.clear_old_copy(app_id)
     return f"The old copy on {machine.name} is deleted."
+
+
+def _delete_library_copy(item: dict[str, Any], log: Log, paths: RuntimePaths) -> None:
+    """Delete one library's old copy through its own record (``libraries.delete_old``), unless it is gone already."""
+    kept = (libraries.locations(paths).get(str(item["library"])) or {}).get("old", [])
+    if not any(old.get("path") == item["place"] for old in kept):
+        log(f"The old copy of {item['library']} was deleted already.")
+        return
+    libraries.delete_old(str(item["library"]), str(item["place"]), log, paths)
 
 
 # ---------------------------------------------------------------- the worker's jobs
@@ -597,7 +878,15 @@ def execute_claimed(store: JobStore, job: dict[str, Any], worker_id: str, root: 
 
     try:
         if moving:
-            done = move_app(params.get("app", ""), params.get("target", ""), job_id, log, stage, root)
+            done = move_app(
+                params.get("app", ""),
+                params.get("target", ""),
+                job_id,
+                log,
+                stage,
+                root,
+                drives=parse_drives(params.get("libraries", "")),
+            )
         else:
             done = delete_old_copy(params.get("app", ""), log)
     except (MoveFailed, transfer.TransferError, LookupError, OSError, agent_client.MachineUnreachable) as exc:

@@ -134,6 +134,27 @@ class ReportTests(AgentServerCase):
         self.assertEqual(body["ssh_host_key"], "ssh-ed25519 AAA")
         self.assertTrue(body["ssh_user"])
 
+    def test_drives_say_which_one_holds_mu3labs_data_and_what_is_free_on_each(self):
+        from collections import namedtuple
+
+        part = namedtuple("part", "device mountpoint fstype")
+        self.paths.data.mkdir(parents=True)
+        partitions = [
+            part("/dev/sda1", str(self.root), "ext4"),
+            part("/dev/sdb1", "/proc", "ext4"),
+            part("/dev/sdb1", "/proc/again", "ext4"),  # the same drive mounted twice is one drive
+            part("tmpfs", "/run", "tmpfs"),
+        ]
+        with patch("ctl.machines.agent.psutil.disk_partitions", return_value=partitions):
+            found = agent._drives(self.paths)
+        self.assertEqual(
+            [(drive["mount"], drive["main"]) for drive in found], [(str(self.root), True), ("/proc", False)]
+        )
+        first = found[0]
+        self.assertEqual(first["total"] - first["used"] > 0, first["free_bytes"] > 0)
+        self.assertEqual((first["fstype"], first["writable"]), ("ext4", True))
+        self.assertTrue({"mount", "total", "used"} <= set(first))  # what older homes read
+
     def test_facts_list_the_library_folders_under_the_media_folder(self):
         (self.paths.media / "Movies").mkdir(parents=True)
         (self.paths.media / "Shows").mkdir()

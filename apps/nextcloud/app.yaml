@@ -36,6 +36,7 @@ imports:
   - Put them in your Nextcloud (or upload them below), then choose them here.
 placement:
   move_note: "Phones and computers syncing files keep the same address; Nextcloud only shows the media libraries on its own machine."
+  shows_media: true
 service:
   local_port: 8085
   health:

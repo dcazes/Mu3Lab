@@ -418,7 +418,7 @@ class MovePlan:
 | A new install whose group already has an installed app on another machine | "{App} runs on the same machine as {Other}, which is on {Machine}." |
 | The target's `state` isn't `on` | asleep / going to sleep: "{Machine} is asleep. Wake it first."; waking: "{Machine} is waking up. Try again in a moment."; offline: "{Machine} isn't answering."; joining: "{Machine} is still joining. Finish adding it first."; updating: "{Machine} is updating. Try again when it finishes."; leaving: "{Machine} is being removed." |
 | `total_bytes + 2 GiB > target_free_bytes` | "{Machine} has {free} free; this needs {need}." |
-| The app uses a media folder (`manifest.media`) | "Move the {Library} library to {Machine} first (Settings → Storage on {Machine})." This applies when the library isn't on the target, until cross-machine library moves exist (section 17). |
+| The app uses a media folder (`manifest.media`) | "Move the {Library} library to {Machine} first (Settings → Storage on {Machine})." This applies to a **new install**, when the library isn't on the target. A **move** carries its libraries instead (section 10). |
 | A job is running for any app in the group | "{App} is busy: {job}. Try again when it finishes." |
 | The target's Mu3Lab version differs from home's | "{Machine} needs updating first." |
 
@@ -1241,6 +1241,27 @@ Part A (9.1 to 9.4), part B1 (the back end of 9.5 and 9.6) and part B2 (the dash
 
 ## 10. Phase 4: moving an app to another machine
 
+**Owner decision, 2026-12-03: a move carries the app's libraries with it, wherever they are.** This replaces part A's
+"an own library on another drive blocks the move". A library is a `ctl/drives/libraries.py` library: an app's own
+(`<app>-<name>`, such as Immich's photos) or a shared media library (`media-<name>`). For each library that moves, the
+person picks a drive on the target machine ("Machine 2 · Drive 1" or "Drive 2"); the app's own files (settings, database,
+data folders and volumes) always go to Mu3Lab's data place on the target, as before. Rules:
+
+- A library moves with the group only when every app that declares it is in the group. Otherwise the move is blocked
+  ("The Movies library is also used by Jellyfin, which doesn't move with Radarr, so it can't follow."). Nextcloud declares
+  no media library (it only *shows* them, its `move_note`), so it is never a user for this rule; its own library
+  (`nextcloud-files`) moves with it. A media library that leaves Nextcloud's machine gets the warning that it will no
+  longer appear in Nextcloud.
+- A library already on the target stays where it is.
+- The default drive is the target's drive that holds Mu3Lab's data place, unless the library doesn't fit there; then it is
+  the usable drive with the most free space. The plan says which it chose and why. Biggest library first, and what is
+  placed counts against a drive's room.
+- A library is copied alongside the app data (first copy while running, final copy and byte-for-byte compare after
+  stopping). At the switch its record in `state/library-locations.json` becomes `{machine: target, path, drive,
+  drive_name, marker}` (no `machine` for home, no `path` at its default place), and the folder it left is added to its
+  `old` list as `{path, drive_name, machine, moved_at}`. The apps' compose overrides are rendered for the new place before
+  anything stops (`libraries.write_override(planned=)`), and a rollback writes the old records back.
+
 ### 10.1 Shared copy code (`ctl/drives/transfer.py`, extracted)
 
 - Move these pieces out of `ctl/drives/libraries.py` into `transfer.py`:
@@ -1328,8 +1349,12 @@ Move {App} to another machine
 
   [after choosing, GET move-plan]
   Moves with it:  Radarr, Prowlarr, qBittorrent …             (when a group)
-  Data to copy:   38.2 GB  (photos library 37.9 GB, database 0.3 GB)
+  Data to copy:   38.2 GB  (Photos and videos 37.9 GB, settings and databases 0.3 GB)
   Unavailable for: about 3 minutes, near the end.
+
+  Libraries
+    Photos and videos   37.9 GB · now on Drive 2 of Home server      [ Power PC · Main drive ▾ ]
+                        (the drive Mu3Lab keeps its files on is suggested; each drive shows its free space)
   ⚠ TVs on the home network connect to http://192.168.1.50:8096 after the move.
   ⚠ Uses the CPU version on Power PC (no matching graphics card).
   Nothing is deleted from Home server: the old copy stays until you delete it.
@@ -1361,8 +1386,8 @@ Move {App} to another machine
 
 ### 10.5 Notes from building Phase 4 (for later phases)
 
-Part A (the back end: 10.1, 10.2, the three routes and the two job kinds) is built. Part B is the dashboard (10.3)
-and the step labels.
+Part A (the back end: 10.1, 10.2, the three routes and the two job kinds) and part B (the library decision above, the
+dashboard in 10.3 and the step labels) are built.
 
 - **`ctl/drives/transfer.py`.** `Endpoint(machine, place)` (a `NamedTuple`; machine `None` is home, place a `Path` for a
   folder or a `str` for a named volume), `copy(source, target, log, *, final, exclude=())`,
@@ -1391,7 +1416,10 @@ and the step labels.
   3. **The build changes when it must.** An app on an NVIDIA build moving to a machine without that card gets
      `app_releases.target(...)` for the card's build (or CPU), written into `.next` (`app_releases.write(folder=)`);
      it refuses when that release isn't the installed version ("update it first"). `gpu_switch` in the plan still only
-     says `"" | "cpu"`, so the dialog can't yet say "AMD version" (open item from section 6).
+     says `"" | "cpu"`, so the dialog can't yet say "AMD version" (open item from section 6). *Part B:* `gpu_switch` is now
+     `"" | "cpu" | "nvidia" | "amd"`, the build the app takes on the target (the same rule as `moves._build_for`:
+     `placement._target_build`), and the warning names it ("Radeon Box has an AMD graphics card, so Ollama will run its
+     AMD version there instead of its NVIDIA one.").
   4. **Rollback covers the stop too.** It starts at the first stop, so a failure while stopping also starts the apps again.
      It puts placement back (`unplace_app` if the app had no row, else `place_app(source)`), restores `.previous`,
      removes `.next`, takes the apps down on the target (`actions.compose_down(..., context=)`) and deletes the project
@@ -1402,7 +1430,7 @@ and the step labels.
 - **Plan additions** (`placement.py`): `MovePlan.data`, `.downtime_seconds` (60 s per app plus the byte-for-byte check at
   300 MB/s), `plan_move(items=, old_copies=, libraries_moved=)`, `free_bytes=None` while the target isn't on (no
   free-space blocker), and two blockers beyond the table in section 6: the source machine must be on too, and the
-  old-copy and own-library blockers below.
+  old-copy blocker below. (The own-library blocker of part A is gone: see the decision at the top of section 10.)
 - **Old copies.** `old_copy = {machine, paths: [{kind: "folder"|"volume", place, bytes}], bytes, moved_at}`, one per app of
   the group. A move to a third machine is refused while any app of the group has an old copy ("... still has an old
   copy on X. Delete it before moving somewhere else."); moving back to the machine that holds it is allowed and reuses
@@ -1413,8 +1441,9 @@ and the step labels.
   Both jobs are queued under `system:machines` (so the machines' one-job-at-a-time rule applies, 409 `machine_busy`)
   with params `app`, `apps`, `source`, `target` (move) or `app`, `machine` (delete). `jobs.resources` locks
   `app:<each>`, `machine:<target>`, `machine:<source>` for a move and `app:<id>`, `machine:<old>` for a deletion.
-  **Part B:** the move is not under the app's own `service_id`, so the app's tile and `jobs_for_service(app)` don't show
-  it; find it by action and the `apps` param. The snapshot has no `old_copy` field yet (`state.old_copies()` has it).
+  The move is not under the app's own `service_id`, so the app's tile and `jobs_for_service(app)` don't show it; find it by
+  action and the `apps` param (the dialog opens the job it just queued, so it never needs to). The service snapshot now has
+  `old_copy` (`{machine, machine_name, bytes, moved_at}`) and `machine_name`.
 - **Step ids** for `steps.ts` (stage events `name: detail`): `check_move`, `prepare_files`, `pull_images` (exists),
   `first_copy`, `stop_apps`, `final_copy`, `compare`, `switch_machine`, `link_machine` (exists), `start_target`,
   `verify_move`, `finalize`.
@@ -1426,6 +1455,54 @@ and the step labels.
 - **Live checks** to add: the two from 10.4, plus: move an app that has a named volume (Compose-made) and check it starts
   without data loss; cancel a move during the final copy and check the app is running on the source and no
   `mu3lab-move-*` container is left on either machine (`docker --context mu3lab-<id> ps -a`).
+
+### What part B built
+
+- **Libraries in the plan** (`placement.py`, `moves.py`). `MovePlan.libraries` is a tuple of `LibraryMove` (id, title, bytes,
+  the apps that use it, current machine/drive/folder, `choices` as `DriveChoice(id, name, path, free_bytes, allowed,
+  reason)`, `default`, `default_reason`, and `drive`, the one picked). `plan_move(libraries=, library_drives=,
+  libraries_apart=)`; the pure helpers `drive_choices` and `suggest_drives`; `Drive` is a drive as the rules see it (`id`
+  is `"main"` for the drive that holds the data folder, else its mount point). Blockers: an unknown drive, a drive that is
+  not usable or has no room, several libraries that don't fit one drive together, and a library shared with an app that
+  stays. The main drive's room is checked together with the apps' own data (`_too_full`).
+  `moves._library_plan` classifies the libraries; `moves._drives` lists the target's drives (home: Settings → Storage's
+  `storage.drives`; another machine: its agent, asked live while measuring, else what it reported when it joined).
+- **The agent's drives** (`agent._drives(paths)`) now also report `free_bytes`, `fstype`, `main` (the drive holding the data
+  folder) and `writable` beside `mount`, `total` and `used`. An older agent without `main` is read by where the data
+  folder is mounted. A drive's name is its mount folder's name ("Main drive" for the main one): the agent holds no
+  Mu3Lab state, so it has no Storage settings or labels.
+- **The data folder's copy leaves a library out.** `DataItem.exclude` holds the rsync patterns (a library whose default
+  folder sits inside an app's folder, like Immich's `library`); the folder's size doesn't count it. Both copies and the
+  comparison use them.
+- **API.** `GET move-plan` returns `libraries`; `POST move` takes `{machine, libraries: {id: drive}}` (a library left out goes
+  to its suggested drive; an id that doesn't move with the app is a 409). The choice is checked when queued (against the
+  drives the machine reported; nothing is measured) and again in the job, which reads it from the job's `libraries`
+  param (JSON). The dialog sends every library's drive, so what was shown is what runs.
+- **Library records on other machines** (`libraries.py`). `relocate(...)` makes the new record at the switch and `save(...)`
+  stores it; `write_override(machine_id=, planned=)` binds only the libraries that are on the project's machine (so
+  Nextcloud on home never binds a drive that another computer has) and can render for a place not yet recorded; `size`,
+  `missing` and `delete_old` work for another machine (`missing` can't read another machine's marker from home, so it
+  says "not missing"); an old copy's `machine` says where it is, and Settings → Storage shows it as "{drive} on
+  {machine}". `machine_layout.gather` keys `Layout.libraries` by media name (it used the record id before, so a library
+  that had moved never counted for the install check). `libraries.move` (Settings → Storage) refuses a library that is
+  on another machine: that page only knows home's drives.
+- **Old copies.** `old_copy.paths` gains `{kind: "library", library, place, bytes}` (on the first app of the group that uses
+  the library); `delete_old_copy` deletes those through `libraries.delete_old` (which also clears the library's own
+  `old` list) before the app's folders, and skips one that was deleted already from Storage.
+- **Dashboard.** `MoveAppDialog.tsx` (machine radio list; the plan: moves with, data to copy, downtime, a drive select per
+  library with the suggestion's reason, red blockers that disable the button, warnings; Move posts and opens
+  `JobDialog`), `apps/AppMachine.tsx` (`RunsOn` with Move…, `OldCopy` with the confirm), the move steps in `steps.ts`, and
+  "Machines" as the subject of `system:machines` jobs. With more than one machine the About card's "Runs on" names the
+  machine, and the graphics-card build's row is called "Version" so the two don't clash. `DashboardData.machines` is
+  the snapshot's machine list.
+- **Left for later.** Backups of a library that lives on another machine (Phase 9); choosing a library's drive on another
+  machine outside a move (Settings → Storage per machine, Phase 5); the dialog fetches the plan once per machine, so
+  a combination of drives that doesn't fit together is refused by the server when Move is pressed.
+- **Live checks** to add: move Immich with its photos on a second drive to a machine with two drives, once to each drive,
+  and check the phone app still syncs; move the media stack (Radarr, Sonarr, Jellyfin, qBittorrent, Seerr) and check
+  Jellyfin sees its libraries; move back and check the old copies on both machines are reused; delete the old copy
+  and check the library folder on the old machine is gone; cancel during a library's final copy and check
+  `state/library-locations.json` is unchanged.
 
 ---
 
@@ -2330,8 +2407,8 @@ confirmation.
 - **Automatic takeover (option C).** It needs a third, tiny always-on device as tie-breaker (for
   example a Raspberry Pi) so two machines never both claim home. Revisit only if manual takeover
   (16.9) proves too slow in practice.
-- **Moving a media library to another machine** in one step, from Settings → Storage. Today you move
-  the app; libraries move within a machine.
+- **Moving a media library to another machine** in one step, from Settings → Storage. Today a library moves to
+  another machine only with its apps (section 10); on its own it moves between the drives of one machine.
 - **Immich machine learning on the big machine, with local fallback** (Immich tries ML URLs in
   order). It would be an "app part" placed separately from its app, so it needs `placement` per
   Compose service. Worth it once the basics are proven.

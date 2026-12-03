@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -531,11 +532,13 @@ def back_up_service(service_id: str, operator: OperatorMutation) -> models.Backu
 # ---------------------------------------------------------------- moving an app to another machine
 
 
-def _move_plan(service_id: str, machine_id: str, *, measure: bool) -> placement.MovePlan:
+def _move_plan(
+    service_id: str, machine_id: str, *, measure: bool, drives: dict[str, str] | None = None
+) -> placement.MovePlan:
     """The plan for moving an app, every refusal a sentence."""
     runtime.service(service_id)  # 404 for an app that isn't in the catalog
     try:
-        return moves.move_plan(service_id, machine_id, measure=measure)
+        return moves.move_plan(service_id, machine_id, measure=measure, drives=drives)
     except LookupError as exc:
         raise ApiError(404, str(exc), code="machine_not_found") from exc
     except moves.MoveFailed as exc:
@@ -562,8 +565,33 @@ def move_plan(service_id: str, machine: str, _admin: Operator) -> models.MovePla
             "gpu_switch": plan.gpu_switch,
             "home_port_changes": list(plan.home_port_changes),
             "downtime_seconds": plan.downtime_seconds,
+            "libraries": [_move_library(library) for library in plan.libraries],
         }
     )
+
+
+def _move_library(library: placement.LibraryMove) -> dict[str, object]:
+    return {
+        "id": library.id,
+        "title": library.title,
+        "bytes": library.bytes,
+        "machine": library.machine,
+        "machine_name": machine_registry.get(library.machine).name,
+        "drive_name": library.drive_name,
+        "choices": [
+            {
+                "id": choice.id,
+                "name": choice.name,
+                "free_bytes": choice.free_bytes,
+                "allowed": choice.allowed,
+                "reason": choice.reason,
+            }
+            for choice in library.choices
+        ],
+        "default_drive": library.default,
+        "default_reason": library.default_reason,
+        "drive": library.drive,
+    }
 
 
 def _queue_machine_job(
@@ -595,15 +623,23 @@ def move_service(
     payload: models.MoveRequest, service_id: str, request: Request, operator: OperatorMutation
 ) -> models.JobResponse:
     """Move the app, with its data and the apps that move with it, to another machine."""
-    plan = _move_plan(service_id, payload.machine, measure=False)
+    plan = _move_plan(service_id, payload.machine, measure=False, drives=payload.libraries)
     if plan.blockers:
         raise ApiError(409, plan.blockers[0], code="move_blocked")
+    unknown = sorted(set(payload.libraries) - {library.id for library in plan.libraries})
+    if unknown:
+        raise ApiError(409, f"{unknown[0]} doesn't move with this app.", code="move_blocked")
     source = machine_registry.machine_of(service_id)
     name = runtime.service(service_id).name
     return _queue_machine_job(
         service_id,
         "move-app",
-        {"apps": ",".join(plan.group), "source": source.id, "target": plan.target},
+        {
+            "apps": ",".join(plan.group),
+            "source": source.id,
+            "target": plan.target,
+            "libraries": json.dumps(payload.libraries, sort_keys=True),
+        },
         f"Moving {name} to {machine_registry.get(plan.target).name}.",
         request,
         operator,

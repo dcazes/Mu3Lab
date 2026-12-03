@@ -5921,6 +5921,48 @@ export interface components {
       place: string;
     };
     /**
+     * MoveDriveChoice
+     * @description A drive on the target machine a library can be sent to.
+     */
+    MoveDriveChoice: {
+      /** Allowed */
+      allowed: boolean;
+      /** Free Bytes */
+      free_bytes?: number | null;
+      /** Id */
+      id: string;
+      /** Name */
+      name: string;
+      /** Reason */
+      reason: string;
+    };
+    /**
+     * MoveLibrary
+     * @description A library that moves with the app, and where on the target machine it can go.
+     */
+    MoveLibrary: {
+      /** Bytes */
+      bytes: number;
+      /** Choices */
+      choices: components['schemas']['MoveDriveChoice'][];
+      /** Default Drive */
+      default_drive: string;
+      /** Default Reason */
+      default_reason: string;
+      /** Drive */
+      drive: string;
+      /** Drive Name */
+      drive_name: string;
+      /** Id */
+      id: string;
+      /** Machine */
+      machine: string;
+      /** Machine Name */
+      machine_name: string;
+      /** Title */
+      title: string;
+    };
+    /**
      * MovePlanResponse
      * @description What moving an app to another machine would do, before an administrator confirms it.
      */
@@ -5933,12 +5975,17 @@ export interface components {
       data: components['schemas']['MoveDataItem'][];
       /** Downtime Seconds */
       downtime_seconds: number;
-      /** Gpu Switch */
-      gpu_switch: string;
+      /**
+       * Gpu Switch
+       * @enum {string}
+       */
+      gpu_switch: '' | 'cpu' | 'nvidia' | 'amd';
       /** Group */
       group: string[];
       /** Home Port Changes */
       home_port_changes: string[];
+      /** Libraries */
+      libraries: components['schemas']['MoveLibrary'][];
       /**
        * Ok
        * @default true
@@ -5955,6 +6002,10 @@ export interface components {
     };
     /** MoveRequest */
     MoveRequest: {
+      /** Libraries */
+      libraries?: {
+        [key: string]: string;
+      };
       /** Machine */
       machine: string;
     };
@@ -6728,6 +6779,11 @@ export interface components {
        */
       machine?: string;
       /**
+       * Machine Name
+       * @default
+       */
+      machine_name?: string;
+      /**
        * Machine State
        * @default
        */
@@ -6737,6 +6793,7 @@ export interface components {
       name: string;
       /** Observed At */
       observed_at: string;
+      old_copy?: components['schemas']['ServiceOldCopy'] | null;
       /** Parts */
       parts?: {
         [key: string]: string;
@@ -6981,6 +7038,17 @@ export interface components {
       clients: components['schemas']['MobileClient'][];
       /** Primary */
       primary: string;
+    };
+    /** ServiceOldCopy */
+    ServiceOldCopy: {
+      /** Bytes */
+      bytes: number;
+      /** Machine */
+      machine: string;
+      /** Machine Name */
+      machine_name: string;
+      /** Moved At */
+      moved_at: string;
     };
     /**
      * ServiceRecovery
