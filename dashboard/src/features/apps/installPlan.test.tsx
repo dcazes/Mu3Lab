@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppSizesResponse } from '../../api';
 import { stubFetch } from '../../test/fixtures';
 import { forgetApiAnswers } from '../../lib/useApi';
+import { InstallOnDialog } from './InstallOnDialog';
 import { InstallPlanDialog, sizeLabel } from './InstallPlanDialog';
 
 afterEach(() => {
@@ -157,5 +158,36 @@ describe('sizeLabel', () => {
     expect(sizeLabel(size(0, 1024 ** 3))).toBe('Already downloaded · about 4.0 GB on disk');
     expect(sizeLabel(size(100 * 1024 ** 2, 1024 ** 3))).toBe('100.0 MB left to download · about 4.0 GB on disk');
     expect(sizeLabel(undefined)).toBe('Checking size…');
+  });
+});
+
+describe('InstallOnDialog', () => {
+  const plan = {
+    id: 'speaches',
+    machine: 'small',
+    machines: [
+      { id: 'home', name: 'Home', allowed: true, reason: '' },
+      { id: 'small', name: 'Small PC', allowed: false, reason: 'Small PC is asleep. Wake it first.' },
+    ],
+  };
+
+  it('starts on the suggestion, holds the install while that machine cannot take it, and sends the choice', () => {
+    const onInstall = vi.fn();
+    render(
+      <InstallOnDialog
+        name="Speaches"
+        plan={plan}
+        description=""
+        pending={false}
+        onClose={vi.fn()}
+        onInstall={onInstall}
+      />,
+    );
+    expect(screen.getByText('Small PC is asleep. Wake it first.')).toBeInTheDocument();
+    const install = screen.getByRole('button', { name: 'Install' });
+    expect(install).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Machine for Speaches'), { target: { value: 'home' } });
+    fireEvent.click(install);
+    expect(onInstall).toHaveBeenCalledWith('home');
   });
 });

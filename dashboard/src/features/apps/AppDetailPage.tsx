@@ -1,6 +1,6 @@
 import { AlertTriangle, Cpu, KeyRound, Plug, Share2, UserPlus } from 'lucide-react';
 import { useState } from 'react';
-import { type AppSizesResponse, postJsonApi, type Service } from '../../api';
+import { type AppSizesResponse, type InstallPlanResponse, postJsonApi, type Service } from '../../api';
 import { AppIcon } from '../../components/AppIcon';
 import { Button, ExternalButton, LinkButton } from '../../components/Button';
 import { Callout, Card, Facts, PageHeader, Tabs } from '../../components/Layout';
@@ -18,6 +18,7 @@ import { connectorsFor, useMcpRegistry } from '../integrations/mcp';
 import { AdvancedTab } from './AdvancedTab';
 import { ConfigurationForm } from './ConfigurationForm';
 import { DevicesSection } from './DevicesSection';
+import { InstallOnDialog } from './InstallOnDialog';
 import { sizeLabel } from './InstallPlanDialog';
 import { JobProgress } from './JobProgress';
 import { UninstallDialog } from './UninstallDialog';
@@ -33,6 +34,14 @@ function HeaderActions({ service }: { service: Service }) {
     actions.includes(action),
   );
   const menuActions = actions.filter((action) => action !== primaryAction || target);
+  // With more than one machine, Install asks which one first (its dialog is the confirmation).
+  const plan = useApi<InstallPlanResponse>(
+    actions.includes('install') ? `/api/v1/install-plan?ids=${encodeURIComponent(service.id)}` : null,
+  );
+  const placing = plan.data?.apps.find((app) => app.id === service.id);
+  const [choosing, setChoosing] = useState(false);
+  const run = (action: ServiceAction) =>
+    action === 'install' && placing && placing.machines.length > 1 ? setChoosing(true) : void perform(action);
   // While a start, stop or install runs, its place says so and nothing else can be started.
   const busy = isWorking(service);
   return (
@@ -63,7 +72,7 @@ function HeaderActions({ service }: { service: Service }) {
             variant="primary"
             icon={ACTIONS[primaryAction].icon}
             loading={pending === primaryAction}
-            onClick={() => void perform(primaryAction)}
+            onClick={() => run(primaryAction)}
           >
             {ACTIONS[primaryAction].label}
           </Button>
@@ -78,10 +87,23 @@ function HeaderActions({ service }: { service: Service }) {
             icon: ACTIONS[action].icon,
             danger: ACTIONS[action].danger,
             disabled: Boolean(pending) || busy,
-            onSelect: () => (action === 'uninstall' ? setUninstalling(true) : void perform(action)),
+            onSelect: () => (action === 'uninstall' ? setUninstalling(true) : run(action)),
           }))}
       />
       <UninstallDialog service={service} open={uninstalling} onClose={() => setUninstalling(false)} />
+      {choosing && placing && (
+        <InstallOnDialog
+          name={service.name}
+          plan={placing}
+          description={ACTIONS.install.confirm ?? ''}
+          pending={pending === 'install'}
+          onClose={() => setChoosing(false)}
+          onInstall={(machine) => {
+            setChoosing(false);
+            void perform('install', { machine });
+          }}
+        />
+      )}
     </>
   );
 }
