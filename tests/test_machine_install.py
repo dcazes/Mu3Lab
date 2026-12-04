@@ -17,6 +17,7 @@ from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_releases, compute_switch, restore, update
 from ctl.lifecycle.uninstall import uninstall_application
 from ctl.machines import agent_client, registry
+from ctl.machines.versions import home_version
 from ctl.store import db
 from ctl.store.control_state import ControlState
 from ctl.tasks.install_batches import InstallBatchStore
@@ -36,7 +37,7 @@ def add_power_pc(state: ControlState, **facts: object) -> None:
         node_id="n1",
         tailnet_ip="100.64.0.7",
         facts_json=json.dumps(facts),
-        agent_version="0.1.0",
+        agent_version=home_version(),
     )
     state.set_machine_state("power-pc", "on", now=registry.now())
 
@@ -346,16 +347,23 @@ class Guards(Household):
             patcher.start()
             self.addCleanup(patcher.stop)
 
-    def test_the_update_is_refused_with_the_plans_sentence(self) -> None:
+    def test_an_update_waits_while_the_machine_is_being_brought_up_to_date(self) -> None:
         from ctl.catalog.registry import load
 
+        self.state.set_machine("power-pc", agent_version="0.0.1")
         with self.assertRaises(update.UpdateFailed) as caught:
             update.update(
                 load().get("mealie"), Path("."), "1", print, print, job_id="j", running=True, paths=self.paths
             )
         self.assertEqual(
-            str(caught.exception), "Updates of apps on other machines come with backups on other machines."
+            str(caught.exception), "Nothing changed: Power PC is being brought up to date. Try again in a few minutes."
         )
+
+    def test_the_backup_step_looks_for_the_apps_data_on_its_machine_not_on_home(self) -> None:
+        data = restore.Data(registry.machine_of("mealie", self.paths), self.paths)
+        folders = [self.paths.data / "mealie", self.paths.data / "mealie-db"]
+        with patch.object(restore.Data, "exists", side_effect=lambda name: name == "mealie"):
+            self.assertEqual(update._present(folders, data, self.paths), folders[:1])
 
     def test_the_restore_is_no_longer_refused_for_another_machine_but_waits_for_it_to_be_on(self) -> None:
         from ctl.catalog.registry import load
@@ -379,10 +387,19 @@ class Guards(Household):
         ):
             return service_state.status(load().get("mealie"), "", Path("."), set(), {}, machine=machine)["update"]
 
-    def test_the_snapshot_does_not_offer_an_update_an_app_on_another_machine_would_refuse(self) -> None:
+    def test_the_snapshot_does_not_offer_an_update_while_its_machine_is_behind(self) -> None:
+        self.state.set_machine("power-pc", agent_version="0.0.1")
         update_state = self.snapshot_update(registry.machine_of("mealie", self.paths))
         self.assertFalse(update_state["update_available"])
-        self.assertEqual(update_state["blocked_reason"], app_releases.OTHER_MACHINE_UPDATE)
+        self.assertIn("being brought up to date", update_state["blocked_reason"])
+
+    def test_the_snapshot_offers_an_update_for_an_app_on_another_machine_that_matches_home(self) -> None:
+        from ctl.machines.versions import home_version
+
+        self.state.set_machine("power-pc", agent_version=home_version())
+        update_state = self.snapshot_update(registry.machine_of("mealie", self.paths))
+        self.assertTrue(update_state["update_available"])
+        self.assertEqual(update_state["blocked_reason"], "")
 
     def test_the_snapshot_still_offers_an_update_for_an_app_on_home(self) -> None:
         update_state = self.snapshot_update(None)
@@ -413,19 +430,21 @@ class Guards(Household):
         project._media_folders(app, project.Facts("", self.paths, MagicMock()))
         self.assertTrue((self.paths.media / "Movies").is_dir())
 
-    def test_an_app_on_home_is_not_held_back(self) -> None:
-        self.state.unplace_app("mealie")
-        self.assertFalse(app_releases.elsewhere("mealie", self.paths))
-        self.assertTrue(self.state.placed_on("mealie") is None)
-
-    def test_the_alert_for_an_update_skips_apps_on_other_machines(self) -> None:
+    def test_the_alert_for_an_update_covers_apps_on_other_machines_but_not_lost_ones(self) -> None:
         from ctl.alerts import checks
 
-        with patch("ctl.alerts.checks.app_releases.status") as status:
-            self.state.set_installation("mealie", "running", job_id="j")
+        self.state.set_installation("mealie", "running", job_id="j")
+        asked: list[str] = []
+        release = {"update_available": False, "files_only": False}
+        with patch("ctl.alerts.checks.app_releases.status", side_effect=lambda s, *a: asked.append(s.id) or release):
             checks.updates(self.paths)
-        for call in status.call_args_list:
-            self.assertNotEqual(call.args[0].id, "mealie")
+        self.assertIn("mealie", asked)
+        self.state.set_machine_state("power-pc", "offline", now=registry.now())
+        self.state.forget_machine("power-pc", now=registry.now())
+        asked.clear()
+        with patch("ctl.alerts.checks.app_releases.status", side_effect=lambda s, *a: asked.append(s.id) or release):
+            checks.updates(self.paths)
+        self.assertNotIn("mealie", asked)
 
     def test_the_compute_switch_follows_the_machines_graphics_card(self) -> None:
         service = MagicMock(uses_gpu=True)

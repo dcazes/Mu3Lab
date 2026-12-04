@@ -1,9 +1,10 @@
 """The worker's jobs for machines (docs/multi-machine-plan.md, 8.7).
 
 Each action is queued with the machine's id (``machine``) in its params. ``setup`` and
-``remove`` (of a computer still joining), ``move-app`` and ``delete-old-copy`` (``ctl.machines.moves``)
-``wake``, ``sleep`` and ``test-wake`` (``ctl.machines.power``) exist so far; the others are named here so a job queued by a later phase fails with a clear
-sentence rather than being skipped.
+``remove`` (of a computer still joining, or a joined one: ``ctl.machines.leaving``), ``forget``, ``update-agent``
+(``ctl.machines.versions``), ``move-app`` and ``delete-old-copy`` (``ctl.machines.moves``), ``wake``, ``sleep`` and
+``test-wake`` (``ctl.machines.power``) exist so far; ``make-home`` runs as its own unit, and a job named for a
+phase that isn't built fails with a clear sentence rather than being skipped.
 """
 
 from __future__ import annotations
@@ -11,8 +12,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from ctl.alerts import checks as alert_checks
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import join, moves, power, registry
+from ctl.machines import join, leaving, moves, power, registry, versions
 from ctl.machines.agent_client import MachineUnreachable
 from ctl.tasks.jobs import JobStore, job_params, redact
 
@@ -66,6 +68,9 @@ def execute_claimed(store: JobStore, job: dict[str, Any], worker_id: str, root: 
     if action in {"wake", "sleep", "test-wake"}:
         _power(store, job, action, actor)
         return
+    if action in {"forget", "update-agent"} or (action == "remove" and not _joining(job)):
+        _leave_or_update(store, job, action, actor)
+        return
     if action not in {"setup", "remove"}:
         detail = "Mu3Lab can't do that to a machine yet." if action in ACTIONS else "Mu3Lab doesn't know that job."
         store.transition(job_id, "running", actor=actor, detail="Starting.", step_id=action or "unknown")
@@ -92,6 +97,51 @@ def execute_claimed(store: JobStore, job: dict[str, Any], worker_id: str, root: 
         store.transition(job_id, "failed", actor=actor, detail=detail, error_code=code)
         return
     done = "The computer was removed." if removing else "The computer is ready."
+    store.transition(job_id, "succeeded", actor=actor, detail=done, step_id="complete")
+
+
+def _joining(job: dict[str, Any]) -> bool:
+    """Whether a ``remove`` job is for a computer that never finished joining (or no longer exists)."""
+    try:
+        return registry.get(job_params(job).get("machine", "")).state == "joining"
+    except LookupError:
+        return True
+
+
+def _leave_or_update(store: JobStore, job: dict[str, Any], action: str, actor: str) -> None:
+    """Run a ``remove`` (of a machine that finished joining), ``forget`` or ``update-agent`` job."""
+    job_id = str(job["id"])
+    words = {
+        "remove": "Removing the computer.",
+        "forget": "Forgetting the computer.",
+        "update-agent": "Updating the computer.",
+    }
+    store.transition(job_id, "running", actor=actor, detail=words[action], step_id=action)
+
+    def log(line: str) -> None:
+        store.append_event(job_id, "log", redact(line))
+
+    machine_id = name = job_params(job).get("machine", "")
+    try:
+        machine = registry.get(machine_id)
+        name = machine.name
+        if action == "update-agent":
+            versions.update_agent(machine, log, RuntimePaths())
+            done = f"{machine.name} runs the same Mu3Lab as this computer."
+        elif action == "remove":
+            leaving.remove(machine, log, RuntimePaths())
+            done = f"{machine.name} was removed."
+        else:
+            leaving.forget(machine, log, RuntimePaths())
+            done = f"{machine.name} was forgotten."
+    except (leaving.Refused, versions.UpdateFailed, LookupError, OSError) as exc:
+        if action == "update-agent" and isinstance(exc, versions.UpdateFailed):
+            alert_checks.machine_trouble("version", machine_id, name, RuntimePaths())
+        code = {"remove": "machine_remove_failed", "forget": "machine_forget_failed"}.get(
+            action, "machine_update_failed"
+        )
+        store.transition(job_id, "failed", actor=actor, detail=redact(str(exc)), error_code=code)
+        return
     store.transition(job_id, "succeeded", actor=actor, detail=done, step_id="complete")
 
 

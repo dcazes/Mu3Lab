@@ -5654,6 +5654,116 @@
         "title": "LocalModel",
         "type": "object"
       },
+      "LostAppBackup": {
+        "description": "The backup a lost app would be restored from: its newest complete one, from any machine.",
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "size": {
+            "default": 0,
+            "title": "Size",
+            "type": "integer"
+          },
+          "time": {
+            "title": "Time",
+            "type": "string"
+          },
+          "version": {
+            "default": "",
+            "title": "Version",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "time"
+        ],
+        "title": "LostAppBackup",
+        "type": "object"
+      },
+      "LostAppChoice": {
+        "properties": {
+          "allowed": {
+            "title": "Allowed",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "allowed"
+        ],
+        "title": "LostAppChoice",
+        "type": "object"
+      },
+      "LostAppPlan": {
+        "description": "Where an app whose machine was removed or forgotten can be restored, and from which backup.",
+        "properties": {
+          "app": {
+            "title": "App",
+            "type": "string"
+          },
+          "backup": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LostAppBackup"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "machines": {
+            "items": {
+              "$ref": "#/components/schemas/LostAppChoice"
+            },
+            "title": "Machines",
+            "type": "array"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "app",
+          "name",
+          "machines"
+        ],
+        "title": "LostAppPlan",
+        "type": "object"
+      },
+      "LostAppRestoreRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "machine": {
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Machine",
+            "type": "string"
+          }
+        },
+        "required": [
+          "machine"
+        ],
+        "title": "LostAppRestoreRequest",
+        "type": "object"
+      },
       "MachineApp": {
         "properties": {
           "id": {
@@ -5696,6 +5806,16 @@
           "apps": {
             "title": "Apps",
             "type": "integer"
+          },
+          "cannot_forget": {
+            "default": "",
+            "title": "Cannot Forget",
+            "type": "string"
+          },
+          "cannot_remove": {
+            "default": "",
+            "title": "Cannot Remove",
+            "type": "string"
           },
           "dns_name": {
             "default": "",
@@ -5822,6 +5942,16 @@
           "tailnet_ip": {
             "default": "",
             "title": "Tailnet Ip",
+            "type": "string"
+          },
+          "up_to_date": {
+            "default": true,
+            "title": "Up To Date",
+            "type": "boolean"
+          },
+          "version": {
+            "default": "",
+            "title": "Version",
             "type": "string"
           },
           "wake_for_backups": {
@@ -6274,6 +6404,16 @@
           },
           "state_since": {
             "title": "State Since",
+            "type": "string"
+          },
+          "up_to_date": {
+            "default": true,
+            "title": "Up To Date",
+            "type": "boolean"
+          },
+          "version": {
+            "default": "",
+            "title": "Version",
             "type": "string"
           },
           "wake_for_backups": {
@@ -23965,6 +24105,222 @@
         ]
       }
     },
+    "/api/v1/machines/lost-apps/{app_id}": {
+      "get": {
+        "description": "Where an app whose machine was removed or forgotten can be restored, and from which backup.",
+        "operationId": "lost_app_api_v1_machines_lost_apps__app_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app_id",
+            "required": true,
+            "schema": {
+              "title": "App Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LostAppPlan"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Lost App",
+        "tags": [
+          "machines"
+        ]
+      }
+    },
+    "/api/v1/machines/lost-apps/{app_id}/restore": {
+      "post": {
+        "description": "Restore a lost app's newest backup onto a machine that is on; the new placement is recorded by the job.",
+        "operationId": "restore_lost_app_api_v1_machines_lost_apps__app_id__restore_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "app_id",
+            "required": true,
+            "schema": {
+              "title": "App Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LostAppRestoreRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Restore Lost App",
+        "tags": [
+          "machines"
+        ]
+      }
+    },
     "/api/v1/machines/make-home": {
       "get": {
         "description": "How the move of Mu3Lab's home is going. Every member may read it: everyone's screen follows the move.",
@@ -24151,7 +24507,7 @@
     },
     "/api/v1/machines/{machine_id}": {
       "delete": {
-        "description": "Remove a computer that never finished joining, undoing everything home made for it.\n\nOnly that so far; removing a computer that did join comes with the phases that move apps.",
+        "description": "Remove a computer: one still being added is undone; a joined one must be on and hold no apps.\n\nThe dashboard says \"To remove Mu3Lab from the computer itself, run ./uninstall.sh there.\"",
         "operationId": "remove_machine_api_v1_machines__machine_id__delete",
         "parameters": [
           {
@@ -24459,6 +24815,109 @@
           }
         },
         "summary": "Change Machine",
+        "tags": [
+          "machines"
+        ]
+      }
+    },
+    "/api/v1/machines/{machine_id}/forget": {
+      "post": {
+        "description": "Forget a computer that isn't answering and is gone for good. Never contacts it; its apps become lost.",
+        "operationId": "forget_machine_api_v1_machines__machine_id__forget_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "machine_id",
+            "required": true,
+            "schema": {
+              "title": "Machine Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Forget Machine",
         "tags": [
           "machines"
         ]

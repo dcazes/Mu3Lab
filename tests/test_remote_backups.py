@@ -470,6 +470,38 @@ class RestoreOntoTheAppsMachineTests(RemoteCase):
         self.assertIn("HOST=machine-power-pc", seen["argv"])
         self.assertIn(f"URL=https://100.64.0.1:{remote.SERVER_PORT}", seen["argv"])
 
+    def test_the_pre_update_backup_is_made_in_that_machines_docker_under_its_own_identity(self) -> None:
+        remote.ensure_certificate(self.paths)
+        remote.password("power-pc", self.paths)
+        seen: dict = {}
+
+        def docker(argv, _log, timeout=300, **options):
+            seen["argv"], seen["context"] = argv, options.get("context")
+            return 0, '{"id": "' + "b" * 32 + '", "rootEntry": {"summ": {"files": 7, "numFailed": 0}}}'
+
+        with patch("ctl.backup.remote.actions.docker_cmd", docker):
+            saved = remote.snapshot(
+                self.machine(), "mealie", ["mealie"], "pre-update", print, version="1.2", paths=self.paths
+            )
+        self.assertEqual(saved, {"snapshot_id": "b" * 32, "files": 7})
+        self.assertEqual(seen["context"], "mu3lab-power-pc")
+        argv = seen["argv"]
+        self.assertIn("HOST=machine-power-pc", argv)
+        self.assertIn(f"{self.paths.data / 'mealie'}:/data/mealie/mealie:ro", argv)
+        self.assertIn("--tags=app:mealie", argv)
+        self.assertIn("--tags=version:1.2", argv)
+        self.assertIn("/data/mealie", argv)
+
+    def test_a_pre_update_backup_that_skipped_files_is_not_a_backup(self) -> None:
+        remote.ensure_certificate(self.paths)
+        remote.password("power-pc", self.paths)
+        failed = '{"id": "' + "b" * 32 + '", "rootEntry": {"summ": {"numFailed": 2}}}'
+        with (
+            patch("ctl.backup.remote.actions.docker_cmd", return_value=(0, failed)),
+            self.assertRaisesRegex(backups.BackupError, "unreadable"),
+        ):
+            remote.snapshot(self.machine(), "mealie", ["mealie"], "pre-update", print, paths=self.paths)
+
     def test_only_a_content_id_of_the_right_shape_is_restored(self) -> None:
         with self.assertRaises(backups.BackupError):
             remote.restore_folder(self.machine(), "../x", "mealie", self.paths.data / ".m", print, self.paths)

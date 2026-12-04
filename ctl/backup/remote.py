@@ -675,30 +675,27 @@ def folders_of(app_id: str, machine_id: str, paths: RuntimePaths) -> list[str]:
 # ---------------------------------------------------------------- restoring onto a machine
 
 
-def restore_folder(
+def _one_off(
     machine: registry.Machine,
-    root_object: str,
-    folder: str,
-    target: Path,
+    script: str,
+    args: list[str],
+    mounts: list[tuple[str, str]],
     log: Log,
     paths: RuntimePaths,
-) -> None:
-    """Restore one backed-up folder into ``target`` on ``machine`` (an empty folder beside the live one).
+) -> tuple[int, str]:
+    """Run ``script`` once in a Kopia container in the machine's Docker, signed in to the repository server as the machine.
 
-    A one-off Kopia in that machine's Docker signs in to the repository server as the machine and
-    restores from the snapshot's content id, which works for a snapshot made by any machine.
+    The script runs once the repository is connected, with ``args`` as ``$@``. ``mounts`` are
+    ``(folder on the machine, path in the container)`` pairs, the path optionally ending in ``:ro``.
     """
-    if not _OBJECT.fullmatch(root_object) or not backups._NAME.fullmatch(folder):
-        raise backups.BackupError("Unknown backup.")
     fingerprint = SecretStore(paths).get(SCOPE, FINGERPRINT)
     secret = password(machine.id, paths, create=False)
     address = server_address(paths)
     if not fingerprint or not secret or not address:
         raise backups.BackupError(f"{machine.name} has no sign-in to the backups yet.")
-    script = (
+    connect = (
         'kopia repository connect server --url="$URL" --server-cert-fingerprint="$FINGERPRINT" '
         '--override-username=mu3lab --override-hostname="$HOST" --no-persist-credentials >/dev/null && '
-        'kopia snapshot restore --no-ignore-permission-errors "$1/$2" /restore'
     )
     name = f"mu3lab-kopia-{secrets.token_hex(6)}"
     with tempfile.TemporaryDirectory(prefix="mu3lab-kopia-") as temporary:
@@ -730,19 +727,92 @@ def restore_folder(
             "KOPIA_LOG_DIR=/tmp/logs",
             "-e",
             "KOPIA_CHECK_FOR_UPDATES=false",
-            "-v",
-            f"{target}:/restore",
+            *(item for source, target in mounts for item in ("-v", f"{source}:{target}")),
             backups.KOPIA_IMAGE,
             "-c",
-            script,
+            connect + script,
             "sh",
-            root_object,
-            folder,
+            *args,
         ]
         rc, output = actions.docker_cmd(command, log, timeout=6 * 3600, context=machine.context)
         if rc == 124:
             actions.docker_cmd(
                 ["docker", "stop", "--time", str(backups.STOP_SECONDS), name], log, timeout=90, context=machine.context
             )
+    return rc, output
+
+
+def restore_folder(
+    machine: registry.Machine,
+    root_object: str,
+    folder: str,
+    target: Path,
+    log: Log,
+    paths: RuntimePaths,
+) -> None:
+    """Restore one backed-up folder into ``target`` on ``machine`` (an empty folder beside the live one).
+
+    A one-off Kopia in that machine's Docker signs in to the repository server as the machine and
+    restores from the snapshot's content id, which works for a snapshot made by any machine.
+    """
+    if not _OBJECT.fullmatch(root_object) or not backups._NAME.fullmatch(folder):
+        raise backups.BackupError("Unknown backup.")
+    rc, output = _one_off(
+        machine,
+        'kopia snapshot restore --no-ignore-permission-errors "$1/$2" /restore',
+        [root_object, folder],
+        [(str(target), "/restore")],
+        log,
+        paths,
+    )
     if rc:
         raise backups.BackupError(f"{folder} could not be restored on {machine.name}: {redact(output)[-500:]}")
+
+
+def snapshot(
+    machine: registry.Machine,
+    service_id: str,
+    folders: list[str],
+    reason: str,
+    log: Log,
+    *,
+    version: str = "",
+    release_id: str = "",
+    paths: RuntimePaths,
+) -> dict[str, Any]:
+    """Back up an app's (stopped) data folders on ``machine``, as ``backups.snapshot`` does on home.
+
+    Only an update makes its own backup this way. It is saved under the machine's own Kopia identity,
+    which is where the app's backups from that machine are listed from (``backups.snapshots``).
+    """
+    if reason not in backups.REASONS or not backups._NAME.fullmatch(service_id) or not folders:
+        raise backups.BackupError("unknown backup reason")
+    if any(not backups._NAME.fullmatch(name) for name in folders):
+        raise backups.BackupError("Unknown backup.")
+    tags = [f"app:{service_id}", f"reason:{reason}", f"folders:{'+'.join(folders)}"]
+    if version and backups._VERSION.fullmatch(version):
+        tags.append(f"version:{version}")
+    if release_id and backups._RELEASE_ID.fullmatch(release_id):
+        tags.append(f"release:{release_id}")
+    rc, output = _one_off(
+        machine,
+        'kopia snapshot create "$@"',
+        [
+            f"/data/{service_id}",
+            "--json",
+            "--fail-fast",
+            f"--description=Mu3Lab {reason} backup of {service_id}",
+            *(f"--tags={tag}" for tag in tags),
+        ],
+        [(str(paths.data / name), f"/data/{service_id}/{name}:ro") for name in folders],
+        log,
+        paths,
+    )
+    manifest = backups._json(output, dict)
+    if rc or not manifest or not manifest.get("id"):
+        raise backups.BackupError(f"The backup did not complete on {machine.name}: {redact(output)[-500:]}")
+    summary = (manifest.get("rootEntry") or {}).get("summ") or {}
+    if int(summary.get("numFailed") or 0):
+        raise backups.BackupError(f"The backup skipped {summary['numFailed']} unreadable files, so it is not complete.")
+    backups.record_backup(service_id, datetime.now(UTC).isoformat(timespec="seconds"), paths)
+    return {"snapshot_id": str(manifest["id"]), "files": int(summary.get("files") or 0)}

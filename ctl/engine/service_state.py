@@ -23,7 +23,7 @@ from ctl.catalog.registry import Service
 from ctl.host import process
 from ctl.host.actions import docker_argv, project_context
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import LINK_UNREACHABLE_HEADER, PROBE_AGENT
+from ctl.machines import LINK_UNREACHABLE_HEADER, PROBE_AGENT, versions
 from ctl.machines.registry import Machine
 
 
@@ -638,12 +638,17 @@ def status(
     )
     from ctl.lifecycle import compute_switch
 
-    # Updates of apps on other machines wait for backups there (app_releases.OTHER_MACHINE_UPDATE): the
-    # snapshot says so, so "Update ready", "Update all" and the app list never offer what would be refused.
+    # An app on a machine that is being brought up to date isn't offered its update: "Update ready" and
+    # "Update all" never offer what would be refused. (An asleep machine's apps already show as asleep.)
     blocked = ""
-    if machine is not None and not machine.is_home and release.get("update_available"):
+    if (
+        machine is not None
+        and machine.state in {"on", "updating"}
+        and release.get("update_available")
+        and (why := versions.refusal(machine))
+    ):
         release = {**release, "update_available": False}
-        blocked = app_releases.OTHER_MACHINE_UPDATE
+        blocked = why
 
     return {
         **service.public(),

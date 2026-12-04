@@ -34,7 +34,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from ctl.backup import backups, database_dumps
+from ctl.backup import backups, database_dumps, remote
 from ctl.catalog.registry import Service
 from ctl.chat import chat_ops
 from ctl.engine import update_downloads
@@ -44,6 +44,7 @@ from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_control, app_releases, builds, deployments, in_progress, restore, update_checks, upstream
 from ctl.lifecycle.app_releases import Release
 from ctl.lifecycle.uninstall import backed_up, data_directories
+from ctl.machines import agent_client, versions
 from ctl.tasks.jobs import JobStore, redact
 
 Log = Callable[[str], None]
@@ -56,6 +57,27 @@ class UpdateFailed(RuntimeError):
     def __init__(self, message: str, code: str = "update_failed") -> None:
         super().__init__(message)
         self.code = code
+
+
+# What sending the project to another machine can raise (nothing on home).
+_MACHINE_ERRORS = (agent_client.MachineUnreachable, agent_client.MachineAsleep)
+
+
+def _present(folders: list[Path], data: restore.Data, paths: RuntimePaths) -> list[Path]:
+    """The app's data folders that exist, looked for on the machine the app runs on."""
+    if data.machine is None:
+        return backups.sources(folders, paths)
+    for directory in folders:
+        backups.check_root(directory, paths)
+    return [directory for directory in folders if data.exists(directory.name)]
+
+
+def _resend(service: Service, paths: RuntimePaths, log: Log) -> None:
+    """After the deployment files were put back on home, put the machine's copy back too (it may be unreachable)."""
+    try:
+        restore._sync(service, paths)
+    except _MACHINE_ERRORS as exc:
+        log(f"{service.name}'s files on its machine were not put back yet: {exc}")
 
 
 def _validate(service: Service, root: Path, log: Log) -> None:
@@ -116,9 +138,15 @@ def _update(
     paths: RuntimePaths | None = None,
 ) -> str:
     paths = paths or RuntimePaths()
-    if app_releases.elsewhere(service.id, paths):
-        raise UpdateFailed(app_releases.OTHER_MACHINE_UPDATE, "other_machine")
-    if restore.leftovers(service, root, paths) or in_progress.get(service.id, paths):
+    machine = restore._machine(service, paths)  # None: the app runs on home
+    data = restore.Data(machine, paths, log)
+    if machine is not None and (why := versions.refusal(machine)):
+        raise UpdateFailed(f"Nothing changed: {why}", "machine_not_ready")
+    try:
+        interrupted = restore.leftovers(service, root, paths, data)
+    except OSError as exc:
+        raise UpdateFailed(f"Nothing changed: {exc}") from exc
+    if interrupted or in_progress.get(service.id, paths):
         raise UpdateFailed(
             f"Nothing changed: an earlier restore or update of {service.name} was interrupted. Put it back first.",
             "recovery_required",
@@ -166,8 +194,10 @@ def _update(
             render_service(service, root)
             app_releases.align(service, root)
             _validate(service, root, log)
-        except (OSError, ValueError, RuntimeError) as exc:
+            restore._sync(service, paths)  # the machine's copy of the project must match what is checked
+        except (OSError, ValueError, RuntimeError, *_MACHINE_ERRORS) as exc:
             deployments.restore(service, bundle, paths)
+            _resend(service, paths, log)
             in_progress.clear(service.id, paths)
             raise UpdateFailed(f"Nothing changed: {exc}", "definition_invalid") from exc
         # What works now must still work afterwards: sign-in, chat connections, Home widgets.
@@ -184,21 +214,32 @@ def _update(
             app_control.stop(service, root, log)
             # Data that is only downloaded again (Ollama's models) is never backed up, here either.
             folders = backed_up(service, data_directories(service, root)) if service.manifest.backup.include else []
+            present = _present(folders, data, paths)
             # An app with no data folders on this server (LiveKit, Kopia) has nothing a backup could hold;
             # the deployment copy above is all an undo needs.
             if same_program:
                 log(f"No backup of {service.name} is saved first: only Mu3Lab's setup for it changes.")
-            elif backups.sources(folders, paths):
+            elif present:
                 # Its databases are dumped as for any backup, so this one restores the same way.
                 database_dumps.write(service, root, log, paths)
-                saved = backups.snapshot(
-                    service.id,
-                    folders,
-                    "pre-update",
-                    log,
-                    version=previous.version if previous else "",
-                    release_id=app_releases.remember(service.id, previous, paths) if previous else "",
-                    paths=paths,
+                version = previous.version if previous else ""
+                release_id = app_releases.remember(service.id, previous, paths) if previous else ""
+                # On another machine the backup is made there, by a Kopia signed in as that machine.
+                saved = (
+                    remote.snapshot(
+                        machine,
+                        service.id,
+                        [folder.name for folder in present],
+                        "pre-update",
+                        log,
+                        version=version,
+                        release_id=release_id,
+                        paths=paths,
+                    )
+                    if machine is not None
+                    else backups.snapshot(
+                        service.id, present, "pre-update", log, version=version, release_id=release_id, paths=paths
+                    )
                 )
             elif not service.manifest.backup.include:
                 why = service.manifest.backup.reason or "It can be downloaded again."
@@ -207,6 +248,7 @@ def _update(
                 log(f"{service.name} keeps no data on this server, so there is nothing to back up first.")
         except (app_control.StopFailed, backups.BackupError, database_dumps.DumpFailed, OSError) as exc:
             deployments.restore(service, bundle, paths)
+            _resend(service, paths, log)
             in_progress.clear(service.id, paths)
             if running:
                 app_control.start(service, root, log)
@@ -215,7 +257,12 @@ def _update(
         kept = f" Backup {saved['snapshot_id'][:8]} holds the data from before." if saved else ""
         step("apply_update", f"Starting {service.name} {target.version}. Upgrading its data can take a few minutes.")
         app_releases.write(service.id, target, paths)
-        started, detail = app_control.start(service, root, log, build=True)
+        try:
+            restore._sync(service, paths)
+        except _MACHINE_ERRORS as exc:
+            started, detail = False, str(exc)
+        else:
+            started, detail = app_control.start(service, root, log, build=True)
         if started:
             if not running:
                 app_control.stop(service, root, log)
@@ -306,26 +353,30 @@ def _rewire_consumers(service: Service, root: Path, log: Log, paths: RuntimePath
 
 
 def _replace_data(service: Service, root: Path, snapshot_id: str, log: Log, paths: RuntimePaths) -> None:
-    """Put the data from ``snapshot_id`` in place of the (stopped) app's data."""
+    """Put the data from ``snapshot_id`` in place of the (stopped) app's data, on the machine it runs on."""
+    machine = restore._machine(service, paths)
+    data = restore.Data(machine, paths, log)
     chosen = restore._chosen(service, snapshot_id, log, paths)
-    names, _absent = restore.plan(chosen, backed_up(service, data_directories(service, root)), paths)
+    names, _absent = restore.plan(chosen, backed_up(service, data_directories(service, root)), paths, data)
     restore._wipe(
-        [restore.place(name, kind, paths) for name in names for kind in ("restoring", "original")], log, paths
+        [restore.place(name, kind, paths) for name in names for kind in ("restoring", "original")], log, paths, data
     )
     for name in names:
         staging = restore.place(name, "restoring", paths)
-        staging.mkdir(mode=0o700)
-        backups.restore_folder(snapshot_id, name, staging, log, paths)
+        data.mkdir(staging.name)
+        data.restore_folder(chosen, name, staging.name, log)
     dumps = database_dumps.prepare(
         service, root, {name: restore.place(name, "restoring", paths) for name in names}, log, paths
     )
     for name in names:
-        live, aside = paths.data / name, restore.place(name, "discard", paths)
-        restore._wipe([aside], log, paths)
-        if live.exists():
-            live.rename(aside)
-        restore.place(name, "restoring", paths).rename(live)
-    restore._wipe([restore.place(name, "discard", paths) for name in names], log, paths)
+        aside = restore.place(name, "discard", paths)
+        restore._wipe([aside], log, paths, data)
+        if data.exists(name):
+            data.rename(name, aside.name)
+        data.rename(restore.place(name, "restoring", paths).name, name)
+    restore._wipe([restore.place(name, "discard", paths) for name in names], log, paths, data)
+    if machine is not None:
+        remote.mark_stale(machine.id, paths)  # its backup client still holds the folders it had
     database_dumps.load(service, root, dumps, log, paths)
 
 
@@ -338,6 +389,7 @@ def undo(service: Service, root: Path, log: Log, note: dict[str, Any], paths: Ru
             deployments.restore(service, str(note["bundle"]), paths)
         elif note.get("previous"):
             app_releases.write(service.id, Release.from_dict(note["previous"]), paths)
+        restore._sync(service, paths)
         if note.get("snapshot_id"):
             # The new release may have migrated the data in place.
             _replace_data(service, root, str(note["snapshot_id"]), log, paths)
@@ -348,6 +400,7 @@ def undo(service: Service, root: Path, log: Log, note: dict[str, Any], paths: Ru
         database_dumps.DumpFailed,
         restore.RestoreFailed,
         OSError,
+        *_MACHINE_ERRORS,
     ) as exc:
         raise restore.PutBackFailed(str(exc)) from exc
     in_progress.clear(service.id, paths)
@@ -364,6 +417,10 @@ def keep(service: Service, root: Path, log: Log, note: dict[str, Any], paths: Ru
     if not note.get("applied") or not note.get("target"):
         raise restore.PutBackFailed("The update had not reached the new release yet; undo it instead.")
     app_releases.write(service.id, Release.from_dict(note["target"]), paths)
+    try:
+        restore._sync(service, paths)
+    except _MACHINE_ERRORS as exc:
+        raise restore.PutBackFailed(str(exc)) from exc
     started, detail = app_control.start(service, root, log, build=True)
     if not started:
         raise restore.PutBackFailed(f"The new release did not start: {redact(detail)[-300:]}. Undo the update instead.")

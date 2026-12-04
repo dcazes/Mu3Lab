@@ -1449,6 +1449,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/machines/lost-apps/{app_id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Lost App
+     * @description Where an app whose machine was removed or forgotten can be restored, and from which backup.
+     */
+    get: operations['lost_app_api_v1_machines_lost_apps__app_id__get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/machines/lost-apps/{app_id}/restore': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Restore Lost App
+     * @description Restore a lost app's newest backup onto a machine that is on; the new placement is recorded by the job.
+     */
+    post: operations['restore_lost_app_api_v1_machines_lost_apps__app_id__restore_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/machines/make-home': {
     parameters: {
       query?: never;
@@ -1507,9 +1547,9 @@ export interface paths {
     post?: never;
     /**
      * Remove Machine
-     * @description Remove a computer that never finished joining, undoing everything home made for it.
+     * @description Remove a computer: one still being added is undone; a joined one must be on and hold no apps.
      *
-     *     Only that so far; removing a computer that did join comes with the phases that move apps.
+     *     The dashboard says "To remove Mu3Lab from the computer itself, run ./uninstall.sh there."
      */
     delete: operations['remove_machine_api_v1_machines__machine_id__delete'];
     options?: never;
@@ -1519,6 +1559,26 @@ export interface paths {
      * @description Rename a machine, change its icon, or set how it uses power.
      */
     patch: operations['change_machine_api_v1_machines__machine_id__patch'];
+    trace?: never;
+  };
+  '/api/v1/machines/{machine_id}/forget': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Forget Machine
+     * @description Forget a computer that isn't answering and is gone for good. Never contacts it; its apps become lost.
+     */
+    post: operations['forget_machine_api_v1_machines__machine_id__forget_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   '/api/v1/machines/{machine_id}/keep-awake': {
@@ -5628,6 +5688,58 @@ export interface components {
       /** Tag */
       tag: string;
     };
+    /**
+     * LostAppBackup
+     * @description The backup a lost app would be restored from: its newest complete one, from any machine.
+     */
+    LostAppBackup: {
+      /** Id */
+      id: string;
+      /**
+       * Size
+       * @default 0
+       */
+      size?: number;
+      /** Time */
+      time: string;
+      /**
+       * Version
+       * @default
+       */
+      version?: string;
+    };
+    /** LostAppChoice */
+    LostAppChoice: {
+      /** Allowed */
+      allowed: boolean;
+      /** Id */
+      id: string;
+      /** Name */
+      name: string;
+      /**
+       * Reason
+       * @default
+       */
+      reason?: string;
+    };
+    /**
+     * LostAppPlan
+     * @description Where an app whose machine was removed or forgotten can be restored, and from which backup.
+     */
+    LostAppPlan: {
+      /** App */
+      app: string;
+      backup?: components['schemas']['LostAppBackup'] | null;
+      /** Machines */
+      machines: components['schemas']['LostAppChoice'][];
+      /** Name */
+      name: string;
+    };
+    /** LostAppRestoreRequest */
+    LostAppRestoreRequest: {
+      /** Machine */
+      machine: string;
+    };
     /** MachineApp */
     MachineApp: {
       /** Id */
@@ -5654,6 +5766,16 @@ export interface components {
       app_list?: components['schemas']['MachineApp'][];
       /** Apps */
       apps: number;
+      /**
+       * Cannot Forget
+       * @default
+       */
+      cannot_forget?: string;
+      /**
+       * Cannot Remove
+       * @default
+       */
+      cannot_remove?: string;
       /**
        * Dns Name
        * @default
@@ -5715,6 +5837,16 @@ export interface components {
        * @default
        */
       tailnet_ip?: string;
+      /**
+       * Up To Date
+       * @default true
+       */
+      up_to_date?: boolean;
+      /**
+       * Version
+       * @default
+       */
+      version?: string;
       /** Wake For Backups */
       wake_for_backups: boolean;
       /** Wake Seconds */
@@ -5922,6 +6054,16 @@ export interface components {
       state: 'joining' | 'on' | 'going_to_sleep' | 'asleep' | 'waking' | 'offline' | 'updating' | 'leaving';
       /** State Since */
       state_since: string;
+      /**
+       * Up To Date
+       * @default true
+       */
+      up_to_date?: boolean;
+      /**
+       * Version
+       * @default
+       */
+      version?: string;
       /** Wake For Backups */
       wake_for_backups: boolean;
       /** Wake Seconds */
@@ -17138,6 +17280,180 @@ export interface operations {
       };
     };
   };
+  lost_app_api_v1_machines_lost_apps__app_id__get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        app_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['LostAppPlan'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  restore_lost_app_api_v1_machines_lost_apps__app_id__restore_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        app_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['LostAppRestoreRequest'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['JobResponse'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
   make_home_status_api_v1_machines_make_home_get: {
     parameters: {
       query?: never;
@@ -17496,6 +17812,91 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['MachineView'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  forget_machine_api_v1_machines__machine_id__forget_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        machine_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['JobResponse'];
         };
       };
       /** @description Bad Request */

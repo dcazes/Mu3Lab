@@ -126,7 +126,7 @@ workspace "Mu3Lab" "A private home cloud: household apps, sign-in, passwords, AI
                         "code" "ctl/power.py,ctl/power_wake.py"
                     }
                 }
-                machines = component "Machines" "Other computers: which machine each app runs on, and the Docker context its commands use." "Python" {
+                machines = component "Machines" "Other computers: which machine each app runs on, and the Docker context its commands use; keeping each on home's Mu3Lab version; removing or forgetting one, which leaves its apps lost until restored onto another." "Python" {
                     properties {
                         "code" "ctl/machines/*"
                     }
@@ -242,7 +242,7 @@ workspace "Mu3Lab" "A private home cloud: household apps, sign-in, passwords, AI
         machines -> backups "Copies an app's data to another machine, and deletes the old copy, through"
         backups -> machines "Sends each library's file work, and each other machine's backup client, to the machine that holds them through"
         machines -> backups "Asks whether a backup runs on a machine, and when the next is due so it can be woken first, through"
-        machines -> alerts "Raises machine alerts (offline, wake failed, refused sleep, asked to wake, awake) through"
+        machines -> alerts "Raises machine alerts (offline, wake failed, refused sleep, needs updating, asked to wake, awake) through"
         machines -> status "Looks at an app's state right after its machine wakes through"
         machines -> power "Stops and starts the core in turning-off order, when the home machine moves, through"
         machines -> installer "Writes the dashboard, wake page and agent units and the SSH key lines when the home machine moves, through"

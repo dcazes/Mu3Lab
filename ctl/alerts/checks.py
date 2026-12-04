@@ -154,8 +154,7 @@ def updates(paths: RuntimePaths, root: Path = ROOT) -> list[Alert]:
         installation = control.app_installation(service.id) if control else None
         if not installation or installation.get("state") == "not_installed" or not app_releases.updatable(service):
             continue
-        # An update of an app on another machine can't be installed yet, so it isn't offered (Phase 9).
-        if app_releases.elsewhere(service.id, paths):
+        if control and service.id in control.lost_apps():  # its machine is gone: nothing to update
             continue
         release = app_releases.status(service, root, paths)
         if not release["update_available"] or release["files_only"]:
@@ -359,6 +358,10 @@ MACHINE_TROUBLE = {
         "{machine} keeps refusing to sleep",
         "It turned down the request to sleep three times today, so Mu3Lab leaves it on until tomorrow.",
     ),
+    "version": (
+        "{machine} needs updating",
+        "It runs a different Mu3Lab than the home machine, so apps can't be sent to it until it is updated.",
+    ),
 }
 
 
@@ -379,6 +382,12 @@ def machine_trouble(kind: str, machine_id: str, machine: str, paths: RuntimePath
 def machine_fine(kind: str, machine_id: str, paths: RuntimePaths | None = None) -> None:
     """Close the alert ``machine_trouble`` opened."""
     store.resolve([f"machine:{kind}:{machine_id}"], paths)
+
+
+def machine_gone(machine_id: str, paths: RuntimePaths | None = None) -> None:
+    """Close every alert about a computer that was removed or forgotten."""
+    keys = [f"machine:{kind}:{machine_id}" for kind in (*MACHINE_TROUBLE, "backup-late")]
+    store.resolve(keys, paths)
 
 
 def machine_awake(

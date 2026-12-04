@@ -667,10 +667,15 @@ class ControlState:
             )
         return self.mcp_server(server_id) or {}
 
-    def machines(self) -> list[dict[str, Any]]:
-        """Every machine Mu3Lab runs on, the home machine first, then by name."""
+    def machines(self, *, include_forgotten: bool = False) -> list[dict[str, Any]]:
+        """Every machine Mu3Lab runs on, the home machine first, then by name.
+
+        A machine that was removed or forgotten keeps its row (apps are recorded against it) but is not
+        listed, unless ``include_forgotten`` asks for it.
+        """
+        where = "" if include_forgotten else "WHERE forgotten_at IS NULL "
         with self._connect() as conn:
-            rows = conn.execute("SELECT * FROM machines ORDER BY role != 'home', name").fetchall()
+            rows = conn.execute(f"SELECT * FROM machines {where}ORDER BY role != 'home', name").fetchall()
         return [dict(row) for row in rows]
 
     def machine(self, machine_id: str) -> dict[str, Any] | None:
@@ -817,6 +822,35 @@ class ControlState:
             conn.execute("DELETE FROM machine_wake_requests WHERE machine_id = ?", (machine_id,))
             conn.execute("UPDATE machine_joins SET machine_id = NULL WHERE machine_id = ?", (machine_id,))
             conn.execute("DELETE FROM machines WHERE id = ?", (machine_id,))
+
+    def forget_machine(self, machine_id: str, *, now: str) -> None:
+        """Mark a machine as gone for good: it is no longer listed, and its apps are lost.
+
+        The row stays (``app_machines`` points at it). Its Tailscale node id is cleared so the same
+        computer can join again as a new machine, and its wake requests and join code mark go.
+        """
+        with self._connect() as conn:
+            row = conn.execute("SELECT role FROM machines WHERE id = ?", (machine_id,)).fetchone()
+            if row is None:
+                raise LookupError(f"There is no machine {machine_id!r}.")
+            if row["role"] == "home":
+                raise ValueError("The home machine can't be removed.")
+            conn.execute("DELETE FROM machine_wake_requests WHERE machine_id = ?", (machine_id,))
+            conn.execute("UPDATE machine_joins SET machine_id = NULL WHERE machine_id = ?", (machine_id,))
+            conn.execute(
+                "UPDATE machines SET forgotten_at = ?, state = 'offline', state_since = ?, node_id = '', "
+                "keep_awake_until = NULL, updated_at = ? WHERE id = ?",
+                (now, now, now, machine_id),
+            )
+
+    def lost_apps(self) -> dict[str, str]:
+        """Each app whose machine was removed or forgotten, with that machine's id."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT app_machines.app_id, app_machines.machine_id FROM app_machines "
+                "JOIN machines ON machines.id = app_machines.machine_id WHERE machines.forgotten_at IS NOT NULL"
+            ).fetchall()
+        return {str(row["app_id"]): str(row["machine_id"]) for row in rows}
 
     def placed_on(self, app_id: str) -> dict[str, Any] | None:
         """The machine an app was placed on, or None when it has no placement and runs on home.

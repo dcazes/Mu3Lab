@@ -15,6 +15,8 @@ _MACHINE_AWAY: dict[str, tuple[DisplayState, str]] = {
     "going_to_sleep": ("asleep", "{machine} is asleep."),
     "waking": ("asleep", "{machine} is waking up."),
     "offline": ("needs_attention", "{machine} isn't answering."),
+    # The machine was removed or forgotten: the app's data is only in its backups now.
+    "lost": ("needs_attention", "Its machine was removed. Restore it from a backup onto another machine."),
 }
 
 

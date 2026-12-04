@@ -24,7 +24,9 @@ from ctl.api.service_view import service_snapshot
 from ctl.catalog import registry as catalog
 from ctl.engine.routes import RETURN_HEADER
 from ctl.engine.service_state import tailnet_dns_name, tailnet_node_id
-from ctl.machines import asleep_page, home_address, join, link, make_home, power, registry
+from ctl.lifecycle import restore_onto
+from ctl.lifecycle.restore import RestoreFailed
+from ctl.machines import asleep_page, home_address, join, leaving, link, make_home, power, registry
 from ctl.sharing import tailscale_share
 from ctl.store import records
 from ctl.tasks.jobs import JobConflict
@@ -184,6 +186,8 @@ def machine_detail(machine_id: str, admin: Operator) -> models.MachineDetail:
             "dns_name": machine.dns_name,
             "tailnet_ip": machine.tailnet_ip,
             "lan_ip": machine.lan_ip,
+            "cannot_remove": leaving.remove_refusal(machine),
+            "cannot_forget": leaving.forget_refusal(machine),
         }
     )
 
@@ -281,13 +285,78 @@ def retry_setup(machine_id: str, admin: OperatorMutation) -> models.JobResponse:
 
 @router.delete("/{machine_id}", response_model=models.JobResponse, response_model_exclude_none=True)
 def remove_machine(machine_id: str, admin: OperatorMutation) -> models.JobResponse:
-    """Remove a computer that never finished joining, undoing everything home made for it.
+    """Remove a computer: one still being added is undone; a joined one must be on and hold no apps.
 
-    Only that so far; removing a computer that did join comes with the phases that move apps.
+    The dashboard says "To remove Mu3Lab from the computer itself, run ./uninstall.sh there."
     """
-    return _queue_for_joining(
-        machine_id, "remove", admin, "{name} has finished joining, so it can't be removed here yet."
+    machine = _machine(machine_id)
+    if machine.state == "joining":
+        return _queue(machine, "remove", admin, f"Removing {machine.name}.")
+    if why := leaving.remove_refusal(machine):
+        raise ApiError(409, why, code="cannot_remove")
+    return _queue(machine, "remove", admin, f"Removing {machine.name}.")
+
+
+@router.post("/{machine_id}/forget", response_model=models.JobResponse, response_model_exclude_none=True)
+def forget_machine(machine_id: str, admin: OperatorMutation) -> models.JobResponse:
+    """Forget a computer that isn't answering and is gone for good. Never contacts it; its apps become lost."""
+    machine = _machine(machine_id)
+    if why := leaving.forget_refusal(machine):
+        raise ApiError(409, why, code="cannot_forget")
+    return _queue(machine, "forget", admin, f"Forgetting {machine.name}.")
+
+
+def _lost_app(app_id: str):
+    """The service of an app that is waiting to be restored onto a machine; 404 or 409 with a sentence otherwise."""
+    service = runtime.service(app_id)
+    if not restore_onto.is_lost(service.id):
+        raise ApiError(409, f"{service.name} isn't waiting to be restored onto a machine.", code="not_lost")
+    return service
+
+
+@router.get("/lost-apps/{app_id}", response_model=models.LostAppPlan, response_model_exclude_none=True)
+def lost_app(app_id: str, _admin: Operator) -> models.LostAppPlan:
+    """Where an app whose machine was removed or forgotten can be restored, and from which backup."""
+    service = _lost_app(app_id)
+    try:
+        newest = restore_onto.newest_backup(service.id, lambda _line: None)
+    except RestoreFailed as exc:
+        raise ApiError(503, str(exc), code="backups_unavailable") from exc
+    return models.LostAppPlan.model_validate(
+        {
+            "app": service.id,
+            "name": service.name,
+            "machines": restore_onto.choices(service.id),
+            "backup": {key: newest[key] for key in ("id", "time", "version", "size")} if newest else None,
+        }
     )
+
+
+@router.post("/lost-apps/{app_id}/restore", response_model=models.JobResponse, response_model_exclude_none=True)
+def restore_lost_app(app_id: str, payload: models.LostAppRestoreRequest, admin: OperatorMutation) -> models.JobResponse:
+    """Restore a lost app's newest backup onto a machine that is on; the new placement is recorded by the job."""
+    service = _lost_app(app_id)
+    if why := restore_onto.refusal(service.id, payload.machine):
+        raise ApiError(409, why, code="machine_not_allowed")
+    try:
+        newest = restore_onto.newest_backup(service.id, lambda _line: None)
+    except RestoreFailed as exc:
+        raise ApiError(503, str(exc), code="backups_unavailable") from exc
+    if newest is None:
+        raise ApiError(409, f"{service.name} has no complete backup to restore.", code="no_backup")
+    try:
+        job = runtime.job_store().create(
+            kind="lifecycle",
+            service_id=service.id,
+            action="restore",
+            actor=str(admin.get("username") or "admin"),
+            namespace="services.actions",
+            detail=f"Restoring {service.name} onto another machine.",
+            params={"snapshot_id": str(newest["id"]), "machine": payload.machine},
+        )
+    except (JobConflict, ValueError) as exc:
+        raise ApiError(409, str(exc), code="busy") from exc
+    return models.JobResponse.model_validate({"ok": True, "job": job})
 
 
 @router.get("/{machine_id}/system", response_model=models.SystemResponse, response_model_exclude_none=True)

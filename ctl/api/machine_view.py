@@ -10,7 +10,7 @@ from typing import Any
 from ctl.api import models, runtime
 from ctl.api.errors import ApiError
 from ctl.api.security import IdentityData
-from ctl.machines import SERVICE_ID, registry
+from ctl.machines import SERVICE_ID, registry, versions
 from ctl.machines.registry import Machine
 from ctl.store.control_state import ControlState
 from ctl.tasks.jobs import job_params
@@ -50,7 +50,7 @@ def placements(control_state: ControlState | None) -> Placements | None:
     """
     if control_state is None:
         return None
-    machines = registry.all_machines()
+    machines = registry.all_machines(include_forgotten=True)  # a lost app still names where it ran
     home = next((machine for machine in machines if machine.is_home), None)
     if home is None:
         return None
@@ -156,5 +156,7 @@ def view(machine: Machine, apps: int) -> models.MachineView:
             "last_seen": machine.last_seen,
             "lan_cidr": machine.lan_cidr,
             "setup": _setup_job(machine),
+            "version": versions.home_version() if machine.is_home else machine.agent_version,
+            "up_to_date": not versions.behind(machine),
         }
     )

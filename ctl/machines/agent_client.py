@@ -23,6 +23,7 @@ from ctl.store.secrets import SecretStore
 
 TIMEOUT = 5.0
 UPLOAD_TIMEOUT = 300.0
+UPDATE_TIMEOUT = 180.0  # the machine fetches the release before it answers
 IN_MEMORY_LIMIT = 50 * 1024 * 1024  # a bigger folder is tarred into a temporary file instead
 SECRET_NAME = "agent_token"
 
@@ -71,6 +72,10 @@ class AgentClient:
     def sleep(self) -> None:
         """Ask the machine to suspend in a moment; it answers first."""
         self._call("POST", "/v1/power/sleep")
+
+    def update(self, ref: str) -> None:
+        """Ask the machine to install Mu3Lab ``ref`` (a release tag or commit) and restart; it answers first."""
+        self._call("POST", "/v1/update", json={"ref": ref}, timeout=UPDATE_TIMEOUT)
 
     def put_project(self, app_id: str, folder: Path) -> None:
         """Send ``folder`` as the machine's ``projects/<app>``, which replaces what it had."""

@@ -419,7 +419,9 @@ class PlacementRulesTests(unittest.TestCase):
 
     def test_the_target_must_run_homes_version(self):
         layout = self.layout(versions={"box": "v2", "power-pc": "v1"})
-        self.assertEqual(self.plan(layout=layout).blockers, ("Power PC needs updating first.",))
+        self.assertEqual(
+            self.plan(layout=layout).blockers, ("Power PC is being brought up to date. Try again in a few minutes.",)
+        )
 
     # ------------------------------------------------------------ libraries that go with the group
 

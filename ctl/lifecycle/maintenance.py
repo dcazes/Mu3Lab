@@ -24,7 +24,7 @@ from pathlib import Path
 from ctl.backup import backup_service, database_dumps
 from ctl.catalog.registry import Service
 from ctl.host import job_guard
-from ctl.lifecycle import app_control, app_releases, in_progress, restore, update
+from ctl.lifecycle import app_control, app_releases, in_progress, restore, restore_onto, update
 from ctl.store.control_state import ControlState
 from ctl.tasks.jobs import JobStore, job_params, redact
 
@@ -68,6 +68,19 @@ def _recover(service: Service, root: Path, action: str, active: set[str], log) -
         raise _Failed("put_back_failed", f"{service.name} still needs attention: {exc}") from exc
 
 
+def _restore(service: Service, root: Path, job: dict, log, step, job_id: str, running: bool) -> str:
+    """Restore a backup; for an app whose machine was forgotten, onto the machine the job names."""
+    params = job_params(job)
+    onto = params.get("machine", "")
+    lost_on = restore_onto.place(service, onto, root, log) if onto else ""
+    try:
+        return restore.restore(service, root, params.get("snapshot_id", ""), log, step, job_id=job_id, running=running)
+    except restore.RestoreFailed:
+        if lost_on:
+            restore_onto.undo(service.id, lost_on, log)  # it stays lost until a restore works
+        raise
+
+
 def execute(store: JobStore, state: ControlState | None, job: dict, service: Service, root: Path) -> None:
     job_id, action = str(job["id"]), str(job["action"])
     actor = str(job.get("actor") or "worker")
@@ -105,9 +118,7 @@ def execute(store: JobStore, state: ControlState | None, job: dict, service: Ser
             with job_guard.uncancellable():
                 detail = _recover(service, root, action, active, log)
         elif action == "restore":
-            detail = restore.restore(
-                service, root, job_params(job).get("snapshot_id", ""), log, step, job_id=job_id, running=running
-            )
+            detail = _restore(service, root, job, log, step, job_id, running)
         else:
             detail = update.update(
                 service, root, job_params(job).get("target_version", ""), log, step, job_id=job_id, running=running

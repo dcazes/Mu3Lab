@@ -117,12 +117,20 @@ class Machine:
     last_wake_seconds: float | None
     created_at: str
     updated_at: str
+    # When it was removed or forgotten; None for a machine that is part of Mu3Lab.
+    forgotten_at: str | None = None
 
     @classmethod
     def from_row(cls, row: dict[str, Any]) -> Machine:
         """Build from a ``machines`` row, ignoring columns a later migration may add."""
-        values = {field.name: row[field.name] for field in fields(cls)}
-        return cls(**(values | {"wake_for_backups": bool(row["wake_for_backups"])}))
+        values = {field.name: row[field.name] for field in fields(cls) if field.name != "forgotten_at"}
+        return cls(
+            **(values | {"wake_for_backups": bool(row["wake_for_backups"]), "forgotten_at": row.get("forgotten_at")})
+        )
+
+    @property
+    def forgotten(self) -> bool:
+        return self.forgotten_at is not None
 
     @property
     def is_home(self) -> bool:
@@ -163,15 +171,16 @@ def home(paths: RuntimePaths = RuntimePaths()) -> Machine:
     return Machine.from_row(_state(paths).home_machine())
 
 
-def all_machines(paths: RuntimePaths = RuntimePaths()) -> list[Machine]:
-    """Every machine, the home machine first."""
-    return [Machine.from_row(row) for row in _state(paths).machines()]
+def all_machines(paths: RuntimePaths = RuntimePaths(), *, include_forgotten: bool = False) -> list[Machine]:
+    """Every machine, the home machine first. A removed or forgotten machine is left out unless asked for
+    (only the app list needs it, to name where a lost app ran)."""
+    return [Machine.from_row(row) for row in _state(paths).machines(include_forgotten=include_forgotten)]
 
 
 def get(machine_id: str, paths: RuntimePaths = RuntimePaths()) -> Machine:
-    """One machine by id; LookupError when there is no such machine."""
+    """One machine by id; LookupError when there is no such machine (a forgotten one counts as none)."""
     row = _state(paths).machine(machine_id)
-    if row is None:
+    if row is None or row.get("forgotten_at"):
         raise LookupError(f"There is no machine {machine_id!r}.")
     return Machine.from_row(row)
 

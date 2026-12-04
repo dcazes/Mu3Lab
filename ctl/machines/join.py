@@ -369,7 +369,8 @@ def accept(
 
 
 def _forget_secrets(vault: SecretStore, scope: str) -> None:
-    for name in ("agent_token", "link_token", "ssh_host_key"):
+    """Delete everything kept for a machine: its tokens, SSH host key and backup sign-in."""
+    for name in vault.list_names(scope):
         vault.delete(scope, name)
 
 
@@ -561,22 +562,30 @@ def setup(
 # ---------------------------------------------------------------- starting over
 
 
-def undo(
+def drop(
     machine: Machine, paths: RuntimePaths = RuntimePaths(), log: Callable[[str], None] = lambda _line: None
 ) -> None:
-    """Take back everything home made for a machine: Docker context, SSH settings, secrets and its row.
+    """Take back what home made for a machine, except its row: Docker context, SSH settings, secrets, link folders.
 
-    Every step copes with its thing already being gone, so this can run twice. The computer itself
-    isn't asked here (see ``remove``).
+    Every step copes with its thing already being gone, so this can run twice.
     """
-    state = _state(paths)
     _docker(log, ["docker", "context", "rm", "-f", machine.context])
     folder = ssh_dir(paths)
     _drop_block(folder / "config", machine.context)
     _drop_known_host(folder, machine.tailnet_ip)
     _forget_secrets(SecretStore(paths), f"machine:{machine.id}")
-    state.delete_machine(machine.id)
     link.forget(machine, paths)  # home's copies of its link and relay folders
+
+
+def undo(
+    machine: Machine, paths: RuntimePaths = RuntimePaths(), log: Callable[[str], None] = lambda _line: None
+) -> None:
+    """Take back everything home made for a machine that never finished joining, and delete its row.
+
+    The computer itself isn't asked here (see ``remove``).
+    """
+    drop(machine, paths, log)
+    _state(paths).delete_machine(machine.id)
 
 
 def remove(

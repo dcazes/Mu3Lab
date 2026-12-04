@@ -184,7 +184,14 @@ def _service_snapshot(identity: IdentityData | None = None) -> object:
         if placements:
             # Before the display state: an app on a machine that is away shows that instead.
             machine = placements.machine_of(service.id)
-            item |= {"machine": machine.id, "machine_state": machine.state, "machine_name": machine.name}
+            lost = machine.forgotten
+            item |= {
+                "machine": machine.id,
+                "machine_state": "lost" if lost else machine.state,
+                "machine_name": machine.name,
+            }
+            if lost:
+                item["allowed_actions"] = []  # nothing runs until it is restored onto a machine
             item["old_copy"] = placements.old_copy_of(service.id)
         item.update(display_projection(item))
         for legacy in (

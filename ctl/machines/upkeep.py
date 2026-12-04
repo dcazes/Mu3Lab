@@ -26,7 +26,7 @@ from datetime import UTC, datetime, timedelta
 from ctl.alerts import checks as alert_checks
 from ctl.backup import backup_service
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import join, link, power, registry
+from ctl.machines import join, link, power, registry, versions
 from ctl.machines.agent_client import AgentClient, MachineUnreachable
 from ctl.status import signals
 from ctl.store import records
@@ -51,6 +51,7 @@ class Memory:
     failures: dict[str, int] = field(default_factory=dict)
     reported: dict[str, float] = field(default_factory=dict)
     asked_idle: dict[str, float] = field(default_factory=dict)
+    asked_update: dict[str, float] = field(default_factory=dict)
 
 
 def system_record(machine_id: str) -> str:
@@ -72,7 +73,7 @@ def look(
     if state is None:
         return
     try:
-        agent.health()
+        reported = agent.health()
     except MachineUnreachable:
         misses = memory.failures.get(machine.id, 0) + 1
         memory.failures[machine.id] = misses
@@ -87,6 +88,7 @@ def look(
     memory.failures[machine.id] = 0
     now = registry.now()
     state.set_machine(machine.id, last_seen=now)
+    consider_update(machine, str(reported.get("version") or ""), memory, paths, clock=clock)
     # Asleep is recorded only once it stopped answering, so an answer means someone woke it by hand.
     if machine.state in {"waking", "offline", "asleep"}:
         state.set_machine_state(machine.id, "on", now=now)
@@ -106,6 +108,45 @@ def look(
             return
         records.put("status", system_record(machine.id), report | {"observed_at": now}, paths)
         memory.reported[machine.id] = clock()
+
+
+def consider_update(
+    machine: registry.Machine,
+    version: str,
+    memory: Memory,
+    paths: RuntimePaths = RuntimePaths(),
+    *,
+    clock: Callable[[], float] = time.monotonic,
+) -> bool:
+    """Record the version a machine reports, and queue an ``update-agent`` job when it differs from home's.
+
+    It runs on every look, so a machine that was asleep is brought up to date as soon as it answers.
+    It never queues while any machine job is queued or running (they share one lock, so an
+    ``update-agent`` already waiting is never doubled), and a failed update waits an hour to be tried again.
+    """
+    state, store = ControlState.runtime(paths), JobStore.runtime(paths)
+    if not version or state is None:
+        return False
+    if version != machine.agent_version:
+        state.set_machine(machine.id, agent_version=version)
+        machine = registry.get(machine.id, paths)
+    # Only a machine that is up and idle of other changes is touched: joining ones are set up by their own job.
+    if (
+        not versions.behind(machine)
+        or machine.state not in {"on", "waking", "offline", "asleep"}
+        or store is None
+        or join.machine_job_active(paths)
+        or clock() - memory.asked_update.get(machine.id, -versions.UPDATE_RETRY_SECONDS) < versions.UPDATE_RETRY_SECONDS
+    ):
+        return False
+    try:
+        join.queue(
+            store, "update-agent", machine.id, "machine-upkeep", f"Updating {machine.name} to match this computer."
+        )
+    except JobConflict:
+        return False
+    memory.asked_update[machine.id] = clock()
+    return True
 
 
 def consider_sleep(

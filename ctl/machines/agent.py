@@ -42,7 +42,6 @@ from typing import Any
 
 import psutil
 
-from ctl import __version__
 from ctl.engine.service_state import home_address, tailnet_dns_name, tailnet_ip
 from ctl.host import compute, hostinfo
 from ctl.host.runtime import RuntimePaths
@@ -60,6 +59,9 @@ SAMPLE_SECONDS = 10  # how often the background thread looks at the processor an
 CPU_WINDOW = 30  # samples in the 5 minutes the processor average covers
 CPU_BUSY = 25.0  # a 5-minute average above this is "working hard" (a transcode, a model download)
 SLEEP_DELAY = 2.0  # the answer goes out before the computer suspends
+RESTART_DELAY = 2.0  # the answer to an update goes out before the agent restarts itself
+# What home may ask this machine to run: a release tag, or the exact commit of a checkout that has none.
+UPDATE_REF = re.compile(r"v\d+\.\d+\.\d+|[0-9a-f]{7,40}")
 PLACED = ".placed.json"  # in each app's project folder: the ports home says that app answers on
 HOST_KEY = Path("/etc/ssh/ssh_host_ed25519_key.pub")
 ROOT = Path(__file__).resolve().parents[2]
@@ -84,6 +86,7 @@ class Agent:
         self.cpu: deque[float] = deque(maxlen=CPU_WINDOW)
         self.last_activity = time.monotonic()
         self.launch: Callable[[list[str]], subprocess.CompletedProcess[str]] = _launch
+        self.later: Callable[[Callable[[], None]], None] = _in_thread  # tests run it at once
 
     # ------------------------------------------------------------ who may ask
 
@@ -124,7 +127,9 @@ class Agent:
     # ------------------------------------------------------------ answers
 
     def health(self) -> dict[str, Any]:
-        return {"ok": True, "version": __version__, "protocol": PROTOCOL, "booted_at": self.booted_at}
+        from ctl.machines import versions  # imported here: it reads the store, which this process rarely needs
+
+        return {"ok": True, "version": versions.home_version(), "protocol": PROTOCOL, "booted_at": self.booted_at}
 
     def facts(self) -> dict[str, Any]:
         """Hardware and addresses, in the fields of ``MachineFacts`` plus what joining records."""
@@ -195,6 +200,42 @@ class Agent:
         timer.daemon = True
         timer.start()
         return {"ok": True}
+
+    def update(self, ref: str) -> dict[str, Any]:
+        """Move this machine to home's Mu3Lab version: fetch it, then install it and restart in the background.
+
+        The answer says only that the release exists here; home waits for ``health`` to show the new
+        version. A step that fails after that leaves the running version as it was, and home gives up
+        waiting with a sentence.
+        """
+        if not UPDATE_REF.fullmatch(ref):
+            raise BadRequest("That isn't a Mu3Lab version.")
+        git = ["git", "-C", str(ROOT)]
+        try:
+            self.launch([*git, "fetch", "--tags", "--quiet"])  # a failed fetch is fine when the release is here already
+            found = self.launch([*git, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}"])
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise BadRequest(f"This machine couldn't look for that version: {exc}") from exc
+        if found.returncode:
+            raise BadRequest("This machine can't find that version.")
+        self.later(lambda: self._install_update(ref))
+        return {"ok": True}
+
+    def _install_update(self, ref: str) -> None:
+        from ctl.host import toolchain
+
+        before = self.launch(["git", "-C", str(ROOT), "rev-parse", "HEAD"]).stdout.strip()
+        if self.launch(["git", "-C", str(ROOT), "checkout", "--quiet", "--detach", ref]).returncode:
+            print(f"The update to {ref} could not be checked out.", file=sys.stderr, flush=True)
+            return
+        code, output = toolchain.sync_python(ROOT)
+        if code:
+            print(f"The update's packages could not be installed: {output[-300:]}", file=sys.stderr, flush=True)
+            if before:  # keep running what was running
+                self.launch(["git", "-C", str(ROOT), "checkout", "--quiet", "--detach", before])
+            return
+        time.sleep(RESTART_DELAY)
+        self.launch(["systemctl", "--user", "restart", "mu3lab-agent"])
 
     # ------------------------------------------------------------ project folders
 
@@ -333,6 +374,10 @@ def established_apps(text: str, ports: dict[int, str], home: str) -> list[str]:
         if port.isdigit() and int(port) in ports and not peer.startswith("127.") and peer not in {"::1", home}:
             found.append(ports[int(port)])
     return found
+
+
+def _in_thread(work: Callable[[], None]) -> None:
+    threading.Thread(target=work, daemon=True).start()
 
 
 def _launch(argv: list[str]) -> subprocess.CompletedProcess[str]:
@@ -570,6 +615,8 @@ def handler(agent: Agent) -> type[BaseHTTPRequestHandler]:
             def route(path: str) -> dict[str, Any]:
                 if path == "/v1/power/sleep":
                     return agent.sleep()
+                if path == "/v1/update":
+                    return agent.update(str(self._body(4096).get("ref") or ""))
                 action = path.removeprefix("/v1/become-home/")
                 if action in {"prepare", "start", "abort"} and path.startswith("/v1/become-home/"):
                     return agent.become_home(action, self._body(MAX_REQUEST) if action == "start" else None)

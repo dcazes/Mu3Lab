@@ -9,10 +9,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from ctl import __version__
 from ctl.drives import libraries
 from ctl.host.runtime import RuntimePaths
 from ctl.machines import placement, registry
+from ctl.machines import versions as machine_versions
 from ctl.manifest.catalog import COMPOSE_FILE, cached
 from ctl.store.control_state import ControlState
 
@@ -27,11 +27,13 @@ def gather(paths: RuntimePaths = RuntimePaths()) -> placement.Layout:
     home = next((machine for machine in machines if machine.is_home), None)
     if home is None:
         raise LookupError("There is no home machine.")
-    placements = state.placements()
+    lost = state.lost_apps()  # their machine was forgotten: they run nowhere until restored
+    placements = {app: machine for app, machine in state.placements().items() if app not in lost}
     installed = frozenset(
         app.id
         for app in catalog.apps
-        if app.manifest.tier != "optional" or (paths.projects / app.id / COMPOSE_FILE).is_file()
+        if app.id not in lost
+        and (app.manifest.tier != "optional" or (paths.projects / app.id / COMPOSE_FILE).is_file())
     )
     return placement.Layout(
         catalog=catalog,
@@ -44,7 +46,10 @@ def gather(paths: RuntimePaths = RuntimePaths()) -> placement.Layout:
             for library_id, record in libraries.locations(paths).items()
             if record.get("machine") and library_id.startswith("media-")
         },
-        versions={machine.id: __version__ if machine.is_home else machine.agent_version for machine in machines},
+        versions={
+            machine.id: machine_versions.home_version() if machine.is_home else machine.agent_version
+            for machine in machines
+        },
     )
 
 

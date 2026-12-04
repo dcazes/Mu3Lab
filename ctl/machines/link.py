@@ -362,8 +362,9 @@ def apps_by_machine(paths: RuntimePaths, catalog: Catalog) -> dict[str, list[App
     placements = state.placements()
     found: dict[str, list[App]] = {machine.id: [] for machine in machines}
     for app in catalog.apps:
-        if installed(app, paths):
-            found.setdefault(placements.get(app.id, home_id), []).append(app)
+        # An app whose machine was forgotten (lost) has no machine to be linked to.
+        if installed(app, paths) and placements.get(app.id, home_id) in found:
+            found[placements.get(app.id, home_id)].append(app)
     return found
 
 

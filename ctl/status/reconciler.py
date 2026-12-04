@@ -97,10 +97,13 @@ def reconcile(paths: RuntimePaths = RuntimePaths(), only: set[str] | None = None
     registry = load()
     machines = _machines(paths)
     away = {machine.id for machine in machines if not _answering(machine)}
+    state = ControlState.runtime(paths)
+    lost = set(state.lost_apps()) if state else set()  # their machine was forgotten: nothing to look at
     services = [
         service
         for service in registry.services
         if (only is None or service.id in only)
+        and service.id not in lost
         and not (away and machine_registry.machine_of(service.id, paths).id in away)
     ]
     if not services:

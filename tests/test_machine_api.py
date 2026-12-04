@@ -54,8 +54,10 @@ class MachineRoutesCase(unittest.TestCase):
             patch("ctl.api.security.csrf_token", return_value="bound"),
             patch("ctl.machines.registry.get", lambda machine_id, paths=None: GET(machine_id, self.paths)),
             patch("ctl.machines.registry.home", lambda paths=None: HOME(self.paths)),
-            patch("ctl.machines.registry.all_machines", lambda paths=None: ALL(self.paths)),
+            patch("ctl.machines.registry.all_machines", lambda paths=None, **kw: ALL(self.paths, **kw)),
             patch("ctl.api.runtime.control_state", lambda: self.state),
+            patch("ctl.machines.leaving._state", lambda paths: self.state),
+            patch("ctl.machines.leaving.remote.libraries_on", lambda machine, paths: []),
             patch("ctl.api.routes.machines.service_snapshot", lambda person: SimpleNamespace(services=[])),
             patch("ctl.engine.service_state.home_address", lambda: None),
         ]
@@ -68,8 +70,8 @@ class MachineRoutesCase(unittest.TestCase):
         return self.client.patch(f"/api/v1/machines/{machine}", headers=headers or WRITE, json=body)
 
 
-class StartOverTests(MachineRoutesCase):
-    """Retrying a set-up and removing a computer that never finished joining (plan 8.10)."""
+class JobsCase(MachineRoutesCase):
+    """The machines routes with a job store, to see what they queue."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -85,6 +87,10 @@ class StartOverTests(MachineRoutesCase):
 
     def queued(self) -> list[dict]:
         return [job for job in self.jobs.jobs_for_service("system:machines") if job["state"] == "queued"]
+
+
+class StartOverTests(JobsCase):
+    """Retrying a set-up, and removing or forgetting a computer (plan 8.10, 15.4)."""
 
     def test_retry_queues_the_setup_job_for_a_machine_still_joining(self) -> None:
         response = self.client.post("/api/v1/machines/box/retry-setup", headers=WRITE)
@@ -113,14 +119,35 @@ class StartOverTests(MachineRoutesCase):
         self.state.set_machine_state("box", "on", now=registry.now())
         self.assertNotIn("setup", self.client.get("/api/v1/machines/box", headers=OPERATOR).json())
 
-    def test_both_are_refused_for_a_machine_that_finished_joining(self) -> None:
+    def test_a_set_up_is_not_retried_for_a_machine_that_finished_joining(self) -> None:
         self.state.set_machine_state("box", "on", now=registry.now())
-        for response in (
-            self.client.post("/api/v1/machines/box/retry-setup", headers=WRITE),
-            self.client.delete("/api/v1/machines/box", headers=WRITE),
-        ):
-            self.assertEqual((response.status_code, response.json()["code"]), (409, "not_joining"))
+        response = self.client.post("/api/v1/machines/box/retry-setup", headers=WRITE)
+        self.assertEqual((response.status_code, response.json()["code"]), (409, "not_joining"))
         self.assertFalse(self.queued())
+
+    def test_a_machine_that_finished_joining_is_removed_only_when_it_holds_no_apps(self) -> None:
+        self.state.set_machine_state("box", "on", now=registry.now())
+        self.state.place_app("mealie", "box", None)
+        response = self.client.delete("/api/v1/machines/box", headers=WRITE)
+        self.assertEqual((response.status_code, response.json()["code"]), (409, "cannot_remove"))
+        self.assertIn("Move Mealie off Box first.", response.json()["message"])
+        self.assertEqual(
+            self.client.get("/api/v1/machines/box", headers=OPERATOR).json()["cannot_remove"],
+            response.json()["message"],
+        )
+        self.assertFalse(self.queued())
+        self.state.unplace_app("mealie")
+        self.assertEqual(self.client.delete("/api/v1/machines/box", headers=WRITE).status_code, 200)
+        self.assertEqual([job["action"] for job in self.queued()], ["remove"])
+
+    def test_only_a_machine_that_is_not_answering_is_forgotten(self) -> None:
+        self.state.set_machine_state("box", "on", now=registry.now())
+        response = self.client.post("/api/v1/machines/box/forget", headers=WRITE)
+        self.assertEqual((response.status_code, response.json()["code"]), (409, "cannot_forget"))
+        self.state.set_machine_state("box", "offline", now=registry.now())
+        self.assertEqual(self.client.post("/api/v1/machines/box/forget", headers=WRITE).status_code, 200)
+        self.assertEqual([job["action"] for job in self.queued()], ["forget"])
+        self.assertEqual(self.client.post("/api/v1/machines/home/forget", headers=WRITE).status_code, 409)
 
     def test_both_are_refused_while_a_machine_job_runs(self) -> None:
         self.busy = True
@@ -139,6 +166,51 @@ class StartOverTests(MachineRoutesCase):
         self.assertEqual(self.client.post("/api/v1/machines/box/retry-setup", headers=OPERATOR).status_code, 403)
         self.assertEqual(self.client.delete("/api/v1/machines/box", headers=OPERATOR).status_code, 403)
         self.assertFalse(self.queued())
+
+
+class LostAppTests(JobsCase):
+    """An app whose machine was forgotten is restored from its newest backup onto a machine the person picks."""
+
+    def test_an_app_that_is_not_lost_is_refused(self) -> None:
+        for response in (
+            self.client.get("/api/v1/machines/lost-apps/mealie", headers=OPERATOR),
+            self.client.post("/api/v1/machines/lost-apps/mealie/restore", headers=WRITE, json={"machine": "home"}),
+        ):
+            self.assertEqual((response.status_code, response.json()["code"]), (409, "not_lost"))
+
+    def test_the_plan_lists_the_machines_and_the_newest_backup_and_the_restore_is_queued_with_both(self) -> None:
+        backup = {"id": "a" * 32, "time": "2026-12-01T03:30:00Z", "version": "1.0", "size": 9, "complete": True}
+        choices = [{"id": "home", "name": "Home", "allowed": True, "reason": ""}]
+        with (
+            patch("ctl.lifecycle.restore_onto.is_lost", lambda app_id, paths=None: True),
+            patch("ctl.lifecycle.restore_onto.newest_backup", lambda *a, **k: backup),
+            patch("ctl.lifecycle.restore_onto.choices", lambda app_id, paths=None: choices),
+            patch("ctl.lifecycle.restore_onto.refusal", lambda app_id, machine, paths=None: ""),
+        ):
+            plan = self.client.get("/api/v1/machines/lost-apps/mealie", headers=OPERATOR).json()
+            queued = self.client.post(
+                "/api/v1/machines/lost-apps/mealie/restore", headers=WRITE, json={"machine": "home"}
+            )
+        self.assertEqual((plan["machines"], plan["backup"]["id"]), (choices, "a" * 32))
+        self.assertEqual(queued.status_code, 200, queued.text)
+        job = self.jobs.get(queued.json()["job"]["id"])
+        self.assertEqual(
+            (job["service_id"], job["action"], json.loads(job["params_json"])),
+            ("mealie", "restore", {"snapshot_id": "a" * 32, "machine": "home"}),
+        )
+
+    def test_a_machine_that_cannot_take_it_is_refused_with_the_reason(self) -> None:
+        with (
+            patch("ctl.lifecycle.restore_onto.is_lost", lambda app_id, paths=None: True),
+            patch(
+                "ctl.lifecycle.restore_onto.refusal",
+                lambda app_id, machine, paths=None: "Box is asleep. Wake it first.",
+            ),
+        ):
+            response = self.client.post(
+                "/api/v1/machines/lost-apps/mealie/restore", headers=WRITE, json={"machine": "box"}
+            )
+        self.assertEqual((response.status_code, response.json()["message"]), (409, "Box is asleep. Wake it first."))
 
 
 class PatchTests(MachineRoutesCase):

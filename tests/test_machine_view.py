@@ -32,7 +32,9 @@ class MachineViewTests(unittest.TestCase):
         self.paths.state.mkdir()
         self.state = ControlState(db.database(self.paths))
         self.state.machines()  # applies the migrations
-        patcher = patch.object(machine_view.registry, "all_machines", lambda: ALL_MACHINES(self.paths))
+        patcher = patch.object(
+            machine_view.registry, "all_machines", lambda paths=None, **kw: ALL_MACHINES(self.paths, **kw)
+        )
         patcher.start()
         self.addCleanup(patcher.stop)
 

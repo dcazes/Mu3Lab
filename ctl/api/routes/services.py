@@ -39,7 +39,7 @@ from ctl.lifecycle import app_releases, compute_switch, in_progress, upstream
 from ctl.lifecycle import restore as app_restore
 from ctl.lifecycle.maintenance import MAINTENANCE_ACTIONS
 from ctl.machines import SERVICE_ID as MACHINES_SERVICE_ID
-from ctl.machines import moves, placement
+from ctl.machines import moves, placement, versions
 from ctl.machines import registry as machine_registry
 from ctl.rules import rules_for
 from ctl.store.control_state import ControlState
@@ -229,6 +229,14 @@ def _install_params(service: Service, body: dict) -> dict[str, str]:
     return {"machine": machine} if machine else {}
 
 
+def _machine_refusal(service: Service) -> str:
+    """Why an update or restore can't go to the machine the app runs on now (asleep, or being updated); empty when it can."""
+    try:
+        return versions.refusal(machine_registry.machine_of(service.id))
+    except LookupError:
+        return ""
+
+
 def _maintenance_params(service: Service, action: str, body: dict, state: str) -> dict[str, str]:
     """Check a restore or update request before it is queued."""
     if action == "restore" and service.stage != "optional":
@@ -237,8 +245,8 @@ def _maintenance_params(service: Service, action: str, body: dict, state: str) -
         raise ApiError(409, f"{service.name} is updated by ./install.sh, not from here.")
     if state not in MAINTENANCE_STATES:
         raise ApiError(409, "Finish setting up the app first.")
-    if action != "restore" and app_releases.elsewhere(service.id):
-        raise ApiError(409, app_releases.OTHER_MACHINE_UPDATE, code="other_machine")
+    if why := _machine_refusal(service):
+        raise ApiError(409, why, code="machine_not_ready")
     if action == "restore":
         # Restoring replaces the app's current data: repeat its name, as for deleting data.
         if str(body.get("confirm", "")).strip() != service.name:
@@ -422,8 +430,8 @@ def _release(service: Service) -> dict[str, object]:
         reason = f"{service.name} is part of Mu3Lab's foundation and is updated by ./install.sh."
     elif _effective_state(service, runtime.control_state()) not in MAINTENANCE_STATES:
         reason = f"Install {service.name} before updating it."
-    elif app_releases.elsewhere(service.id):
-        reason = app_releases.OTHER_MACHINE_UPDATE
+    elif machine_why := _machine_refusal(service):
+        reason = machine_why
     elif not backup_readiness().get("available"):
         reason = "Updates need Docker to save a backup first."
     repository = str(service.update.get("repository", ""))

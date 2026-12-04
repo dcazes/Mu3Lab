@@ -720,7 +720,8 @@ class Service(ApiModel):
     backing_up: bool = False
     blocking_check: Literal["process", "route", "sign_in"] | None = None
     # The machine it runs on (MachineSummary.id) and that machine's state; both "" before Mu3Lab
-    # has recorded its home machine.
+    # has recorded its home machine. "lost" is the state of an app whose machine was removed or
+    # forgotten: it is restored from a backup onto another machine (``GET /machines/lost-apps/{app}``).
     machine: str = ""
     machine_state: str = ""
     machine_name: str = ""
@@ -2561,6 +2562,10 @@ class MachineView(MachineSummary):
     last_seen: str | None = None
     # The home network it is on ("192.168.1.0/24"), "" when unknown.
     lan_cidr: str = ""
+    # The Mu3Lab version it runs, and whether that is the home machine's (a machine that differs is
+    # being brought up to date, and no work is sent to it until it matches).
+    version: str = ""
+    up_to_date: bool = True
 
 
 class MachinesResponse(ApiModel):
@@ -2594,6 +2599,41 @@ class MachineDetail(MachineView):
     dns_name: str = ""
     tailnet_ip: str = ""
     lan_ip: str = ""
+    # Why it can't be removed (or forgotten) now, as a sentence; empty when it can. Removing needs it to
+    # be on and empty; forgetting needs it to be unreachable.
+    cannot_remove: str = ""
+    cannot_forget: str = ""
+
+
+class LostAppBackup(ApiModel):
+    """The backup a lost app would be restored from: its newest complete one, from any machine."""
+
+    id: str
+    time: str
+    version: str = ""
+    size: int = 0
+
+
+class LostAppChoice(ApiModel):
+    id: str
+    name: str
+    allowed: bool
+    # Why it can't go there now; empty when it can.
+    reason: str = ""
+
+
+class LostAppPlan(ApiModel):
+    """Where an app whose machine was removed or forgotten can be restored, and from which backup."""
+
+    app: str
+    name: str
+    machines: list[LostAppChoice]
+    # None when no complete backup of it exists.
+    backup: LostAppBackup | None = None
+
+
+class LostAppRestoreRequest(RequestModel):
+    machine: str = Field(min_length=1, max_length=80)
 
 
 class MakeHomeMove(ApiModel):

@@ -24,7 +24,7 @@ _NOT_ON = {
     "waking": "{machine} is waking up. Try again in a moment.",
     "offline": "{machine} isn't answering.",
     "joining": "{machine} is still joining. Finish adding it first.",
-    "updating": "{machine} is updating. Try again when it finishes.",
+    "updating": "{machine} is being brought up to date. Try again in a few minutes.",
     "leaving": "{machine} is being removed.",
 }
 _GRAPHICS = {"nvidia": "NVIDIA", "amd": "AMD"}
@@ -514,7 +514,7 @@ def _busy(app_ids: tuple[str, ...], busy: Mapping[str, str], layout: Layout) -> 
 
 def _out_of_date(target: Machine, layout: Layout) -> list[str]:
     same = layout.versions.get(target.id) == layout.versions.get(layout.home.id)
-    return [] if same else [f"{target.name} needs updating first."]
+    return [] if same else [f"{target.name} is being brought up to date. Try again in a few minutes."]
 
 
 # ---------------------------------------------------------------- warnings
