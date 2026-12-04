@@ -11,8 +11,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+from ctl.drives import libraries
+from ctl.engine import service_ops
 from ctl.host.runtime import RuntimePaths
-from ctl.lifecycle import restore_onto
+from ctl.lifecycle import restore_onto, uninstall
 from ctl.lifecycle.restore import RestoreFailed
 from ctl.machines import jobs, join, leaving, link, registry, upkeep, versions
 from ctl.machines.agent_client import MachineUnreachable
@@ -255,10 +257,30 @@ class Departures(Fleet):
         with self.assertRaises(LookupError):
             registry.get("power-pc", self.paths)
 
-    def test_an_old_copy_there_is_named_too(self) -> None:
+    def test_old_copies_there_are_deleted_first_and_named_for_the_dialog(self) -> None:
         self.state.place_app("mealie", "home", {"machine": "power-pc", "bytes": 5, "moved_at": "x"})
-        with self.assertRaisesRegex(leaving.Refused, "Delete the old copy of Mealie on Power PC first"):
+        self.assertEqual(leaving.removal_deletes(self.machine(), self.paths), ["Mealie"])
+
+        def delete(app: str, log, paths=None) -> str:
+            self.calls.append(f"old-copy:{app}")
+            self.state.clear_old_copy(app)
+            return "done"
+
+        with patch("ctl.machines.leaving.moves.delete_old_copy", delete):
             self.remove()
+        self.assertEqual(self.calls[0], "old-copy:mealie")
+        self.assertIn("forget-home", self.calls)
+        self.assertIsNotNone(self.state.machine("power-pc")["forgotten_at"])
+
+    def test_an_old_copy_that_cannot_be_deleted_stops_the_removal_before_anything_comes_down(self) -> None:
+        self.state.place_app("mealie", "home", {"machine": "power-pc", "bytes": 5, "moved_at": "x"})
+        with (
+            patch("ctl.machines.leaving.moves.delete_old_copy", side_effect=leaving.moves.MoveFailed("It is busy.")),
+            self.assertRaisesRegex(leaving.Refused, "old copy of Mealie on Power PC couldn't be deleted"),
+        ):
+            self.remove()
+        self.assertEqual(self.calls, [])
+        self.assertEqual(self.machine().state, "on")
 
     def test_a_machine_that_is_not_on_cannot_be_removed(self) -> None:
         self.state.set_machine_state("power-pc", "offline", now=registry.now())
@@ -349,6 +371,172 @@ class Departures(Fleet):
         done = store.get(again["id"])
         self.assertEqual((done["state"], done["detail"]), ("failed", "It answers."))
         self.assertEqual(job_params(done)["machine"], "power-pc")
+
+
+class LostLibraries(Fleet):
+    """Forgetting sends a machine's media libraries home, flagged; a restore or a fresh start clears the flag."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        for target, value in (
+            ("ctl.machines.leaving.remote.remove_machine_user", lambda *a, **k: None),
+            ("ctl.machines.leaving.link.refresh_all", lambda *a, **k: None),
+            ("ctl.machines.join._docker", lambda log, argv, context=None, **k: (0, "")),
+        ):
+            patcher = patch(target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        libraries.save(
+            {
+                "media-movies": {
+                    "machine": "power-pc",
+                    "path": "/mnt/big/movies",
+                    "marker": "m",
+                    "old": [{"path": "/x", "machine": "power-pc"}, {"path": "/y", "machine": "home"}],
+                },
+                "media-shows": {"machine": "other", "path": "/mnt/shows"},
+                "media-music": {},
+            },
+            self.paths,
+        )
+
+    def lost(self) -> dict:
+        return libraries.locations(self.paths)
+
+    def forget(self) -> None:
+        self.state.set_machine_state("power-pc", "offline", now=registry.now())
+        leaving.forget(self.machine(), _quiet, self.paths)
+
+    def test_forgetting_points_the_library_at_homes_own_folder_and_flags_it(self) -> None:
+        self.forget()
+        places = self.lost()
+        self.assertEqual(places["media-movies"], {"lost_from": "power-pc", "old": [{"path": "/y", "machine": "home"}]})
+        self.assertEqual(places["media-shows"], {"machine": "other", "path": "/mnt/shows"})  # not on that machine
+        self.assertEqual(libraries.record_machine(places["media-movies"], self.paths), "home")
+
+    def test_the_overview_says_what_to_do(self) -> None:
+        self.forget()
+        with patch("ctl.drives.libraries.catalog", return_value=[self.library()]):
+            shown = libraries.overview(self.paths)
+        self.assertEqual(shown[0]["attention"], "Its machine was removed. Restore it from a backup.")
+        self.assertEqual(shown[0]["path"], str(self.paths.media / "movies"))
+
+    def library(self) -> libraries.Library:
+        return libraries.Library("media-movies", "Movies", self.paths.media / "movies", ("jellyfin",))
+
+    def snapshot(self, snapshot_id: str, time: str, machine: str, **changes: object) -> dict:
+        return {
+            "id": snapshot_id,
+            "time": time,
+            "machine_id": machine,
+            "complete": True,
+            "paths": ["/data/movies", "/data/shows"],
+        } | changes
+
+    def test_a_restore_takes_the_newest_complete_media_backup_made_on_that_machine(self) -> None:
+        self.forget()
+        listing = [
+            self.snapshot("e" * 32, "2026-12-03T00:00:00Z", ""),  # home's own, newer
+            self.snapshot("d" * 32, "2026-12-02T00:00:00Z", "power-pc", complete=False),
+            self.snapshot("c" * 32, "2026-12-01T00:00:00Z", "power-pc"),
+            self.snapshot("b" * 32, "2026-11-20T00:00:00Z", "power-pc"),
+            self.snapshot("a" * 32, "2026-11-19T00:00:00Z", "power-pc", paths=["/data/shows"]),
+        ]
+        with (
+            patch("ctl.backup.backups.snapshots", return_value=listing) as listed,
+            patch("ctl.backup.backups.restore_folder") as restored,
+        ):
+            done = libraries.restore_lost("media-movies", _quiet, self.paths)
+        listed.assert_called_once()
+        self.assertEqual(listed.call_args.args[0], "media")
+        restored.assert_called_once_with("c" * 32, "movies", self.paths.media / "movies", _quiet, self.paths)
+        self.assertIn("2026-12-01", done)
+        self.assertNotIn("lost_from", self.lost()["media-movies"])
+
+    def test_a_failed_restore_keeps_the_flag(self) -> None:
+        from ctl.backup import backups
+
+        self.forget()
+        with (
+            patch("ctl.backup.backups.snapshots", return_value=[self.snapshot("c" * 32, "t", "power-pc")]),
+            patch("ctl.backup.backups.restore_folder", side_effect=backups.BackupError("damaged")),
+            self.assertRaises(libraries.LibraryError),
+        ):
+            libraries.restore_lost("media-movies", _quiet, self.paths)
+        self.assertEqual(self.lost()["media-movies"]["lost_from"], "power-pc")
+
+    def test_without_a_backup_it_says_so_and_starting_empty_clears_the_flag(self) -> None:
+        self.forget()
+        with (
+            patch("ctl.backup.backups.snapshots", return_value=[self.snapshot("e" * 32, "t", "")]),
+            self.assertRaisesRegex(libraries.LibraryError, "no backup of this library.*Start it empty"),
+        ):
+            libraries.restore_lost("media-movies", _quiet, self.paths)
+        self.assertIn("lost_from", self.lost()["media-movies"])
+        libraries.start_empty("media-movies", self.paths)
+        self.assertEqual(self.lost()["media-movies"], {"old": [{"path": "/y", "machine": "home"}]})
+        with self.assertRaises(libraries.LibraryError):
+            libraries.start_empty("media-movies", self.paths)
+
+
+class LostAppRemoval(Fleet):
+    """A lost app can be forgotten: its records at home go and its backups stay."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.state.place_app("mealie", "power-pc", None)
+        self.state.set_machine_state("power-pc", "offline", now=registry.now())
+        self.state.forget_machine("power-pc", now=registry.now())
+        self.state.set_installation("mealie", "running")
+        self.project = self.paths.projects / "mealie"
+        self.project.mkdir(parents=True)
+        (self.project / ".env").write_text("A=1\n")
+
+    def drop(self) -> None:
+        service = MagicMock(id="mealie")
+        service.name = "Mealie"
+        with (
+            patch("ctl.engine.routes.withdraw", return_value=(True, "")),
+            patch("ctl.lifecycle.uninstall._remove_sign_in") as sign_in,
+            patch("ctl.lifecycle.uninstall._drop_connector_records") as connectors,
+            patch("ctl.backup.backups.wipe") as wiped,
+        ):
+            uninstall.drop_lost_app(service, MagicMock(), Path("."), _quiet, self.paths)
+        sign_in.assert_called_once()
+        connectors.assert_called_once_with("mealie", self.paths)
+        wiped.assert_not_called()  # its backups are never touched
+
+    def test_the_records_go_and_the_app_is_not_installed_or_lost_any_more(self) -> None:
+        self.assertIn("mealie", self.state.lost_apps())
+        self.drop()
+        self.assertEqual(self.state.lost_apps(), {})
+        self.assertIsNone(self.state.installation("mealie"))
+        self.assertIsNone(self.state.placed_on("mealie"))
+        self.assertFalse(self.project.exists())
+
+    def test_the_job_removes_a_lost_app_and_refuses_one_that_is_not_lost(self) -> None:
+        store = JobStore.runtime(self.paths)
+        service = MagicMock(id="mealie")
+        service.name = "Mealie"
+
+        def run() -> dict:
+            job = store.create(
+                kind="lifecycle", service_id="mealie", action="remove_lost", actor="o", namespace="services.actions"
+            )
+            service_ops._remove_lost(store, self.state, store.get(job["id"]), service, MagicMock(), "o", Path("."))
+            return store.get(job["id"])
+
+        with (
+            patch("ctl.engine.service_ops.drop_lost_app") as dropped,
+            patch("ctl.engine.service_ops._sync_chat_assistants"),
+            patch("ctl.engine.service_ops.rewire_consumers"),
+            patch("ctl.engine.service_ops.setup_checks"),
+        ):
+            self.assertEqual(run()["state"], "succeeded")
+            dropped.assert_called_once()
+            self.state.unplace_app("mealie")
+            self.assertEqual(run()["state"], "failed")
+            dropped.assert_called_once()
 
 
 class RestoreOnto(Fleet):

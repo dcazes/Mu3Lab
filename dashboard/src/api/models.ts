@@ -146,6 +146,7 @@ export type LocalModel = components['schemas']['LocalModel'];
 export type LostAppBackup = components['schemas']['LostAppBackup'];
 export type LostAppChoice = components['schemas']['LostAppChoice'];
 export type LostAppPlan = components['schemas']['LostAppPlan'];
+export type LostAppRemoveRequest = components['schemas']['LostAppRemoveRequest'];
 export type LostAppRestoreRequest = components['schemas']['LostAppRestoreRequest'];
 export type MachineApp = components['schemas']['MachineApp'];
 export type MachineDetail = components['schemas']['MachineDetail'];

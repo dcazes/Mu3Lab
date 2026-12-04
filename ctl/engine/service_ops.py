@@ -20,10 +20,11 @@ from ctl.engine.service_state import tailnet_dns_name
 from ctl.host import actions, job_guard
 from ctl.host.compute import app_mode
 from ctl.host.runtime import RuntimePaths
+from ctl.integrations.authentik import AuthentikError
 from ctl.lifecycle import app_control, compute_switch, maintenance
 from ctl.lifecycle.health import wait_healthy
 from ctl.lifecycle.maintenance import BACKUP_ACTIONS, MAINTENANCE_ACTIONS
-from ctl.lifecycle.uninstall import uninstall_application
+from ctl.lifecycle.uninstall import drop_lost_app, uninstall_application
 from ctl.machines import registry as machine_registry
 from ctl.rules import rules_for
 from ctl.status import setup_checks
@@ -44,6 +45,7 @@ SUPPORTED_ACTIONS = frozenset(
         "uninstall",
         "uninstall_delete_data",
         "restore",
+        "remove_lost",
         "update",
         "recover",
         "keep_update",
@@ -163,6 +165,33 @@ def _uninstall(
     rewire_consumers(registry.catalog.get(service.id), registry.catalog, log)
     _sync_chat_assistants(log)
     store.transition(job_id, "succeeded", actor=actor, detail=detail, step_id="complete")
+
+
+def _remove_lost(
+    store: JobStore, state: ControlState | None, job: dict, service: Service, registry: Registry, actor: str, root: Path
+) -> None:
+    """Forget an app whose machine was removed: its records at home go, its backups stay."""
+    job_id = str(job["id"])
+    if not state or service.id not in state.lost_apps():
+        _fail(store, state, job_id, service.id, actor, "validate_service", "not_lost", f"{service.name} isn't lost.")
+        return
+    store.transition(job_id, "running", actor=actor, detail=f"Forgetting {service.name}.", step_id="remove_lost")
+    log = _job_log(store, job_id)
+    try:
+        drop_lost_app(service, registry, root, log)
+    except (AuthentikError, OSError, ValueError) as exc:
+        _fail(store, state, job_id, service.id, actor, "remove_lost", "remove_lost_failed", str(exc))
+        return
+    setup_checks.forget(service.id, RuntimePaths())
+    rewire_consumers(registry.catalog.get(service.id), registry.catalog, log)
+    _sync_chat_assistants(log)
+    store.transition(
+        job_id,
+        "succeeded",
+        actor=actor,
+        detail=f"{service.name} was removed. Its backups are kept.",
+        step_id="complete",
+    )
 
 
 def _switch_compute(
@@ -350,6 +379,9 @@ def execute_claimed(store: JobStore, job: dict, worker_id: str, root: Path) -> N
         return
     if action in UNINSTALL_ACTIONS:
         _uninstall(store, state, job, service, registry, actor, root)
+        return
+    if action == "remove_lost":
+        _remove_lost(store, state, job, service, registry, actor, root)
         return
     if action in MAINTENANCE_ACTIONS | BACKUP_ACTIONS:
         maintenance.execute(store, state, job, service, root)

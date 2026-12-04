@@ -2606,6 +2606,8 @@ class MachineDetail(MachineView):
     # be on and empty; forgetting needs it to be unreachable.
     cannot_remove: str = ""
     cannot_forget: str = ""
+    # The apps whose old copy on this machine Remove deletes first, by name.
+    remove_deletes: list[str] = []
 
 
 class LostAppBackup(ApiModel):
@@ -2637,6 +2639,11 @@ class LostAppPlan(ApiModel):
 
 class LostAppRestoreRequest(RequestModel):
     machine: str = Field(min_length=1, max_length=80)
+
+
+class LostAppRemoveRequest(RequestModel):
+    # The app's name, repeated to confirm.
+    confirm: str = Field(max_length=200)
 
 
 class MakeHomeMove(ApiModel):

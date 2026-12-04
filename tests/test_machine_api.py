@@ -217,6 +217,21 @@ class LostAppTests(JobsCase):
             )
         self.assertEqual((response.status_code, response.json()["message"]), (409, "Box is asleep. Wake it first."))
 
+    def test_removing_a_lost_app_needs_its_name_and_queues_a_job(self) -> None:
+        with patch("ctl.lifecycle.restore_onto.is_lost", lambda app_id, paths=None: True):
+            wrong = self.client.post("/api/v1/machines/lost-apps/mealie/remove", headers=WRITE, json={"confirm": "x"})
+            right = self.client.post(
+                "/api/v1/machines/lost-apps/mealie/remove", headers=WRITE, json={"confirm": " mealie "}
+            )
+        self.assertEqual(wrong.status_code, 400)
+        self.assertEqual(right.status_code, 200, right.text)
+        job = self.jobs.get(right.json()["job"]["id"])
+        self.assertEqual((job["service_id"], job["action"]), ("mealie", "remove_lost"))
+        missing = self.client.post(
+            "/api/v1/machines/lost-apps/mealie/remove", headers=WRITE, json={"confirm": "mealie"}
+        )
+        self.assertEqual((missing.status_code, missing.json()["code"]), (409, "not_lost"))
+
 
 class PreviousHomeTests(JobsCase):
     """The old state Make home leaves on the old home shows with a machine's old copies and is deleted by a job."""

@@ -189,6 +189,7 @@ def machine_detail(machine_id: str, admin: Operator) -> models.MachineDetail:
             "tailnet_ip": machine.tailnet_ip,
             "lan_ip": machine.lan_ip,
             "cannot_remove": leaving.remove_refusal(machine),
+            "remove_deletes": leaving.removal_deletes(machine),
             "cannot_forget": leaving.forget_refusal(machine),
         }
     )
@@ -364,6 +365,26 @@ def restore_lost_app(app_id: str, payload: models.LostAppRestoreRequest, admin: 
             namespace="services.actions",
             detail=f"Restoring {service.name} onto another machine.",
             params={"snapshot_id": str(newest["id"]), "machine": payload.machine},
+        )
+    except (JobConflict, ValueError) as exc:
+        raise ApiError(409, str(exc), code="busy") from exc
+    return models.JobResponse.model_validate({"ok": True, "job": job})
+
+
+@router.post("/lost-apps/{app_id}/remove", response_model=models.JobResponse, response_model_exclude_none=True)
+def remove_lost_app(app_id: str, payload: models.LostAppRemoveRequest, admin: OperatorMutation) -> models.JobResponse:
+    """Forget a lost app instead of restoring it: its records go, its backups stay in the repository."""
+    service = _lost_app(app_id)
+    if payload.confirm.strip().casefold() != service.name.casefold():
+        raise ApiError(400, f"type {service.name} to confirm removing it")
+    try:
+        job = runtime.job_store().create(
+            kind="lifecycle",
+            service_id=service.id,
+            action="remove_lost",
+            actor=str(admin.get("username") or "admin"),
+            namespace="services.actions",
+            detail=f"Removing {service.name}; its backups are kept.",
         )
     except (JobConflict, ValueError) as exc:
         raise ApiError(409, str(exc), code="busy") from exc

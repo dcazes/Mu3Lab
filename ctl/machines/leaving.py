@@ -2,9 +2,11 @@
 
 (docs/multi-machine-plan.md, 15.4.) Both stop home's dealings with the machine: its link, relay and
 backup client, its backup sign-in, its secrets, Docker context and SSH settings. Removing also asks
-the machine to let go of home and takes its projects down first, so it must be on and hold no apps.
+the machine to let go of home and takes its projects down first, so it must be on and hold no apps
+or media libraries. Old copies of moved apps on it are deleted first, as a step of the job.
 Forgetting never contacts it: the apps it held become lost (``needs_attention``), to be restored from
-their backups onto another machine (``ctl.machines.restoring``).
+their backups onto another machine (``ctl.machines.restoring``). Its media libraries go back to home's
+own folders, empty and marked, to be restored from the machine's media backups (``ctl.drives.libraries``).
 
 The row stays, with ``forgotten_at`` set: ``app_machines`` points at it by a foreign key, and a lost
 app still says which machine it ran on.
@@ -18,9 +20,10 @@ from pathlib import Path
 
 from ctl.alerts import checks as alert_checks
 from ctl.backup import remote
+from ctl.drives import libraries, transfer
 from ctl.host import actions
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import join, link, registry
+from ctl.machines import join, link, moves, registry
 from ctl.machines.agent_client import AgentClient, MachineUnreachable
 from ctl.machines.registry import Machine
 from ctl.manifest.catalog import cached
@@ -58,6 +61,12 @@ def old_copies_on(machine: Machine, paths: RuntimePaths = RuntimePaths()) -> lis
     return sorted(app for app, copy in _state(paths).old_copies().items() if copy.get("machine") == machine.id)
 
 
+def removal_deletes(machine: Machine, paths: RuntimePaths = RuntimePaths()) -> list[str]:
+    """The names of the apps whose old copy Remove deletes from this machine, for the dialog."""
+    known = {app.id: app.manifest.name for app in cached().apps}
+    return sorted(known.get(app, app) for app in old_copies_on(machine, paths))
+
+
 def remove_refusal(machine: Machine, paths: RuntimePaths = RuntimePaths()) -> str:
     """Why this machine can't be removed now, as a sentence; empty when it can."""
     if machine.is_home:
@@ -66,8 +75,6 @@ def remove_refusal(machine: Machine, paths: RuntimePaths = RuntimePaths()) -> st
         return f"{machine.name} isn't on. Wake it first, or forget it if it is gone for good."
     if apps := apps_on(machine, paths):
         return f"Move {_names(apps)} off {machine.name} first."
-    if copies := old_copies_on(machine, paths):
-        return f"Delete the old copy of {_names(copies)} on {machine.name} first."
     if libraries := remote.libraries_on(machine, paths):
         return f"Move its media libraries ({', '.join(name.removeprefix('media-') for name in libraries)}) off {machine.name} first."
     return ""
@@ -127,6 +134,11 @@ def remove(
     if why := remove_refusal(machine, paths):
         raise Refused(why)
     state = _state(paths)
+    for app in old_copies_on(machine, paths):
+        try:
+            log(moves.delete_old_copy(app, log, paths))
+        except (moves.MoveFailed, transfer.TransferError, MachineUnreachable, OSError) as exc:
+            raise Refused(f"The old copy of {_names([app])} on {machine.name} couldn't be deleted: {exc}") from exc
     agent = client(machine, paths)
     state.set_machine_state(machine.id, "leaving", now=registry.now())
     try:
@@ -159,6 +171,7 @@ def forget(machine: Machine, log: Log, paths: RuntimePaths = RuntimePaths()) -> 
     if why := forget_refusal(machine):
         raise Refused(why)
     lost = apps_on(machine, paths)
+    libraries.send_home(machine.id, log, paths)
     _clean(machine, log, paths)
     log(
         f"{machine.name} was forgotten."

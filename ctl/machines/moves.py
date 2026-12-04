@@ -55,6 +55,7 @@ _JOB_WORDS = {
     "retry_setup": "its setup is being retried",
     "uninstall": "it is being removed",
     "uninstall_delete_data": "it is being removed",
+    "remove_lost": "it is being removed",
     "update": "it is being updated",
     "restore": "it is being restored",
     "backup": "it is being backed up",

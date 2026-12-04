@@ -55,6 +55,7 @@ MOVER = transfer.MOVER  # the file mover's Compose file (ctl/drives/transfer.py)
 COPY_TIMEOUT = transfer.COPY_TIMEOUT
 SIZES = ("drives", "library-sizes")
 SIZE_MAX_AGE = 6 * 3600
+LOST = "Its machine was removed. Restore it from a backup."
 
 
 # One error type for a stopped move or deletion, including a file step that failed (ctl/drives/transfer.py).
@@ -676,6 +677,96 @@ def delete_old(library_id: str, old_path: str, log: Log, paths: RuntimePaths | N
     records.delete(*SIZES, paths)
 
 
+def send_home(machine_id: str, log: Log, paths: RuntimePaths | None = None) -> list[str]:
+    """A machine was forgotten: each media library on it goes back to home's own folder, marked as lost.
+
+    The record then names no machine and no place, so the library is at its default folder on home
+    (the one a fresh install uses) and ``lost_from`` says it needs a restore from a backup. Old
+    copies on the forgotten machine are dropped with it. Returns the libraries' ids.
+    """
+    paths = paths or RuntimePaths()
+    places = locations(paths)
+    sent = []
+    for library_id, record in sorted(places.items()):
+        if not library_id.startswith("media-") or _machine_id(record, paths) != machine_id:
+            continue
+        kept = [item for item in record.get("old", []) if str(item.get("machine") or machine_id) != machine_id]
+        places[library_id] = {"lost_from": machine_id} | ({"old": kept} if kept else {})
+        sent.append(library_id)
+        log(
+            f"{library_id.removeprefix('media-').replace('-', ' ').capitalize()} goes back to home, empty, until it is restored."
+        )
+    if sent:
+        save(places, paths)
+        try:
+            write_all(paths)  # the apps bind home's folder again
+        except LibraryError as exc:
+            log(f"Some apps still point at the old place until they next start: {exc}")
+    return sent
+
+
+def _lost_record(library_id: str, paths: RuntimePaths) -> dict[str, Any]:
+    record = locations(paths).get(library_id) or {}
+    if not record.get("lost_from"):
+        raise LibraryError("That library doesn't need a restore.")
+    return record
+
+
+def lost_backup(library_id: str, log: Log = lambda _line: None, paths: RuntimePaths | None = None) -> dict | None:
+    """The newest complete ``media`` backup made on the library's lost machine that holds its folder, or None."""
+    from ctl.backup import backups
+
+    paths = paths or RuntimePaths()
+    lost_from = str(_lost_record(library_id, paths)["lost_from"])
+    name = library_id.removeprefix("media-")
+    try:
+        found = backups.snapshots(backups.MEDIA_SOURCE, log, paths)
+    except backups.BackupError as exc:
+        raise LibraryError(str(exc)) from exc
+    return next(
+        (
+            item
+            for item in found
+            if item["machine_id"] == lost_from and item["complete"] and f"/data/{name}" in item["paths"]
+        ),
+        None,
+    )
+
+
+def _clear_lost(library_id: str, paths: RuntimePaths) -> None:
+    places = locations(paths)
+    places[library_id].pop("lost_from", None)
+    if not places[library_id]:
+        places.pop(library_id)
+    save(places, paths)
+
+
+def restore_lost(library_id: str, log: Log, paths: RuntimePaths | None = None) -> str:
+    """Restore a library from its lost machine's newest media backup into home's folder; returns a sentence."""
+    from ctl.backup import backups
+
+    paths = paths or RuntimePaths()
+    snapshot = lost_backup(library_id, log, paths)
+    if snapshot is None:
+        raise LibraryError("There is no backup of this library from its old computer. Start it empty instead.")
+    name = library_id.removeprefix("media-")
+    log(f"Restoring {name} from the backup of {snapshot['time']}.")
+    try:
+        backups.restore_folder(str(snapshot["id"]), name, paths.media / name, log, paths)
+    except backups.BackupError as exc:
+        raise LibraryError(str(exc)) from exc
+    _clear_lost(library_id, paths)
+    return f"{name.replace('-', ' ').capitalize()} is restored from the backup of {snapshot['time'][:10]}."
+
+
+def start_empty(library_id: str, paths: RuntimePaths | None = None) -> str:
+    """Give up on restoring a lost library: it stays as it is on home, empty or as filled since."""
+    paths = paths or RuntimePaths()
+    _lost_record(library_id, paths)
+    _clear_lost(library_id, paths)
+    return "The library starts empty."
+
+
 def _where_old(item: dict[str, Any], paths: RuntimePaths) -> str:
     """An old copy's drive, with its machine when that isn't home."""
     drive = str(item.get("drive_name") or "")
@@ -710,6 +801,7 @@ def overview(paths: RuntimePaths | None = None, machine_id: str | None = None) -
                 "drive_name": str(place.get("drive_name") or "") if place.get("path") else "",
                 "path": str(current(library, paths)),
                 "missing": missing(library, paths),
+                "attention": LOST if place.get("lost_from") else "",
                 "bytes": int(measured.get(library.id) or 0),
                 "apps": [names.get(app_id, app_id) for app_id in library.apps],
                 "old": [
@@ -742,6 +834,10 @@ def execute_claimed(store, job: dict, worker_id: str, root: Path) -> None:
         elif action == "delete-old":
             delete_old(str(params.get("library") or ""), str(params.get("path") or ""), log)
             detail = "The old copy is deleted."
+        elif action == "restore-lost":
+            detail = restore_lost(str(params.get("library") or ""), log)
+        elif action == "start-empty":
+            detail = start_empty(str(params.get("library") or ""))
         else:
             raise LibraryError("Unknown library action.")
     except (LibraryError, OSError) as exc:

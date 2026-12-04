@@ -156,15 +156,25 @@ def _release_chat_connectors(service_id: str, root: Path, log: Log, *, forget: b
         if not server.builtin and (project / "docker-compose.yml").is_file():
             rc, _output = actions.compose_down(project, log)
             stopped = stopped and rc == 0
-    state = ControlState.runtime()
-    if not forget or state is None:
-        return stopped
-    for server in servers:
+    if forget:
+        _drop_connector_records(service_id, RuntimePaths())
+    return stopped
+
+
+def _drop_connector_records(service_id: str, paths: RuntimePaths) -> None:
+    """Delete the app's connectors' folders and credentials at home and switch them off in the records."""
+    from ctl.catalog.registry import load as load_registry
+    from ctl.chat.mcp_catalog import load as load_catalog
+    from ctl.chat.mcp_registry import credential_path
+
+    state = ControlState.runtime(paths)
+    if state is None:
+        return
+    for server in (item for item in load_catalog(load_registry()) if item.service_id == service_id):
         # These were issued by the app being deleted; a reinstall issues new ones.
         shutil.rmtree(credential_path(server.id).parent, ignore_errors=True)
         if state.mcp_server(server.id):
             state.set_mcp_server(server.id, service_id, enabled=False, state="disabled")
-    return stopped
 
 
 def _remove_sign_in(service: Service, registry: Registry, paths: RuntimePaths) -> None:
@@ -327,3 +337,33 @@ def uninstall_application(
 
     app_widgets.drop_saved(service.id, paths)
     return True, "", f"{service.name} and all of its data were deleted."
+
+
+def drop_lost_app(
+    service: Service, registry: Registry, root: Path, log: Log, paths: RuntimePaths = RuntimePaths()
+) -> None:
+    """Forget an app whose machine is gone: its records at home go, its backups stay in Kopia.
+
+    The same clean-up as an uninstall that deletes data, minus everything that needs the machine
+    (containers, data, images): its private address, sign-in, connectors, project folder, setup
+    records and placement. Safe to run again.
+    """
+    from ctl.engine.routes import withdraw
+
+    log(f"Forgetting {service.name}; its backups are kept.")
+    ok, detail = withdraw(registry, service, root, log)
+    if not ok:
+        raise OSError(detail)
+    _remove_sign_in(service, registry, paths)
+    _drop_connector_records(service.id, paths)
+    _remove_project(paths.projects / service.id, keep_env=False)
+    state = ControlState.runtime(paths)
+    if state:
+        state.reset_service(service.id)
+        state.unplace_app(service.id)  # last: while it is placed, a rerun still knows it is lost
+    from ctl.store import onboarding as onboarding_state
+
+    onboarding_state.forget(service.id, paths)
+    from ctl.home import app_widgets
+
+    app_widgets.drop_saved(service.id, paths)

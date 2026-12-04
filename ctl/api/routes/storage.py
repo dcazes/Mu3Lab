@@ -295,3 +295,36 @@ def delete_old_copy(
         {"library": library_id, "path": payload.path},
         f"Deleting the old copy of {library_id} in {payload.path}.",
     )
+
+
+def _lost_library(library_id: str) -> None:
+    if not (libraries.locations().get(library_id) or {}).get("lost_from"):
+        raise ApiError(409, "That library doesn't need a restore.", code="not_lost")
+
+
+@router.post(
+    "/libraries/{library_id}/restore-lost", response_model=models.JobResponse, response_model_exclude_none=True
+)
+def restore_lost_library(library_id: str, request: Request, operator: OperatorMutation) -> models.JobResponse:
+    """Restore a library whose machine was removed from that machine's newest media backup, into home's folder."""
+    _lost_library(library_id)
+    try:
+        found = libraries.lost_backup(library_id)
+    except libraries.LibraryError as exc:
+        raise ApiError(503, str(exc), code="backups_unavailable") from exc
+    if found is None:
+        raise ApiError(
+            409,
+            "There is no backup of this library from its old computer. You can start it empty instead.",
+            code="no_backup",
+        )
+    return _library_job(
+        request, operator, "restore-lost", {"library": library_id}, f"Restoring {library_id} from a backup."
+    )
+
+
+@router.post("/libraries/{library_id}/start-empty", response_model=models.JobResponse, response_model_exclude_none=True)
+def start_library_empty(library_id: str, request: Request, operator: OperatorMutation) -> models.JobResponse:
+    """Stop waiting for a restore: the library stays as it is on home, empty or as filled since."""
+    _lost_library(library_id)
+    return _library_job(request, operator, "start-empty", {"library": library_id}, f"Starting {library_id} empty.")
