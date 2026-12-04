@@ -235,6 +235,7 @@ export function BackupsCard({ service }: { service: Service }) {
           <Link to={`/apps/${BACKUP_APP_ID}`}>Install Kopia backups</Link> to back it up on a schedule.
         </p>
       )}
+      {listing?.machine && <p className="muted card-pad">Backed up from {listing.machine}.</p>}
       <Interrupted service={service} busy={busy} />
       <FailedRestore service={service} busy={busy} />
       {service.backing_up && <p className="muted card-pad">Backing up now; {service.name} keeps running meanwhile.</p>}

@@ -18,6 +18,7 @@ import { McpPanel } from '../integrations/McpPanel';
 import { connectorsFor, useMcpRegistry } from '../integrations/mcp';
 import { AdvancedTab } from './AdvancedTab';
 import { OldCopy, RunsOn } from './AppMachine';
+import { LostAppActions } from './LostApp';
 import { ConfigurationForm } from './ConfigurationForm';
 import { DevicesSection } from './DevicesSection';
 import { InstallOnDialog } from './InstallOnDialog';
@@ -138,7 +139,9 @@ function NextSteps({ service }: { service: Service }) {
         icon={AlertTriangle}
         title={`${service.name} needs attention`}
         action={
-          retry ? (
+          service.machine_state === 'lost' ? (
+            isAdmin && <LostAppActions service={service} />
+          ) : retry ? (
             <Button
               icon={ACTIONS.retry_setup.icon}
               loading={pending === 'retry_setup'}

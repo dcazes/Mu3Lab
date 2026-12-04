@@ -12139,6 +12139,11 @@
             "title": "Apps",
             "type": "array"
           },
+          "attention": {
+            "default": "",
+            "title": "Attention",
+            "type": "string"
+          },
           "bytes": {
             "title": "Bytes",
             "type": "integer"

@@ -2256,6 +2256,8 @@ class StorageLibrary(ApiModel):
     apps: list[str]
     # Copies left behind by moves, kept until an administrator deletes them.
     old: list[LibraryOldCopy]
+    # A sentence when the library's machine was forgotten and it waits for a restore ("" otherwise).
+    attention: str = ""
 
 
 class StorageLibraryDrive(ApiModel):

@@ -129,6 +129,12 @@ export function LibrariesCard() {
     )
       void status.reload();
   };
+  const settleLost = async (library: StorageLibrary, how: 'restore-lost' | 'start-empty') => {
+    const started = await run(`${how}-${library.id}`, () =>
+      postJsonApi<JobResponse>(`/api/v1/system/storage/libraries/${encodeURIComponent(library.id)}/${how}`, {}),
+    );
+    if (started) void status.reload();
+  };
   return (
     <Card
       title="Where your libraries are"
@@ -158,6 +164,28 @@ export function LibrariesCard() {
                 {library.bytes ? ` · ${size(library.bytes)}` : data.measuring ? ' · measuring…' : ''}
                 {library.apps.length ? ` · ${library.apps.join(', ')}` : ''}
               </small>
+              {library.attention && (
+                <small className="warning-text library-old">
+                  {library.attention}
+                  <Button
+                    size="sm"
+                    disabled={working}
+                    loading={pending === `restore-lost-${library.id}`}
+                    onClick={() => void settleLost(library, 'restore-lost')}
+                  >
+                    Restore from backup
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={working}
+                    loading={pending === `start-empty-${library.id}`}
+                    onClick={() => void settleLost(library, 'start-empty')}
+                  >
+                    Start empty
+                  </Button>
+                </small>
+              )}
               {library.old.map((old) => (
                 <small className="library-old" key={old.path}>
                   Old copy on {old.drive_name || 'the main drive'}, kept since{' '}

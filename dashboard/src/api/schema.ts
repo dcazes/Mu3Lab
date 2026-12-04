@@ -8269,6 +8269,11 @@ export interface components {
     StorageLibrary: {
       /** Apps */
       apps: string[];
+      /**
+       * Attention
+       * @default
+       */
+      attention?: string;
       /** Bytes */
       bytes: number;
       /** Drive */

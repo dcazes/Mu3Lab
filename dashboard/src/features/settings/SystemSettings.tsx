@@ -1,6 +1,14 @@
 import { AlertTriangle, CheckCircle2, Copy, Network, RefreshCw, Rocket, Sparkles } from 'lucide-react';
 import { useState } from 'react';
-import { api, postApi, postJsonApi, type Mu3LabUpdate, type SystemResponse, type TailscaleStatus } from '../../api';
+import {
+  api,
+  postApi,
+  postJsonApi,
+  type MachinesResponse,
+  type Mu3LabUpdate,
+  type SystemResponse,
+  type TailscaleStatus,
+} from '../../api';
 import { Button, ExternalButton, LinkButton } from '../../components/Button';
 import { copyText } from '../../components/CopyField';
 import { useConfirm } from '../../components/Dialog';
@@ -134,6 +142,29 @@ function Tailnet({ status }: { status: TailscaleStatus }) {
   );
 }
 
+/** Each machine's Mu3Lab version and whether it matches the home machine's; nothing while there is one machine. */
+function MachineVersions() {
+  const many = (useDashboard().data.machines?.length ?? 0) > 1;
+  const list = useApi<MachinesResponse>(many ? '/api/v1/machines' : null);
+  const machines = list.data?.machines.filter((machine) => machine.state !== 'joining' && machine.version) ?? [];
+  if (!many || !machines.length) return null;
+  const status = (machine: MachinesResponse['machines'][number]) =>
+    machine.up_to_date
+      ? `${machine.version}, up to date`
+      : machine.state === 'asleep'
+        ? `${machine.version}, updates when it next wakes`
+        : 'being brought up to date';
+  return (
+    <ul className="change-list">
+      {machines.map((machine) => (
+        <li key={machine.id}>
+          {machine.name} — {status(machine)}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 export function Mu3LabUpdates() {
   const { data, refresh } = useDashboard();
   const confirm = useConfirm();
@@ -200,6 +231,7 @@ export function Mu3LabUpdates() {
         loaded.error && <p className="muted">{loaded.error}</p>
       ) : (
         <div className="stack">
+          <MachineVersions />
           {update.last_update?.state === 'rolled_back' && (
             <Callout tone="warning" title={`Mu3Lab went back to ${update.last_update.from || 'the previous version'}`}>
               {update.last_update.detail} Nothing else needs doing; you can try the update again later.

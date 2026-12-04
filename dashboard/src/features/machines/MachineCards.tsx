@@ -113,17 +113,25 @@ export function OldCopiesCard({ machine, onChange }: { machine: MachineDetail; o
   const copies = machine.old_copies ?? [];
   if (!copies.length) return null;
   const remove = async (id: string, name: string, size: number) => {
+    const home = id === 'home';
     if (
       !(await confirm({
-        title: `Delete the old copy of ${name}?`,
-        description: `The copy on ${machine.name} (${bytes(size)}) is deleted for good. ${name} itself keeps running where it was moved.`,
-        confirmLabel: 'Delete old copy',
+        title: home ? 'Delete Mu3Lab’s old settings?' : `Delete the old copy of ${name}?`,
+        description: home
+          ? `The old settings on ${machine.name} (${bytes(size)}) are deleted for good. Mu3Lab itself runs from the home machine now.`
+          : `The copy on ${machine.name} (${bytes(size)}) is deleted for good. ${name} itself keeps running where it was moved.`,
+        confirmLabel: home ? 'Delete old settings' : 'Delete old copy',
         tone: 'danger',
       }))
     )
       return;
     const started = await run(`delete-${id}`, () =>
-      postJsonApi<JobResponse>(`/api/v1/services/${encodeURIComponent(id)}/old-copy/delete`, {}),
+      postJsonApi<JobResponse>(
+        home
+          ? `/api/v1/machines/${encodeURIComponent(machine.id)}/previous-home/delete`
+          : `/api/v1/services/${encodeURIComponent(id)}/old-copy/delete`,
+        {},
+      ),
     );
     if (started) setJobId(started.job.id);
   };
@@ -131,22 +139,30 @@ export function OldCopiesCard({ machine, onChange }: { machine: MachineDetail; o
     <Card title="Old copies" flush>
       <div className="rows">
         {copies.map((copy) => {
-          const name = data.services.services.find((item) => item.id === copy.app)?.name ?? copy.app;
+          const home = copy.kind === 'home';
+          const id = home ? 'home' : copy.app;
+          const name = home
+            ? 'Mu3Lab’s old settings'
+            : (data.services.services.find((item) => item.id === copy.app)?.name ?? copy.app);
           const moved = copy.moved_at ? new Date(copy.moved_at) : null;
           const date =
             moved && !Number.isNaN(moved.getTime()) ? moved.toLocaleDateString([], { dateStyle: 'medium' }) : '';
           return (
-            <div className="row" key={copy.app}>
+            <div className="row" key={id}>
               <span className="row-text">
-                <b>{[name, bytes(copy.bytes ?? 0), date && `moved ${date}`].filter(Boolean).join(' – ')}</b>
+                <b>
+                  {[name, bytes(copy.bytes ?? 0), date && `${home ? 'kept' : 'moved'} ${date}`]
+                    .filter(Boolean)
+                    .join(' – ')}
+                </b>
               </span>
               {isAdmin && (
                 <Button
                   size="sm"
                   variant="ghost"
-                  aria-label={`Delete the old copy of ${name}`}
-                  loading={pending === `delete-${copy.app}`}
-                  onClick={() => void remove(copy.app, name, copy.bytes ?? 0)}
+                  aria-label={home ? 'Delete Mu3Lab’s old settings' : `Delete the old copy of ${name}`}
+                  loading={pending === `delete-${id}`}
+                  onClick={() => void remove(id, name, copy.bytes ?? 0)}
                 >
                   Delete
                 </Button>
