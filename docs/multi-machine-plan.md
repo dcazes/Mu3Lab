@@ -1185,7 +1185,7 @@ Part A (9.1 to 9.4), part B1 (the back end of 9.5 and 9.6) and part B2 (the dash
     **when queued** (409 `machine_not_allowed` for a single install, 409 for the batch). Batch items
     store the machine (`install_batch_items.machine`, migration `0012_batch_machine.sql`; the job gets
     it as the `machine` param); the download manager downloads into that machine's Docker before the
-    app has a placement. **The Phase 10 migration `0012_home_handover.sql` must now be `0013`.**
+    app has a placement. **The Phase 10 migration is `0014_home_handover.sql` (0013 is Phase 9's `machine_forgotten`).**
   - *New endpoint.* There was no install-plan endpoint, so `GET /api/v1/install-plan?ids=a,b` returns
     `{apps: [{id, machine, machines: [{id, name, allowed, reason}]}]}` (home is always allowed there).
   - *Install flow (`ctl/engine/install.py`).* `_settle_machine` runs first: re-checks the rules (a machine
@@ -2304,6 +2304,41 @@ Grep again at the end for `paths.data`, `paths.media`, `docker_cmd`, `actions.co
   2. restore one app on the big machine from Settings → Backups;
   3. update Mu3Lab: the big machine updates when it wakes.
 
+### 15.6 Notes from building (2026-12-03)
+
+Commits 4146543 (A1 backups), c655366 (A2 updates, remove, forget), 885c031 (A3 remaining places),
+60d9aed (A4 owner decisions), 1b0724c (B dashboard).
+
+- **Kopia identity: the fallback, not the shared namespace.** Kopia ties each server user to one
+  `user@host` and refuses another user's writes to it (checked with the pinned 0.23.1 image). Each
+  machine backs up as `mu3lab@machine-<id>`; `backups.snapshots` lists `--all` and merges hosts by app,
+  so an app that moved keeps one history. Restores on any machine use the snapshot's content id.
+- **The repository server is not behind the link.** Caddy would present its own certificate (breaking
+  the pinned fingerprint) and Kopia can't send the link header. It is a second service of the Kopia
+  app (`repository-server`, compose profile `machines`) on home's tailnet address, port 51516, TLS
+  with a Python-made self-signed certificate (fingerprint in `backups`/`server_fingerprint`). No
+  `kopia` alias. The backup hooks do go through the link: home's control port forwards
+  `POST /api/v1/backup-hooks/*`, alias `mu3lab-hooks`; the hook token is shared by all machines.
+- Machines without apps are not woken for backups; a source never backed up is not "late".
+- A rebuild (`install.sh --restore`) marks old other machines offline, writes `lost_apps` in the
+  marker and neither restores nor starts those apps.
+- **Versions compare the exact release** (tag, else commit; `versions.home_version()`), the same thing
+  join checks; `ctl.__version__` alone would call two commits equal. The agent's `health` reports it.
+- `update-agent` is queued by upkeep's look (not by `self_update`): after home updates it restarts,
+  and the next look sees the difference. Failures wait an hour; alert `machine:version:<id>`.
+- Removal keeps the row (`machines.forgotten_at`, migration 0013) because of the foreign key.
+  Owner decisions (2026-12-03): Remove deletes the machine's old copies as its first step;
+  Forget sends media libraries on that machine back to home's folder flagged `lost_from`, with
+  "Restore from backup" (newest complete media backup made there) or "Start empty"; a lost app can
+  also be removed (records dropped, backups kept).
+- `# home only:` comments (one per module where the whole module is home-only) instead of asserts,
+  which would fail before the state database exists. `state.previous-home/` shows on the Old
+  copies card (`kind: "home"`) with its own delete job.
+- Not done: media libraries moved to another drive on a remote machine and default media folders
+  without a location record are not backed up there; Nextcloud on another machine sees only its
+  media, not home's Storage folders; the owner guard copies an app's whole database folder home on
+  each check.
+
 ---
 
 ## 16. Phase 10: home follows the power (option B)
@@ -2365,7 +2400,7 @@ whose machine is off is unavailable, exactly as in A. Only Mu3Lab's core moves:
    - If it doesn't, the move to Services changes the address once, and the one-time "new address"
      screen from 14.3 is used.
 
-### 16.4 Data model (`ctl/store/migrations/0012_home_handover.sql`)
+### 16.4 Data model (`ctl/store/migrations/0014_home_handover.sql`)
 
 ```sql
 ALTER TABLE machines ADD COLUMN can_be_home INTEGER NOT NULL DEFAULT 0;   -- set for both machines in B
@@ -2730,7 +2765,7 @@ Add to the model in the phase where each piece lands:
 - `ctl/drives/transfer.py`
 - Phase 10:
   - `ctl/machines/handover.py`, `core_move.py`, `home_address.py`, `home_guard.py`
-  - `ctl/store/migrations/0012_home_handover.sql`
+  - `ctl/store/migrations/0014_home_handover.sql`
   - `dashboard/src/features/machines/HomeStandbyDialog.tsx`, `HandoverDialog.tsx`
   - tests `tests/test_home_handover.py`, `test_home_guard.py`
 - `ctl/install/join.py`
