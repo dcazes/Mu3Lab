@@ -30,12 +30,16 @@ class CaddyfileTests(unittest.TestCase):
         self.assertEqual(self.text.count("bind "), 1)
         self.assertNotIn("0.0.0.0", self.text)
 
-    def test_only_the_join_post_is_forwarded_to_the_api_and_everything_else_is_404(self) -> None:
-        self.assertEqual(self.text.count("reverse_proxy"), 1)
+    def test_only_the_join_post_and_the_backup_hooks_are_forwarded_to_the_api_and_everything_else_is_404(self) -> None:
+        self.assertEqual(self.text.count("reverse_proxy"), 2)
         self.assertIn("reverse_proxy 127.0.0.1:8787", self.text)
-        self.assertIn("method POST", self.text)
+        self.assertEqual(self.text.count("method POST"), 2)
         self.assertIn("path /api/v1/machines/join", self.text)
-        self.assertEqual(self.text.count("path "), 1)
+        self.assertIn("path /api/v1/backup-hooks/*", self.text)
+        self.assertEqual(self.text.count("path "), 2)
+        # The join key is added to the join request only: the hooks carry their own bearer token.
+        hooks = self.text[self.text.index("@hooks") : self.text.rindex("handle {")]
+        self.assertNotIn("MU3LAB_JOIN_TOKEN", hooks)
         fallback = self.text[self.text.rindex("handle {") :]
         self.assertIn("respond 404", fallback)
         self.assertNotIn("reverse_proxy", fallback)

@@ -9,7 +9,8 @@ its hardware is doing.
 A machine set to sleep when idle is also asked how busy it is every 5 minutes (``IDLE_EVERY``, the same
 pace as the hardware report), and a ``sleep`` job is queued when ``power.should_sleep`` says so, so
 the sleep shows in Activity like any other job. One that stays unreachable for 10 minutes raises an
-alert for the administrators.
+alert for the administrators. A machine that is asleep and set to wake for backups is woken two minutes
+before each scheduled backup (``wake_for_backups``, on the same loop).
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
 from ctl.alerts import checks as alert_checks
+from ctl.backup import backup_service
 from ctl.host.runtime import RuntimePaths
 from ctl.machines import join, link, power, registry
 from ctl.machines.agent_client import AgentClient, MachineUnreachable
@@ -38,6 +40,8 @@ OFFLINE_ALERT_AFTER = timedelta(minutes=10)
 FAST, SLOW = 15.0, 60.0
 # Silence is expected from these, so a failed look never marks them offline.
 QUIET = frozenset({"asleep", "going_to_sleep"})
+# A machine that is asleep is woken this long before a scheduled backup, so it is up when Kopia starts.
+BACKUP_WAKE_BEFORE = timedelta(minutes=2)
 
 
 @dataclass
@@ -138,6 +142,34 @@ def consider_sleep(
     return True
 
 
+def wake_for_backups(paths: RuntimePaths = RuntimePaths(), *, now: datetime | None = None) -> list[str]:
+    """Queue a ``wake`` for each sleeping machine that wants to be up for the next scheduled backup.
+
+    Called on every pass of the upkeep loop: within ``BACKUP_WAKE_BEFORE`` of the run (so at least one
+    pass lands in it), every machine that is asleep, has apps placed on it and allows it
+    (``wake_for_backups``) is woken. Returns the ids it queued. The machine sleeps again by itself once
+    it is idle and no backup runs on it (``power.idle_report``).
+    """
+    moment = now or datetime.now().astimezone()
+    due = backup_service.next_run(backup_service.settings(paths), moment)
+    store, state = JobStore.runtime(paths), ControlState.runtime(paths)
+    if due is None or not timedelta(0) <= due - moment <= BACKUP_WAKE_BEFORE or store is None or state is None:
+        return []
+    with_apps = set(state.placements().values())
+    queued = []
+    for machine in registry.all_machines(paths):
+        if machine.is_home or machine.state != "asleep" or not machine.wake_for_backups or machine.id not in with_apps:
+            continue
+        if power.jobs_busy(machine, store, state):
+            continue  # its wake is already queued (it shows as waking once it starts)
+        try:
+            join.queue(store, "wake", machine.id, "machine-upkeep", f"Waking {machine.name} for the scheduled backup.")
+        except JobConflict:
+            continue  # a wake or sleep is already queued or running for it
+        queued.append(machine.id)
+    return queued
+
+
 def run_once(memory: Memory, paths: RuntimePaths = RuntimePaths(), **options) -> int:
     """Look at every other machine; returns how many there were."""
     try:
@@ -172,6 +204,7 @@ def start(stopping: threading.Event) -> threading.Thread:
             if RuntimePaths().state.is_dir():
                 try:
                     keep_link_right()
+                    wake_for_backups()
                     run_once(memory)
                 except (OSError, sqlite3.Error, ValueError, RuntimeError) as exc:
                     log.warning("Machine check deferred: %s", redact(str(exc)))

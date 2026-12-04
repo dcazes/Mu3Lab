@@ -39,6 +39,7 @@ import yaml
 from ctl.host import process
 from ctl.host.actions import docker_argv
 from ctl.host.runtime import RuntimePaths
+from ctl.machines import registry as machines
 
 SERVICE_ID = "system:cleanup"
 # Folders under the runtime root of features Mu3Lab no longer has, removed by "Free up space".
@@ -72,7 +73,12 @@ def removed_projects(registry, paths: RuntimePaths) -> list[Path]:
     known |= {f"mcp-{server.id}" for server in load_connectors(registry)}
     if not paths.projects.is_dir():
         return []
-    return sorted(folder for folder in paths.projects.iterdir() if folder.is_dir() and folder.name not in known)
+    return sorted(
+        folder
+        for folder in paths.projects.iterdir()
+        # Another machine's link, relay and backup client (named after it) are Mu3Lab's own, not leftovers.
+        if folder.is_dir() and folder.name not in known and machines.per_machine_folder(folder.name) is None
+    )
 
 
 def idle_connectors(registry, paths: RuntimePaths) -> list[Path]:

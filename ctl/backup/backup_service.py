@@ -49,14 +49,16 @@ from typing import Any
 
 import yaml
 
-from ctl.backup import backups, database_dumps, platform_backup
+from ctl.backup import backups, database_dumps, platform_backup, remote
 from ctl.catalog.registry import RegistryError, load
 from ctl.drives import libraries
 from ctl.host import actions
 from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_releases, in_progress
 from ctl.lifecycle.uninstall import backed_up, data_directories
+from ctl.machines import registry
 from ctl.store import records
+from ctl.store.control_state import ControlState
 from ctl.store.env_secrets import read_runtime_env
 from ctl.store.secret_file import write_atomic
 from ctl.tasks.jobs import JobConflict, JobStore
@@ -135,15 +137,37 @@ def save(new: dict[str, Any], actor: str, paths: RuntimePaths | None = None) -> 
     return settings(paths)
 
 
+def _times(chosen: dict[str, Any]) -> tuple[int | None, list[int], int]:
+    """When a schedule runs: the cron weekday (None: every day), the hours, and the minute."""
+    hour, minute = (int(part) for part in chosen["time"].split(":"))
+    if chosen["frequency"] == "weekly":
+        return (chosen["weekday"] + 1) % 7, [hour], minute  # cron counts from Sunday
+    every = _EVERY[chosen["frequency"]]
+    return None, list(range(hour % every, 24, every)), minute
+
+
 def crontab(chosen: dict[str, Any]) -> str:
     """The schedule as one crontab line for Kopia, or "" when scheduled backups are off."""
     if chosen["frequency"] == "off":
         return ""
-    hour, minute = (int(part) for part in chosen["time"].split(":"))
-    if chosen["frequency"] == "weekly":
-        return f"{minute} {hour} * * {(chosen['weekday'] + 1) % 7}"  # cron counts from Sunday
-    every = _EVERY[chosen["frequency"]]
-    return f"{minute} {','.join(str(h) for h in range(hour % every, 24, every))} * * *"
+    weekday, hours, minute = _times(chosen)
+    return f"{minute} {','.join(str(h) for h in hours)} * * {'*' if weekday is None else weekday}"
+
+
+def next_run(chosen: dict[str, Any], now: datetime) -> datetime | None:
+    """The next scheduled run after ``now`` (in ``now``'s own time zone, which is the computer's), or None when off."""
+    if chosen["frequency"] == "off":
+        return None
+    weekday, hours, minute = _times(chosen)
+    for offset in range(8):
+        day = (now + timedelta(days=offset)).replace(second=0, microsecond=0)
+        if weekday is not None and (day.weekday() + 1) % 7 != weekday:
+            continue
+        for hour in hours:
+            moment = day.replace(hour=hour, minute=minute)
+            if moment > now:
+                return moment
+    return None
 
 
 def global_policy(chosen: dict[str, Any]) -> list[str]:
@@ -199,8 +223,9 @@ def sources(root: Path, paths: RuntimePaths | None = None) -> dict[str, list[tup
     found: dict[str, list[tuple[str, Path]]] = {
         backups.PLATFORM_SOURCE: [("control", platform_backup.export_folder(paths)), ("projects", paths.projects)]
     }
+    away = elsewhere(paths)
     for service in load().services:
-        if not service.manifest.backup.include:
+        if not service.manifest.backup.include or service.id in away:
             continue
         if service.stage == "optional" and not (paths.projects / service.id / "docker-compose.yml").is_file():
             continue
@@ -220,6 +245,36 @@ def sources(root: Path, paths: RuntimePaths | None = None) -> dict[str, list[tup
     if media:
         found[backups.MEDIA_SOURCE] = [(folder.name, folder) for folder in media]
     return found
+
+
+def elsewhere(paths: RuntimePaths) -> set[str]:
+    """The apps that run on another machine: that machine's backup client backs them up, not this server."""
+    state = ControlState.runtime(paths)
+    try:
+        home = registry.home(paths).id
+    except LookupError:
+        return set()
+    return {app for app, machine in (state.placements() if state else {}).items() if machine != home}
+
+
+def machine_of(source: str, paths: RuntimePaths) -> registry.Machine | None:
+    """The other machine a source's app runs on; None for home (and for ``mu3lab`` and ``media``)."""
+    if source in {backups.PLATFORM_SOURCE, backups.MEDIA_SOURCE}:
+        return None
+    try:
+        machine = registry.machine_of(source, paths)
+    except LookupError:
+        return None
+    return None if machine.is_home else machine
+
+
+def available(source: str, root: Path, paths: RuntimePaths | None = None) -> bool:
+    """Whether a source has data to back up: here, or mounted by the backup client of its machine."""
+    paths = paths or RuntimePaths()
+    machine = machine_of(source, paths)
+    if machine is not None:
+        return bool(remote.folders_of(source, machine.id, paths))
+    return source in sources(root, paths)
 
 
 def mounts(found: dict[str, list[tuple[str, Path]]]) -> list[str]:
@@ -301,15 +356,22 @@ def source_status(paths: RuntimePaths | None = None) -> dict[str, dict[str, Any]
     listing = _control("GET", "sources", paths=paths)
     result = {}
     for item in listing.get("sources") or []:
-        path = str((item.get("source") or {}).get("path") or "")
-        if path.startswith("/data/"):
+        source = item.get("source") or {}
+        path = str(source.get("path") or "")
+        # Another machine's sources are listed too (as remote); they have their own client.
+        if path.startswith("/data/") and source.get("host", backups.HOST) == backups.HOST:
             result[path.removeprefix("/data/")] = item
     return result
 
 
 def trigger(source_ids: list[str], paths: RuntimePaths | None = None) -> None:
     """Back these sources up now, with the same actions as a scheduled run. Raises OSError."""
+    paths = paths or RuntimePaths()
     for source in source_ids:
+        machine = machine_of(source, paths)
+        if machine is not None:
+            remote.trigger(machine, source)  # that machine's own backup client makes it
+            continue
         _control(
             "POST",
             "trigger-snapshot",
@@ -362,12 +424,20 @@ def before(source: str, store: JobStore, root: Path, paths: RuntimePaths | None 
     except RegistryError:
         raise HookRefused("Mu3Lab does not back up that folder.") from None
     try:
-        found = sources(root, paths).get(source)
-        if not found:
+        machine = machine_of(source, paths)
+        if machine is None:
+            found = sources(root, paths).get(source) or []
+            names = [name for name, _path in found]
+            recorded = records.get(*STATE, paths).get("inodes") or {}
+            if any(recorded.get(str(path)) != os.stat(path).st_ino for _name, path in found):
+                raise HookRefused(
+                    f"{service.name}'s folders changed since the backup service started; it restarts soon."
+                )
+        else:
+            # Another machine's disk can't be looked at from here: its client says which folders it mounts.
+            names = remote.folders_of(source, machine.id, paths)
+        if not names:
             raise HookRefused(f"{service.name} has no data to back up here.")
-        recorded = records.get(*STATE, paths).get("inodes") or {}
-        if any(recorded.get(str(path)) != os.stat(path).st_ino for _name, path in found):
-            raise HookRefused(f"{service.name}'s folders changed since the backup service started; it restarts soon.")
         if records.get(HOLDS, source, paths):
             raise HookRefused(f"{service.name} is already being backed up.")
         if in_progress.get(source, paths):
@@ -377,12 +447,12 @@ def before(source: str, store: JobStore, root: Path, paths: RuntimePaths | None 
             source,
             app_releases.remember(source, release, paths) if release else "",
             release.version if release else "",
-            [name for name, _path in found],
+            names,
             paths,
         )
         # The app keeps running; the hold only keeps other tasks off it until its backup ends.
         since = _now().isoformat(timespec="seconds")
-        records.put(HOLDS, source, {"since": since}, paths)
+        records.put(HOLDS, source, {"since": since, "machine": machine.id if machine else ""}, paths)
         try:
             job = _queue(store, source, "backup_prepare", f"Copying {service.name}'s databases for its backup.", since)
         except JobConflict:
@@ -426,6 +496,12 @@ def after(source: str, store: JobStore, root: Path, paths: RuntimePaths | None =
     records.delete(HOLDS, source, paths)
     _result(source, not detail, detail, paths)
     return detail or "Started again."
+
+
+def holding_on(machine_id: str, paths: RuntimePaths | None = None) -> bool:
+    """An app on this machine is being backed up right now."""
+    paths = paths or RuntimePaths()
+    return any(records.get(HOLDS, source, paths).get("machine") == machine_id for source in records.names(HOLDS, paths))
 
 
 def holding(source: str, paths: RuntimePaths | None = None) -> bool:
@@ -475,6 +551,20 @@ def _exec(container: str, args: list[str], log: Log) -> None:
         raise OSError(f"kopia {' '.join(args[:2])} failed: {output[-300:]}")
 
 
+def _apply_policy(container: str, target: str, wanted: list[str], log: Log) -> None:
+    """Set one source's policy on Kopia's server; ``target`` is ``/data/<app>`` or ``mu3lab@<host>:/data/<app>``."""
+    args = [arg for arg in wanted if not arg.startswith("--add-ignore=")]
+    rules = [arg for arg in wanted if arg.startswith("--add-ignore=")]
+    # Kopia applies a clear after an add in the same call, so they are two calls.
+    _exec(container, ["policy", "set", target, *args, "--clear-ignore"], log)
+    if rules:
+        _exec(container, ["policy", "set", target, *rules], log)
+
+
+def _wanted_policy(source: str, item: dict[str, Any] | None, root: Path, registry_=None) -> list[str]:
+    return [*source_policy(item), *(f"--add-ignore={rule}" for rule in ignore_rules(source, root, registry_))]
+
+
 def _recreate(root: Path, log: Log, paths: RuntimePaths) -> None:
     from ctl.lifecycle import compose_settings
 
@@ -499,8 +589,14 @@ def _release_stuck(
             since = datetime.fromisoformat(str(hold.get("since")))
         except (TypeError, ValueError):
             since = _now() - UNREACHABLE
-        uploading = status is not None and (status.get(source) or {}).get("status") == "UPLOADING"
-        limit = timedelta(0) if not server_up else STUCK if status is not None else UNREACHABLE
+        machine_id = str(hold.get("machine") or "")
+        if machine_id:
+            # An app on another machine: its own client says whether it still uploads (``remote.client_state``).
+            answered, uploading = remote.client_state(machine_id, paths)
+            limit = STUCK if answered else UNREACHABLE
+        else:
+            uploading = status is not None and (status.get(source) or {}).get("status") == "UPLOADING"
+            limit = timedelta(0) if not server_up else STUCK if status is not None else UNREACHABLE
         if uploading or _now() - since < limit:
             continue
         log(f"A backup of {source} ended without its after-action; ending its hold now.")
@@ -528,6 +624,24 @@ def _note_reachable(answered: bool, paths: RuntimePaths) -> None:
         records.delete(*REACHABLE, paths)
     elif not answered and not down.get("since"):
         records.put(*REACHABLE, {"since": _now().isoformat(timespec="seconds")}, paths)
+
+
+def _remote(root: Path, log: Log, paths: RuntimePaths, container: str) -> None:
+    """Other machines' backups: the repository server, each machine's user and client (``ctl.backup.remote``)."""
+    registry_ = load()
+    try:
+        remote.reconcile(
+            root,
+            log,
+            paths,
+            home_container=container,
+            apply_policy=lambda host, source, wanted: _apply_policy(
+                container, f"{backups.HOST}@{host}:/data/{source}", wanted, log
+            ),
+            policy=lambda source, item: _wanted_policy(source, item, root, registry_),
+        )
+    except (remote.RemoteBackupError, OSError) as exc:
+        log(f"Backups of other machines are not up to date yet: {exc}")
 
 
 def reconcile(store: JobStore, root: Path, log: Log, paths: RuntimePaths | None = None) -> None:
@@ -588,20 +702,16 @@ def reconcile(store: JobStore, root: Path, log: Log, paths: RuntimePaths | None 
                 applied_global, changed = policy, True
             registry = load()
             for source in found:
-                args = source_policy(status.get(source))
-                rules = ignore_rules(source, root, registry)
-                wanted = [*args, *(f"--add-ignore={rule}" for rule in rules)]
+                wanted = _wanted_policy(source, status.get(source), root, registry)
                 if applied.get(source) != wanted:
-                    # Kopia applies a clear after an add in the same call, so they are two calls.
-                    _exec(container["id"], ["policy", "set", f"/data/{source}", *args, "--clear-ignore"], log)
-                    if rules:
-                        _exec(container["id"], ["policy", "set", f"/data/{source}", *wanted[len(args) :]], log)
+                    _apply_policy(container["id"], f"/data/{source}", wanted, log)
                     applied[source], changed = wanted, True
             if changed:
                 _control("POST", "refresh", paths=paths)
             repaired = differs  # still different next time: something else in Kopia sets it
         except OSError as exc:
             log(f"The backup service's settings are not up to date yet: {exc}")
+    _remote(root, log, paths, container["id"])
     records.put(
         *STATE,
         {
@@ -672,6 +782,28 @@ UNSCHEDULED_LIMIT = timedelta(days=7)
 DOWN_LIMIT = timedelta(minutes=10)
 
 
+def allowed_age(chosen: dict[str, Any]) -> timedelta:
+    """How old the newest backup of a source may be before Home asks for attention."""
+    return INTERVALS[chosen["frequency"]] + GRACE if chosen["frequency"] != "off" else UNSCHEDULED_LIMIT
+
+
+def late_sources(source_ids: list[str], paths: RuntimePaths | None = None, *, now: datetime | None = None) -> list[str]:
+    """The sources whose newest backup is older than the schedule allows (one never backed up isn't late yet)."""
+    paths = paths or RuntimePaths()
+    now = now or _now()
+    allowed = allowed_age(settings(paths))
+    late = []
+    for source in source_ids:
+        saved = str(backups.protection(source, paths).get("completed_at") or "")
+        try:
+            age = now - datetime.fromisoformat(saved.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if age > allowed:
+            late.append(source)
+    return late
+
+
 def _days(age: timedelta) -> str:
     days = int(age.total_seconds() // 86400)
     if days < 1:
@@ -702,7 +834,6 @@ def attention(paths: RuntimePaths | None = None, *, now: datetime | None = None)
         return [{"key": "backup-drive-missing", "message": missing}]
     chosen = settings(paths)
     scheduled = chosen["frequency"] != "off"
-    limit = INTERVALS[chosen["frequency"]] + GRACE if scheduled else UNSCHEDULED_LIMIT
     newest = str(backups.protection(backups.PLATFORM_SOURCE, paths).get("completed_at") or "")
     off = "" if scheduled else " Scheduled backups are off."
     items: list[dict] = []
@@ -721,7 +852,7 @@ def attention(paths: RuntimePaths | None = None, *, now: datetime | None = None)
             age = now - datetime.fromisoformat(newest.replace("Z", "+00:00"))
         except ValueError:
             age = None
-        if age is not None and age > limit:
+        if age is not None and age > allowed_age(chosen):
             items.append({"key": "backup-overdue", "message": f"Mu3Lab's last backup was {_days(age)}.{off}"})
     else:
         # A new install is asked for its first backup straight away.

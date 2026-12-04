@@ -56,7 +56,8 @@ class BackupServiceTests(unittest.TestCase):
 
     def test_the_hook_only_posts_to_mu3labs_loopback_api_with_its_token(self):
         hook = (ROOT / "apps/kopia-ui/backup-hook.sh").read_text(encoding="utf-8")
-        self.assertIn("http://127.0.0.1:8787/api/v1/backup-hooks/${KOPIA_ACTION}", hook)
+        # Home's loopback API by default; another machine's client points it at home through the link.
+        self.assertIn('"${MU3LAB_BACKUP_HOOK_URL:-http://127.0.0.1:8787}/api/v1/backup-hooks/${KOPIA_ACTION}"', hook)
         self.assertIn("Authorization: Bearer ${MU3LAB_BACKUP_HOOK_TOKEN}", hook)
         self.assertTrue((ROOT / "apps/kopia-ui/backup-hook.sh").stat().st_mode & stat.S_IXUSR)
 

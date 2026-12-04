@@ -52,6 +52,9 @@ KOPIA_IMAGE = "docker.io/kopia/kopia:0.23.1@sha256:89fd95ee2942880ca00eae9642669
 # Kopia records user@host; a container's hostname is random, which would split
 # every app's history into one source per run.
 HOST = "mu3lab"
+# Another machine's backups are made as ``mu3lab@machine-<its id>`` (ctl/backup/remote.py): Kopia gives each
+# server user one identity, so machines cannot share ``mu3lab@mu3lab``.
+MACHINE_HOST = "machine-"
 REPOSITORY_MARKER = "kopia.repository.f"
 # Kopia's own retention, applied after every snapshot of a source.
 RETENTION = {"latest": 10, "daily": 7, "weekly": 4, "monthly": 12}
@@ -295,11 +298,16 @@ def _kopia(
     paths: RuntimePaths,
     timeout: int = 3600,
     password: str = "",
+    env: dict[str, str] | None = None,
+    shell: str = "",
 ) -> tuple[int, str]:
     """Run one Kopia command against the local repository in its pinned container.
 
     ``password`` is given only while rebuilding a new computer, before Mu3Lab's
     own encrypted store (which normally holds it) has been restored.
+    ``env`` is more private settings for the command (a user's password), which reach it through the
+    same private env-file; ``shell`` is a script that runs instead of ``args`` (it gets them as ``$@``),
+    for the one Kopia command that takes a password only as a flag.
 
     The container is named and labelled. Before a command that changes data
     runs, any one-off backup container still running from an earlier attempt
@@ -314,10 +322,12 @@ def _kopia(
                 survivor = _wait_for_survivors(log)
                 if survivor:
                     return 1, survivor
-                return _run_kopia(args, log, mounts=mounts, paths=paths, timeout=timeout, password=password)
+                return _run_kopia(
+                    args, log, mounts=mounts, paths=paths, timeout=timeout, password=password, env=env, shell=shell
+                )
         except resource_locks.Busy:
             return 1, "Another backup task is still using the backup repository; try again later."
-    return _run_kopia(args, log, mounts=mounts, paths=paths, timeout=timeout, password=password)
+    return _run_kopia(args, log, mounts=mounts, paths=paths, timeout=timeout, password=password, env=env, shell=shell)
 
 
 def _run_kopia(
@@ -328,6 +338,8 @@ def _run_kopia(
     paths: RuntimePaths,
     timeout: int,
     password: str = "",
+    env: dict[str, str] | None = None,
+    shell: str = "",
 ) -> tuple[int, str]:
     from ctl.backup import backup_location
 
@@ -340,11 +352,13 @@ def _run_kopia(
     with tempfile.TemporaryDirectory(prefix="mu3lab-kopia-") as temporary:
         # The password reaches Kopia through a private env-file, never a command line.
         env_file = Path(temporary) / "env"
-        write_atomic(env_file, f"KOPIA_PASSWORD={password or repository_password(paths)}\n".encode())
+        private = {"KOPIA_PASSWORD": password or repository_password(paths), **(env or {})}
+        write_atomic(env_file, "".join(f"{key}={value}\n" for key, value in private.items()).encode())
         command = [
             "docker",
             "run",
             "--rm",
+            *(["--entrypoint", "sh"] if shell else []),
             "--name",
             name,
             "--label",
@@ -370,7 +384,10 @@ def _run_kopia(
         ]
         for source, target, read_only in mounts:
             command.extend(["-v", f"{source}:{target}{':ro' if read_only else ''}"])
-        command.extend([KOPIA_IMAGE, *args])
+        if shell:
+            command.extend([KOPIA_IMAGE, "-c", shell, "sh", *args])
+        else:
+            command.extend([KOPIA_IMAGE, *args])
         rc, output = actions.docker_cmd(command, log, timeout=timeout)
         if rc == 124:
             _stop_container(name, log)
@@ -550,21 +567,39 @@ def _noted(service_id: str, end: str, paths: RuntimePaths) -> dict[str, Any]:
     return best
 
 
+def machine_of_host(host: str) -> str | None:
+    """The machine id a Kopia source host stands for: "" for home, None for a host Mu3Lab doesn't use."""
+    if host == HOST:
+        return ""
+    return host.removeprefix(MACHINE_HOST) if host.startswith(MACHINE_HOST) and len(host) > len(MACHINE_HOST) else None
+
+
 def snapshots(service_id: str, log: Log = lambda _line: None, paths: RuntimePaths | None = None) -> list[dict]:
-    """The app's snapshots, newest first. A missing repository has none."""
+    """The app's snapshots from every machine it has run on, newest first. A missing repository has none.
+
+    Each machine backs up under a host of its own (``MACHINE_HOST`` + its id), so an app that moved
+    keeps one history here: the listing merges them. ``machine_id`` says where each was made ("" is
+    home) and ``root`` is the snapshot's content id, which a machine other than the one that made it
+    can restore from (it may not read another host's snapshot records).
+    """
     paths = paths or RuntimePaths()
     if not repository_present(paths) or not _NAME.fullmatch(service_id):
         return []
     _connect(log, paths)
-    rc, output = _kopia(["snapshot", "list", f"/data/{service_id}", "--json"], log, paths=paths, timeout=120)
+    rc, output = _kopia(["snapshot", "list", "--all", "--json"], log, paths=paths, timeout=300)
     listing = _json(output, list)
     if rc or listing is None:
         raise BackupError(f"Backups could not be listed: {output[-300:]}")
     result = []
     for item in listing:
         tags = item.get("tags") or {}
-        if (item.get("source") or {}).get("path") != f"/data/{service_id}" or tags.get("tag:app", service_id) != (
-            service_id
+        source = item.get("source") or {}
+        machine = machine_of_host(str(source.get("host") or ""))
+        if (
+            machine is None
+            or source.get("userName") != HOST
+            or source.get("path") != f"/data/{service_id}"
+            or tags.get("tag:app", service_id) != service_id
         ):
             continue
         snapshot_id = str(item.get("id", ""))
@@ -583,6 +618,8 @@ def snapshots(service_id: str, log: Log = lambda _line: None, paths: RuntimePath
                 "paths": [f"/data/{name}" for name in folders],
                 "complete": not int((item.get("stats") or {}).get("errorCount") or 0),
                 "size": int(((item.get("rootEntry") or {}).get("summ") or {}).get("size") or 0),
+                "machine_id": machine,
+                "root": str((item.get("rootEntry") or {}).get("obj") or ""),
             }
         )
     return sorted(result, key=lambda snap: snap["time"], reverse=True)

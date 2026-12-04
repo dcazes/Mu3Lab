@@ -20,7 +20,9 @@ secrets, a new database or new app data:
    the app (``ctl.backup.database_dumps``).
 5. Tidy the restored database for a new computer: jobs that were running on
    the old one, install batches and pending chat approvals are retired,
-   and setup progress starts again.
+   and setup progress starts again. Other machines of the old home are marked
+   offline and their apps are left out of step 4 (``lost_apps`` in the marker):
+   their backups stay in the repository, to be restored onto a machine later.
 
 The rest of the normal install then runs on top. Once core setup has
 succeeded, the worker starts each app that was running before
@@ -276,7 +278,9 @@ def latest_backups(listing: list[dict]) -> dict[str, dict]:
 
     Backups an update made carry ``app`` and ``folders`` tags; those Kopia's
     backup service made carry none, so their folders are read from the
-    backup itself once chosen (``folders`` is then empty here).
+    backup itself once chosen (``folders`` is then empty here). An app that ran
+    on another machine has backups under that machine's host: the newest of all
+    counts, since the app keeps one history.
     """
     newest: dict[str, dict] = {}
     for item in listing:
@@ -284,6 +288,9 @@ def latest_backups(listing: list[dict]) -> dict[str, dict]:
         path = str((item.get("source") or {}).get("path") or "")
         app = str(tags.get("tag:app") or (path.removeprefix("/data/") if path.startswith("/data/") else ""))
         folders = [name for name in str(tags.get("tag:folders") or "").split("+") if name]
+        host = str((item.get("source") or {}).get("host") or backups.HOST)
+        if host != backups.HOST and app in {backups.PLATFORM_SOURCE, backups.MEDIA_SOURCE}:
+            continue  # Mu3Lab's own state and the media on this computer are only ever backed up by home
         if (
             not app
             or not backups._NAME.fullmatch(app)
@@ -394,6 +401,12 @@ def prepare_database(database: Path) -> dict[str, int]:
         if "write_confirmations" in tables:
             conn.execute("DELETE FROM write_confirmations")
         reset = 0
+        if "machines" in tables:
+            # The other machines are not part of this new computer until someone joins them again: their
+            # apps stay recorded where they were, and ``lost_apps`` names them (docs/multi-machine-plan.md, 15.1).
+            conn.execute(
+                "UPDATE machines SET state='offline', state_since=?, updated_at=? WHERE role != 'home'", (now, now)
+            )
         if "provisioning_steps" in tables:
             reset = conn.execute("DELETE FROM provisioning_steps").rowcount
         if "job_processes" in tables:
@@ -403,6 +416,22 @@ def prepare_database(database: Path) -> dict[str, int]:
             (ACTOR, "platform.rebuilt", now, "Mu3Lab was restored from its backups on a new computer."),
         )
     return {"cancelled": len(active), "reset": reset}
+
+
+def lost_apps(database: Path) -> dict[str, str]:
+    """The apps that ran on another machine when Mu3Lab was backed up, with that machine's id.
+
+    Their data is in the backups, not on this computer: they are restored onto a machine later.
+    """
+    try:
+        with closing(sqlite3.connect(database)) as conn:
+            rows = conn.execute(
+                "SELECT app_machines.app_id, app_machines.machine_id FROM app_machines "
+                "JOIN machines ON machines.id = app_machines.machine_id WHERE machines.role != 'home'"
+            ).fetchall()
+    except sqlite3.Error:
+        return {}  # a backup from before Mu3Lab knew about machines
+    return {str(app): str(machine) for app, machine in rows}
 
 
 def _load_databases(app_id: str, folders: list[str], paths: RuntimePaths, log: Log) -> None:
@@ -508,10 +537,14 @@ def restore(source: Path, password: str, log: Log, paths: RuntimePaths | None = 
     stored = backups.repository_password(paths)
     if stored != password:
         raise RebuildError("The restored settings hold a different backup password than the one typed.")
+    lost = lost_apps(paths.state / "mu3lab.db")
     tidy = prepare_database(paths.state / "mu3lab.db")
     _seal(paths, [staging, paths.projects, *control_targets], log)
     restored = []
     for app_id, snapshot in sorted(snapshots.items()):
+        if app_id in lost:
+            log(f"{app_id} ran on another machine, so it is not restored here; its backup stays in the repository.")
+            continue
         media = app_id == backups.MEDIA_SOURCE
         what = "the media folders" if media else f"{app_id}'s data"
         log(f"Restoring {what} (backup {snapshot['id'][:8]} from {snapshot['time']}).")
@@ -534,6 +567,7 @@ def restore(source: Path, password: str, log: Log, paths: RuntimePaths | None = 
         "platform_backup": platform["id"],
         "platform_time": platform["time"],
         "apps": restored,
+        "lost_apps": lost,
         "cancelled_jobs": tidy["cancelled"],
         "apps_started": False,
     }
@@ -563,9 +597,10 @@ def resume(store, root: Path, log: Log, paths: RuntimePaths | None = None) -> li
     done = set(marker.get("started") or [])
     waiting = set(marker.get("busy") or [])
     queued, busy = [], []
+    lost = marker.get("lost_apps") or {}
     for service in load().services:
-        if service.id in done:
-            continue
+        if service.id in done or service.id in lost:
+            continue  # an app of a machine left behind waits to be restored onto one
         installed = control.installation(service.id) if control else None
         if service.stage != "optional" or not installed or installed["state"] != "running":
             continue

@@ -52,6 +52,8 @@ SOURCE = ROOT / "platform" / "machine-link"
 PROJECT = "mu3lab-link"
 API = "127.0.0.1:8787"
 JOIN_PATH = "/api/v1/machines/join"
+HOOKS_PATH = "/api/v1/backup-hooks/*"
+HOOKS_ALIAS = "mu3lab-hooks"  # what a machine's backup client calls home's backup hooks (ctl/backup/remote.py)
 # A code used this recently keeps the port open, so the answer to that computer isn't cut off.
 LINGER = timedelta(minutes=2)
 CADDYFILE = "Caddyfile"
@@ -158,7 +160,7 @@ def caddyfile_path(paths: RuntimePaths = RuntimePaths()) -> Path:
 
 
 def _control(tailnet_ip: str) -> str:
-    """The control port: the join request goes to the API, everything else is 404.
+    """The control port: the join request and the backup hooks go to the API, everything else is 404.
 
     The key goes in from Caddy's environment (``MU3LAB_JOIN_TOKEN``), never into this text, so
     the file holds nothing private. Client-supplied identity and key headers are dropped first, and
@@ -183,6 +185,24 @@ http://{tailnet_ip}:{LINK_CONTROL_PORT} {{
 				header_up X-Mu3Lab-Join-Token {{env.MU3LAB_JOIN_TOKEN}}
 				header_up X-Forwarded-For {{http.request.remote.host}}
 			}}
+		}}
+	}}
+	@hooks {{
+		method POST
+		path {HOOKS_PATH}
+	}}
+	handle @hooks {{
+		request_body {{
+			max_size 8KB
+		}}
+		route {{
+			request_header -X-Authentik-*
+			request_header -X-Mu3Lab-Proxy-Token
+			request_header -X-Mu3Lab-Join-Token
+			request_header -{LINK_HEADER}
+			# A backup waits for its databases to be copied, so this answers late; the hook's own bearer
+			# token is the authentication (ctl/api/routes/backup_hooks.py).
+			reverse_proxy {API}
 		}}
 	}}
 	handle {{
@@ -461,6 +481,14 @@ def build(
                         kept = aliases.setdefault((name, container), Alias(name, container, peer, host, logged))
                         if kept.peer == peer and kept.host_port == host:
                             names.setdefault(network, set()).add(name)
+    if not machine.is_home and apps.get(machine.id):
+        # The backup client here calls home's backup hooks by this name (home's control port, which
+        # checks the hook's own bearer token and ignores the link's header).
+        home = next(other for other in others if other.is_home)
+        peer = Peer.of(home)
+        peers.add(peer)
+        aliases[(HOOKS_ALIAS, LINK_CONTROL_PORT)] = Alias(HOOKS_ALIAS, LINK_CONTROL_PORT, peer, LINK_CONTROL_PORT)
+        names.setdefault("mu3lab_backend", set()).add(HOOKS_ALIAS)
     if peers:
         tokens = {other.id: link_token(other, paths) for other in others if other.id in {peer.id for peer in peers}}
         env.update({peer.env: tokens[peer.id] for peer in peers})

@@ -184,6 +184,24 @@ class ResumeTests(unittest.TestCase):
                 self.assertEqual(rebuild.resume(store, Path("/repo"), print, paths), [])
             self.assertTrue(rebuild.status(paths)["apps_started"])
 
+    def test_an_app_of_a_machine_left_behind_is_not_started(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = RuntimePaths(Path(tmp))
+            paths.state.mkdir(parents=True)
+            (paths.projects / "mealie").mkdir(parents=True)
+            (paths.projects / "mealie" / "docker-compose.yml").write_text("services: {}\n")
+            store = JobStore(paths.state / "mu3lab.db")
+            ControlState(paths.state / "mu3lab.db").set_installation("mealie", "running")
+            marker = {"restored_at": "2026-10-09T00:00:00+00:00", "lost_apps": {"mealie": "power-pc"}}
+            (paths.state / rebuild.MARKER).write_text(json.dumps(marker))
+            apps = SimpleNamespace(services=[SimpleNamespace(id="mealie", name="Mealie", stage="optional")])
+            core = store.create(kind="lifecycle", service_id="core-suite", action="install", actor="bootstrap")
+            store.claim("w")
+            store.transition(core["id"], "succeeded", actor="w")
+            with patch("ctl.catalog.registry.load", return_value=apps):
+                self.assertEqual(rebuild.resume(store, Path("/repo"), print, paths), [])
+            self.assertTrue(rebuild.status(paths)["apps_started"])
+
 
 if __name__ == "__main__":
     unittest.main()

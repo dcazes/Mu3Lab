@@ -65,8 +65,8 @@ HOST_KEY = Path("/etc/ssh/ssh_host_ed25519_key.pub")
 ROOT = Path(__file__).resolve().parents[2]
 # An app's project, or a connector's: ``mcp-<connector>`` and one person's ``mcp-<connector>--<person>``.
 CONNECTOR_PROJECT = re.compile(r"mcp-[a-z0-9][a-z0-9-]{1,30}(--[a-z0-9]+)?")
-# The machine-link and tailnet relay projects home mirrors here, named after this machine's id.
-PLATFORM_PROJECT = re.compile(r"(mu3lab-link|tailnet-relay)-[a-z0-9][a-z0-9-]{0,39}")
+# The machine-link, tailnet relay and backup client projects home mirrors here, named after this machine's id.
+PLATFORM_PROJECT = re.compile(r"(mu3lab-link|tailnet-relay|backup-client)-[a-z0-9][a-z0-9-]{0,39}")
 
 
 class BadRequest(Exception):

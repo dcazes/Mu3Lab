@@ -18,6 +18,7 @@ from datetime import UTC, datetime, timedelta
 
 from ctl.alerts import checks as alert_checks
 from ctl.alerts import store as alert_store
+from ctl.backup import remote as remote_backups
 from ctl.host import actions
 from ctl.host.runtime import RuntimePaths
 from ctl.machines import SERVICE_ID, link, registry
@@ -92,6 +93,8 @@ def idle_report(
     reasons = [str(reason) for reason in seen.get("busy_reasons", [])]
     if jobs_busy(machine, JobStore.runtime(paths), ControlState.runtime(paths)):
         reasons.append(f"Mu3Lab is working on {machine.name}")
+    if remote_backups.backing_up(machine.id, paths):
+        reasons.append("a backup is running")
     since = float(seen.get("since_activity_seconds") or 0)
     if (used := link.last_use(machine, paths)) is not None:
         since = min(since, max(0.0, epoch() - used))

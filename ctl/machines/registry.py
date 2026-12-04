@@ -26,7 +26,7 @@ WAKE_ON_LAN = ("supported", "enabled", "none")
 _SLUG_LENGTH = 40
 # Platform projects that run once on every machine: home's folder has no suffix, another machine's
 # is named after it.
-PER_MACHINE_PREFIXES = ("mu3lab-link-", "tailnet-relay-")
+PER_MACHINE_PREFIXES = ("mu3lab-link-", "tailnet-relay-", "backup-client-")
 
 
 @dataclass(frozen=True)
@@ -200,7 +200,7 @@ def context_for_project(projdir: Path, paths: RuntimePaths = RuntimePaths()) -> 
 
     An app's project folder is named after the app, and a connector's project runs beside its app.
     The machine-link and tailnet relay folders of another machine are named after it
-    (``mu3lab-link-<id>``, ``tailnet-relay-<id>``). Any other folder (home's own link and relay,
+    (``mu3lab-link-<id>``, ``tailnet-relay-<id>``, ``backup-client-<id>``). Any other folder (home's own link and relay,
     calendar tools, the file mover) has no placement and runs on home. With no state database yet, everything is home. Unlike ``machine_of`` this needs no
     home row, so Compose commands work before ``ensure_home`` has run.
     """

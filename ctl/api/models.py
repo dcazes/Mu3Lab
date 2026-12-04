@@ -1253,6 +1253,8 @@ class BackupSnapshot(ApiModel):
     release_id: str = ""
     paths: list[str]
     complete: bool = True
+    # The machine that made it ("" is the home machine); the app may have run on several.
+    machine_id: str = ""
 
 
 class BackupProtection(ApiModel):
@@ -1745,6 +1747,9 @@ class BackupsResponse(ApiModel):
     backups: list[BackupSnapshot]
     protection: BackupProtection | None = None
     readiness: BackupReadiness
+    # The machine the app runs on, said only when Mu3Lab has several machines (Settings > Backups labels each row).
+    machine_id: str = ""
+    machine: str = ""
 
 
 class Mu3LabUpdateResult(ApiModel):

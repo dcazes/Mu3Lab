@@ -79,6 +79,38 @@ def backups(paths: RuntimePaths) -> list[Alert]:
     ]
 
 
+def machine_backups(paths: RuntimePaths) -> list[Alert]:
+    """A machine whose apps' backups fell behind the schedule: one alert naming the machine and its apps.
+
+    The same lateness as Mu3Lab's own backup, judged per source; a machine that is asleep is not
+    blamed until the allowed time has passed (it is woken for each scheduled run).
+    """
+    from ctl.machines import registry
+
+    control = ControlState.runtime(paths)
+    if control is None:
+        return []
+    names = {service.id: service.name for service in load().services}
+    found = []
+    for machine in registry.all_machines(paths):
+        placed = [app for app, machine_id in control.placements().items() if machine_id == machine.id and app in names]
+        late = backup_service.late_sources(placed, paths)
+        if machine.is_home or not late:
+            continue
+        found.append(
+            Alert(
+                f"machine:backup-late:{machine.id}",
+                "machines",
+                "problem",
+                f"{machine.name}'s backups are behind",
+                f"The backup of {', '.join(sorted(names[app] for app in late))} is older than it should be. "
+                f"Check that {machine.name} is on and that backups are running.",
+                f"/settings/machine/{machine.id}",
+            )
+        )
+    return found
+
+
 def space(paths: RuntimePaths) -> list[Alert]:
     """Drives Mu3Lab can use that are almost full."""
     found = []
@@ -191,6 +223,7 @@ def server(paths: RuntimePaths | None = None) -> None:
     paths = paths or RuntimePaths()
     checks: list[tuple[str, Callable[[], list[Alert]]]] = [
         ("backups:", lambda: backups(paths)),
+        ("machine:backup-late:", lambda: machine_backups(paths)),
         ("storage:", lambda: space(paths)),
         ("updates:", lambda: updates(paths)),
         ("network:", network),

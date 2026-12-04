@@ -54,3 +54,49 @@ services:
       start_interval: 10s
       interval: 5m
       retries: 3
+
+  # Serves the repository to Mu3Lab's other machines (ctl/backup/remote.py); only while another machine
+  # has joined: Mu3Lab starts it by name and sets COMPOSE_PROFILES for every later start and stop. It
+  # listens on home's private network address only, over TLS with the certificate Mu3Lab made, and each
+  # machine signs in as a Kopia user of its own. Its own identity (mu3lab-repository-server) owns no
+  # backups, so it never schedules any: the clients do.
+  repository-server:
+    image: docker.io/kopia/kopia:0.23.1@sha256:89fd95ee2942880ca00eae964266958a394421ddbdf69bca62e38afc55f5900e
+    profiles: [machines]
+    restart: unless-stopped
+    network_mode: host
+    env_file: [".env"]
+    environment:
+      KOPIA_CHECK_FOR_UPDATES: "false"
+      KOPIA_CACHE_DIRECTORY: /cache
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        kopia repository connect filesystem --path=/repo
+        --override-username=mu3lab --override-hostname=mu3lab-repository-server
+        --content-cache-size-mb=200 --metadata-cache-size-mb=200
+        && exec kopia server start --no-ui
+        --address=${MU3LAB_BACKUP_SERVER_ADDRESS:-127.0.0.1}:51516
+        --tls-cert-file=/server/cert.pem --tls-key-file=/server/key.pem
+        --refresh-interval=10m --disable-file-logging --disable-content-log
+    volumes:
+      - type: bind
+        source: ${MU3LAB_BACKUPS_ROOT:?MU3LAB_BACKUPS_ROOT is required}/kopia
+        target: /repo
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${MU3LAB_STATE_ROOT:?MU3LAB_STATE_ROOT is required}/kopia-repository-server
+        target: /server
+        read_only: true
+        bind: {create_host_path: false}
+    read_only: true
+    tmpfs: [/app/config, /tmp, "/cache:size=600m"]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      # Any answer over TLS means it is up; the check sends no password.
+      test: ["CMD-SHELL", "curl -sk -o /dev/null -w '%{http_code}' https://${MU3LAB_BACKUP_SERVER_ADDRESS:-127.0.0.1}:51516/ | grep -qE '^(200|401|403|404)$'"]
+      timeout: 5s
+      start_period: 120s
+      start_interval: 10s
+      interval: 5m
+      retries: 3

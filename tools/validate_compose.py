@@ -42,6 +42,9 @@ def main() -> int:
             "MU3LAB_TAILNET_IP": "100.64.0.1",
             # Asked of Docker for ContextForge; a checker without Mu3Lab's networks gets a placeholder.
             "CONTEXTFORGE_CONNECTOR_NETWORKS": '["172.30.0.0/16"]',
+            # A machine's backup client gets both from the start command (ctl/backup/remote.py).
+            "KOPIA_PASSWORD": "test-only",
+            "MU3LAB_BACKUP_HOOK_TOKEN": "test-only",
             "MU3LAB_UID": str(os.getuid()),
             "MU3LAB_GID": str(os.getgid()),
         }

@@ -242,7 +242,7 @@ class KopiaTests(unittest.TestCase):
                 },
                 {
                     "id": NEW,
-                    "source": {"path": "/data/mealie"},
+                    "source": {"host": "mu3lab", "userName": "mu3lab", "path": "/data/mealie"},
                     "startTime": "2026-01-01T00:00:00Z",
                     "endTime": "2026-01-01T00:00:05Z",
                 },

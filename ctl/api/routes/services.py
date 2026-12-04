@@ -237,12 +237,8 @@ def _maintenance_params(service: Service, action: str, body: dict, state: str) -
         raise ApiError(409, f"{service.name} is updated by ./install.sh, not from here.")
     if state not in MAINTENANCE_STATES:
         raise ApiError(409, "Finish setting up the app first.")
-    if app_releases.elsewhere(service.id):
-        raise ApiError(
-            409,
-            app_releases.OTHER_MACHINE_RESTORE if action == "restore" else app_releases.OTHER_MACHINE_UPDATE,
-            code="other_machine",
-        )
+    if action != "restore" and app_releases.elsewhere(service.id):
+        raise ApiError(409, app_releases.OTHER_MACHINE_UPDATE, code="other_machine")
     if action == "restore":
         # Restoring replaces the app's current data: repeat its name, as for deleting data.
         if str(body.get("confirm", "")).strip() != service.name:
@@ -501,8 +497,20 @@ def service_backups(service_id: str, _operator: Operator) -> models.BackupsRespo
             "backups": snapshots,
             "readiness": backup_readiness(),
             "protection": backup_protection(service.id),
+            **_backup_machine(service.id),
         }
     )
+
+
+def _backup_machine(app_id: str) -> dict[str, str]:
+    """The app's machine id and name, only when there are several machines to tell apart."""
+    try:
+        if len(machine_registry.all_machines()) < 2:
+            return {}
+        machine = machine_registry.machine_of(app_id)
+    except LookupError:
+        return {}
+    return {"machine_id": machine.id, "machine": machine.name}
 
 
 @router.post("/{service_id}/backups", response_model=models.BackupStarted, response_model_exclude_none=True)
@@ -517,8 +525,8 @@ def back_up_service(service_id: str, operator: OperatorMutation) -> models.Backu
         raise ApiError(409, "Backups are off. Install Kopia backups from Apps first.", code="backup_service_missing")
     if backup_service.holding(service.id):
         raise ApiError(409, f"{service.name} is already being backed up.")
-    if service.id not in backup_service.sources(ROOT):
-        raise ApiError(409, f"{service.name} has no data on this server to back up yet.")
+    if not backup_service.available(service.id, ROOT):
+        raise ApiError(409, f"{service.name} has no data on its machine to back up yet.")
     try:
         backup_service.trigger([service.id])
     except OSError as exc:

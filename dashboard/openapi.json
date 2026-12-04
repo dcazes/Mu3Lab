@@ -1362,6 +1362,11 @@
             "title": "Id",
             "type": "string"
           },
+          "machine_id": {
+            "default": "",
+            "title": "Machine Id",
+            "type": "string"
+          },
           "paths": {
             "items": {
               "type": "string"
@@ -1429,6 +1434,16 @@
             },
             "title": "Backups",
             "type": "array"
+          },
+          "machine": {
+            "default": "",
+            "title": "Machine",
+            "type": "string"
+          },
+          "machine_id": {
+            "default": "",
+            "title": "Machine Id",
+            "type": "string"
           },
           "ok": {
             "title": "Ok",

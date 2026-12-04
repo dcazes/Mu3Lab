@@ -54,10 +54,9 @@ _EXTENSION = "x-mu3lab-release"
 DASHBOARD_UPDATES = frozenset({"core", "optional"})
 
 
-# Backups of apps on other machines arrive in Phase 9 (docs/multi-machine-plan.md, 15.1); an update or a
-# restore needs one, so until then they are refused. Remove both with that phase.
+# An update of an app on another machine is refused until Phase 9's update part (docs/multi-machine-plan.md,
+# 15.2): its backup step needs that machine's backup client. Restores already work there (15.1).
 OTHER_MACHINE_UPDATE = "Updates of apps on other machines come with backups on other machines."
-OTHER_MACHINE_RESTORE = "Restores of apps on other machines come with backups on other machines."
 
 
 def elsewhere(app_id: str, paths: RuntimePaths | None = None) -> bool:

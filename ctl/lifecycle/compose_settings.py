@@ -85,8 +85,14 @@ def settings(service: Service, project: Path, paths: RuntimePaths | None = None)
         return identity_env(paths), compose_overrides(service.id, project, paths)
     if "backup_service" in capabilities:
         # The data folders the backup service reads, written by ctl.backup.backup_service.
+        from ctl.backup import remote
+
         sources = project / "docker-compose.sources.yml"
-        return {}, [*([sources] if sources.is_file() else []), *compose_overrides(service.id, project, paths)]
+        # Once another machine has joined, the service that serves it its backups starts and stops with Kopia.
+        return remote.server_env(paths or RuntimePaths()), [
+            *([sources] if sources.is_file() else []),
+            *compose_overrides(service.id, project, paths),
+        ]
     if "password_store" in capabilities:
         env, extra = vault_env(project, _tailnet_name(), paths)
         return env, [*extra, *compose_overrides(service.id, project, paths)]

@@ -3898,6 +3898,11 @@ export interface components {
       complete?: boolean;
       /** Id */
       id: string;
+      /**
+       * Machine Id
+       * @default
+       */
+      machine_id?: string;
       /** Paths */
       paths: string[];
       /** Reason */
@@ -3928,6 +3933,16 @@ export interface components {
     BackupsResponse: {
       /** Backups */
       backups: components['schemas']['BackupSnapshot'][];
+      /**
+       * Machine
+       * @default
+       */
+      machine?: string;
+      /**
+       * Machine Id
+       * @default
+       */
+      machine_id?: string;
       /** Ok */
       ok: boolean;
       protection?: components['schemas']['BackupProtection'] | null;

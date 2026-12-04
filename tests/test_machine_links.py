@@ -127,6 +127,20 @@ class InboundOutboundTests(LinkCase):
         self.assertEqual(self.plan("home").caddyfile, link.render("100.64.0.1"))
         self.assertEqual(self.plan("home").env["MU3LAB_LINK_TOKEN"], "unused")
 
+    def test_a_machine_with_apps_reaches_homes_backup_hooks_by_name_on_the_backend_network(self) -> None:
+        self.populate()
+        plan = self.plan("power-pc")
+        self.assertIn("http://mu3lab-hooks:7732 {", plan.aliases)
+        self.assertIn("reverse_proxy http://100.64.0.1:7732", plan.aliases)
+        override = yaml.safe_load(plan.override)
+        self.assertIn("mu3lab-hooks", override["services"]["aliases"]["networks"]["mu3lab_backend"]["aliases"])
+        self.assertIn(link.Peer("home", "Home", "100.64.0.1").env, plan.env)
+        self.assertNotIn("mu3lab-hooks", self.plan("home").aliases)  # home's own Kopia calls its API directly
+
+    def test_a_machine_with_no_apps_has_no_hooks_alias(self) -> None:
+        self.add("litellm", port=4000)
+        self.assertNotIn("mu3lab-hooks", self.plan("power-pc").aliases)
+
     def test_each_app_here_is_an_inbound_listener_that_checks_the_machines_token(self) -> None:
         self.populate()
         text = self.plan("power-pc").caddyfile

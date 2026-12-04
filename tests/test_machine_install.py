@@ -336,7 +336,7 @@ class Leaving(Household):
 
 
 class Guards(Household):
-    """What isn't done yet on another machine, and the compute switch."""
+    """What isn't done yet on another machine (updates), and the compute switch."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -357,10 +357,12 @@ class Guards(Household):
             str(caught.exception), "Updates of apps on other machines come with backups on other machines."
         )
 
-    def test_the_restore_is_refused(self) -> None:
+    def test_the_restore_is_no_longer_refused_for_another_machine_but_waits_for_it_to_be_on(self) -> None:
         from ctl.catalog.registry import load
 
-        with self.assertRaisesRegex(restore.RestoreFailed, "Restores of apps on other machines"):
+        self.assertFalse(hasattr(app_releases, "OTHER_MACHINE_RESTORE"))
+        self.state.set_machine_state("power-pc", "asleep", now=registry.now())
+        with self.assertRaisesRegex(restore.RestoreFailed, "Power PC isn't on"):
             restore.restore(
                 load().get("mealie"), Path("."), "snap", print, print, job_id="j", running=True, paths=self.paths
             )

@@ -96,7 +96,7 @@ workspace "Mu3Lab" "A private home cloud: household apps, sign-in, passwords, AI
                         "code" "ctl/calendars/*"
                     }
                 }
-                backups = component "Backups and storage" "Kopia schedule and hooks, hot database dumps, rebuilding from a backup, drives and shared folders, disk cleanup." "Python" {
+                backups = component "Backups and storage" "Kopia schedule and hooks, hot database dumps, backups of apps on other machines (a backup client per machine), rebuilding from a backup, drives and shared folders, disk cleanup." "Python" {
                     properties {
                         "code" "ctl/backup/*,ctl/drives/*"
                     }
@@ -154,7 +154,7 @@ workspace "Mu3Lab" "A private home cloud: household apps, sign-in, passwords, AI
             voice = container "Voice" "Speaches speech models and the LiveKit voice agent." "Speaches, LiveKit" "Optional"
             connectors = container "App connectors" "One MCP server per app, speaking to that app's own API." "MCP" "Optional"
             apps = container "Household apps" "Nextcloud, Immich, Jellyfin, Actual Budget, Outline, Paperless and the rest of the catalog." "" "Optional"
-            kopia = container "Kopia server" "Encrypted, scheduled snapshots of app data and Mu3Lab's state." "Kopia" "Optional"
+            kopia = container "Kopia server" "Encrypted, scheduled snapshots of app data and Mu3Lab's state; also serves the repository to the other machines' backup clients." "Kopia" "Optional"
             relay = container "Tailnet relay" "Lets containers reach the server's own private HTTPS name." "Go" "Infrastructure" {
                 properties {
                     "code" "platform/tailnet-relay/*"
@@ -240,7 +240,8 @@ workspace "Mu3Lab" "A private home cloud: household apps, sign-in, passwords, AI
         machines -> jobs "Queues and runs its set-up jobs through"
         machines -> engine "Renders, installs and starts an app on its new machine, in a move, through"
         machines -> backups "Copies an app's data to another machine, and deletes the old copy, through"
-        backups -> machines "Sends each library's file work to the machine that holds it through"
+        backups -> machines "Sends each library's file work, and each other machine's backup client, to the machine that holds them through"
+        machines -> backups "Asks whether a backup runs on a machine, and when the next is due so it can be woken first, through"
         machines -> alerts "Raises machine alerts (offline, wake failed, refused sleep, asked to wake, awake) through"
         machines -> status "Looks at an app's state right after its machine wakes through"
         machines -> power "Stops and starts the core in turning-off order, when the home machine moves, through"

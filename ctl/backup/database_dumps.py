@@ -46,6 +46,8 @@ from ctl.host import actions
 from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_control, compose_settings
 from ctl.lifecycle.uninstall import backed_up, data_directories
+from ctl.machines import CONTEXT_PREFIX, registry
+from ctl.store import records
 from ctl.tasks.jobs import redact
 
 FOLDER = ".mu3lab-backup"
@@ -359,9 +361,28 @@ def kopia_rules(service: Service, root: Path, paths: RuntimePaths | None = None)
     return [f"/{path}/" for path in ignored(service, root, paths)]
 
 
-def _helper(folder: Path, script: str, *args: str) -> list[str]:
+def _context(service: Service, paths: RuntimePaths) -> str | None:
+    """The Docker context of the machine the app runs on, where its folders are; None is home."""
+    try:
+        machine = registry.machine_of(service.id, paths)
+    except LookupError:
+        return None
+    return None if machine.is_home else machine.context
+
+
+def _present(service: Service, name: str, paths: RuntimePaths, context: str | None) -> bool:
+    """Whether the app has this data folder: looked at on home's disk, or taken from what the backup client mounts."""
+    if context is None:
+        return (paths.data / name).is_dir()
+    return name in (
+        records.get("backup", f"client:{context.removeprefix(CONTEXT_PREFIX)}", paths).get("sources") or {}
+    ).get(service.id, [])
+
+
+def _helper(folder: Path, script: str, *args: str, context: str | None = None) -> list[str]:
     return [
         "docker",
+        *(["--context", context] if context else []),
         "run",
         "--rm",
         "-i",
@@ -457,9 +478,10 @@ def _sqlite(
     dumps whose record could not be written raises DumpFailed, as a restore needs it.
     """
     left_out = ignored(service, root, paths)
+    context = _context(service, paths)
     copied, failed = 0, []
     for name in _folders(service, root, paths):
-        if name in left_out or not (paths.data / name).is_dir():
+        if name in left_out or not _present(service, name, paths, context):
             continue
         skip = [FOLDER, *(path.split("/", 1)[1] for path in left_out if path.startswith(f"{name}/"))]
         record = [
@@ -475,6 +497,7 @@ def _sqlite(
                 json.dumps(skip),
                 json.dumps(record),
                 json.dumps(PLAIN_SUFFIXES),
+                context=context,
             ),
             log,
             timeout=DUMP_SECONDS,
@@ -504,7 +527,11 @@ def write(service: Service, root: Path, log: Log, paths: RuntimePaths | None = N
             for database in chosen:
                 producer = containers.compose("exec", "-T", database.service, "sh", "-c", DUMP[database.engine])
                 consumer = _helper(
-                    paths.data / database.folder, _WRITE, f"/folder/{database.dump}", COMPLETE[database.engine]
+                    paths.data / database.folder,
+                    _WRITE,
+                    f"/folder/{database.dump}",
+                    COMPLETE[database.engine],
+                    context=_context(service, paths),
                 )
                 rc, output = actions.docker_pipe(producer, consumer, log, timeout=DUMP_SECONDS, env=containers.env)
                 if rc:
@@ -536,7 +563,11 @@ def prepare(
     load: list[str] = []
     for name, staging in staged.items():
         today = {database.service: database.inside for database in chosen if database.folder == name}
-        rc, output = actions.docker_cmd(_helper(staging, _PREPARE, "/folder", json.dumps(today)), log, timeout=3600)
+        rc, output = actions.docker_cmd(
+            _helper(staging, _PREPARE, "/folder", json.dumps(today), context=_context(service, paths)),
+            log,
+            timeout=3600,
+        )
         result = _result(output)
         if rc or not result:
             raise DumpFailed(f"The backup of {name} could not be readied: {redact(output)[-300:]}")
@@ -572,7 +603,13 @@ def load(
         return
     with _Containers(service, root, chosen, log, keep=keep_running) as containers:
         for database in chosen:
-            producer = _helper(paths.data / database.folder, _READ, f"/folder/{database.dump}", database.engine)
+            producer = _helper(
+                paths.data / database.folder,
+                _READ,
+                f"/folder/{database.dump}",
+                database.engine,
+                context=_context(service, paths),
+            )
             consumer = containers.compose("exec", "-T", database.service, "sh", "-c", LOAD[database.engine])
             rc, output = actions.docker_pipe(producer, consumer, log, timeout=LOAD_SECONDS, env=containers.env)
             # A fresh database already has the app's role and database; those lines may fail.
