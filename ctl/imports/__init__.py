@@ -49,6 +49,16 @@ def files_app() -> App | None:
         return None
 
 
+def _same_machine(app: App, owner: App, paths: RuntimePaths) -> None:
+    """The export is read where Nextcloud keeps it, by the importer running beside the app: one machine for both."""
+    try:
+        together = machine_registry.machine_of(app.id, paths).id == machine_registry.machine_of(owner.id, paths).id
+    except LookupError:  # Mu3Lab has no machines recorded yet: everything runs here
+        return
+    if not together:
+        raise ImportFailed(f"Move in needs {app.manifest.name} and {owner.manifest.name} on the same machine.")
+
+
 def available(paths: RuntimePaths | None = None) -> list[dict[str, Any]]:
     """What can be brought in now: each installed app's importers."""
     paths = paths or RuntimePaths()
@@ -97,6 +107,7 @@ def start(
     owner = files_app()
     if owner is None or not _installed(owner, paths):
         raise ImportFailed("Install Nextcloud first: imports read the export from your Nextcloud files.")
+    _same_machine(app, owner, paths)
     if not 1 <= len(files) <= MAX_FILES:
         raise ImportFailed(f"Choose between 1 and {MAX_FILES} files.")
     try:
@@ -164,8 +175,9 @@ def run(job: dict[str, Any], log, root: Path, paths: RuntimePaths | None = None)
     app, spec = _spec(params.get("app", ""), params.get("import", ""), paths)
     owner = files_app()
     folder = load_app_hooks(owner).person_folder(owner, params.get("files_user", ""), paths) if owner else None
-    if folder is None:
+    if owner is None or folder is None:
         raise ImportFailed("Nextcloud is needed to read the export, and it isn't installed.")
+    _same_machine(app, owner, paths)
     project = paths.projects / app.id
     compose = Compose(
         project, gpu_mode=app_mode(project, app.manifest.service.uses_gpu, machine_registry.card_of(app.id, paths))

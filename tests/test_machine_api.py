@@ -27,6 +27,7 @@ LAN = "192.168.1.0/24"
 # The registry reads the live state folder by default; these tests point it at a temporary one.
 GET, HOME, ALL = registry.get, registry.home, registry.all_machines
 RECORD = records.get
+PREVIOUS = registry.previous_home_record
 CREATE, STATUS, CANCEL = join.create, join.status, join.cancel
 FROM_JOIN_PORT = link.from_join_port
 
@@ -56,6 +57,10 @@ class MachineRoutesCase(unittest.TestCase):
             patch("ctl.machines.registry.home", lambda paths=None: HOME(self.paths)),
             patch("ctl.machines.registry.all_machines", lambda paths=None, **kw: ALL(self.paths, **kw)),
             patch("ctl.api.runtime.control_state", lambda: self.state),
+            patch(
+                "ctl.machines.registry.previous_home_record",
+                lambda machine_id, paths=None: PREVIOUS(machine_id, self.paths),
+            ),
             patch("ctl.machines.leaving._state", lambda paths: self.state),
             patch("ctl.machines.leaving.remote.libraries_on", lambda machine, paths: []),
             patch("ctl.api.routes.machines.service_snapshot", lambda person: SimpleNamespace(services=[])),
@@ -211,6 +216,35 @@ class LostAppTests(JobsCase):
                 "/api/v1/machines/lost-apps/mealie/restore", headers=WRITE, json={"machine": "box"}
             )
         self.assertEqual((response.status_code, response.json()["message"]), (409, "Box is asleep. Wake it first."))
+
+
+class PreviousHomeTests(JobsCase):
+    """The old state Make home leaves on the old home shows with a machine's old copies and is deleted by a job."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.state.set_machine_state("box", "on", now=registry.now())
+
+    def test_the_old_state_make_home_left_is_listed_on_the_machine_and_deleted_by_a_job(self) -> None:
+        registry.note_previous_home("box", self.paths)
+        with patch(
+            "ctl.api.routes.machines.moves.previous_home_copy", return_value={"bytes": 4096, "moved_at": "2026-12-03"}
+        ):
+            detail = self.client.get("/api/v1/machines/box", headers=OPERATOR).json()
+        self.assertEqual(detail["old_copies"], [{"kind": "home", "app": "", "bytes": 4096, "moved_at": "2026-12-03"}])
+        response = self.client.post("/api/v1/machines/box/previous-home/delete", headers=WRITE)
+        self.assertEqual(response.status_code, 200, response.text)
+        (job,) = self.jobs.jobs_for_service("system:machines")
+        self.assertEqual((job["action"], json.loads(job["params_json"])), ("delete-previous-home", {"machine": "box"}))
+
+    def test_without_a_note_there_is_no_previous_home_to_delete_and_only_administrators_ask(self) -> None:
+        self.assertEqual(self.client.get("/api/v1/machines/box", headers=OPERATOR).json()["old_copies"], [])
+        none = self.client.post("/api/v1/machines/box/previous-home/delete", headers=WRITE)
+        self.assertEqual((none.status_code, none.json()["code"]), (409, "no_old_copy"))
+        registry.note_previous_home("box", self.paths)
+        refused = self.client.post("/api/v1/machines/box/previous-home/delete", headers=HOUSEHOLD)
+        self.assertGreaterEqual(refused.status_code, 400)
+        self.assertEqual(self.jobs.jobs_for_service("system:machines"), [])
 
 
 class PatchTests(MachineRoutesCase):

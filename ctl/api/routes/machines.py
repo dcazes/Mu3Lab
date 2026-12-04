@@ -26,7 +26,7 @@ from ctl.engine.routes import RETURN_HEADER
 from ctl.engine.service_state import tailnet_dns_name, tailnet_node_id
 from ctl.lifecycle import restore_onto
 from ctl.lifecycle.restore import RestoreFailed
-from ctl.machines import asleep_page, home_address, join, leaving, link, make_home, power, registry
+from ctl.machines import asleep_page, home_address, join, leaving, link, make_home, moves, power, registry
 from ctl.sharing import tailscale_share
 from ctl.store import records
 from ctl.tasks.jobs import JobConflict
@@ -177,6 +177,8 @@ def machine_detail(machine_id: str, admin: Operator) -> models.MachineDetail:
         for app, copy in state.old_copies().items()
         if copy.get("machine") == machine.id
     ]
+    if previous := moves.previous_home_copy(machine):
+        old.append({"kind": "home", "app": "", **previous})
     return models.MachineDetail.model_validate(
         machine_view.view(machine, len(apps)).model_dump()
         | {
@@ -295,6 +297,15 @@ def remove_machine(machine_id: str, admin: OperatorMutation) -> models.JobRespon
     if why := leaving.remove_refusal(machine):
         raise ApiError(409, why, code="cannot_remove")
     return _queue(machine, "remove", admin, f"Removing {machine.name}.")
+
+
+@router.post("/{machine_id}/previous-home/delete", response_model=models.JobResponse, response_model_exclude_none=True)
+def delete_previous_home(machine_id: str, admin: OperatorMutation) -> models.JobResponse:
+    """Delete the old settings Make home kept on this machine (it was the home machine before)."""
+    machine = _machine(machine_id)
+    if not registry.previous_home_record(machine.id):
+        raise ApiError(409, "There is no old copy to delete.", code="no_old_copy")
+    return _queue(machine, "delete-previous-home", admin, f"Deleting Mu3Lab's old settings on {machine.name}.")
 
 
 @router.post("/{machine_id}/forget", response_model=models.JobResponse, response_model_exclude_none=True)

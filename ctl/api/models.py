@@ -2583,6 +2583,9 @@ class MachineApp(ApiModel):
 class MachineOldCopy(ApiModel):
     """Data a move left on a machine until an administrator deletes it."""
 
+    # "app": an app's data after a move (``app`` names it). "home": Mu3Lab's own old settings, kept on
+    # the old home machine after Make home (``app`` is empty); deleted through ``/previous-home/delete``.
+    kind: Literal["app", "home"] = "app"
     app: str
     bytes: int = 0
     moved_at: str = ""

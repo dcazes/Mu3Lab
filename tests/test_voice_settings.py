@@ -173,6 +173,40 @@ class SpeechModelTests(unittest.TestCase):
             (tts["name"], tts["precision"], tts["downloaded"], tts["in_use"]), ("Kokoro full", "32-bit", True, False)
         )
 
+    def test_on_another_machine_the_models_are_read_and_removed_there(self):
+        box = SimpleNamespace(is_home=False, state="on", context="mu3lab-box", name="Box", asleep=False)
+        listed = [
+            f"models--{self.STT[0].replace('/', '--')}/snapshots/abc123",
+            f"models--{self.TTS[1].replace('/', '--')}/snapshots",  # nothing inside: a download that never finished
+        ]
+        with (
+            patch("ctl.ai.local_models.machine_of", return_value=box),
+            patch("ctl.drives.transfer.listing", return_value=listed) as listing,
+        ):
+            speech = voice_settings.speech_models(self.paths)
+        self.assertEqual([item["downloaded"] for item in speech["stt"]["options"]], [True, False])
+        self.assertEqual([item["downloaded"] for item in speech["tts"]["options"]], [False, False])
+        self.assertEqual(speech["machine"], "Box")
+        listing.assert_called_once_with(self.paths.data / "speaches" / "models", 3, context="mu3lab-box")  # read once
+        with (
+            patch("ctl.ai.local_models.machine_of", return_value=box),
+            patch("ctl.drives.transfer.listing", return_value=listed),
+            patch("ctl.lifecycle.uninstall.delete_data", return_value=(True, "")) as delete,
+        ):
+            voice_settings.remove_speech_model(self.STT[1], Path("."), print, self.paths)  # not downloaded: nothing
+        delete.assert_not_called()
+
+    def test_removing_a_model_deletes_it_on_the_machine_that_holds_it(self):
+        box = SimpleNamespace(is_home=False, state="on", context="mu3lab-box", name="Box", asleep=False)
+        listed = [f"models--{self.TTS[1].replace('/', '--')}/snapshots/abc123"]
+        with (
+            patch("ctl.ai.local_models.machine_of", return_value=box),
+            patch("ctl.drives.transfer.listing", return_value=listed),
+            patch("ctl.lifecycle.uninstall.delete_data", return_value=(True, "")) as delete,
+        ):
+            voice_settings.remove_speech_model(self.TTS[1], Path("."), print, self.paths)
+        self.assertEqual(delete.call_args.kwargs, {"context": "mu3lab-box"})
+
     def test_removes_only_a_downloaded_model_speaches_does_not_use(self):
         unused = self.download(self.TTS[1])
         self.download(self.TTS[0])

@@ -17,6 +17,8 @@ from ctl.store.control_state import ControlState
 from ctl.store.env_secrets import platform_values, read_runtime_env
 from ctl.store.secret_file import write_atomic
 
+# home only: routes are published by home's front door, for apps on any machine
+
 START = "# BEGIN MU3LAB GENERATED APP ROUTES"
 END = "# END MU3LAB GENERATED APP ROUTES"
 # The Authentik outpost header that carries each kind of trusted identity.

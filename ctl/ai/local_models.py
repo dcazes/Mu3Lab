@@ -412,6 +412,25 @@ def machine_of(app_id: str, paths: RuntimePaths | None = None):
         return None
 
 
+def listing_elsewhere(app_id: str, folder: Path, depth: int, paths: RuntimePaths | None = None) -> list[str] | None:
+    """What is ``depth`` levels under ``folder`` when the app runs on another machine; None when it runs here (read the disk).
+
+    The files are on that machine, so they are read there as root (``ctl.drives.transfer``); a machine
+    that isn't on, or doesn't answer, has nothing to show.
+    """
+    machine = machine_of(app_id, paths)
+    if machine is None or machine.is_home:
+        return None
+    if machine.state != "on":
+        return []
+    from ctl.drives import transfer
+
+    try:
+        return transfer.listing(folder, depth, context=machine.context)
+    except transfer.TransferError:
+        return []
+
+
 def away(app_id: str, paths: RuntimePaths | None = None) -> bool:
     """Whether an app runs on a machine other than home's, which may sleep or be switched off."""
     machine = machine_of(app_id, paths)

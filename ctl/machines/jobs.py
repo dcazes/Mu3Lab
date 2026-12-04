@@ -2,7 +2,7 @@
 
 Each action is queued with the machine's id (``machine``) in its params. ``setup`` and
 ``remove`` (of a computer still joining, or a joined one: ``ctl.machines.leaving``), ``forget``, ``update-agent``
-(``ctl.machines.versions``), ``move-app`` and ``delete-old-copy`` (``ctl.machines.moves``), ``wake``, ``sleep`` and
+(``ctl.machines.versions``), ``move-app``, ``delete-old-copy`` and ``delete-previous-home`` (``ctl.machines.moves``), ``wake``, ``sleep`` and
 ``test-wake`` (``ctl.machines.power``) exist so far; ``make-home`` runs as its own unit, and a job named for a
 phase that isn't built fails with a clear sentence rather than being skipped.
 """
@@ -26,6 +26,7 @@ ACTIONS = frozenset(
         "test-wake",
         "move-app",
         "delete-old-copy",
+        "delete-previous-home",
         "make-home",
         "remove",
         "forget",
@@ -62,7 +63,7 @@ def resources(job: dict[str, Any]) -> tuple[str, ...]:
 def execute_claimed(store: JobStore, job: dict[str, Any], worker_id: str, root: Path) -> None:
     job_id, action = str(job["id"]), str(job.get("action") or "")
     actor = str(job.get("actor") or worker_id)
-    if action in {"move-app", "delete-old-copy"}:
+    if action in {"move-app", "delete-old-copy", "delete-previous-home"}:
         moves.execute_claimed(store, job, worker_id, root)
         return
     if action in {"wake", "sleep", "test-wake"}:

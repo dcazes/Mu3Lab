@@ -318,13 +318,18 @@ def _speech_folder(model_id: str, paths: RuntimePaths | None = None) -> Path:
     return (paths or RuntimePaths()).data / _speech_app().id / "models" / ("models--" + model_id.replace("/", "--"))
 
 
-def _speech_downloaded(model_id: str, paths: RuntimePaths | None = None) -> bool:
+def _speech_downloaded(model_id: str, paths: RuntimePaths | None = None, present: list[str] | None = None) -> bool:
+    """Whether the model's files are there. ``present`` is the model folder's listing three levels down
+    (``speech_models`` reads it once for an app on another machine, whose disk is read there)."""
+    if present is not None:
+        return any(name.startswith(f"models--{model_id.replace('/', '--')}/snapshots/") for name in present)
     snapshots = _speech_folder(model_id, paths) / "snapshots"
     return snapshots.is_dir() and any(snapshots.iterdir())
 
 
 def speech_models(paths: RuntimePaths | None = None) -> dict[str, Any]:
     """Speaches' speech recognition and voice models: the choices, which are downloaded and the ones in use."""
+    from ctl.ai.local_models import listing_elsewhere, machine_of
     from ctl.catalog import service_config
     from ctl.catalog.registry import load
     from ctl.chat import chat_ops
@@ -332,6 +337,7 @@ def speech_models(paths: RuntimePaths | None = None) -> dict[str, Any]:
     app = _speech_app()
     service = load().get(app.id)
     fields = {str(field["key"]): field for field in service_config.read(service)}
+    present = listing_elsewhere(app.id, _speech_folder("", paths).parent, 3, paths)
 
     def field(key: str) -> dict[str, Any]:
         item = fields.get(key) or {}
@@ -342,14 +348,12 @@ def speech_models(paths: RuntimePaths | None = None) -> dict[str, Any]:
                 {
                     "id": option,
                     **asdict(SPEECH.get(option) or SpeechModel(option, "", 0, 0, "")),
-                    "downloaded": _speech_downloaded(option, paths),
+                    "downloaded": _speech_downloaded(option, paths, present),
                     "in_use": option == value,
                 }
                 for option in map(str, item.get("options") or [])
             ],
         }
-
-    from ctl.ai.local_models import machine_of
 
     machine = machine_of(app.id, paths)
     elsewhere = machine is not None and not machine.is_home
@@ -380,7 +384,11 @@ def remove_speech_model(model_id: str, root: Path, log: Log, paths: RuntimePaths
         return f"{model['name']} is not downloaded."
     folder = _speech_folder(model_id, paths)
     # Speaches' download lock for the model goes with it.
-    ok, detail = delete_data([folder, folder.parent / ".locks" / folder.name], root, log)
+    from ctl.ai.local_models import machine_of
+
+    machine = machine_of(_speech_app().id, paths)
+    where = machine.context if machine is not None and not machine.is_home else None  # its files are on its machine
+    ok, detail = delete_data([folder, folder.parent / ".locks" / folder.name], root, log, context=where)
     if not ok:
         raise ValueError(detail)
     return f"Removed {model['name']}; {model['download_gb']} GB of disk space is free again."

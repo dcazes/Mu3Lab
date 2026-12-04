@@ -11,8 +11,10 @@ from __future__ import annotations
 
 import sqlite3
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING
 
+from ctl.drives import transfer
 from ctl.engine.hooks import HookContext
 from ctl.host.runtime import RuntimePaths
 from ctl.rules import Params, Rule, register
@@ -30,6 +32,20 @@ class OwnerSignedIn(Params):
 class InitialOwnerGuardParams(Params):
     env: str = "MU3LAB_INITIAL_OWNER_USERNAME"
     owner_signed_in: OwnerSignedIn
+
+
+def _copy_here(ctx: HookContext, database: Path, scratch: Path) -> Path:
+    """The database's folder, copied from the app's machine into ``scratch`` here, where it can be queried; returns the file.
+
+    Only this one folder is copied, and ``scratch`` is made readable and writable for this user (SQLite
+    needs to write beside a database it reads, while the app that owns it is running).
+    """
+    assert ctx.facts is not None and ctx.facts.elsewhere is not None
+    transfer.copy(
+        transfer.Endpoint(ctx.facts.elsewhere, database.parent), transfer.Endpoint(None, scratch), ctx.log, final=False
+    )
+    transfer.mover(["chmod -R a+rwX /copy"], [(scratch, "/copy", False)], ctx.log, shell=True)
+    return scratch / database.name
 
 
 @register
@@ -55,13 +71,22 @@ class InitialOwnerGuard(Rule):
         if not username or ctx.facts is None:
             return ""
         database = ctx.facts.paths.data / ctx.app.manifest.data_folder / self.params.owner_signed_in.sqlite
+        scratch = ctx.facts.paths.state / f"owner-check-{ctx.app.id}"
+        elsewhere = ctx.facts.elsewhere
+        if elsewhere and elsewhere.state != "on":
+            return ""  # asked again when it is
         try:
+            if elsewhere:  # the database is on that machine's disk
+                database = _copy_here(ctx, database, scratch)
             with sqlite3.connect(f"file:{database}?mode=ro", uri=True, timeout=5) as connection:
                 row = connection.execute(
                     self.params.owner_signed_in.query, {"username": username, "now": int(time.time())}
                 ).fetchone()
-        except (OSError, sqlite3.Error):
+        except (OSError, sqlite3.Error, transfer.TransferError):
             return ""
+        finally:
+            if elsewhere:
+                transfer.delete(transfer.Endpoint(None, scratch), ctx.log)
         if not row:
             return ""
         ctx.set_env({self.params.env: ""})

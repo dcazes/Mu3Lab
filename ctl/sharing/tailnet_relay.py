@@ -121,6 +121,7 @@ def status(host: str, log: Log, paths: RuntimePaths | None = None) -> dict[str, 
 
 
 def apply(host: str, log: Log, paths: RuntimePaths | None = None) -> dict:
+    # home only: this is home's own relay (the folder has no machine suffix); other machines' are made by ``ensure`` below.
     address = host_address(log)
     if not host or not address:
         return {"ok": False, "error": "This server's private address or Docker's host address is not known yet."}

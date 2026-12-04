@@ -167,6 +167,11 @@ class StartTests(BecomeHomeCase):
         self.assertEqual(state.placed_on("kept")["role"], "home")
         self.assertEqual(state.old_copies()["kept"]["machine"], "big")
 
+    def test_the_old_home_is_noted_as_keeping_its_old_state_for_the_old_copies_card(self) -> None:
+        self.start()
+        self.assertTrue(registry.previous_home_record("big", self.paths))
+        self.assertEqual(registry.previous_home_record("third", self.paths), {})
+
     def test_secrets_for_the_old_home_are_stored_and_this_machines_own_are_dropped(self) -> None:
         for name in ("agent_token", "ssh_host_key", "link_token"):
             SecretStore(self.incoming).put("machine:small", name, "was-here")

@@ -33,6 +33,8 @@ from ctl.store import records
 from ctl.store.secrets import SecretStore
 from ctl.updates import platform_releases
 
+# home only: Chat's calendar tools are a platform project on home; they reach Nextcloud through home's link
+
 Log = Callable[[str], None]
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "platform" / "calendar-tools"

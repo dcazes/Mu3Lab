@@ -16,6 +16,8 @@ from ctl.host import actions, privilege
 from ctl.host.runtime import RuntimePaths
 from ctl.install import common, identity
 
+# home only: Tailscale's own container belongs to this computer's set-up; other machines install their own through join
+
 
 def fix_tailscale_pkg(check: dict, ctx: dict) -> dict:
     log = ctx["log_fn"]("tailscale_pkg")

@@ -206,3 +206,52 @@ class MoveBetweenDrivesTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NextcloudOnAnotherMachineTests(unittest.TestCase):
+    """Settings > Storage is home's drives: Nextcloud on another machine doesn't get them or its folders."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.paths = RuntimePaths(Path(folder.name) / "mu3lab")
+        self.paths.state.mkdir(parents=True)
+        self.machine = SimpleNamespace(is_home=True, name="Box")
+        for item in (
+            patch("ctl.drives.storage._nextcloud", lambda: SimpleNamespace(id="nextcloud")),
+            patch("ctl.machines.registry.machine_of", lambda app_id, paths=None: self.machine),
+            patch("ctl.drives.storage._drives_in_use", lambda settings: ["main"]),
+        ):
+            item.start()
+            self.addCleanup(item.stop)
+
+    def test_it_gets_only_its_own_media_root_while_home_s_drives_stay_home_s(self) -> None:
+        from ctl.drives import storage
+
+        at_home = storage.nextcloud_volumes(self.paths)
+        self.machine = SimpleNamespace(is_home=False, name="Box")
+        elsewhere = storage.nextcloud_volumes(self.paths)
+        self.assertEqual(elsewhere, [f"{self.paths.media}:{storage.MEDIA_RO}:ro"])
+        self.assertEqual(at_home[0], elsewhere[0])
+        self.assertTrue(any(storage.DRIVES_RW in volume for volume in at_home))
+
+    def test_the_shared_folders_are_not_pushed_into_it(self) -> None:
+        from ctl.drives import storage
+
+        project = self.paths.projects / "nextcloud"
+        project.mkdir(parents=True)
+        (project / "docker-compose.yml").write_text("services: {}\n")
+        self.machine = SimpleNamespace(is_home=False, name="Box")
+        with (
+            patch("ctl.drives.storage.drives", lambda paths: []),
+            patch("ctl.drives.storage._people_for", lambda paths: []),
+            patch(
+                "ctl.drives.storage.folders",
+                lambda people, paths: [{"kind": "backups", "access": {"everyone": "none", "people": {}}}],
+            ),
+            patch("ctl.catalog.registry.load", lambda: SimpleNamespace(get=lambda app_id: SimpleNamespace(id=app_id))),
+            patch("ctl.engine.runtime.render_service") as render,
+        ):
+            said = storage.reconcile(Path("."), lambda _line: None, self.paths)
+        self.assertIn("runs on Box", said)
+        render.assert_not_called()

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -93,6 +94,15 @@ class TransferTests(Household):
         self.assertEqual((env, context), (None, None))
         # The target's folder is made first, as root.
         self.assertIn("mkdir -p /parent/b", self.commands[0][0])
+
+    def test_a_listing_reads_the_folder_through_its_parent_on_that_machine(self):
+        with patch.object(transfer.actions, "docker_cmd_stream", return_value=(0, "llama/8b\n\nphi/mini\n")) as stream:
+            found = transfer.listing(Path("/srv/mu3lab/data/ollama/library"), 2, context="mu3lab-power-pc")
+        self.assertEqual(found, ["llama/8b", "phi/mini"])
+        argv = stream.call_args.args[0]
+        self.assertIn("/srv/mu3lab/data/ollama:/parent:ro", argv)  # the parent, so a missing folder is never made
+        self.assertIn("find . -mindepth 2 -maxdepth 2", argv[-1])
+        self.assertEqual(stream.call_args.kwargs["context"], "mu3lab-power-pc")
 
     def test_the_comparison_is_a_checksum_dry_run_that_returns_only_differences(self):
         source, target = (transfer.Endpoint(None, Path("/a")), transfer.Endpoint(None, Path("/b")))
@@ -747,6 +757,79 @@ class OldCopies(Household):
         self.state.clear_old_copy("radarr")
         with self.assertRaises(moves.MoveFailed):
             moves.delete_old_copy("radarr", no_log, self.paths)
+
+
+class PreviousHome(Household):
+    """The old state Make home leaves on the old home (``state.previous-home``): listed and deleted like an old copy."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        registry.note_previous_home("power-pc", self.paths)
+        self.folder = self.paths.root / "state.previous-home"
+        self.deleted: list[transfer.Endpoint] = []
+        for target, value in (
+            ("ctl.machines.moves.transfer.size", MagicMock(return_value=4096)),
+            (
+                "ctl.machines.moves.transfer.delete",
+                MagicMock(side_effect=lambda endpoint, _log: self.deleted.append(endpoint)),
+            ),
+        ):
+            patcher = patch(target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def test_it_is_listed_with_its_size_for_the_machine_that_kept_it_only(self):
+        found = moves.previous_home_copy(self.power, self.paths)
+        assert found is not None
+        self.assertEqual(found["bytes"], 4096)
+        self.assertTrue(found["moved_at"])
+        moves.transfer.size.assert_called_once_with(self.folder, context="mu3lab-power-pc")
+        self.assertIsNone(moves.previous_home_copy(self.home, self.paths))
+
+    def test_a_machine_that_is_off_is_listed_without_a_size_and_is_not_asked(self):
+        self.state.set_machine_state("power-pc", "asleep", now=registry.now())
+        found = moves.previous_home_copy(registry.get("power-pc", self.paths), self.paths)
+        assert found is not None
+        self.assertEqual(found["bytes"], 0)
+        moves.transfer.size.assert_not_called()
+
+    def test_a_folder_that_is_gone_drops_the_note(self):
+        moves.transfer.size.return_value = None
+        self.assertIsNone(moves.previous_home_copy(self.power, self.paths))
+        self.assertEqual(registry.previous_home_record("power-pc", self.paths), {})
+
+    def test_deleting_removes_the_folder_on_that_machine_and_the_note(self):
+        done = moves.delete_previous_home("power-pc", no_log, self.paths)
+        self.assertEqual(done, "Mu3Lab's old settings on Power PC are deleted.")
+        self.assertEqual([(item.machine.id, item.place) for item in self.deleted], [("power-pc", self.folder)])
+        self.assertEqual(registry.previous_home_record("power-pc", self.paths), {})
+
+    def test_deleting_is_refused_while_the_machine_is_off_or_without_a_note(self):
+        self.state.set_machine_state("power-pc", "asleep", now=registry.now())
+        with self.assertRaisesRegex(moves.MoveFailed, "Wake it first"):
+            moves.delete_previous_home("power-pc", no_log, self.paths)
+        with self.assertRaisesRegex(moves.MoveFailed, "no old copy"):
+            moves.delete_previous_home("home", no_log, self.paths)
+        self.assertEqual(self.deleted, [])
+
+    def test_the_worker_runs_it_as_a_machine_job_holding_that_machine(self):
+        self.assertIn("delete-previous-home", jobs.ACTIONS)
+        job = {"action": "delete-previous-home", "params_json": '{"machine": "power-pc"}'}
+        self.assertEqual(jobs.resources(job), ("machine:power-pc",))
+        store = JobStore(db.database(self.paths))
+        made = store.create(
+            kind="lifecycle",
+            service_id="system:machines",
+            action="delete-previous-home",
+            actor="owner",
+            params={"machine": "power-pc"},
+        )
+        claimed = store.claim("worker")
+        with patch.object(moves, "delete_previous_home", return_value="Done.") as delete:
+            jobs.execute_claimed(store, claimed, "worker", Path("."))
+        delete.assert_called_once_with("power-pc", unittest.mock.ANY)
+        finished = store.get(made["id"])
+        self.assertEqual((finished["state"], finished["detail"]), ("succeeded", "Done."))
 
 
 class WorkerJobs(Household):

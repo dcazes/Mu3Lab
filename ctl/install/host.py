@@ -11,6 +11,8 @@ from ctl.host import actions, docker_config, preflight
 from ctl.host.runtime import RuntimePaths
 from ctl.install import common
 
+# home only: set-up of the computer the installer runs on (every machine runs it for itself); not about an app's machine
+
 # ---------------------------------------------------------------------------
 # Fix implementations. Each takes (check, ctx) and returns a result dict:
 # {"ok": True} | {"ok": False, "error"} | {"waiting": True, "prompt": {...}}.

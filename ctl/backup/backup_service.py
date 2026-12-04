@@ -63,6 +63,8 @@ from ctl.store.env_secrets import read_runtime_env
 from ctl.store.secret_file import write_atomic
 from ctl.tasks.jobs import JobConflict, JobStore
 
+# home only: home's Kopia server and its sources; other machines' sources are ctl/backup/remote.py's
+
 CAPABILITY = "backup_service"
 CONTAINER = "kopia"
 ADDRESS = "http://127.0.0.1:51515"

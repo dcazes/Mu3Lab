@@ -14,6 +14,8 @@ from ctl.host import actions
 from ctl.host.runtime import RuntimePaths
 from ctl.install import common
 
+# home only: the core apps' images are for the apps that run on home
+
 # ---------------------------------------------------------------------------
 # Platform app images. Downloads start in the background as soon as Docker
 # works, so they overlap with the account steps that need the user; the final

@@ -50,6 +50,8 @@ from ctl.host.runtime import RuntimePaths
 from ctl.household.recovery_sheet import password_check
 from ctl.store.secret_file import write_atomic
 
+# home only: rebuilds this computer from its backups; apps of other machines come back as lost apps (restore_onto)
+
 Log = Callable[[str], None]
 MARKER = "rebuild.json"
 # Written before a rebuild changes anything; removed only when it has finished.

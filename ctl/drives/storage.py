@@ -51,6 +51,8 @@ from ctl.host import process
 from ctl.host.runtime import RuntimePaths
 from ctl.store import records
 
+# home only: Settings > Storage manages home's own drives and shared folders; Nextcloud on another machine is told so (reconcile)
+
 SERVICE_ID = "system:storage"
 ACTION = "apply"
 SCOPE = "storage"
@@ -475,8 +477,22 @@ def _drives_in_use(settings: dict[str, Any]) -> list[str]:
     return sorted(used)
 
 
+def _nextcloud_elsewhere(paths: RuntimePaths):
+    """The machine Nextcloud runs on when it isn't home, else None. (Imported here: this module sits below ctl.machines.)"""
+    from ctl.machines import registry
+
+    try:
+        machine = registry.machine_of(_nextcloud().id, paths)
+    except (LookupError, ValueError):
+        return None
+    return None if machine.is_home else machine
+
+
 def nextcloud_volumes(paths: RuntimePaths | None = None) -> list[str]:
     """Nextcloud's extra mounts: each drive in use twice (read-write, read-only), media read-only, backups.
+
+    Nextcloud on another machine gets only its media root: the drives, shared folders and backups
+    below are home's, and don't exist there.
 
     A drive that is missing still gets its mounts: its mount point is an empty folder then, and its
     shared folders (always inside it) don't exist, so Nextcloud shows them as unavailable. Live
@@ -487,6 +503,8 @@ def nextcloud_volumes(paths: RuntimePaths | None = None) -> list[str]:
     paths = paths or RuntimePaths()
     settings = _settings(paths)
     volumes = [f"{paths.media}:{MEDIA_RO}:ro"]
+    if _nextcloud_elsewhere(paths):
+        return volumes
     for drive in _drives_in_use(settings):
         source = shared_root(drive, paths)
         if drive != MAIN and not Path(drive).is_dir():
@@ -678,6 +696,10 @@ def reconcile(root: Path, log: Log, paths: RuntimePaths | None = None, store=Non
     option = project / "docker-compose.option-drives.yml"
     if not (project / "docker-compose.yml").is_file():
         return "Nextcloud isn't installed; folders are ready for it."
+    if machine := _nextcloud_elsewhere(paths):
+        return (
+            f"Nextcloud runs on {machine.name}, and the folders here are on this computer, so they aren't shown in it."
+        )
     before = option.read_text() if option.is_file() else ""
     render_service(service, root, copy_files=False)
     after = option.read_text() if option.is_file() else ""

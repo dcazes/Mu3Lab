@@ -410,6 +410,8 @@ def switch_roles(run: Run) -> None:
     for app_id in run.data["stayed"]:
         if app_id not in placed:
             state.place_app(app_id, old["id"], None)
+    # The old home keeps its own state as ``state.previous-home``: the machine's Old copies card lists it.
+    registry.note_previous_home(old["id"], paths)
     run.log("This machine is now the home machine.")
 
 

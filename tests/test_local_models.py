@@ -595,6 +595,36 @@ class OllamaFolderTests(_Runtime):
         self.assertFalse(engine.has(local_models.CHAT_BY_ID["qwen3.5-4b"], present))
 
 
+class OllamaOnAnotherMachineTests(_Runtime):
+    """A stopped runner on another machine shows its downloads from that machine's disk."""
+
+    def engine(self):
+        app = SimpleNamespace(id="ollama", manifest=SimpleNamespace(service=SimpleNamespace(local_port=1)))
+        return model_runners.OllamaEngine(app, self.paths)  # type: ignore[arg-type]
+
+    def test_the_model_folder_is_read_there_not_on_home(self):
+        box = SimpleNamespace(is_home=False, state="on", context="mu3lab-box")
+        (self.paths.data / "ollama/models/manifests/registry.ollama.ai/library/qwen3.5").mkdir(parents=True)
+        (self.paths.data / "ollama/models/manifests/registry.ollama.ai/library/qwen3.5/4b-q4_K_M").write_text("{}")
+        with (
+            patch("ctl.ai.local_models.machine_of", return_value=box),
+            patch("ctl.drives.transfer.listing", return_value=["bge-m3/567m", "bge-m3"]) as listing,
+        ):
+            present = self.engine().on_disk()
+        self.assertEqual(present, {"bge-m3:567m"})  # home's own folder is not looked at
+        library = self.paths.data / "ollama/models/manifests/registry.ollama.ai/library"
+        listing.assert_called_once_with(library, 2, context="mu3lab-box")
+
+    def test_a_machine_that_is_off_shows_nothing_and_is_not_asked(self):
+        asleep = SimpleNamespace(is_home=False, state="asleep", context="mu3lab-box")
+        with (
+            patch("ctl.ai.local_models.machine_of", return_value=asleep),
+            patch("ctl.drives.transfer.listing") as listing,
+        ):
+            self.assertEqual(self.engine().on_disk(), set())
+        listing.assert_not_called()
+
+
 class ApiTests(unittest.TestCase):
     def setUp(self):
         self.stack = ExitStack()

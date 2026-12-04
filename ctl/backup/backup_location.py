@@ -43,6 +43,8 @@ from ctl.host.runtime import RuntimePaths
 from ctl.store import records
 from ctl.store.secret_file import write_atomic
 
+# home only: where home's Kopia repository is kept; other machines write to it through the server (ctl/backup/remote.py)
+
 SERVICE_ID = "system:backup-location"
 ACTION = "move"
 DEFAULT_ID = "default"

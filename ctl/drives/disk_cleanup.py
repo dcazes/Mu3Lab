@@ -41,6 +41,8 @@ from ctl.host.actions import docker_argv
 from ctl.host.runtime import RuntimePaths
 from ctl.machines import registry as machines
 
+# home only: cleans home's own disk (a moved app's old copy is listed on its machine's Old copies card)
+
 SERVICE_ID = "system:cleanup"
 # Folders under the runtime root of features Mu3Lab no longer has, removed by "Free up space".
 # data/livekit held only the full-duplex voice model (removed 2026-11-03), and projects/livekit/duplex its server.

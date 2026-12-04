@@ -2192,8 +2192,11 @@ follows `GET /api/v1/machines/make-home` while the old home answers, then the wa
   new home's dashboard, or run `./start.sh` on the old one.
 - **"Start new backups"** clears the backup pointer on the new home, so Kopia creates its repository as a fresh
   install does; the copied backup-status records still show the old times until the first new backup.
-- Not done: `state.previous-home/` isn't on the Old copies card (it is keyed by app; needs a record type of
-  its own, Phase 9). The wake page refuses Turn on while a move is paused.
+- `state.previous-home/` is on the old home's Old copies card (Phase 9 part A3): `become_home.switch_roles` notes it
+  (`registry.note_previous_home`, record `machines` / `previous-home:<old id>`), `moves.previous_home_copy` measures it
+  through the machine and the card shows it as `kind: "home"` (empty `app`); Delete posts
+  `POST /machines/{id}/previous-home/delete` (job `delete-previous-home`, `moves.delete_previous_home`).
+- Not done: the wake page refuses Turn on while a move is paused.
 
 ---
 

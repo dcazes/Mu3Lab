@@ -39,7 +39,16 @@ from ctl.drives import transfer
 from ctl.engine import machine_layout, service_state
 from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle.uninstall import data_directories
-from ctl.machines import AGENT_PORT, agent_client, core_move, drive_list, home_address, placement, registry
+from ctl.machines import (
+    AGENT_PORT,
+    PREVIOUS_HOME,
+    agent_client,
+    core_move,
+    drive_list,
+    home_address,
+    placement,
+    registry,
+)
 from ctl.machines.registry import Machine
 from ctl.sharing import tailscale_share
 from ctl.store.secret_file import write_atomic
@@ -56,7 +65,7 @@ RECORD = "make-home.json"  # in state/; the wake page (ctl/power_wake.py) reads 
 UNIT = "mu3lab-make-home"
 HANDOVER_UNIT = "mu3lab-agent-handover"  # the old home's agent while its own state/ is still home's
 HELPER = "state.helper"  # the old home's state as an ordinary machine: swapped in at the end
-PREVIOUS = "state.previous-home"  # home's own state, kept until an administrator deletes it
+PREVIOUS = PREVIOUS_HOME  # home's own state, kept until an administrator deletes it (the machine's Old copies card)
 AGENT_UNIT = "mu3lab-agent.service"
 WAKE_PAGE_WAIT = 60  # seconds the moving page gets to start answering
 PREPARE_WAIT = 60 * 60  # seconds the new home gets to get ready (a build and the downloads)

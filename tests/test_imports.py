@@ -86,6 +86,43 @@ class StartTests(unittest.TestCase):
         self.assertEqual([item["id"] for item in imports.recent(store, "laura-uid")], ["1"])
 
 
+class MachineTests(unittest.TestCase):
+    """The export is read where Nextcloud runs, so the app that imports it must run there too."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.paths = RuntimePaths(Path(folder.name))
+        self.on: dict[str, str] = {}
+        stack = [
+            patch("ctl.imports._installed", return_value=True),
+            patch("ctl.imports.nextcloud_shares.Session", FakeSession),
+            patch(
+                "ctl.imports.machine_registry.machine_of",
+                lambda app_id, paths=None: SimpleNamespace(id=self.on.get(app_id, "home")),
+            ),
+        ]
+        for item in stack:
+            item.start()
+            self.addCleanup(item.stop)
+
+    def test_apps_on_different_machines_are_refused_with_a_sentence(self):
+        self.on = {"immich": "box"}
+        store = FakeStore()
+        with self.assertRaisesRegex(imports.ImportFailed, "Move in needs Immich and Nextcloud on the same machine."):
+            imports.start(store, PERSON, "immich", "google-photos", ["Takeout/takeout-001.zip"], paths=self.paths)
+        self.assertEqual(store.created, [])
+        job = {"params_json": json.dumps({"app": "immich", "import": "google-photos", "files_user": "laura"})}
+        with self.assertRaisesRegex(imports.ImportFailed, "same machine"):
+            imports.run(job, print, Path("."), self.paths)
+
+    def test_apps_on_the_same_other_machine_are_queued(self):
+        self.on = {"immich": "box", "nextcloud": "box"}
+        store = FakeStore()
+        imports.start(store, PERSON, "immich", "google-photos", ["Takeout/takeout-001.zip"], paths=self.paths)
+        self.assertEqual(len(store.created), 1)
+
+
 class Compose:
     """Records the database scripts the Immich importer runs."""
 
@@ -101,14 +138,20 @@ class Compose:
 
 class ImmichImportTests(unittest.TestCase):
     def ctx(self, logged):
-        return SimpleNamespace(app=cached().get("immich"), compose=Compose(), log=logged.append)
+        return SimpleNamespace(
+            app=cached().get("immich"),
+            project=Path("/srv/mu3lab/projects/immich"),
+            compose=Compose(),
+            log=logged.append,
+        )
 
     def test_the_key_is_made_for_the_import_never_logged_and_always_removed(self):
         logged: list[str] = []
         ctx = self.ctx(logged)
         hooks = load_app_hooks(cached().get("immich"))
 
-        def tool(argv, log, *, timeout, env):
+        def tool(argv, log, *, timeout, env, context):
+            self.assertIn(context, (None, "default"))  # home: no machine flag is added
             log("connecting with key SECRETKEY123")
             log("Uploaded: 1234")
             self.assertEqual(env["MU3LAB_IMPORT_FOLDER"], "/files/laura")
@@ -120,6 +163,16 @@ class ImmichImportTests(unittest.TestCase):
         self.assertEqual([call[0] for call in ctx.compose.calls], ["create", "remove"])
         self.assertIn("1234 photos and videos", done)
         self.assertFalse(any("SECRETKEY123" in line for line in logged))
+
+    def test_the_importer_runs_on_the_machine_of_the_app_and_its_files(self):
+        ctx = self.ctx([])
+        hooks = load_app_hooks(cached().get("immich"))
+        with (
+            patch("ctl.host.actions.context_resolver", lambda project: "mu3lab-box"),
+            patch("ctl.host.actions.docker_cmd_stream", return_value=(0, "")) as stream,
+        ):
+            hooks.run_import(ctx, "google-photos", Path("/files/laura"), ["a.zip"], PERSON)
+        self.assertEqual(stream.call_args.kwargs["context"], "mu3lab-box")
 
     def test_a_failed_import_still_removes_the_key(self):
         logged: list[str] = []

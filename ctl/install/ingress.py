@@ -18,6 +18,8 @@ from ctl.household.identity import gate_applied, gate_blueprint, sync_sign_in
 from ctl.install import common, identity
 from ctl.integrations.authentik import Authentik, AuthentikError
 
+# home only: the front door (Caddy) runs on home only; other machines' links are made by ctl/machines/link.py
+
 
 def _ingress_boundary_digest(root: Path) -> str:
     source = root / "apps" / by_capability("private_proxy").id

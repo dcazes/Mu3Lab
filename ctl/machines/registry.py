@@ -18,6 +18,7 @@ from typing import Any
 from ctl.host.runtime import RuntimePaths
 from ctl.machines import CONTEXT_PREFIX, HOME_CONTEXT
 from ctl.manifest.catalog import CatalogError, cached
+from ctl.store import records
 from ctl.store.control_state import ControlState
 
 GPU_KINDS = ("cpu", "nvidia", "amd")
@@ -264,6 +265,20 @@ def readable(hostname: str) -> str:
     """
     words = [word if word != word.lower() else word.capitalize() for word in re.split(r"[-_.]+", hostname) if word]
     return " ".join(words) or "Home"
+
+
+def previous_home_record(machine_id: str, paths: RuntimePaths = RuntimePaths()) -> dict[str, Any]:
+    """What Make home noted about the ``state.previous-home`` folder it left on this machine (empty: none)."""
+    return records.get("machines", f"previous-home:{machine_id}", paths)
+
+
+def note_previous_home(machine_id: str, paths: RuntimePaths = RuntimePaths()) -> None:
+    """Note that the machine, the home machine until now, keeps its old state in ``state.previous-home``."""
+    records.put("machines", f"previous-home:{machine_id}", {"moved_at": now()}, paths)
+
+
+def forget_previous_home(machine_id: str, paths: RuntimePaths = RuntimePaths()) -> None:
+    records.delete("machines", f"previous-home:{machine_id}", paths)
 
 
 def now() -> str:

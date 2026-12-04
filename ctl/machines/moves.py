@@ -36,7 +36,7 @@ from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_control, app_releases
 from ctl.lifecycle.signin_check import SignInError, verify_sign_in
 from ctl.lifecycle.uninstall import data_directories
-from ctl.machines import SERVICE_ID, agent_client, drive_list, link, placement, registry
+from ctl.machines import PREVIOUS_HOME, SERVICE_ID, agent_client, drive_list, link, placement, registry
 from ctl.machines.placement import DataItem
 from ctl.manifest.catalog import App
 from ctl.rules import rules_for
@@ -798,11 +798,49 @@ def _delete_library_copy(item: dict[str, Any], log: Log, paths: RuntimePaths) ->
     libraries.delete_old(str(item["library"]), str(item["place"]), log, paths)
 
 
+def previous_home_copy(machine: registry.Machine, paths: RuntimePaths | None = None) -> dict[str, Any] | None:
+    """The old state Make home left on this machine (``state.previous-home``), shaped like an old copy; None when there is none.
+
+    The size is read through the machine, so a machine that isn't on shows it as 0 bytes (deleting it
+    needs the machine on anyway).
+    """
+    paths = paths or RuntimePaths()
+    record = registry.previous_home_record(machine.id, paths)
+    if not record:
+        return None
+    size = 0
+    if machine.state == "on":
+        try:
+            found = transfer.size(paths.root / PREVIOUS_HOME, context=transfer.context_of(machine))
+        except transfer.TransferError:
+            found = 0
+        if found is None:  # deleted by hand, or the move never got as far as keeping it
+            registry.forget_previous_home(machine.id, paths)
+            return None
+        size = found
+    return {"bytes": size, "moved_at": str(record.get("moved_at") or "")}
+
+
+def delete_previous_home(machine_id: str, log: Log, paths: RuntimePaths | None = None) -> str:
+    """Delete the old state Make home kept on a machine; returns the sentence that says it is done."""
+    paths = paths or RuntimePaths()
+    machine = registry.get(machine_id, paths)
+    if not registry.previous_home_record(machine.id, paths):
+        raise MoveFailed("There is no old copy to delete.")
+    if machine.state != "on":
+        raise MoveFailed(f"{machine.name} isn't available ({machine.state.replace('_', ' ')}). Wake it first.")
+    folder = paths.root / PREVIOUS_HOME
+    log(f"Deleting {folder} on {machine.name}.")
+    transfer.delete(transfer.Endpoint(machine, folder), log)
+    registry.forget_previous_home(machine.id, paths)
+    return f"Mu3Lab's old settings on {machine.name} are deleted."
+
+
 # ---------------------------------------------------------------- the worker's jobs
 
 
 def execute_claimed(store: JobStore, job: dict[str, Any], worker_id: str, root: Path) -> None:
-    """Run a queued ``move-app`` or ``delete-old-copy`` job (the worker holds its locks already)."""
+    """Run a queued ``move-app``, ``delete-old-copy`` or ``delete-previous-home`` job (the worker holds its locks already)."""
     job_id, action = str(job["id"]), str(job["action"])
     actor = str(job.get("actor") or worker_id)
     params = job_params(job)
@@ -832,6 +870,8 @@ def execute_claimed(store: JobStore, job: dict[str, Any], worker_id: str, root: 
                 root,
                 drives=parse_drives(params.get("libraries", "")),
             )
+        elif action == "delete-previous-home":
+            done = delete_previous_home(params.get("machine", ""), log)
         else:
             done = delete_old_copy(params.get("app", ""), log)
     except (MoveFailed, transfer.TransferError, LookupError, OSError, agent_client.MachineUnreachable) as exc:

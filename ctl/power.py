@@ -39,6 +39,8 @@ from typing import Any
 from ctl.host import actions, process
 from ctl.host.runtime import RuntimePaths
 
+# home only: turn off and on stop and start this computer's own containers (the home machine's)
+
 ROOT = Path(__file__).resolve().parents[1]
 RECORD = "power.json"
 LOCK = "power.lock"

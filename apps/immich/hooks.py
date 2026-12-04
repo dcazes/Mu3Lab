@@ -92,6 +92,8 @@ class Hooks(AppHooks):
                 log,
                 timeout=IMPORT_TIMEOUT,
                 env={"IMMICH_KEY": key, "MU3LAB_IMPORT_FOLDER": str(files)},
+                # The export is on the machine that runs Nextcloud, which is this app's machine too (ctl/imports).
+                context=actions.project_context(ctx.project),
             )
         finally:
             removed = ctx.compose.run_script(

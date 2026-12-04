@@ -198,6 +198,10 @@ class OllamaEngine:
         """What ``downloaded`` lists, read from Ollama's model folder while Ollama is stopped."""
         # Ollama's own folder, mounted from the data root (apps/ollama/docker-compose.yml).
         library = self.paths.data / self.app.id / "models" / "manifests" / "registry.ollama.ai" / "library"
+        from ctl.ai.local_models import listing_elsewhere
+
+        if (tags := listing_elsewhere(self.app.id, library, 2, self.paths)) is not None:  # the files are on its machine
+            return {name.replace("/", ":", 1) for name in tags if "/" in name}
         try:
             return {f"{tag.parent.name}:{tag.name}" for tag in library.glob("*/*") if tag.is_file()}
         except OSError:

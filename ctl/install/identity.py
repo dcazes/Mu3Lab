@@ -20,6 +20,8 @@ from ctl.lifecycle import compose_settings
 from ctl.manifest.catalog import load as load_app_catalog
 from ctl.store.env_secrets import clear_authentik_bootstrap, ensure_authentik_env, read_runtime_env
 
+# home only: sign-in (Authentik) and the vault (Vaultwarden) are home-only apps (placement), so their Docker commands carry no machine
+
 
 def _authentik_containers(ctx: dict) -> list[dict]:
     """Read container state from Docker's Compose label without secrets."""

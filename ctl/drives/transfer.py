@@ -168,6 +168,20 @@ def size(place: Path | str, log: Log = lambda _line: None, *, context: str | Non
     return int(lines[-1]) if lines and lines[-1].isdigit() else None
 
 
+def listing(folder: Path, depth: int, log: Log = lambda _line: None, *, context: str | None = None) -> list[str]:
+    """The paths exactly ``depth`` levels under a folder on the ``context`` machine, relative to it, read as root.
+
+    Empty when the folder isn't there; like ``size`` it is looked at through its parent, so it is not created.
+    """
+    name = shlex.quote(folder.name)
+    script = (
+        f"[ -d /parent/{name} ] && cd /parent/{name} && "
+        f"find . -mindepth {depth} -maxdepth {depth} | sed 's|^\\./||'; true"
+    )
+    output = mover([script], [(folder.parent, "/parent", True)], log, shell=True, context=context)
+    return [line for line in output.splitlines() if line.strip()]
+
+
 def delete(endpoint: Endpoint, log: Log) -> None:
     """Delete a folder (its contents, then the folder) or a named volume. Nothing happens when it isn't there."""
     context = endpoint.context
