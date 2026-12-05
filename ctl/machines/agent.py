@@ -422,7 +422,8 @@ def _unpack(archive: Path, destination: Path) -> None:
     filter refuses ``..``, links pointing outside and device or fifo files. Modes are then set the
     way home keeps its own projects: private folders, files readable by the owner and group, and
     ``.env`` for the owner alone. A file that was executable stays so (an entrypoint script a
-    container runs).
+    container runs), and one home made readable by everyone stays so: a container that drops all
+    capabilities (the tailnet relay's nginx) can only read a bind-mounted file through that bit.
     """
     destination.mkdir(mode=0o750, parents=True)
     try:
@@ -443,7 +444,8 @@ def _unpack(archive: Path, destination: Path) -> None:
         elif path.name == ".env":
             path.chmod(0o600)
         else:
-            path.chmod(0o750 if path.stat().st_mode & 0o100 else 0o640)
+            mode = path.stat().st_mode
+            path.chmod((0o750 if mode & 0o100 else 0o640) | (mode & 0o004))
 
 
 # ---------------------------------------------------------------- facts

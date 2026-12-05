@@ -193,14 +193,20 @@ class ProjectTests(AgentServerCase):
         self.assertEqual(oct(folder.stat().st_mode & 0o777), "0o750")
         self.assertEqual(oct((folder / "conf").stat().st_mode & 0o777), "0o750")
         self.assertEqual(oct((folder / ".env").stat().st_mode & 0o777), "0o600")
-        self.assertEqual(oct((folder / "conf/app.conf").stat().st_mode & 0o777), "0o640")
+        self.assertEqual(oct((folder / "conf/app.conf").stat().st_mode & 0o777), "0o644")
         self.assertFalse((self.paths.projects / "demo.incoming").exists())
+
+    def test_a_file_home_kept_private_stays_private(self):
+        secret = tarfile.TarInfo("secret.conf")
+        secret.mode, secret.size = 0o660, 1
+        self.upload("demo", tarball({}, [(secret, b"x")]))
+        self.assertEqual(oct((self.project() / "secret.conf").stat().st_mode & 0o777), "0o640")
 
     def test_a_script_stays_executable(self):
         script = tarfile.TarInfo("run.sh")
         script.mode, script.size = 0o755, 1
         self.upload("demo", tarball({}, [(script, b"x")]))
-        self.assertEqual(oct((self.project() / "run.sh").stat().st_mode & 0o777), "0o750")
+        self.assertEqual(oct((self.project() / "run.sh").stat().st_mode & 0o777), "0o754")
 
     def test_a_bad_hash_changes_nothing(self):
         data = tarball({"a": b"1"})
