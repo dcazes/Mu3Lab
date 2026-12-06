@@ -110,7 +110,8 @@ LOAD = {
 _WRITE = """
 import os, sys
 target, marker = sys.argv[1], sys.argv[2].encode()
-os.makedirs(os.path.dirname(target), mode=0o700, exist_ok=True)
+os.makedirs(os.path.dirname(target), mode=0o755, exist_ok=True)
+os.chmod(os.path.dirname(target), 0o755)  # see _SQLITE
 partial, tail = target + ".partial", b""
 with open(partial, "wb") as out:
     os.fchmod(out.fileno(), 0o600)
@@ -144,7 +145,10 @@ databases = json.loads(sys.argv[3])
 saved = os.path.join(root, ".mu3lab-backup")
 record = os.path.join(saved, "databases.json")
 if databases:
-    os.makedirs(saved, mode=0o700, exist_ok=True)
+    # Folders open to listing (the dumps inside stay 0600): an app's chown init runs as root with only
+    # CHOWN, which can't enter a folder it doesn't own, so a 0700 one stops the app starting.
+    os.makedirs(saved, mode=0o755, exist_ok=True)
+    os.chmod(saved, 0o755)
     with open(record + ".partial", "w") as out:
         os.fchmod(out.fileno(), 0o600)
         json.dump({"databases": databases}, out)
@@ -190,7 +194,7 @@ for path, relative in candidates(root, "."):
         continue
     target = os.path.join(fresh, relative)
     try:
-        os.makedirs(os.path.dirname(target), mode=0o700, exist_ok=True)
+        os.makedirs(os.path.dirname(target), mode=0o755, exist_ok=True)
         # Written straight to its file, opened here as root; no journal, as nothing else uses it.
         copy = sqlite3.connect(target)
         try:

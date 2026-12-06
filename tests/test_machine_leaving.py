@@ -154,7 +154,7 @@ class AgentVersion(Fleet):
         self.state.set_machine("power-pc", agent_version="0.0.9")
         with patch.object(versions, "release_ref", return_value="v0.2.0"):
             self.run_update([MachineUnreachable("Power PC", "restarting"), home_version()])
-        self.assertEqual([call.args for call in self.update_calls], [("v0.2.0",)])
+        self.assertEqual([call.args for call in self.update_calls], [(home_version(),)])
         self.assertEqual(self.refreshed, 1)
         self.assertEqual((self.machine().state, self.machine().agent_version), ("on", home_version()))
 

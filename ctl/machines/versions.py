@@ -86,14 +86,15 @@ def update_agent(
     if state is None:
         raise UpdateFailed("Mu3Lab isn't set up on this computer yet.")
     agent = client(machine, paths)
+    # The version this process runs (cached), not the checkout's HEAD: a commit made since the last
+    # restart would send one version and wait for another until the time runs out.
     wanted = home_version()
-    ref = release_ref(root or Path(__file__).resolve().parents[2])
-    if not ref:
+    if not release_ref(root or Path(__file__).resolve().parents[2]):
         raise UpdateFailed("Mu3Lab can't tell which version this computer runs.")
     state.set_machine_state(machine.id, "updating", now=registry.now())
     try:
         log(f"Updating {machine.name} to Mu3Lab {wanted}.")
-        agent.update(ref)
+        agent.update(wanted)
         deadline = clock() + UPDATE_WAIT_SECONDS
         seen = ""
         while clock() < deadline:

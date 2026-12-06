@@ -74,7 +74,8 @@ def reported(target: Machine, reported: list[dict[str, Any]], paths: RuntimePath
         fstype = str(drive.get("fstype") or "")
         if mount.startswith(("/media/", "/run/media/")):
             problem = f"{mount} is connected only while someone is signed in to the desktop on {target.name}."
-        elif drive.get("writable") is False:
+        elif drive.get("writable") is False and not drive.get("main"):
+            # The main drive takes libraries in Mu3Lab's own data folder, not at its top (/), which no user can write.
             problem = f"Mu3Lab can't write to {mount} on {target.name}."
         elif fstype and fstype not in backup_location.FILESYSTEMS:
             problem = f"{mount} on {target.name} isn't formatted for Linux (a Windows drive can't hold a library)."

@@ -560,6 +560,11 @@ class LibrariesInThePlan(Household):
         self.assertEqual([drive.id for drive in drives], ["main", "/mnt/ro"])
         self.assertEqual(drives[1].problem, "Mu3Lab can't write to /mnt/ro on Power PC.")
 
+    def test_the_main_drive_is_usable_though_its_top_folder_cannot_be_written(self):
+        reported = [{"mount": "/", "total": 10, "used": 1, "free_bytes": 9, "main": True, "writable": False}]
+        (drive,) = drive_list.reported(self.power, reported, self.paths)
+        self.assertEqual((drive.id, drive.problem), ("main", ""))
+
     def test_a_machine_that_reported_no_drive_for_the_data_folder_still_has_a_main_drive(self):
         (drive,) = drive_list.reported(self.power, [], self.paths)
         self.assertEqual((drive.id, drive.free_bytes), ("main", None))
