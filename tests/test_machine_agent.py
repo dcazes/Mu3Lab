@@ -175,7 +175,7 @@ class ReportTests(AgentServerCase):
     def test_system_has_the_machine_figures_and_nothing_about_backups(self):
         with (
             patch("ctl.machines.agent.observe_machine", return_value={"cpu_percent": 1.0}),
-            patch("ctl.machines.agent.cached", return_value=object()),
+            patch("ctl.machines.agent.load_registry", return_value=object()),
         ):
             body = self.call("GET", "/v1/system").json()
         self.assertEqual(body, {"ok": True, "cpu_percent": 1.0})
@@ -409,7 +409,7 @@ class NoStateTests(unittest.TestCase):
                     self.assertEqual(httpx.get(url + "/v1/health", headers=headers).status_code, 200)
                     with (
                         patch("ctl.machines.agent.observe_machine", return_value={}),
-                        patch("ctl.machines.agent.cached", return_value=object()),
+                        patch("ctl.machines.agent.load_registry", return_value=object()),
                     ):
                         self.assertEqual(httpx.get(url + "/v1/system", headers=headers).status_code, 200)
                     self.assertEqual(httpx.delete(url + "/v1/projects/demo", headers=headers).status_code, 200)

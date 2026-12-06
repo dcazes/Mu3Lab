@@ -285,11 +285,31 @@ def _user() -> str:
     return getpass.getuser()
 
 
-def check_suspend_permission(ctx: dict) -> dict:
+def _polkit_rule_on_disk() -> bool:
+    # /etc/polkit-1/rules.d is root's and polkitd's (0750): the person running setup often cannot read it,
+    # so an unreadable rule means "not shown", not "missing".
     try:
-        ready = POLKIT_RULE.read_text(encoding="utf-8") == polkit_rule(_user())
+        return POLKIT_RULE.read_text(encoding="utf-8") == polkit_rule(_user())
     except OSError:
-        ready = False
+        return False
+
+
+def _may_suspend() -> bool:
+    """Ask polkit whether this user may suspend. Nothing is asked of the person and nothing sleeps."""
+    try:
+        result = subprocess.run(
+            ["pkcheck", "--action-id", "org.freedesktop.login1.suspend", "--process", str(os.getpid())],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0
+
+
+def check_suspend_permission(ctx: dict) -> dict:
+    ready = _polkit_rule_on_disk() or _may_suspend()
     return _row(
         "suspend_permission", ready, "Permission to sleep is set." if ready else "Permission to sleep is missing."
     )
