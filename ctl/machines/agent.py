@@ -46,7 +46,7 @@ from ctl.engine.service_state import home_address, tailnet_dns_name, tailnet_ip
 from ctl.host import compute, hostinfo
 from ctl.host.runtime import RuntimePaths
 from ctl.machines import AGENT_PORT, HASH_HEADER, KEY_MARKER, PROTOCOL
-from ctl.manifest.catalog import cached
+from ctl.catalog.registry import load as load_registry
 from ctl.manifest.models import APP_ID
 from ctl.status import resource_usage
 from ctl.status.host import observe_machine
@@ -134,7 +134,7 @@ class Agent:
     def facts(self) -> dict[str, Any]:
         """Hardware and addresses, in the fields of ``MachineFacts`` plus what joining records."""
         kind = compute.detect()
-        gpu = resource_usage.gpu_memory(cached(), ROOT) if kind == "nvidia" else None
+        gpu = resource_usage.gpu_memory(load_registry(), ROOT) if kind == "nvidia" else None
         memory = psutil.virtual_memory()
         return {
             "cpu_model": _cpu_model(),
@@ -158,7 +158,7 @@ class Agent:
 
     def system(self) -> dict[str, Any]:
         """What home's ``observe_system`` shows for itself, less backups, Tailscale Serve and the worker."""
-        return {"ok": True, **observe_machine(cached(), ROOT)}
+        return {"ok": True, **observe_machine(load_registry(), ROOT)}
 
     # ------------------------------------------------------------ idle and sleep
 
