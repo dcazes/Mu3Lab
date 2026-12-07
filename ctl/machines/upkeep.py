@@ -15,6 +15,7 @@ before each scheduled backup (``wake_for_backups``, on the same loop).
 
 from __future__ import annotations
 
+import json
 import logging
 import sqlite3
 import threading
@@ -222,6 +223,20 @@ def run_once(memory: Memory, paths: RuntimePaths = RuntimePaths(), **options) ->
     return len(machines)
 
 
+def record_home_facts(paths: RuntimePaths = RuntimePaths(), facts: Callable[[], dict] | None = None) -> None:
+    """Record home's hardware, as a joining machine reports its own: home never joined, so nothing else does."""
+    if len(registry.all_machines(paths)) < 2:
+        return  # one machine: nothing shows machine facts
+    if facts is None:
+        from ctl.machines.agent import Agent  # imported here: it loads the agent's HTTP server code
+
+        facts = Agent(paths).facts
+    state = ControlState.runtime(paths)
+    if state is not None:
+        stored = {key: value for key, value in facts().items() if key != "ssh_host_key"}
+        state.set_machine(registry.home(paths).id, facts_json=json.dumps(stored, sort_keys=True))
+
+
 def keep_link_right(paths: RuntimePaths = RuntimePaths()) -> str:
     """Open or close the control port new computers join through, as needed (``link.refresh``).
 
@@ -241,9 +256,20 @@ def start(stopping: threading.Event) -> threading.Thread:
     def watch() -> None:
         log = logging.getLogger(__name__)
         memory = Memory()
+        home_recorded = links_current = False
         while not stopping.is_set():
             if RuntimePaths().state.is_dir():
+                if not links_current:
+                    # An update restarts the worker: bring every machine's link to this release's, not only home's.
+                    try:
+                        link.refresh_all()
+                        links_current = True
+                    except (OSError, sqlite3.Error, ValueError, RuntimeError) as exc:
+                        log.warning("The other machines' links weren't updated yet: %s", redact(str(exc)))
                 try:
+                    if not home_recorded:
+                        record_home_facts()
+                        home_recorded = True
                     keep_link_right()
                     wake_for_backups()
                     run_once(memory)

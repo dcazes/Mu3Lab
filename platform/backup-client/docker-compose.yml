@@ -13,7 +13,9 @@ services:
   kopia:
     image: docker.io/kopia/kopia:0.23.1@sha256:89fd95ee2942880ca00eae964266958a394421ddbdf69bca62e38afc55f5900e
     restart: unless-stopped
-    networks: [mu3lab_backend]
+    # backend reaches the backup hooks (alias mu3lab-hooks, through the link); backend is internal, so
+    # frontend is the way out to the repository server on home's tailnet address.
+    networks: [mu3lab_backend, mu3lab_frontend]
     environment:
       # This machine's password for the repository server (SecretStore machine:<id> / kopia_password).
       KOPIA_PASSWORD: ${KOPIA_PASSWORD:?KOPIA_PASSWORD is required}
@@ -57,3 +59,4 @@ volumes:
 
 networks:
   mu3lab_backend: {external: true}
+  mu3lab_frontend: {external: true}

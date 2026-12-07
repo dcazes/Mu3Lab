@@ -199,6 +199,8 @@ class ClientConfigTests(RemoteCase):
         self.assertIn("${KOPIA_PASSWORD:?", text)
         self.assertIn("${MU3LAB_BACKUP_HOOK_TOKEN:?", text)
         self.assertNotIn("user-password", text)
+        # mu3lab_backend is internal: without a second network the client can't reach home's server.
+        self.assertIn("networks: [mu3lab_backend, mu3lab_frontend]", text)
 
     def test_deploying_sends_the_project_and_keeps_both_secrets_off_every_file_and_command_line(self) -> None:
         calls: dict[str, list] = {"up": [], "sent": []}
@@ -309,6 +311,22 @@ class ReconcileTests(RemoteCase):
         self.reconcile()
         remote.mark_stale("power-pc", self.paths)
         self.reconcile()
+        self.assertEqual(len(self.deployed), 2)
+
+    def test_a_new_release_of_the_client_files_is_sent_again(self) -> None:
+        self.reconcile()
+        self.reconcile()
+        self.assertEqual(len(self.deployed), 1)
+        changed = remote.SOURCE.joinpath("docker-compose.yml").read_text() + "# changed\n"
+        real = Path.read_text
+        with patch.object(
+            Path,
+            "read_text",
+            lambda path, *a, **k: (
+                changed if path.name == "docker-compose.yml" and path.parent == remote.SOURCE else real(path, *a, **k)
+            ),
+        ):
+            self.reconcile()
         self.assertEqual(len(self.deployed), 2)
 
     def test_home_does_not_back_up_an_app_that_runs_elsewhere(self) -> None:

@@ -595,6 +595,9 @@ def _client(
         sorted(libraries_on(machine, paths)),
         hashlib.sha256((password(machine.id, paths) + backup_service.hook_token(paths)).encode()).hexdigest(),
         record.get("stale", ""),
+        # So a Mu3Lab update that changes the client's files reaches the machine too.
+        (SOURCE / "docker-compose.yml").read_text(encoding="utf-8"),
+        _hook_script().read_text(encoding="utf-8"),
     )
     container = _client_container(machine, log)
     sources = record.get("sources") or {}

@@ -148,10 +148,8 @@ class Compose:
         The script travels on standard input, so it never appears in a command
         line or log; only its ``MU3LAB_OUTPUT``/``MU3LAB_ERROR`` lines are kept.
         """
-        argv = ["docker", "compose"]
-        for path in self.files():
-            argv.extend(["-f", str(path)])
-        argv.extend(["--project-directory", str(self.directory), "exec", "-T", service, *interpreter, *args])
+        # compose_argv runs it on the machine the app's containers are on.
+        argv = actions.compose_argv(self.directory, self.overrides(), "exec", "-T", service, *interpreter, *args)
         rc, output = actions.docker_cmd_with_stdin(argv, script, lambda _line: None, timeout=timeout)
         outputs, error = parse_script_output(output)
         if rc and not error:

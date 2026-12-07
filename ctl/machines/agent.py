@@ -42,11 +42,11 @@ from typing import Any
 
 import psutil
 
+from ctl.catalog.registry import load as load_registry
 from ctl.engine.service_state import home_address, tailnet_dns_name, tailnet_ip
 from ctl.host import compute, hostinfo
 from ctl.host.runtime import RuntimePaths
 from ctl.machines import AGENT_PORT, HASH_HEADER, KEY_MARKER, PROTOCOL
-from ctl.catalog.registry import load as load_registry
 from ctl.manifest.models import APP_ID
 from ctl.status import resource_usage
 from ctl.status.host import observe_machine

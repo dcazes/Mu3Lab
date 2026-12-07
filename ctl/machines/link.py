@@ -77,6 +77,12 @@ _HEADER = """# Written by Mu3Lab (ctl/machines/link.py); changes are replaced.
 {
 	auto_https off
 	admin off
+	# Keep the scheme and host people used (HTTPS at home's front door): otherwise each hop rewrites
+	# X-Forwarded-Proto to http, and apps that build their sign-in return address from it break.
+	# Only the front door, containers and the other machines (tailnet, with the link token) reach these.
+	servers {
+		trusted_proxies static private_ranges 100.64.0.0/10 fd7a:115c:a1e0::/48
+	}
 }
 """
 

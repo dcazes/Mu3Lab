@@ -30,6 +30,11 @@ class CaddyfileTests(unittest.TestCase):
         self.assertEqual(self.text.count("bind "), 1)
         self.assertNotIn("0.0.0.0", self.text)
 
+    def test_the_scheme_people_used_survives_each_hop(self) -> None:
+        # Without it every hop says http, and apps such as HomeBox send Authentik an http return address.
+        self.assertIn("trusted_proxies static private_ranges 100.64.0.0/10", self.text)
+        self.assertIn("trusted_proxies", link.render_aliases([]))
+
     def test_only_the_join_post_and_the_backup_hooks_are_forwarded_to_the_api_and_everything_else_is_404(self) -> None:
         self.assertEqual(self.text.count("reverse_proxy"), 2)
         self.assertIn("reverse_proxy 127.0.0.1:8787", self.text)

@@ -84,6 +84,17 @@ class CommandContextTests(unittest.TestCase):
         self.assertTrue(self.logged[0].startswith("$ docker --context mu3lab-power compose -f"))
         self.assertEqual(actions.project_context(OLLAMA), "mu3lab-power")
 
+    def test_a_setup_script_runs_inside_the_app_on_its_machine(self):
+        # Beaver Habits' household accounts are made by a script inside its container (per_person_accounts).
+        from ctl.engine.compose import Compose
+
+        self.resolver(_power_pc)
+        ran = SimpleNamespace(status="ok", returncode=0, output="")
+        with patch.object(actions.process, "run", return_value=ran) as run:
+            Compose(OLLAMA).run_script("ollama", ["sh"], "echo hi", self.logged.append)
+        self.assertEqual(run.call_args.args[0][:3], ["docker", "--context", "mu3lab-power"])
+        self.assertIn("exec", run.call_args.args[0])
+
     def test_a_platform_project_stays_on_home(self):
         self.resolver(_power_pc)
         self.assertEqual(actions.compose_argv(RELAY, None, "ps")[:3], ["docker", "compose", "-f"])

@@ -61,6 +61,16 @@ class UpkeepTests(unittest.TestCase):
         self.assertEqual(self.look(), 0)
         self.assertEqual(self.asked, [])
 
+    def test_home_records_its_own_hardware_once_there_are_two_machines(self) -> None:
+        facts = lambda: {"cpu_model": "Ryzen", "cores": 8, "ssh_host_key": "ssh-ed25519 AAA"}  # noqa: E731
+        upkeep.record_home_facts(self.paths, facts)
+        self.assertEqual(registry.home(self.paths).facts.cpu_model, "")
+        self.add("box", "on")
+        upkeep.record_home_facts(self.paths, facts)
+        home = registry.home(self.paths)
+        self.assertEqual((home.facts.cpu_model, home.facts.cores), ("Ryzen", 8))
+        self.assertNotIn("ssh_host_key", home.facts_json)
+
     def test_an_answer_records_when_the_machine_was_seen(self) -> None:
         self.add("box", "on")
         self.look()
