@@ -474,6 +474,24 @@ def candidate(service: Service, root: Path, variant: str, paths: RuntimePaths | 
     return Release(version, dict(images), variant, approved.definition)
 
 
+def same_release(service: Service, root: Path, installed: Release, variant: str) -> Release | None:
+    """The release this server runs, in another build (a move to a machine with another graphics card).
+
+    A release taken from the app's makers keeps no list of its other builds' images once installed,
+    so they are looked up again the way ``check`` found them. None when that build isn't published.
+    """
+    if installed.variant == variant:
+        return installed
+    try:
+        found = _images(
+            service, root, installed, app_releases.approved(service, root, "cpu"), bare(installed.version), []
+        )
+    except CheckFailed:
+        return None
+    images = found.get(variant)
+    return Release(installed.version, dict(images), variant, installed.definition) if images else None
+
+
 def mark_failed(service_id: str, version: str, reason: str, paths: RuntimePaths | None = None) -> None:
     """A release that did not pass on this server is never offered here again."""
     paths = paths or RuntimePaths()

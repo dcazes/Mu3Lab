@@ -33,7 +33,7 @@ from ctl.engine.runtime import render_rules
 from ctl.engine.service_state import tailnet_dns_name
 from ctl.host import actions, compute, job_guard
 from ctl.host.runtime import RuntimePaths
-from ctl.lifecycle import app_control, app_releases
+from ctl.lifecycle import app_control, app_releases, upstream
 from ctl.lifecycle.signin_check import SignInError, verify_sign_in
 from ctl.lifecycle.uninstall import data_directories
 from ctl.machines import PREVIOUS_HOME, SERVICE_ID, agent_client, drive_list, link, placement, registry
@@ -392,6 +392,9 @@ def _prepare(
     if variant:
         release = app_releases.target(service, root, variant, paths)
         installed = app_releases.installed(service, root, paths)
+        if installed and release.version != installed.version:
+            # A newer release from the app's makers: the same version in the target's build, if published.
+            release = upstream.same_release(service, root, installed, variant) or release
         if installed and release.version != installed.version:
             raise MoveFailed(
                 f"{service.name} {installed.version} has no {variant.upper()} version here; "

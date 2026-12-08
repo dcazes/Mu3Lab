@@ -18,7 +18,7 @@ from ctl.catalog.registry import Service
 from ctl.host import actions
 from ctl.host.compute import resolved_mode
 from ctl.host.runtime import RuntimePaths
-from ctl.lifecycle import app_control, app_releases
+from ctl.lifecycle import app_control, app_releases, upstream
 from ctl.machines import registry
 
 Log = Callable[[str], None]
@@ -79,6 +79,9 @@ def switch(
             f"{service.name} already runs its {LABELS.get(variant, variant)} version.", "already_current"
         )
     target = app_releases.target(service, root, variant, paths)
+    if target.version != previous.version:
+        # A newer release from the app's makers: the same version in this build, if published.
+        target = upstream.same_release(service, root, previous, variant) or target
     if target.version != previous.version:
         raise SwitchFailed(
             f"{service.name} {previous.version} has no {LABELS.get(variant, variant)} version here; "
