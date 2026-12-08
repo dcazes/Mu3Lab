@@ -45,6 +45,16 @@ def main() -> int:
             # A machine's backup client gets both from the start command (ctl/backup/remote.py).
             "KOPIA_PASSWORD": "test-only",
             "MU3LAB_BACKUP_HOOK_TOKEN": "test-only",
+            # The machine link gets its keys, its two Caddyfiles and its logs folder from the start command
+            # (ctl/machines/link.py).
+            "MU3LAB_JOIN_TOKEN": "test-only",
+            "MU3LAB_LINK_TOKEN": "test-only",
+            "MU3LAB_LINK_CADDYFILE": "/dev/null",
+            "MU3LAB_ALIASES_CADDYFILE": "/dev/null",
+            "MU3LAB_LINK_LOGS": str(Path(folder) / "link-logs"),
+            # A photo import gets its one-time Immich key and the export's folder when it runs (apps/immich/hooks.py).
+            "IMMICH_KEY": "test-only",
+            "MU3LAB_IMPORT_FOLDER": str(Path(folder) / "import"),
             "MU3LAB_UID": str(os.getuid()),
             "MU3LAB_GID": str(os.getgid()),
         }
