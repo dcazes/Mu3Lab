@@ -182,7 +182,7 @@ class RegistryTests(unittest.TestCase):
             values = read_runtime_env(project / ".env")
             launcher = (project / "Caddyfile").read_text()
             self.assertIn("handle /__mu3lab/login", launcher)
-            self.assertIn("/api/auth/sign-in/oauth2", launcher)
+            self.assertIn("/api/auth/sign-in/social", launcher)
             self.assertIn("/api/auth/get-session", launcher)
             self.assertIn("Content-Security-Policy", launcher)
             self.assertNotIn("{{sign_in_launch}}", launcher)

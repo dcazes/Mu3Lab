@@ -34,9 +34,11 @@ sign_in:
     launch_path: /__mu3lab/login
     launch: json_post
     json_launch:
-      path: /api/auth/sign-in/oauth2
+      # LobeChat 2.3 signs in through Authentik as a built-in provider (better-auth's social sign-in);
+      # 2.2's generic OAuth path (/api/auth/sign-in/oauth2, providerId) answers 404 since.
+      path: /api/auth/sign-in/social
       body:
-        providerId: authentik
+        provider: authentik
         callbackURL: '{origin}/'
         newUserCallbackURL: '{origin}/'
         disableRedirect: true
