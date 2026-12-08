@@ -9,6 +9,7 @@ the installed environment (it imports ctl; it never rebuilds .venv):
   .venv/bin/python tools/machines_live.py move   <machine-id> wallos homebox
   .venv/bin/python tools/machines_live.py backup wallos
   .venv/bin/python tools/machines_live.py restore wallos
+  .venv/bin/python tools/machines_live.py roundtrip <machine-id> <report.json> mealie grocy
   .venv/bin/python tools/machines_live.py person add|remove
 
 Each check prints PASS or FAIL; the exit code is 1 when any failed.
@@ -147,6 +148,66 @@ def move(target: str, apps: list[str]) -> None:
     check(apps)
 
 
+def _action(app: str, action: str) -> str:
+    """Run a lifecycle action and wait; "" when it worked, else what went wrong."""
+    status, answer = call("POST", f"/api/v1/services/{app}/actions", {"action": action})
+    if status != 200:
+        return str(answer.get("error") or answer)
+    job = wait_job(answer["job"]["id"])
+    return "" if job["state"] == "succeeded" else str(job["detail"])
+
+
+def _settle(apps: list[str], timeout: float = 600) -> None:
+    """Wait until the status checks have seen these apps healthy (or the timeout passes)."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        services = {service["id"]: service for service in call("GET", "/api/v1/services")[1]["services"]}
+        if all(services[app].get("health_state") == "healthy" for app in apps):
+            return
+        time.sleep(15)
+
+
+def roundtrip(target: str, apps: list[str], report: Path) -> None:
+    """Each app (with the apps that move with it): healthy at home, moved to ``target``, checked, moved back, checked.
+
+    Apps that were stopped are started for the test and stopped again after. Results go to ``report``
+    (JSON, one entry per app), so a long run can be read while it goes and resumed after a stop.
+    """
+    results = json.loads(report.read_text()) if report.is_file() else {}
+    _status, answer = call("GET", "/api/v1/machines")
+    home = answer["home"]
+    for app in apps:
+        if results.get(app, {}).get("done"):
+            continue
+        entry: dict[str, Any] = {"started_at": time.strftime("%Y-%m-%d %H:%M:%S")}
+        failed_before = len(failures)
+        services = {service["id"]: service for service in call("GET", "/api/v1/services")[1]["services"]}
+        status, plan = call("GET", f"/api/v1/services/{app}/move-plan?machine={target}")
+        group = list(plan.get("group") or [app]) if status == 200 else [app]
+        entry |= {"group": group, "bytes": plan.get("total_bytes"), "gpu_switch": plan.get("gpu_switch")}
+        stopped = [member for member in group if services[member].get("health_state") != "healthy"]
+        print(f"\n=== {app}: group {group}, {plan.get('total_bytes', 0) // 2**20} MB, stopped {stopped}", flush=True)
+        for member in stopped:
+            if problem := _action(member, "start"):
+                entry.setdefault("start_failed", {})[member] = problem
+        if entry.get("start_failed"):
+            ok(False, f"{app}: starting at home first: {entry['start_failed']}")
+        else:
+            _settle(group)
+            check(group)
+            move(target, [app])
+            entry["there"] = [item for item in failures[failed_before:]]
+            move(home, [app])
+        for member in stopped:
+            if problem := _action(member, "stop"):
+                entry.setdefault("stop_failed", {})[member] = problem
+        entry["failures"] = failures[failed_before:]
+        entry["done"] = True
+        for member in group:
+            results[member] = entry
+        report.write_text(json.dumps(results, indent=1))
+
+
 def backup(apps: list[str]) -> None:
     for app in apps:
         before = len(call("GET", f"/api/v1/services/{app}/backups")[1].get("backups") or [])
@@ -246,6 +307,7 @@ if __name__ == "__main__":
         "move": lambda: move(rest[0], rest[1:]),
         "backup": lambda: backup(rest),
         "restore": lambda: restore(rest[0]),
+        "roundtrip": lambda: roundtrip(rest[0], rest[2:], Path(rest[1])),
         "person": lambda: person(rest[0]),
     }
     if verb not in actions:
