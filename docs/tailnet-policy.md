@@ -23,7 +23,10 @@ matters most when other people's devices are on your tailnet: someone you shared
 sharing for Nextcloud uses this) or a guest's device. With the default rule they can *connect* to these
 ports, and only the checks above stop them.
 
-If nobody but your own devices are on the tailnet, you can skip this page.
+If nobody but your own devices are on the tailnet, you can skip this page **until you add someone**. Apply
+it before you invite another person to the tailnet or share home with them. Under the default rule a
+person you add reaches every port on every computer, and someone you share home with reaches all of home's
+ports.
 
 ## The idea
 
