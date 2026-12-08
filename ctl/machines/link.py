@@ -218,16 +218,24 @@ http://{tailnet_ip}:{LINK_CONTROL_PORT} {{
 """
 
 
-def _inbound(tailnet_ip: str, port: int) -> str:
+def _inbound(tailnet_ip: str, port: int, sources: Iterable[str] = ()) -> str:
     """An app of this machine, for the other machines: only a request with this machine's token passes.
 
     The site is ``:<port>`` bound to the address, not ``http://<address>:<port>``: that would match only
     requests whose Host header is the address, and the callers' Host (the private name) is passed through.
+
+    ``sources`` are the other machines' tailnet addresses. A request must come from one of them *and*
+    carry the token, so a token that leaks (a container's environment, a log) is useless to any other
+    device on the tailnet. Tailscale vouches for the address of a connection; the token alone is a
+    password that every machine with apps holds. With no other machine known the token stands alone.
     """
+    where = sorted(set(sources))
     return f"""
 :{port} {{
 	bind {tailnet_ip}
-	@link header {LINK_HEADER} {{env.MU3LAB_LINK_TOKEN}}
+	@link {{
+{f"		remote_ip {' '.join(where)}{chr(10)}" if where else ""}		header {LINK_HEADER} {{env.MU3LAB_LINK_TOKEN}}
+	}}
 	handle @link {{
 		request_header -{LINK_HEADER}
 		reverse_proxy 127.0.0.1:{port}
@@ -302,12 +310,17 @@ def render(
     control: bool = True,
     inbound: Iterable[int] = (),
     outbound: Iterable[tuple[Peer, int]] = (),
+    sources: Iterable[str] = (),
 ) -> str:
-    """A machine's link Caddyfile: the control port (home), then inbound and outbound listeners."""
+    """A machine's link Caddyfile: the control port (home), then inbound and outbound listeners.
+
+    ``sources``: the addresses the inbound listeners accept requests from (the other machines').
+    """
     parts = [_HEADER]
     if control:
         parts.append(_control(tailnet_ip))
-    parts.extend(_inbound(tailnet_ip, port) for port in sorted(set(inbound)))
+    where = tuple(sources)
+    parts.extend(_inbound(tailnet_ip, port, where) for port in sorted(set(inbound)))
     parts.extend(_outbound(peer, port) for peer, port in sorted(set(outbound)))
     return "".join(parts)
 
@@ -501,7 +514,13 @@ def build(
         env.update({peer.env: tokens[peer.id] for peer in peers})
     env["MU3LAB_LINK_TOKEN"] = link_token(machine, paths) if others else "unused"
     return Plan(
-        caddyfile=render(machine.tailnet_ip, control=machine.is_home, inbound=inbound, outbound=outbound),
+        caddyfile=render(
+            machine.tailnet_ip,
+            control=machine.is_home,
+            inbound=inbound,
+            outbound=outbound,
+            sources=[other.tailnet_ip for other in others if other.tailnet_ip],
+        ),
         aliases=render_aliases(aliases.values()),
         override=render_override(peers, {network: sorted(found) for network, found in names.items()}),
         env=env,

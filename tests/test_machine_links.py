@@ -144,13 +144,49 @@ class InboundOutboundTests(LinkCase):
     def test_each_app_here_is_an_inbound_listener_that_checks_the_machines_token(self) -> None:
         self.populate()
         text = self.plan("power-pc").caddyfile
-        self.assertIn(":11434 {\n\tbind 100.64.0.7\n\t@link header X-Mu3Lab-Link {env.MU3LAB_LINK_TOKEN}", text)
+        self.assertIn(
+            ":11434 {\n\tbind 100.64.0.7\n\t@link {\n\t\tremote_ip 100.64.0.1\n"
+            "\t\theader X-Mu3Lab-Link {env.MU3LAB_LINK_TOKEN}\n\t}\n\thandle @link {",
+            text,
+        )
         self.assertIn("request_header -X-Mu3Lab-Link\n\t\treverse_proxy 127.0.0.1:11434", text)
         self.assertIn("respond 403", text)
         # No Host match: callers pass the private name through, which a ``http://<address>:<port>`` site would refuse.
         self.assertNotIn("http://100.64.0.7", text)
         self.assertNotIn("100.64.0.7:4000", text)  # LiteLLM runs on home
         self.assertNotIn("7732", text)  # only home takes joining computers
+
+    def test_an_inbound_listener_takes_only_the_other_machines_addresses_and_the_token(self) -> None:
+        self.populate()
+        self.state.add_machine("laptop", "Laptop", registry.now(), node_id="n2", tailnet_ip="100.64.0.12")
+        SecretStore(self.paths).put("machine:laptop", HOME_TOKEN_NAME, "c" * 64)
+        for machine_id, others in (
+            ("home", "100.64.0.12 100.64.0.7"),
+            ("power-pc", "100.64.0.1 100.64.0.12"),
+        ):
+            with self.subTest(machine_id):
+                text = self.plan(machine_id).caddyfile
+                self.assertIn(f"\t@link {{\n\t\tremote_ip {others}\n\t\theader X-Mu3Lab-Link ", text)
+                # Never its own address: nothing else on the machine needs to come through the tailnet side.
+                own = registry.get(machine_id, self.paths).tailnet_ip
+                for line in text.splitlines():
+                    if line.strip().startswith("remote_ip "):
+                        self.assertNotIn(own, line.split()[1:])  # whole addresses: .1 is not .12
+
+    def test_every_inbound_listener_checks_the_address_not_only_the_token(self) -> None:
+        self.populate()
+        text = self.plan("power-pc").caddyfile
+        self.assertEqual(text.count("\t@link {\n"), text.count("remote_ip "))
+        self.assertGreaterEqual(text.count("remote_ip "), 2)  # Ollama's and Speaches' ports
+
+    def test_without_any_other_machine_known_an_inbound_listener_falls_back_to_the_token(self) -> None:
+        text = link._inbound("100.64.0.7", 4000)
+        self.assertNotIn("remote_ip", text)
+        self.assertIn("@link {\n\t\theader X-Mu3Lab-Link {env.MU3LAB_LINK_TOKEN}\n\t}", text)
+
+    def test_the_addresses_are_sorted_and_listed_once(self) -> None:
+        text = link._inbound("100.64.0.7", 4000, ["100.64.0.9", "100.64.0.1", "100.64.0.9"])
+        self.assertIn("remote_ip 100.64.0.1 100.64.0.9\n", text)
 
     def test_each_app_on_another_machine_is_a_loopback_listener_that_adds_that_machines_token(self) -> None:
         self.populate()
