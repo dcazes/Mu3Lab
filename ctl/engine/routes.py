@@ -238,14 +238,19 @@ def _block(service: Service, target: RouteTarget | None = None, *, elsewhere: bo
     lines.append("\t}")
     if elsewhere:
         # The page needs no identity: the token only proves the request came through Caddy. The
-        # original address travels in its own header, because the rewrite replaces the URI.
+        # original address travels in its own header, because the rewrite replaces the URI. Only a
+        # page load gets the page: an app's own calls (a POST, an API client) keep the real error,
+        # so they can tell an app still starting from Mu3Lab's answer (the page refuses a POST).
         lines.extend(
             [
                 "\thandle_errors 502 503 504 {",
-                f"\t\trewrite * /machine-asleep?app={service.id}",
-                "\t\treverse_proxy 127.0.0.1:8787 {",
-                "\t\t\theader_up X-Mu3Lab-Proxy-Token {env.MU3LAB_INGRESS_TOKEN}",
-                f"\t\t\theader_up {RETURN_HEADER} https://{{http.request.hostport}}{{http.request.orig_uri}}",
+                "\t\t@page method GET HEAD",
+                "\t\thandle @page {",
+                f"\t\t\trewrite * /machine-asleep?app={service.id}",
+                "\t\t\treverse_proxy 127.0.0.1:8787 {",
+                "\t\t\t\theader_up X-Mu3Lab-Proxy-Token {env.MU3LAB_INGRESS_TOKEN}",
+                f"\t\t\t\theader_up {RETURN_HEADER} https://{{http.request.hostport}}{{http.request.orig_uri}}",
+                "\t\t\t}",
                 "\t\t}",
                 "\t}",
             ]
