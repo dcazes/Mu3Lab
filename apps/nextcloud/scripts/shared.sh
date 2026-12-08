@@ -1,7 +1,8 @@
 # Show Mu3Lab's shared folders, media libraries and backups in Nextcloud, each to exactly the people
 # Settings > Storage gives it to (sh in the app container, as root; ctl/drives/storage.py sends the list).
 #
-# $1 is a JSON list of {title, dir, users, present, media}: "users" null means everyone, [] nobody.
+# $1 is a JSON list of {title, dir, users, present, media, sftp}: "users" null means everyone, [] nobody;
+# "sftp" (host, root, user, password, readonly) is a library on another machine, through its media share.
 # A folder's mount is found again by its folder (datadir), so changing who sees it never replaces it
 # and share links made from it keep working. Folders whose drive is missing ("present": false) keep
 # their mount untouched; Nextcloud shows them as unavailable until the drive is back.
@@ -51,7 +52,13 @@ $listed = json_decode(must(['files_external:list', '--output=json'], 'list its f
 $byDir = [];
 foreach ($listed as $mount) {
     $dir = rtrim((string)($mount['configuration']['datadir'] ?? ''), '/');
-    $ours = $dir === '/mnt/mu3lab-backups';
+    $host = (string)($mount['configuration']['host'] ?? '');
+    if (substr($host, -5) === ':7736') {
+        // A library on another machine, through its media share (ctl/machines/media_share.py).
+        $readonly = filter_var($mount['options']['readonly'] ?? false, FILTER_VALIDATE_BOOLEAN);
+        $dir = 'sftp://' . $host . '/' . trim((string)($mount['configuration']['root'] ?? ''), '/') . ($readonly ? '#ro' : '');
+    }
+    $ours = $dir === '/mnt/mu3lab-backups' || strpos($dir, 'sftp://') === 0;
     foreach ($managed as $prefix) {
         $ours = $ours || strpos($dir, $prefix) === 0;
     }
@@ -80,6 +87,26 @@ foreach ($spec as $entry) {
                 must(['files_external:delete', '--yes', (string)$mount['mount_id']], 'remove ' . $entry['title']);
             }
             continue;
+        }
+    }
+    if (!$mount && !empty($entry['sftp'])) {
+        if (empty($entry['present'])) {
+            continue;
+        }
+        $sftp = $entry['sftp'];
+        $created = must(
+            ['files_external:create', '/' . $entry['title'], 'sftp', 'password::password',
+             '-c', 'host=' . $sftp['host'], '-c', 'root=' . $sftp['root'],
+             '-c', 'user=' . $sftp['user'], '-c', 'password=' . $sftp['password']],
+            'add the ' . $entry['title'] . ' folder'
+        );
+        if (!preg_match('/(\d+)\s*$/', $created, $match)) {
+            echo "MU3LAB_ERROR Nextcloud did not say which folder it added\n";
+            exit(3);
+        }
+        $mount = ['mount_id' => (int)$match[1], 'applicable_users' => [], 'applicable_groups' => []];
+        if (!empty($sftp['readonly'])) {
+            must(['files_external:option', (string)$mount['mount_id'], 'readonly', 'true'], 'keep ' . $entry['title'] . ' read-only');
         }
     }
     if (!$mount) {

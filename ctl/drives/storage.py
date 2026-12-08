@@ -266,8 +266,30 @@ def _media_defaults(paths: RuntimePaths) -> dict[str, str]:
     admins_only = {
         folder.name for app in cached().apps for folder in app.manifest.media if folder.audience == "operators"
     }
-    names = _listed(paths.media) if paths.media.is_dir() else []
+    names = sorted({*(_listed(paths.media) if paths.media.is_dir() else []), *_media_elsewhere(paths)})
     return {name: ("admins" if name in admins_only else "everyone") for name in names}
+
+
+def _media_elsewhere(paths: RuntimePaths) -> dict[str, Any]:
+    """Media libraries kept on another machine than home, by folder name: that machine.
+
+    Nextcloud on home shows them through the machine's media share (``ctl.machines.media_share``).
+    (Imported here: this module sits below ctl.machines.)
+    """
+    from ctl.drives import libraries
+    from ctl.machines import registry
+
+    found: dict[str, Any] = {}
+    for library_id, place in libraries.locations(paths).items():
+        if not library_id.startswith("media-"):
+            continue
+        try:
+            machine = registry.get(libraries.record_machine(place, paths), paths)
+        except (LookupError, ValueError):
+            continue
+        if not machine.is_home:
+            found[library_id.removeprefix("media-")] = machine
+    return found
 
 
 def _title(name: str) -> str:
@@ -530,6 +552,8 @@ def nextcloud_spec(people: list[dict[str, Any]], paths: RuntimePaths | None = No
     paths = paths or RuntimePaths()
     settings = _settings(paths)
     usernames = [str(p["username"]) for p in people if p.get("active", True)]
+    # Libraries on another machine reach Nextcloud on home through that machine's media share.
+    far = {} if _nextcloud_elsewhere(paths) else _media_elsewhere(paths)
     spec: list[dict[str, Any]] = []
     for item in folders(people, paths):
         access = item["access"]
@@ -543,6 +567,11 @@ def nextcloud_spec(people: list[dict[str, Any]], paths: RuntimePaths | None = No
         elif item["kind"] == "media":
             name = item["path"].rsplit("/", 1)[-1]
             rw, ro, present = f"{MEDIA_RW}/{name}", f"{MEDIA_RO}/{name}", True
+            if machine := far.get(name):
+                from ctl.machines import media_share
+
+                sftp = {**media_share.connection(machine, paths), "root": f"/{name}"}
+                rw, ro = f"sftp://{sftp['host']}/{name}", f"sftp://{sftp['host']}/{name}#ro"
         else:
             rw, ro, present = "", BACKUPS_RO, item["state"] == "ok"
         for level, folder in (("edit", rw), ("view", ro)):
@@ -553,15 +582,16 @@ def nextcloud_spec(people: list[dict[str, Any]], paths: RuntimePaths | None = No
                 users = None if access["everyone"] == level else []
             else:
                 users = [name for name in usernames if level_for(access, name) == level]
-            spec.append(
-                {
-                    "title": item["name"],
-                    "dir": folder,
-                    "users": users,
-                    "present": present,
-                    "media": item["kind"] == "media" and level == "edit",
-                }
-            )
+            entry = {
+                "title": item["name"],
+                "dir": folder,
+                "users": users,
+                "present": present,
+                "media": item["kind"] == "media" and level == "edit",
+            }
+            if folder.startswith("sftp://"):
+                entry["sftp"] = {**sftp, "readonly": level == "view"}
+            spec.append(entry)
     return spec
 
 
@@ -711,6 +741,10 @@ def reconcile(root: Path, log: Log, paths: RuntimePaths | None = None, store=Non
             return "Nextcloud restarts to reach the drives, then shows the folders."
         return "Nextcloud needs a restart to reach a drive; it happens with the next storage change."
     compose = Compose(project)
+    if _media_elsewhere(paths):
+        from ctl.machines import media_share
+
+        media_share.reconcile(log, paths)  # the shares Nextcloud's SFTP folders sign in to
     spec = nextcloud_spec(people, paths)
     result = compose.run_script(
         "app", ["sh", "-s", "--"], _script(root, service.id), log, args=[json.dumps(spec)], timeout=600

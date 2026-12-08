@@ -237,7 +237,7 @@ class Departures(Fleet):
         self.state.unplace_app("mealie")  # the move finished
         self.remove()
         self.assertEqual(
-            self.calls[:7],
+            self.calls[:9],
             [
                 "down:mu3lab-link-power-pc",
                 "delete:mu3lab-link-power-pc",
@@ -245,6 +245,8 @@ class Departures(Fleet):
                 "delete:tailnet-relay-power-pc",
                 "down:backup-client-power-pc",
                 "delete:backup-client-power-pc",
+                "down:media-share-power-pc",
+                "delete:media-share-power-pc",
                 "forget-home",
             ],
         )

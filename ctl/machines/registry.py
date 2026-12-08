@@ -27,7 +27,7 @@ WAKE_ON_LAN = ("supported", "enabled", "none")
 _SLUG_LENGTH = 40
 # Platform projects that run once on every machine: home's folder has no suffix, another machine's
 # is named after it.
-PER_MACHINE_PREFIXES = ("mu3lab-link-", "tailnet-relay-", "backup-client-")
+PER_MACHINE_PREFIXES = ("mu3lab-link-", "tailnet-relay-", "backup-client-", "media-share-")
 
 
 @dataclass(frozen=True)
