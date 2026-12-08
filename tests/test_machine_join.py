@@ -53,6 +53,13 @@ def fake_keygen(private: Path) -> None:
     private.with_suffix(".pub").write_text("ssh-ed25519 AAAAHOMEKEY mu3lab-home\n")
 
 
+def from_address(address: str) -> dict:
+    """A report of a computer whose private network address is ``address``."""
+    payload = report()
+    payload["facts"] = {**payload["facts"], "tailnet_ip": address}
+    return payload
+
+
 class HomeCase(unittest.TestCase):
     """A temporary runtime root with a home machine, and nothing that touches the real computer."""
 
@@ -156,7 +163,9 @@ class JoinCodeTests(HomeCase):
             statuses.append(refused.exception.status)
         self.assertEqual(statuses, [401] * 5 + [429])
         # Another address is not held back, and the real code still works.
-        self.assertTrue(self.accept(made["code"], source="100.64.0.10")["machine_id"])
+        self.assertTrue(
+            self.accept(made["code"], from_address("100.64.0.10"), source="100.64.0.10")["machine_id"]
+        )
 
 
 class AcceptTests(HomeCase):
@@ -200,6 +209,26 @@ class AcceptTests(HomeCase):
         self.assertEqual(refused.exception.message, "Use Mu3Lab v0.2.0 on the new computer (git checkout v0.2.0).")
         self.assertEqual(join.status(made["id"], self.paths)[0], "waiting")
         self.assertTrue(self.accept(made["code"])["machine_id"])
+
+    def test_a_report_of_another_devices_address_is_refused_and_the_code_stays_usable(self) -> None:
+        made = join.create("owner", self.paths)
+        with self.assertRaises(join.JoinRefused) as refused:
+            self.accept(made["code"], from_address("100.64.0.99"), source="100.64.0.7")
+        self.assertIn("other than the one it connected from", refused.exception.message)
+        self.assertEqual(self.state.machines().__len__(), 1)  # only home: nothing was recorded
+        self.assertEqual(join.status(made["id"], self.paths)[0], "waiting")
+        self.assertTrue(self.accept(made["code"])["machine_id"])
+
+    def test_an_unreadable_or_missing_source_address_is_refused(self) -> None:
+        made = join.create("owner", self.paths)
+        for source in ("", "not-an-ip", "127.0.0.1"):
+            with self.subTest(source), self.assertRaises(join.JoinRefused):
+                self.accept(made["code"], source=source)
+        self.assertTrue(self.accept(made["code"])["machine_id"])
+
+    def test_a_mapped_ipv4_source_counts_as_the_ipv4_address(self) -> None:
+        made = join.create("owner", self.paths)
+        self.assertTrue(self.accept(made["code"], source="::ffff:100.64.0.7")["machine_id"])
 
     def test_a_different_protocol_is_refused(self) -> None:
         made = join.create("owner", self.paths)

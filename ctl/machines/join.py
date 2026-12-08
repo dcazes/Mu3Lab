@@ -275,6 +275,22 @@ def _facts(payload: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _connected_from(claimed: str, source_ip: str) -> bool:
+    """Whether a computer's reported private address is the one its request really came from.
+
+    A tailnet address can't be forged by the sender (WireGuard ties it to the device), so this is what
+    stops a code holder from registering another device's address as its own. A mapped IPv4 address
+    (``::ffff:100.64.0.7``) counts as the IPv4 one.
+    """
+    try:
+        seen = ipaddress.ip_address(source_ip.strip())
+        if isinstance(seen, ipaddress.IPv6Address) and seen.ipv4_mapped:
+            seen = seen.ipv4_mapped
+        return seen == ipaddress.ip_address(claimed)
+    except ValueError:
+        return False
+
+
 def accept(
     code: str,
     payload: dict[str, Any],
@@ -303,6 +319,8 @@ def accept(
     if str(payload.get("version") or "") != ref:
         raise JoinRefused(f"Use Mu3Lab {ref} on the new computer (git checkout {ref}).")
     report = _facts(payload)
+    if not _connected_from(report["tailnet_ip"], source_ip):
+        raise JoinRefused("This computer reported a private network address other than the one it connected from.")
     for row in state.machines():
         if row["node_id"] != report["node_id"]:
             continue
