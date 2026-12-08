@@ -7,6 +7,7 @@ import { relativeTime } from '../../lib/format';
 import { BACKUP_APP_ID, backupsOn, launchTarget } from '../../lib/services';
 import { useDashboard } from '../../state/dashboard';
 import { useApi } from '../../lib/useApi';
+import { BackupCopySection } from './BackupCopy';
 import { BackupLocationSection } from './BackupLocation';
 import { BackupScheduleSection } from './BackupSchedule';
 import { RecoverySheetSection } from './RecoverySheet';
@@ -70,12 +71,13 @@ function BackupsCard() {
       )}
       {admin && <BackupScheduleSection />}
       {admin && <BackupLocationSection />}
+      {admin && <BackupCopySection />}
       <Facts
         items={[
           ...(admin ? [{ label: 'Mu3Lab core', value: core.data ? protection(core.data.platform) : '—' }] : []),
           { label: 'Repository', value: backup.repository_present ? 'Initialized' : 'Not initialized' },
           { label: 'Integrity check', value: backup.integrity_verified ? 'Passed' : 'Not verified' },
-          { label: 'Off-site copy', value: 'Not configured' },
+          { label: 'Copy on another machine', value: backup.off_device ? 'Up to date' : 'None up to date' },
         ]}
       />
       {admin && browserUrl && (

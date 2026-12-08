@@ -32,7 +32,7 @@ from ctl import imports, machines, self_update
 from ctl.ai import local_models
 from ctl.ai.provider_ops import execute_claimed as execute_provider_claimed
 from ctl.alerts import checks as alert_checks
-from ctl.backup import backup_location, backup_service, rebuild
+from ctl.backup import backup_location, backup_service, rebuild, second_copy
 from ctl.catalog.registry import Registry, Service
 from ctl.chat import chat_ops
 from ctl.chat.chat_ops import sync_agents
@@ -52,7 +52,7 @@ from ctl.store import records
 from ctl.store import workflows as workflow_secrets
 from ctl.store.control_state import ControlState
 from ctl.tasks.job_processes import JobProcesses
-from ctl.tasks.jobs import JobStore
+from ctl.tasks.jobs import JobConflict, JobStore
 
 ROOT = Path(__file__).resolve().parent.parent
 POLL_SECONDS = 2  # while an earlier worker's command or the runtime layout is still settling
@@ -198,6 +198,8 @@ def _dispatch(store: JobStore, job: dict, worker_id: str) -> None:
         disk_cleanup.execute_claimed(store, job, worker_id, ROOT)
     elif job.get("service_id") == backup_location.SERVICE_ID:
         backup_location.execute_claimed(store, job, worker_id, ROOT)
+    elif job.get("service_id") == second_copy.SERVICE_ID:
+        second_copy.execute_claimed(store, job, worker_id, ROOT)
     elif job.get("service_id") == storage.SERVICE_ID:
         storage.execute_claimed(store, job, worker_id, ROOT)
     elif job.get("service_id") == libraries.SERVICE_ID:
@@ -514,6 +516,20 @@ def run() -> int:
                 backup_service.reconcile(store, ROOT, log.info)
             except Exception as exc:
                 log.warning(f"Mu3Lab backup service upkeep deferred safely: {exc}")
+            try:
+                # Once backups finished: copy them to the other machine chosen for it (Settings > Backups).
+                if second_copy.due():
+                    store.create(
+                        kind="lifecycle",
+                        service_id=second_copy.SERVICE_ID,
+                        action=second_copy.ACTION,
+                        actor="mu3lab-backups",
+                        detail="Copying the backups to another machine.",
+                    )
+            except JobConflict:
+                pass  # a copy is already queued or running
+            except Exception as exc:
+                log.warning(f"Mu3Lab could not start the copy of the backups yet: {exc}")
             try:
                 # After a rebuild on a new computer: start the apps that were running before.
                 rebuild.resume(store, ROOT, log.info)

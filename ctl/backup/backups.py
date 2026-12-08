@@ -131,9 +131,15 @@ def readiness(paths: RuntimePaths = RuntimePaths()) -> dict:
         "snapshot_present": snapshot_ok,
         "integrity_verified": integrity_ok,
         "last_verified_at": checked_at,
-        "off_device": False,
+        "off_device": _copied_elsewhere(paths),
         "state": state,
     }
+
+
+def _copied_elsewhere(paths: RuntimePaths) -> bool:
+    from ctl.backup import second_copy  # it builds on this module
+
+    return second_copy.off_device(paths)
 
 
 def _older_than(stamp: str, days: float) -> bool:

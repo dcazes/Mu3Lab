@@ -1346,6 +1346,43 @@ class BackupLocation(ApiModel):
     move: Job | None = None
 
 
+class BackupCopyDrive(ApiModel):
+    id: str
+    name: str
+    free_bytes: int
+    # Why the copy can't go there; empty when it can.
+    problem: str
+
+
+class BackupCopyMachine(ApiModel):
+    """A machine the copy of the backups may go on, with its drives."""
+
+    id: str
+    name: str
+    drives: list[BackupCopyDrive]
+
+
+class BackupCopy(ApiModel):
+    """The copy of the backups kept on another machine (ctl/backup/second_copy.py)."""
+
+    ok: bool = True
+    # Empty: no copy is kept.
+    machine_id: str = ""
+    machine: str = ""
+    drive: str = ""
+    path: str = ""
+    copied_at: str = ""
+    bytes: int = 0
+    backups: int = 0
+    # Whether the last try worked, and what it said when it didn't.
+    last_ok: bool = True
+    detail: str = ""
+    # More than a week older than the newest backups.
+    behind: bool = False
+    choices: list[BackupCopyMachine] = Field(default_factory=list)
+    job: Job | None = None
+
+
 StorageLevel = Literal["none", "view", "edit"]
 
 
@@ -2340,6 +2377,12 @@ class BackupScheduleRequest(RequestModel):
 class BackupLocationRequest(RequestModel):
     # A drive's id from GET /system/backups/location: "default" or its mount point.
     target: str = Field(min_length=1, max_length=4096)
+
+
+class BackupCopyRequest(RequestModel):
+    # A machine's id, or "" to keep no copy; the drive is one of its drives ("main" when left out).
+    machine: str = Field(default="", max_length=60)
+    drive: str = Field(default="", max_length=4096)
 
 
 class BackupHookRequest(RequestModel):

@@ -2964,6 +2964,50 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/system/backups/copy': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Backup Copy Status
+     * @description The copy of the backups on another machine: where, when it was last made, and where it could go.
+     */
+    get: operations['backup_copy_status_api_v1_system_backups_copy_get'];
+    /**
+     * Choose Backup Copy
+     * @description Keep a copy of the backups on this machine's drive, or none; it is made after the next backups.
+     */
+    put: operations['choose_backup_copy_api_v1_system_backups_copy_put'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/system/backups/copy/run': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Run Backup Copy
+     * @description Copy the backups to the chosen machine now.
+     */
+    post: operations['run_backup_copy_api_v1_system_backups_copy_run_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/system/backups/location': {
     parameters: {
       query?: never;
@@ -3853,6 +3897,106 @@ export interface components {
       key: string;
       /** Message */
       message: string;
+    };
+    /**
+     * BackupCopy
+     * @description The copy of the backups kept on another machine (ctl/backup/second_copy.py).
+     */
+    BackupCopy: {
+      /**
+       * Backups
+       * @default 0
+       */
+      backups?: number;
+      /**
+       * Behind
+       * @default false
+       */
+      behind?: boolean;
+      /**
+       * Bytes
+       * @default 0
+       */
+      bytes?: number;
+      /** Choices */
+      choices?: components['schemas']['BackupCopyMachine'][];
+      /**
+       * Copied At
+       * @default
+       */
+      copied_at?: string;
+      /**
+       * Detail
+       * @default
+       */
+      detail?: string;
+      /**
+       * Drive
+       * @default
+       */
+      drive?: string;
+      job?: components['schemas']['Job'] | null;
+      /**
+       * Last Ok
+       * @default true
+       */
+      last_ok?: boolean;
+      /**
+       * Machine
+       * @default
+       */
+      machine?: string;
+      /**
+       * Machine Id
+       * @default
+       */
+      machine_id?: string;
+      /**
+       * Ok
+       * @default true
+       */
+      ok?: boolean;
+      /**
+       * Path
+       * @default
+       */
+      path?: string;
+    };
+    /** BackupCopyDrive */
+    BackupCopyDrive: {
+      /** Free Bytes */
+      free_bytes: number;
+      /** Id */
+      id: string;
+      /** Name */
+      name: string;
+      /** Problem */
+      problem: string;
+    };
+    /**
+     * BackupCopyMachine
+     * @description A machine the copy of the backups may go on, with its drives.
+     */
+    BackupCopyMachine: {
+      /** Drives */
+      drives: components['schemas']['BackupCopyDrive'][];
+      /** Id */
+      id: string;
+      /** Name */
+      name: string;
+    };
+    /** BackupCopyRequest */
+    BackupCopyRequest: {
+      /**
+       * Drive
+       * @default
+       */
+      drive?: string;
+      /**
+       * Machine
+       * @default
+       */
+      machine?: string;
     };
     /**
      * BackupDrive
@@ -25109,6 +25253,259 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['SystemResponse'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  backup_copy_status_api_v1_system_backups_copy_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BackupCopy'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  choose_backup_copy_api_v1_system_backups_copy_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BackupCopyRequest'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BackupCopy'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  run_backup_copy_api_v1_system_backups_copy_run_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['JobResponse'];
         };
       };
       /** @description Bad Request */

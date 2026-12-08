@@ -19,7 +19,7 @@ from ctl.api import models, runtime
 from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
 from ctl.api.security import IdentityData, Member, MemberMutation, Operator, OperatorMutation
-from ctl.backup import backup_location, backup_service, platform_backup
+from ctl.backup import backup_location, backup_service, platform_backup, second_copy
 from ctl.backup.backups import readiness as backup_readiness
 from ctl.catalog.registry import RegistryError
 from ctl.catalog.registry import load as load_registry
@@ -29,9 +29,11 @@ from ctl.engine.service_state import tailnet_dns_name
 from ctl.host.compute import detect
 from ctl.host.runtime import RuntimePaths
 from ctl.household import recovery_sheet
+from ctl.machines import drive_list
+from ctl.machines import registry as machine_registry
 from ctl.store import records
 from ctl.store.control_state import COMPUTE_MODES, ControlState
-from ctl.tasks.jobs import redact
+from ctl.tasks.jobs import JobConflict, redact
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -385,6 +387,68 @@ def backup_location_status(_operator: Operator) -> models.BackupLocation:
             "move": moves[0] if moves else None,
         }
     )
+
+
+def _backup_copy() -> models.BackupCopy:
+    paths = RuntimePaths()
+    choices = [
+        {
+            "id": machine.id,
+            "name": machine.name,
+            "drives": [
+                {"id": drive.id, "name": drive.name, "free_bytes": drive.free_bytes or 0, "problem": drive.problem}
+                for drive in drive_list.of_machine(machine, paths, live=False)
+            ],
+        }
+        for machine in machine_registry.all_machines(paths)
+        if not machine.is_home
+    ]
+    jobs = runtime.job_store().jobs_for_service(second_copy.SERVICE_ID, limit=1)
+    return models.BackupCopy.model_validate(
+        {"ok": True, **second_copy.status(paths), "choices": choices, "job": jobs[0] if jobs else None}
+    )
+
+
+@router.get("/system/backups/copy", response_model=models.BackupCopy, response_model_exclude_none=True)
+def backup_copy_status(_operator: Operator) -> models.BackupCopy:
+    """The copy of the backups on another machine: where, when it was last made, and where it could go."""
+    return _backup_copy()
+
+
+@router.put("/system/backups/copy", response_model=models.BackupCopy, response_model_exclude_none=True)
+def choose_backup_copy(payload: models.BackupCopyRequest, operator: OperatorMutation) -> models.BackupCopy:
+    """Keep a copy of the backups on this machine's drive, or none; it is made after the next backups."""
+    try:
+        second_copy.choose(payload.machine, payload.drive)
+    except second_copy.CopyError as exc:
+        raise ApiError(422, str(exc)) from exc
+    runtime.job_store().record_audit(
+        actor=str(operator["username"]),
+        event="backup.copy",
+        detail=f"Copy of the backups: {payload.machine or 'none'}.",
+    )
+    return _backup_copy()
+
+
+@router.post("/system/backups/copy/run", response_model=models.JobResponse, response_model_exclude_none=True)
+def run_backup_copy(request: Request, operator: OperatorMutation) -> models.JobResponse:
+    """Copy the backups to the chosen machine now."""
+    if not second_copy.settings().get("machine"):
+        raise ApiError(409, "Choose a machine for the copy first.")
+    try:
+        job = runtime.job_store().create(
+            kind="lifecycle",
+            service_id=second_copy.SERVICE_ID,
+            action=second_copy.ACTION,
+            actor=str(operator["username"]),
+            actor_subject=runtime.mutation_subject(operator),
+            namespace="system.backup-copy",
+            idempotency_key=runtime.idempotency_key(request),
+            detail="Copying the backups to another machine.",
+        )
+    except JobConflict as exc:
+        raise ApiError(409, "The backups are being copied already.") from exc
+    return models.JobResponse.model_validate({"ok": True, "job": job})
 
 
 @router.post("/system/backups/location", response_model=models.JobResponse, response_model_exclude_none=True)

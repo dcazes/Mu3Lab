@@ -79,6 +79,27 @@ def backups(paths: RuntimePaths) -> list[Alert]:
     ]
 
 
+def backup_copy(paths: RuntimePaths) -> list[Alert]:
+    """The copy of the backups on another machine fell more than a week behind them."""
+    from ctl.backup import second_copy
+
+    machine = second_copy.behind(paths)
+    if not machine:
+        return []
+    detail = str(second_copy.settings(paths).get("detail") or "")
+    return [
+        Alert(
+            "backup-copy:behind",
+            "backups",
+            "problem",
+            f"The copy of your backups on {machine} is behind",
+            "It is more than a week older than your newest backups, so losing this computer would lose that week. "
+            + (f"The last try said: {detail}" if detail else f"Check that {machine} is on."),
+            "/settings/backups",
+        )
+    ]
+
+
 def machine_backups(paths: RuntimePaths) -> list[Alert]:
     """A machine whose apps' backups fell behind the schedule: one alert naming the machine and its apps.
 
@@ -223,6 +244,7 @@ def server(paths: RuntimePaths | None = None) -> None:
     checks: list[tuple[str, Callable[[], list[Alert]]]] = [
         ("backups:", lambda: backups(paths)),
         ("machine:backup-late:", lambda: machine_backups(paths)),
+        ("backup-copy:", lambda: backup_copy(paths)),
         ("storage:", lambda: space(paths)),
         ("updates:", lambda: updates(paths)),
         ("network:", network),
