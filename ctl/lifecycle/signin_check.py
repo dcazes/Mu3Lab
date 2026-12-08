@@ -148,7 +148,12 @@ def _json_launch(service_id: str, client: httpx.Client, origin: str) -> httpx.Re
     for key in launch.url_key:
         target = target.get(key, "") if isinstance(target, dict) else ""
     if response.status_code not in (200, 201) or not isinstance(target, str) or not target:
-        raise SignInError(f"{manifest.name} did not start an Authentik sign-in (HTTP {response.status_code}).")
+        said = " ".join(response.text.split())[:160]
+        raise SignInError(
+            f"{manifest.name} did not start an Authentik sign-in (HTTP {response.status_code}"
+            + (f": {said}" if said else "")
+            + ")."
+        )
     return httpx.Response(302, headers={"location": target}, request=response.request)
 
 

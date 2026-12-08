@@ -40,7 +40,7 @@ class JsonLaunchTests(unittest.TestCase):
     def test_one_that_keeps_failing_says_how(self) -> None:
         http, _asked = client(*[500] * signin_check.LAUNCH_TRIES)
         with self.assertRaisesRegex(
-            signin_check.SignInError, r"LobeChat did not start an Authentik sign-in \(HTTP 500\)"
+            signin_check.SignInError, r"LobeChat did not start an Authentik sign-in \(HTTP 500"
         ):
             signin_check._json_launch("lobehub", http, ORIGIN)
 

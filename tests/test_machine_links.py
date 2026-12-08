@@ -291,6 +291,18 @@ class AliasTests(LinkCase):
         self.assertEqual(text.count("http://app:80 {"), 1)
         self.assertIn(":9001", text)
 
+    def test_a_name_one_of_this_machines_own_apps_uses_is_never_an_alias(self) -> None:
+        # LobeChat on Power PC calls its own "app"; an alias "app" for home's AdventureLog took some calls.
+        self.add("adventure", port=8015, services={"app": _service("8015:80", "mu3lab_frontend")})
+        self.add(
+            "lobe",
+            port=3211,
+            services={"app": {"networks": ["mu3lab_frontend"]}, "edge": _service("3211:3211", "mu3lab_frontend")},
+            where="power-pc",
+        )
+        self.assertNotIn("http://app:80 {", self.plan("power-pc").aliases)
+        self.assertIn("http://edge:3211 {", self.plan("home").aliases)  # home has no "edge" of its own
+
     def test_services_on_media_or_private_networks_are_not_aliased(self) -> None:
         self.add("sonarr", port=8989, services={"sonarr": _service("8989:8989", "mu3lab_media")}, where="power-pc")
         self.assertNotIn("http://sonarr:", self.plan("home").aliases)

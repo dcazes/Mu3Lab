@@ -470,10 +470,18 @@ def build(
     aliases: dict[tuple[str, int], Alias] = {}
     names: dict[str, set[str]] = {}
     peers: set[Peer] = set()
+    # The names this machine's own apps answer to on the shared networks. An alias for a remote
+    # app's service of the same name ("app", "edge", "api"...) would make Docker hand some callers
+    # the link instead of the local container (LobeChat's edge reached another app's "app").
+    local: dict[str, set[str]] = {}
     if others:
         for app in apps.get(machine.id, []):
             inbound.update(linked_ports(app))
             inbound.update(host for host, _container, _names in alias_services(app))
+            compose = app.folder / COMPOSE_FILE
+            for service in shared_services(compose) if compose.is_file() else ():
+                for network, called in service.aliases.items():
+                    local.setdefault(network, set()).update(called)
     for other in others:
         for app in apps.get(other.id, []):
             ports, services = linked_ports(app), alias_services(app)
@@ -483,6 +491,8 @@ def build(
             for host, container, by_network in services:
                 for network, called_by in by_network.items():
                     for name in called_by:
+                        if name in local.get(network, ()):
+                            continue
                         # Two remote apps may use the same name and port: the first one (by app id) keeps it.
                         logged = bool(USED_THROUGH_ALIASES & set(app.manifest.capabilities))
                         kept = aliases.setdefault((name, container), Alias(name, container, peer, host, logged))
