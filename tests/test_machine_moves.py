@@ -577,6 +577,15 @@ class LibrariesInThePlan(Household):
         )
         self.assertEqual(machine_layout.gather(self.paths).libraries, {"movies": "power-pc"})
 
+    def test_the_layout_reads_homes_own_home_network_address_when_none_is_recorded(self):
+        # Without it the Move dialog said "Jellyfin: http://:8096 → http://192.168.68.71:8096".
+        from ctl.engine import machine_layout
+        from ctl.engine.service_state import HomeAddress
+
+        with patch("ctl.engine.service_state.home_address", return_value=HomeAddress("192.168.1.20", "192.168.1.0/24")):
+            home = machine_layout.gather(self.paths).home
+        self.assertEqual((home.lan_ip, home.lan_cidr), ("192.168.1.20", "192.168.1.0/24"))
+
     def test_the_drives_a_job_was_queued_with_are_read_back(self):
         self.assertEqual(moves.parse_drives('{"media-movies": "/mnt/big"}'), {"media-movies": "/mnt/big"})
         self.assertEqual(

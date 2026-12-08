@@ -8,6 +8,7 @@ install flow's two questions: which machine does an app start on, and may it go 
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 
 from ctl.drives import libraries
 from ctl.host.runtime import RuntimePaths
@@ -27,6 +28,13 @@ def gather(paths: RuntimePaths = RuntimePaths()) -> placement.Layout:
     home = next((machine for machine in machines if machine.is_home), None)
     if home is None:
         raise LookupError("There is no home machine.")
+    if not home.lan_ip:
+        # Home's own home-network address isn't recorded (it may change): read it now, as its apps do.
+        from ctl.engine.service_state import home_address
+
+        if address := home_address():
+            home = replace(home, lan_ip=address.ip, lan_cidr=address.network, lan_iface=address.device)
+            machines = tuple(home if machine.is_home else machine for machine in machines)
     lost = state.lost_apps()  # their machine was forgotten: they run nowhere until restored
     placements = {app: machine for app, machine in state.placements().items() if app not in lost}
     installed = frozenset(
