@@ -21,7 +21,7 @@ from ctl.status import signals, snapshots
 from ctl.status.host import observe_system
 from ctl.store import db, records
 from ctl.store.control_state import ControlState
-from ctl.tasks.jobs import JobStore, redact
+from ctl.tasks.jobs import JobStore, job_params, redact
 
 ROOT = Path(__file__).resolve().parents[2]
 INTERVAL = 60  # a page showing app statuses asked: checked again at most once a minute
@@ -156,7 +156,13 @@ def busy_apps(paths: RuntimePaths = RuntimePaths()) -> set[str]:
         jobs = store.active_jobs() if store else []
     except sqlite3.Error:
         return set()  # the regular checks go on; quick ones resume once the job list reads again
-    return {str(job["service_id"]) for job in jobs if job["kind"] in BUSY_KINDS}
+    busy: set[str] = set()
+    for job in jobs:
+        if job["kind"] in BUSY_KINDS:
+            # A machine job (moving apps, restoring one onto another machine) names its apps in its params.
+            params = job_params(job)
+            busy.update(filter(None, (str(job["service_id"]), params.get("app"), *params.get("apps", "").split(","))))
+    return busy
 
 
 def full_check_due(last_full: float | None, wanted_at: float, now: float) -> bool:

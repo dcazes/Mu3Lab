@@ -334,6 +334,56 @@ class ReconcileTests(RemoteCase):
         self.assertNotIn("mealie", backup_service.sources(ROOT, self.paths))
 
 
+class LibrarySourceTests(RemoteCase):
+    def test_a_library_moved_to_the_machines_main_drive_is_backed_up_there(self) -> None:
+        # Its record has no path: it keeps the default folder, there.
+        from ctl.drives import libraries
+
+        default = self.paths.media / "audiobooks"
+        library = libraries.Library("media-audiobooks", "Audiobooks", default, ("audiobookshelf",))
+        libraries.save({"media-audiobooks": {"machine": "power-pc"}}, self.paths)
+        with (
+            patch.object(libraries, "catalog", return_value=[library]),
+            patch.object(remote, "_listing", return_value=set()),
+        ):
+            found = remote._sources(self.machine(), ROOT, self.paths, lambda _line: None)
+        self.assertEqual(found[backups.MEDIA_SOURCE], [("audiobooks", default)])
+
+
+class TriggerTests(RemoteCase):
+    """Back up now on another machine: Kopia's answer decides, not curl's exit code."""
+
+    STARTED = '{"sources": {"mu3lab@machine-power-pc:/data/mealie": {"success": true}}}'
+    UNKNOWN = '{"code": "NOT_FOUND", "error": "no source matching the provided filters"}'
+
+    def trigger(self, *answers: str) -> list[list[str]]:
+        sent: list[list[str]] = []
+        replies = iter(answers)
+
+        def docker(argv, _log, **_options):
+            sent.append(argv)
+            return 0, "" if "control/refresh" in argv[-1] else next(replies)
+
+        with (
+            patch("ctl.backup.remote._client_container", return_value="client-1"),
+            patch.object(remote.actions, "docker_cmd", docker),
+        ):
+            remote.trigger(self.machine(), "mealie")
+        return sent
+
+    def test_a_started_snapshot_is_asked_for_once(self) -> None:
+        self.assertEqual(len(self.trigger(self.STARTED)), 1)
+
+    def test_a_client_that_doesnt_know_the_source_yet_reads_its_sources_and_is_asked_again(self) -> None:
+        sent = self.trigger(self.UNKNOWN, self.STARTED)
+        self.assertEqual(len(sent), 3)
+        self.assertIn("control/refresh", sent[1][-1])
+
+    def test_a_source_still_unknown_is_an_error_not_a_backup(self) -> None:
+        with self.assertRaisesRegex(OSError, "doesn't know mealie yet"):
+            self.trigger(self.UNKNOWN, self.UNKNOWN)
+
+
 class HookTests(RemoteCase):
     def test_the_before_action_of_an_app_on_another_machine_looks_at_what_its_client_mounts(self) -> None:
         with self.assertRaisesRegex(backup_service.HookRefused, "has no data to back up here"):

@@ -416,12 +416,15 @@ def _sources(machine: registry.Machine, root: Path, paths: RuntimePaths, log: Lo
         ]
         if folders:
             found[service.id] = folders
+    places = libraries.locations(paths)
+    # ``current``: a library on that machine's main drive keeps the default folder, and its record no path.
     held = [
         (path.name, path)
-        for library_id, record in libraries.locations(paths).items()
-        if library_id.startswith("media-")
-        and libraries.record_machine(record, paths) == machine.id
-        and (path := Path(str(record.get("path") or ""))).name
+        for library in libraries.catalog(paths)
+        if library.id.startswith("media-")
+        and library.id in places
+        and libraries.record_machine(places[library.id], paths) == machine.id
+        and (path := libraries.current(library, paths)).name
     ]
     if held:
         found[backups.MEDIA_SOURCE] = held
@@ -531,11 +534,27 @@ def trigger(machine: registry.Machine, source: str, log: Log = _quiet) -> None:
         'curl -s --max-time 10 -X POST -u "$KOPIA_SERVER_CONTROL_USER:$KOPIA_SERVER_CONTROL_PASSWORD" '
         f'"{CLIENT_PORT}/api/v1/control/trigger-snapshot?{query}"'
     )
-    rc, output = actions.docker_cmd(
-        ["docker", "exec", container, "sh", "-c", script], log, timeout=60, context=machine.context
-    )
-    if rc:
-        raise OSError(f"{machine.name} did not answer: {redact(output)[-200:]}")
+    for attempt in range(2):
+        rc, output = actions.docker_cmd(
+            ["docker", "exec", container, "sh", "-c", script], log, timeout=60, context=machine.context
+        )
+        if rc:
+            raise OSError(f"{machine.name} did not answer: {redact(output)[-200:]}")
+        if _started(output):
+            return
+        if attempt == 0:
+            # A client started a moment ago (the app just arrived) reads its sources only every 10 minutes.
+            refresh_client(machine, container, log)
+    raise OSError(f"The backup service on {machine.name} doesn't know {source} yet. Try again in a minute.")
+
+
+def _started(output: str) -> bool:
+    """Whether Kopia's answer to trigger-snapshot says the snapshot started (curl exits 0 on a 404 too)."""
+    try:
+        sources = json.loads(output[output.find("{") :]).get("sources") or {}
+    except (ValueError, AttributeError):
+        return False
+    return any(isinstance(item, dict) and item.get("success") for item in sources.values())
 
 
 def reconcile(
@@ -592,7 +611,7 @@ def _client(
         apps,
         fingerprint,
         server_address(paths),
-        sorted(libraries_on(machine, paths)),
+        sorted(held := libraries_on(machine, paths)),
         hashlib.sha256((password(machine.id, paths) + backup_service.hook_token(paths)).encode()).hexdigest(),
         record.get("stale", ""),
         # So a Mu3Lab update that changes the client's files reaches the machine too.
@@ -601,7 +620,9 @@ def _client(
     )
     container = _client_container(machine, log)
     sources = record.get("sources") or {}
-    if record.get("digest") != digest or (sources and not container):
+    # A client sent before libraries on a main drive counted as sources lacks them: send it again.
+    lacking = bool(held) and backups.MEDIA_SOURCE not in sources
+    if record.get("digest") != digest or (sources and not container) or lacking:
         found = _sources(machine, root, paths, log)
         deploy_client(machine, found, log, paths)
         sources = {source: [name for name, _path in folders] for source, folders in found.items()}

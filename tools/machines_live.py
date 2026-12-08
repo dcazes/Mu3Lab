@@ -8,6 +8,7 @@ the installed environment (it imports ctl; it never rebuilds .venv):
   .venv/bin/python tools/machines_live.py check  wallos homebox
   .venv/bin/python tools/machines_live.py move   <machine-id> wallos homebox
   .venv/bin/python tools/machines_live.py backup wallos
+  .venv/bin/python tools/machines_live.py restore wallos
   .venv/bin/python tools/machines_live.py person add|remove
 
 Each check prints PASS or FAIL; the exit code is 1 when any failed.
@@ -162,6 +163,42 @@ def backup(apps: list[str]) -> None:
             print("   newest:", found[0]["time"], "from", found[0].get("machine_id") or "home")
 
 
+def on_machine(app: str, script: str) -> str:
+    """Run ``script`` as root over the app's data folder (/d), on the machine the app runs on."""
+    _status, answer = call("GET", "/api/v1/machines")
+    service = next(item for item in call("GET", "/api/v1/services")[1]["services"] if item["id"] == app)
+    where = service.get("machine") or answer["home"]
+    command = ["docker"] + ([] if where == answer["home"] else ["--context", f"mu3lab-{where}"])
+    out = subprocess.run(
+        [*command, "run", "--rm", "-v", f"/srv/mu3lab/data/{app}:/d", "alpine:3", "sh", "-c", script],
+        capture_output=True,
+        text=True,
+        timeout=300,
+    )
+    return out.stdout.strip()
+
+
+def restore(app: str) -> None:
+    """Back up, change the data, restore that backup: the change must be gone and the app healthy."""
+    on_machine(app, "echo kept > /d/.mu3lab-live-check-kept")
+    backup([app])
+    newest = (call("GET", f"/api/v1/services/{app}/backups")[1].get("backups") or [{}])[0]
+    on_machine(app, "echo gone > /d/.mu3lab-live-check-gone")
+    name = next(item["name"] for item in call("GET", "/api/v1/services")[1]["services"] if item["id"] == app)
+    status, answer = call(
+        "POST", f"/api/v1/services/{app}/actions", {"action": "restore", "confirm": name, "snapshot_id": newest["id"]}
+    )
+    if ok(status == 200, f"{app} restore of {newest.get('short_id')} accepted ({answer.get('error', '')})"):
+        job = wait_job(answer["job"]["id"])
+        ok(job["state"] == "succeeded", f"{app} restored ({job['detail']})")
+    files = on_machine(app, "ls -A /d")
+    ok(".mu3lab-live-check-kept" in files, f"{app}: what the backup held is back")
+    ok(".mu3lab-live-check-gone" not in files, f"{app}: what changed after the backup is gone")
+    on_machine(app, "rm -f /d/.mu3lab-live-check-kept /d/.mu3lab-live-check-gone")
+    time.sleep(20)
+    check([app])
+
+
 def homebox_members() -> set[str]:
     """The emails in HomeBox's shared inventory, asked on home's port (through the link when it runs elsewhere)."""
     key = read_runtime_env(Path("/srv/mu3lab/projects/homebox/.env")).get("HOMEBOX_MU3LAB_KEY", "")
@@ -208,6 +245,7 @@ if __name__ == "__main__":
         "check": lambda: check(rest),
         "move": lambda: move(rest[0], rest[1:]),
         "backup": lambda: backup(rest),
+        "restore": lambda: restore(rest[0]),
         "person": lambda: person(rest[0]),
     }
     if verb not in actions:

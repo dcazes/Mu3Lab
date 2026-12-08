@@ -160,6 +160,19 @@ class ReconcilerMachineTests(unittest.TestCase):
             patcher.start()
             self.addCleanup(patcher.stop)
 
+    def test_the_apps_a_move_names_get_quick_checks_while_it_runs(self) -> None:
+        # Without them a moved app keeps the "not installed" it showed mid-move for up to five minutes.
+        from ctl.tasks.jobs import JobStore
+
+        JobStore.runtime(self.paths).create(
+            kind="lifecycle",
+            service_id="system:machines",
+            action="move-app",
+            actor="test",
+            params={"app": "audiobookshelf", "apps": "audiobookshelf,navidrome"},
+        )
+        self.assertTrue({"audiobookshelf", "navidrome"} <= reconciler.busy_apps(self.paths))
+
     def add_power_pc(self, state: str) -> None:
         with db.connect(self.state.database) as conn:
             conn.execute(
