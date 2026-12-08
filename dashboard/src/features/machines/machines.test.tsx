@@ -75,7 +75,9 @@ describe('Machines settings', () => {
     expect(screen.getByText('Asleep')).toBeInTheDocument();
     expect(screen.getAllByText('Ryzen 9 · 64.0 GB · RTX 4090 24.0 GB · 1.0 TB free').length).toBe(2);
     expect(screen.queryByText('Only this computer so far')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Open' })).toBeNull();
+    // Each card leads to that machine's own page (power, hardware, old copies, make home, leave).
+    expect(screen.getByRole('link', { name: 'Open Alpha' })).toHaveAttribute('href', '/settings/machine/a');
+    expect(screen.getByRole('link', { name: 'Open Home server' })).toHaveAttribute('href', '/settings/machine/home');
   });
 
   it('shows the empty state with only the home machine', async () => {

@@ -1,7 +1,7 @@
 import { Moon, Plus, Server } from 'lucide-react';
 import { useState } from 'react';
 import type { MachineView, MachinesResponse } from '../../api';
-import { Button } from '../../components/Button';
+import { Button, LinkButton } from '../../components/Button';
 import { Card, EmptyState, PageHeader } from '../../components/Layout';
 import { Badge, Dot } from '../../components/Status';
 import { jobActive, JOB_POLL_MS } from '../../lib/jobs';
@@ -38,6 +38,18 @@ function MachineCard({ machine, onChange }: { machine: MachineView; onChange: ()
       {facts && <p className="muted">{facts}</p>}
       {!settingUp && <p className="muted">{machine.apps === 1 ? '1 app' : `${machine.apps} apps`}</p>}
       <MachineSetupStatus machine={machine} onChange={onChange} />
+      {/* The machine's own page holds its sleep and wake settings, hardware, old copies and Make home. */}
+      {!settingUp && (
+        <div className="machine-actions">
+          <LinkButton
+            to={`/settings/machine/${encodeURIComponent(machine.id)}`}
+            size="sm"
+            aria-label={`Open ${machine.name}`}
+          >
+            Open
+          </LinkButton>
+        </div>
+      )}
     </Card>
   );
 }
