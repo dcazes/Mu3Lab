@@ -52,6 +52,8 @@ LIBRARIES = (
 MUSIC = ("Music", "music", "/media/music")
 # What the RTX-class cards decode; Jellyfin skips any the card lacks.
 NVDEC_CODECS = ["h264", "hevc", "mpeg2video", "vc1", "vp8", "vp9", "av1"]
+# Quick Sync since 7th-gen Core (Kaby Lake); AV1 only from 11th-gen, so left to the processor.
+QSV_CODECS = ["h264", "hevc", "mpeg2video", "vc1", "vp8", "vp9"]
 
 
 def _client(device: str, token: str = "") -> str:
@@ -147,6 +149,18 @@ def _configure(port: int, token: str, env: dict[str, str]) -> None:
             "EnableDecodingColorDepth10Hevc": True,
             "EnableDecodingColorDepth10Vp9": True,
             "EnableTonemapping": True,
+        }
+    elif env.get("JELLYFIN_VIDEO_ACCEL") == "intel":
+        # Quick Sync through the render node docker-compose.yml maps (jellyfin.org/docs/general/post-install/
+        # transcoding/hardware-acceleration/intel). Codecs every Quick Sync since 7th-gen Core decodes.
+        encoding |= {
+            "HardwareAccelerationType": "qsv",
+            "QsvDevice": "/dev/dri/renderD128",
+            "EnableHardwareEncoding": True,
+            "HardwareDecodingCodecs": QSV_CODECS,
+            "EnableDecodingColorDepth10Hevc": True,
+            "EnableDecodingColorDepth10Vp9": True,
+            "EnableTonemapping": False,
         }
     else:
         encoding |= {"HardwareAccelerationType": "none", "EnableTonemapping": False}

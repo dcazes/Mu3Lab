@@ -196,6 +196,15 @@ class Facts:
         """The graphics card of the machine when it isn't home (``ctl.host.compute``); None on home."""
         return self.elsewhere.facts.gpu_kind if self.elsewhere else None
 
+    @cached_property
+    def video_device(self) -> str:
+        """The machine's Intel video engine (Quick Sync), or ""; looked at once per render for home."""
+        if self.elsewhere:
+            return self.elsewhere.facts.video_device
+        from ctl.host import compute
+
+        return compute.intel_video()
+
     def for_app(self, app: App) -> Facts:
         """These facts for the machine ``app`` runs on (home when there is no placement or no state yet)."""
         try:
@@ -316,6 +325,9 @@ def lookup_for(app: App, facts: Facts, env: dict[str, str]) -> template.Lookup:
             "tz": env.get("TZ") or None,
             "country_code": hostinfo.country_code(env.get("TZ")) or None,
             "currency_code": hostinfo.currency_code(hostinfo.country_code(env.get("TZ"))),
+            # Compose needs a device to map either way: /dev/null stands in where there is no engine.
+            "video_device": facts.video_device or "/dev/null",
+            "video_engine": "intel" if facts.video_device else "none",
         }
         if name in known:
             return known[name]

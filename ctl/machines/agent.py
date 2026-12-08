@@ -141,6 +141,7 @@ class Agent:
             "cores": psutil.cpu_count() or 0,
             "memory_bytes": memory.total,
             "gpu_kind": kind,
+            "video_device": compute.intel_video(),
             "gpu_name": (gpu or {}).get("name", ""),
             "gpu_memory_bytes": (gpu or {}).get("total", 0),
             "drives": _drives(self.paths),

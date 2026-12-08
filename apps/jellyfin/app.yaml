@@ -71,8 +71,10 @@ env:
   MU3LAB_HOME_IP: '{{home_ip}}'
   MU3LAB_HOME_NETWORK: '{{home_network}}'
   MU3LAB_COUNTRY: '{{country_code}}'
-  # Video conversion: hooks.py sets Jellyfin's encoding from this.
-  JELLYFIN_VIDEO_ACCEL: none
+  # Video conversion: hooks.py sets Jellyfin's encoding from this. "intel" on a computer whose only
+  # video engine is Intel's (Quick Sync); the NVIDIA build below says nvenc.
+  JELLYFIN_VIDEO_ACCEL: '{{video_engine}}'
+  MU3LAB_VIDEO_DEVICE: '{{video_device}}'
 build_env:
   nvidia:
     JELLYFIN_VIDEO_ACCEL: nvenc

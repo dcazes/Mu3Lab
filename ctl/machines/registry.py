@@ -40,6 +40,8 @@ class MachineFacts:
     gpu_kind: str = "cpu"  # one of GPU_KINDS
     gpu_name: str = ""
     gpu_memory_bytes: int = 0
+    # An Intel video engine's render node ("/dev/dri/renderD128"), or "" (``ctl.host.compute.intel_video``).
+    video_device: str = ""
     drives: tuple[dict[str, Any], ...] = ()
     timezone: str = ""
     wol: str = "none"  # Wake-on-LAN, one of WAKE_ON_LAN
@@ -67,6 +69,7 @@ class MachineFacts:
             gpu_kind=_choice(data, "gpu_kind", GPU_KINDS, "cpu"),
             gpu_name=_text(data, "gpu_name"),
             gpu_memory_bytes=_count(data, "gpu_memory_bytes"),
+            video_device=_text(data, "video_device") if _text(data, "video_device").startswith("/dev/dri/") else "",
             drives=tuple(drive for drive in drives if isinstance(drive, dict)) if isinstance(drives, list) else (),
             timezone=_text(data, "timezone"),
             wol=_choice(data, "wol", WAKE_ON_LAN, "none"),

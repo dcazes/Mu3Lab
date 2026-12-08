@@ -11,6 +11,18 @@ from ctl.host import process
 from ctl.store.control_state import ControlState
 
 
+def intel_video(drm: Path = Path("/sys/class/drm"), dev: Path = Path("/dev/dri")) -> str:
+    """The render node of an Intel video engine (Quick Sync), or "" when this computer has none.
+
+    Read from the kernel's driver for each render node: i915 or xe is Intel's. Used by apps that
+    convert video (Jellyfin) on a computer without a graphics card they support.
+    """
+    for node in sorted(drm.glob("renderD*")):
+        if (node / "device" / "driver").resolve().name in {"i915", "xe"} and (dev / node.name).exists():
+            return str(dev / node.name)
+    return ""
+
+
 def detect() -> str:
     try:
         if process.completed(["nvidia-smi", "-L"], capture_output=True, text=True, timeout=4).returncode == 0:
