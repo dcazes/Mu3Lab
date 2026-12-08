@@ -61,10 +61,23 @@ def old_copies_on(machine: Machine, paths: RuntimePaths = RuntimePaths()) -> lis
     return sorted(app for app, copy in _state(paths).old_copies().items() if copy.get("machine") == machine.id)
 
 
+def library_copies_on(machine: Machine, paths: RuntimePaths = RuntimePaths()) -> list[tuple[str, str]]:
+    """The old copies media libraries left on this machine when they moved: (library id, folder)."""
+    return sorted(
+        (library_id, str(item["path"]))
+        for library_id, place in libraries.locations(paths).items()
+        for item in place.get("old", [])
+        if item.get("machine") == machine.id and item.get("path")
+    )
+
+
 def removal_deletes(machine: Machine, paths: RuntimePaths = RuntimePaths()) -> list[str]:
-    """The names of the apps whose old copy Remove deletes from this machine, for the dialog."""
+    """The names of the apps and libraries whose old copy Remove deletes from this machine, for the dialog."""
     known = {app.id: app.manifest.name for app in cached().apps}
-    return sorted(known.get(app, app) for app in old_copies_on(machine, paths))
+    titles = {library.id: library.title for library in libraries.catalog(paths)}
+    return sorted(known.get(app, app) for app in old_copies_on(machine, paths)) + [
+        f"{titles.get(library_id, library_id)} library" for library_id, _path in library_copies_on(machine, paths)
+    ]
 
 
 def remove_refusal(machine: Machine, paths: RuntimePaths = RuntimePaths()) -> str:
@@ -101,6 +114,11 @@ def _clean(machine: Machine, log: Log, paths: RuntimePaths) -> None:
     for app, copy in state.old_copies().items():
         if copy.get("machine") == machine.id:
             state.clear_old_copy(app)  # forgotten data on a computer that is no longer ours
+    places = libraries.locations(paths)
+    for place in places.values():
+        if kept := [item for item in place.pop("old", []) if item.get("machine") != machine.id]:
+            place["old"] = kept
+    libraries.save({key: place for key, place in places.items() if any(place.values())}, paths)
     state.forget_machine(machine.id, now=registry.now())
     alert_checks.machine_gone(machine.id, paths)
     try:
@@ -139,6 +157,11 @@ def remove(
             log(moves.delete_old_copy(app, log, paths))
         except (moves.MoveFailed, transfer.TransferError, MachineUnreachable, OSError) as exc:
             raise Refused(f"The old copy of {_names([app])} on {machine.name} couldn't be deleted: {exc}") from exc
+    for library_id, copy in library_copies_on(machine, paths):
+        try:
+            libraries.delete_old(library_id, copy, log, paths)
+        except (transfer.TransferError, OSError) as exc:
+            raise Refused(f"The old copy of a library in {copy} on {machine.name} couldn't be deleted: {exc}") from exc
     agent = client(machine, paths)
     state.set_machine_state(machine.id, "leaving", now=registry.now())
     try:

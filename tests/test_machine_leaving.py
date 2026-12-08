@@ -274,6 +274,17 @@ class Departures(Fleet):
         self.assertIn("forget-home", self.calls)
         self.assertIsNotNone(self.state.machine("power-pc")["forgotten_at"])
 
+    def test_old_copies_of_libraries_there_are_deleted_too_and_their_records_go(self) -> None:
+        old = {"machine": "power-pc", "path": "/srv/mu3lab/media/audiobooks", "drive_name": "the main drive"}
+        libraries.save({"media-audiobooks": {"old": [old]}}, self.paths)
+        self.assertEqual(leaving.library_copies_on(self.machine(), self.paths), [("media-audiobooks", old["path"])])
+        self.assertIn("media-audiobooks library", leaving.removal_deletes(self.machine(), self.paths))
+        deleted: list[tuple[str, str]] = []
+        with patch.object(libraries, "delete_old", lambda library, path, _log, _paths: deleted.append((library, path))):
+            self.remove()
+        self.assertEqual(deleted, [("media-audiobooks", old["path"])])
+        self.assertEqual(libraries.locations(self.paths), {})  # the record is gone with the machine
+
     def test_an_old_copy_that_cannot_be_deleted_stops_the_removal_before_anything_comes_down(self) -> None:
         self.state.place_app("mealie", "home", {"machine": "power-pc", "bytes": 5, "moved_at": "x"})
         with (
