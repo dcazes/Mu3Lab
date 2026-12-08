@@ -129,10 +129,10 @@ def check(apps: list[str]) -> None:
             if other != where:
                 ok(not any(name.startswith(prefix) for name in running[other]), f"{app} runs nothing on {other}")
         ok(service.get("health_state") == "healthy", f"{app} is healthy ({service.get('detail')})")
-        port = int(service.get("private_https_port") or service.get("https_port") or 0)
-        if port:
-            code = http_status(f"https://{tailnet_dns_name()}:{port}/")
-            ok(isinstance(code, int) and code < 500, f"{app} private address :{port} answers ({code})")
+        # Only an app with a page of its own has an address (go2rtc, for one, has none).
+        if url := str(service.get("url") or ""):
+            code = http_status(url + "/")
+            ok(isinstance(code, int) and code < 500, f"{app} private address {url} answers ({code})")
 
 
 def move(target: str, apps: list[str]) -> None:
