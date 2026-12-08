@@ -201,6 +201,10 @@ class WorkerStartTests(_Paths):
             "ctl.household.vault_sync.run": record("vault"),
             "ctl.engine.download_manager.start": record("downloads"),
             "ctl.worker.reconciler.start": lambda _stopping, **_kwargs: None,
+            # Both use the real Docker: the disk thread removed every unused Mu3Lab image of the
+            # computer running the tests (an app's image just sent to another machine, mid-move).
+            "ctl.worker.resource_usage.start": record("disk"),
+            "ctl.worker.machine_upkeep.start": record("machines"),
             "ctl.worker.sign_in.start": record("sign-in checks"),
             "ctl.worker.access.start": record("revocation"),
             "ctl.worker.storage.reconcile": lambda *_args, **_kwargs: None,
