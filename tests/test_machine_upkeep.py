@@ -5,6 +5,7 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 from unittest.mock import patch
 
 from ctl.host.runtime import RuntimePaths
@@ -20,11 +21,18 @@ class FakeAgent:
     def __init__(self, machine: registry.Machine, up: dict[str, bool], asked: list[str]) -> None:
         self.machine, self.up, self.asked = machine, up, asked
 
+    booted = ""
+    facts_seen: ClassVar[dict] = {}
+
     def health(self) -> dict:
         self.asked.append(f"health:{self.machine.id}")
         if not self.up.get(self.machine.id, True):
             raise MachineUnreachable(self.machine.name, "timed out")
-        return {"ok": True}
+        return {"ok": True, "booted_at": FakeAgent.booted}
+
+    def facts(self) -> dict:
+        self.asked.append(f"facts:{self.machine.id}")
+        return dict(FakeAgent.facts_seen)
 
     def system(self) -> dict:
         self.asked.append(f"system:{self.machine.id}")
@@ -70,6 +78,23 @@ class UpkeepTests(unittest.TestCase):
         home = registry.home(self.paths)
         self.assertEqual((home.facts.cpu_model, home.facts.cores), ("Ryzen", 8))
         self.assertNotIn("ssh_host_key", home.facts_json)
+
+    def test_its_hardware_is_read_again_after_each_start(self) -> None:
+        # A graphics driver installed and the machine restarted: its card now shows (Jellyfin, Ollama).
+        self.add("box", "on")
+        self.addCleanup(setattr, FakeAgent, "booted", "")
+        FakeAgent.booted, FakeAgent.facts_seen = "2026-12-08T10:00:00+00:00", {"gpu_kind": "cpu"}
+        self.look()
+        self.look()
+        self.assertEqual(self.asked.count("facts:box"), 1)
+        FakeAgent.booted, FakeAgent.facts_seen = (
+            "2026-12-08T12:00:00+00:00",
+            {"gpu_kind": "nvidia", "ssh_host_key": "k"},
+        )
+        self.look()
+        box = registry.get("box", self.paths)
+        self.assertEqual(box.facts.gpu_kind, "nvidia")
+        self.assertNotIn("ssh_host_key", box.facts_json)
 
     def test_an_answer_records_when_the_machine_was_seen(self) -> None:
         self.add("box", "on")

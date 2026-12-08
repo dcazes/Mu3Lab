@@ -53,6 +53,8 @@ class Memory:
     reported: dict[str, float] = field(default_factory=dict)
     asked_idle: dict[str, float] = field(default_factory=dict)
     asked_update: dict[str, float] = field(default_factory=dict)
+    # When each machine last started, as its agent said: a new start may bring new hardware or drivers.
+    booted: dict[str, str] = field(default_factory=dict)
 
 
 def system_record(machine_id: str) -> str:
@@ -90,6 +92,16 @@ def look(
     now = registry.now()
     state.set_machine(machine.id, last_seen=now)
     consider_update(machine, str(reported.get("version") or ""), memory, paths, clock=clock)
+    booted = str(reported.get("booted_at") or "")
+    if booted and memory.booted.get(machine.id) != booted:
+        # Read again after each start (and once per worker): a graphics driver installed since, a new drive.
+        try:
+            facts = agent.facts()
+        except MachineUnreachable:
+            return
+        stored = {key: value for key, value in facts.items() if key != "ssh_host_key"}
+        state.set_machine(machine.id, facts_json=json.dumps(stored, sort_keys=True))
+        memory.booted[machine.id] = booted
     # Asleep is recorded only once it stopped answering, so an answer means someone woke it by hand.
     if machine.state in {"waking", "offline", "asleep"}:
         state.set_machine_state(machine.id, "on", now=now)
