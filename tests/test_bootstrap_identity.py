@@ -150,7 +150,7 @@ class BootstrapIdentityTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         content = (root / "apps/ingress/Caddyfile.authenticated").read_text()
         dashboard = content.split(":19460 {", 1)[1].split(":19461 {", 1)[0]
-        for header in ("X-Authentik-*", "X-Mu3Lab-Proxy-Token"):
+        for header in ("X-Authentik-*", "X-Mu3Lab-Proxy-Token", "X-Mu3Lab-Join-Token"):
             self.assertLess(dashboard.index(f"request_header -{header}"), dashboard.index("forward_auth"))
 
     def test_old_runtime_ingress_is_replaced_by_denying_bootstrap_on_restart(self):
