@@ -2341,6 +2341,37 @@ Commits 4146543 (A1 backups), c655366 (A2 updates, remove, forget), 885c031 (A3 
 
 ---
 
+### 15.7 Notes from the live tests on two machines (2026-12-07 and 12-08)
+
+Every installed app was moved to the second machine and back with `tools/machines_live.py`
+(`roundtrip`, `restore`, `backup`, `person`); Jellyfin and the torrent apps then stayed there.
+What each needed, all built in:
+
+| App | What went wrong | Treatment |
+|---|---|---|
+| Any app that builds its sign-in return address from `X-Forwarded-Proto` (HomeBox) | each link hop rewrote it to http; Authentik refused | link Caddy `trusted_proxies` (private, tailnet) |
+| Apps whose household accounts are made by a script inside the app (Beaver Habits) | the script ran on home | `Compose.run_script` uses the app's machine |
+| Beaver Habits | one address it refuses (a made-up `kid@home.local`) stopped everyone after it | per-person accounts, refused ones named |
+| Every app on another machine | backup client on the internal network only: never reached the repository server | client also on `mu3lab_frontend` |
+| Every app on another machine | "not installed" (with Install) for up to 5 minutes after a move | the apps a machine job names get quick status checks |
+| Audiobookshelf (any app with media libraries) | a library on that machine's main drive was never backed up there | library folders from `libraries.current`; client re-sent |
+| Any app, Back up now | a client that didn't know the source yet took Kopia's 404 as a backup | Kopia's answer checked; client refreshed, asked again |
+| Any app, Remove | the old copies of libraries stayed on the removed machine | Remove deletes them; Remove/Forget drop their records |
+| Ollama (any app on a newer release from its makers) | "no CPU version here; update to the older approved one" | the same release looked up in the target's build |
+| LobeChat | its sign-in check failed during a move | LobeChat 2.3 signs in at `/api/auth/sign-in/social`; the launcher used 2.2's path (broken at home too) |
+| Any app on another machine | an app's own POST that hit a 5xx got Mu3Lab's asleep page (which refuses POSTs) | the asleep page answers GET/HEAD only |
+| Apps whose services share generic Compose names (`app`, `edge`, `api`) | a link alias for a remote app took a local app's name | a name a local app uses is never an alias there |
+| Jellyfin, Seerr | their home-network address changes with the machine; the Move dialog showed home's as blank | home's address read live in the layout |
+| Jellyfin | a machine with only an Intel video engine converted video on the processor | Quick Sync (`video_device`, `video_engine`), untested on hardware |
+| Nextcloud | libraries on another machine showed home's leftover copy | media share (SFTP) per machine, SFTP External storage folders |
+| go2rtc, SearXNG, Firecrawl, Ollama, Speaches | no web page of their own | nothing: the live tool checks only addresses apps show |
+| (tests) | `test_resource_locks` let the worker's disk clean-up run: it removed unused images on the computer running the suite | that thread is faked |
+
+Machine-wide: a machine's hardware is read again after each start (a graphics driver installed
+later shows); every machine's link and backup client follow Mu3Lab's release after an update;
+home records its own hardware; a failed machine update says so instead of "try again"; other
+machines update from GitHub only, so an unpushed commit on home blocks moves until it is pushed.
+
 ## 16. Phase 10: home follows the power (option B)
 
 **Gate: do not start this phase until the owner says the live checks of Phases 1–9 are done.**
