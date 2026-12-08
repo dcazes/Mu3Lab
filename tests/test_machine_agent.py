@@ -5,9 +5,11 @@ import importlib
 import io
 import json
 import os
+import socket
 import tarfile
 import tempfile
 import threading
+import time
 import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
@@ -101,6 +103,48 @@ class AuthTests(AgentServerCase):
         (self.paths.state / "agent.token").write_text("\n")
         self.assertFalse(self.agent.allows("127.0.0.1", "Bearer"))
         self.assertFalse(self.agent.allows("127.0.0.1", "Bearer "))
+
+
+class StallTests(AgentServerCase):
+    """A device that connects and stalls (before the check of who it is) must not hold a thread for ever."""
+
+    def raw(self, port: int | None = None) -> socket.socket:
+        found = socket.create_connection(("127.0.0.1", port or self.server.server_address[1]), timeout=5)
+        self.addCleanup(found.close)
+        return found
+
+    def test_a_connection_that_says_nothing_is_dropped_after_the_timeout(self):
+        with patch.object(agent, "REQUEST_TIMEOUT", 0.3):
+            server = ThreadingHTTPServer(("127.0.0.1", 0), agent.handler(self.agent))
+        server.daemon_threads = True
+        threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        silent = self.raw(server.server_address[1])
+        started = time.monotonic()
+        self.assertEqual(silent.recv(1), b"")  # the agent closed it; with no limit this waits for the 5 s socket timeout
+        self.assertLess(time.monotonic() - started, 3)
+
+    def test_the_timeout_is_on_by_default(self):
+        self.assertEqual(agent.handler(self.agent).timeout, agent.REQUEST_TIMEOUT)
+        self.assertGreater(agent.REQUEST_TIMEOUT, 0)
+
+    def test_a_negative_length_is_refused_at_once_instead_of_waiting_for_the_end(self):
+        request = socket.create_connection(("127.0.0.1", self.server.server_address[1]), timeout=5)
+        self.addCleanup(request.close)
+        request.sendall(
+            f"POST /v1/update HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {TOKEN}\r\nContent-Length: -1\r\n\r\n".encode()
+            + b'{"ref": "v1.0.0"}'
+        )
+        self.assertTrue(request.recv(4096).startswith(b"HTTP/1.0 400"))
+
+    def test_a_negative_length_is_not_taken_for_an_empty_upload_either(self):
+        request = socket.create_connection(("127.0.0.1", self.server.server_address[1]), timeout=5)
+        self.addCleanup(request.close)
+        request.sendall(
+            f"PUT /v1/projects/immich HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {TOKEN}\r\nContent-Length: -5\r\n\r\n".encode()
+        )
+        self.assertTrue(request.recv(4096).startswith(b"HTTP/1.0 400"))
 
 
 class ReportTests(AgentServerCase):
