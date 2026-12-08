@@ -2,8 +2,12 @@
 # Mu3Lab :: uninstall.sh
 # WHAT:  Removes Mu3Lab from this computer: its apps, containers, images,
 #        volumes, data (/srv/mu3lab), background services, private addresses
-#        and the browser policy that added the Bitwarden extension. With --everything it also removes the shared tools the
-#        installer added: Docker, Tailscale (after logging out) and
+#        and the browser policy that added the Bitwarden extension. A computer
+#        that joined another Mu3Lab also loses what joining added (the program
+#        home talks to, home's SSH key, permission to sleep, Wake-on-LAN), and
+#        a home computer loses the SSH settings and Docker contexts it made for
+#        its other computers. With --everything it also removes the shared tools
+#        the installer added: Docker, Tailscale (after logging out) and
 #        NVIDIA container support, plus their package sources.
 # NEVER: Touches system Python, GPU drivers, base packages (curl, git, ...),
 #        or runs `apt autoremove`. Only files and packages Mu3Lab adds.
@@ -62,6 +66,8 @@ This removes Mu3Lab from this computer, including ALL of its data:
   - your Vaultwarden vault and Authentik accounts
   - the dashboard and its settings
   - the Bitwarden browser extension Mu3Lab added to your browser
+If other computers joined this one, remove them first (Settings > Machines in the
+dashboard): otherwise they keep a key and a program that still trust this computer.
 EOF
 if $EVERYTHING; then
   cat <<'EOF'
@@ -88,9 +94,25 @@ if ! $DRY_RUN; then
   trap 'kill "$KEEPALIVE_PID" 2>/dev/null || true' EXIT
 fi
 
+# --- Computers that joined, and the computer they joined ------------------------
+# Each takes one file and changes only Mu3Lab's own lines in it.
+forget_home_key() {
+  # Home's key is the line that ends with the comment mu3lab-home; every other key stays.
+  if [[ -f "$1" ]] && grep -q '[[:space:]]mu3lab-home[[:space:]]*$' "$1"; then
+    run sed -i '/[[:space:]]mu3lab-home[[:space:]]*$/d' "$1"
+  fi
+}
+forget_ssh_include() {
+  # The comment and Include line Mu3Lab put at the top of ~/.ssh/config for its computers' settings.
+  if [[ -f "$1" ]] && grep -qF "# Mu3Lab: its computers' SSH settings" "$1"; then
+    run sed -i "/^# Mu3Lab: its computers' SSH settings\$/{N;/\nInclude .*\/ssh\/config\$/d}" "$1"
+  fi
+}
+
 # --- Background services ------------------------------------------------------
 step "Stopping the Mu3Lab dashboard"
-for unit in mu3lab-ctl.service mu3lab-worker.service mu3lab-wake.service; do
+# mu3lab-agent is what a computer that joined another Mu3Lab runs (./install.sh --join).
+for unit in mu3lab-ctl.service mu3lab-worker.service mu3lab-wake.service mu3lab-agent.service; do
   if [[ -f "$HOME/.config/systemd/user/$unit" ]]; then
     run systemctl --user disable --now "$unit"
     run rm -f "$HOME/.config/systemd/user/$unit"
@@ -100,6 +122,23 @@ run systemctl --user daemon-reload
 if [[ "$(loginctl show-user "$USER" --property=Linger 2>/dev/null)" == "Linger=yes" ]]; then
   run sudo -n loginctl disable-linger "$USER"
 fi
+
+if grep -qs '[[:space:]]mu3lab-home[[:space:]]*$' "$HOME/.ssh/authorized_keys" \
+  || [[ -e /etc/systemd/system/mu3lab-wol@.service ]]; then
+  step "Letting go of the Mu3Lab this computer joined"
+  forget_home_key "$HOME/.ssh/authorized_keys"
+  # The rules folder is readable by root only, so the file is removed whether or not it can be seen.
+  run sudo -n rm -f /etc/polkit-1/rules.d/50-mu3lab-suspend.rules
+  for unit in $(systemctl list-unit-files 'mu3lab-wol@*.service' --no-legend 2>/dev/null | awk '{print $1}'); do
+    [[ "$unit" == "mu3lab-wol@.service" ]] || run sudo -n systemctl disable --now "$unit"
+  done
+  if [[ -e /etc/systemd/system/mu3lab-wol@.service ]]; then
+    run sudo -n rm -f /etc/systemd/system/mu3lab-wol@.service
+    run sudo -n systemctl daemon-reload
+  fi
+  echo "  OpenSSH, if joining installed it, is left in place: other things may use it."
+fi
+forget_ssh_include "$HOME/.ssh/config"
 
 # --- Private addresses (Tailscale Serve routes to Mu3Lab's loopback ports) ------
 if have tailscale && ! $EVERYTHING; then
@@ -123,6 +162,9 @@ if have docker; then
   step "Removing Mu3Lab's containers, volumes, networks and images"
   DOCKER=(docker)
   docker info >/dev/null 2>&1 || DOCKER=(sudo -n docker)
+  # The contexts Mu3Lab made to reach its other computers (this person's own, so never through sudo).
+  mapfile -t contexts < <(docker context ls --format '{{.Name}}' 2>/dev/null | grep -E '^mu3lab-')
+  for context in "${contexts[@]}"; do run docker context rm -f "$context"; done
   is_ours='^(mu3lab-.*|ingress|authentik|vaultwarden)$'
   mapfile -t projects < <("${DOCKER[@]}" ps -a --format '{{.Label "com.docker.compose.project"}}' | sort -u | grep -E "$is_ours")
   for project in "${projects[@]}"; do
