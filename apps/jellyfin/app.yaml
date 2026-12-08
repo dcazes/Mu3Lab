@@ -75,6 +75,8 @@ env:
   # video engine is Intel's (Quick Sync); the NVIDIA build below says nvenc.
   JELLYFIN_VIDEO_ACCEL: '{{video_engine}}'
   MU3LAB_VIDEO_DEVICE: '{{video_device}}'
+  # The NVIDIA card's name ("none" without one): hooks.py hands AV1 to the card only when it decodes AV1.
+  JELLYFIN_VIDEO_CARD: '{{video_card}}'
 build_env:
   nvidia:
     JELLYFIN_VIDEO_ACCEL: nvenc

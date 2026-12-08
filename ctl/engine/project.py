@@ -205,6 +205,15 @@ class Facts:
 
         return compute.intel_video()
 
+    @cached_property
+    def video_card(self) -> str:
+        """The machine's NVIDIA card name, or ""; looked at once per render for home."""
+        if self.elsewhere:
+            return self.elsewhere.facts.gpu_name
+        from ctl.host import compute
+
+        return compute.nvidia_card()
+
     def for_app(self, app: App) -> Facts:
         """These facts for the machine ``app`` runs on (home when there is no placement or no state yet)."""
         try:
@@ -328,6 +337,8 @@ def lookup_for(app: App, facts: Facts, env: dict[str, str]) -> template.Lookup:
             # Compose needs a device to map either way: /dev/null stands in where there is no engine.
             "video_device": facts.video_device or "/dev/null",
             "video_engine": "intel" if facts.video_device else "none",
+            # Asked only by apps whose settings name it (Jellyfin): what the NVIDIA card decodes depends on it.
+            "video_card": facts.video_card or "none",
         }
         if name in known:
             return known[name]
