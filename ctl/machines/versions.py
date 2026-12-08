@@ -14,7 +14,7 @@ from pathlib import Path
 
 from ctl import __version__
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import registry
+from ctl.machines import placement, registry
 from ctl.machines.agent_client import AgentClient, MachineUnreachable
 from ctl.machines.registry import Machine
 from ctl.store.control_state import ControlState
@@ -44,10 +44,20 @@ def behind(machine: Machine) -> bool:
     return not machine.is_home and machine.agent_version != home_version()
 
 
+def update_failed(paths: RuntimePaths | None = None) -> frozenset[str]:
+    """The machines whose update to home's version failed and wasn't put right since (their alert is open)."""
+    from ctl.alerts import store  # imported here: alerts import the machines
+
+    prefix = "machine:version:"
+    return frozenset(key.removeprefix(prefix) for key in store.open_keys(prefix, paths))
+
+
 def refusal(machine: Machine) -> str:
     """Why work can't be sent to this machine now, as a sentence; empty when it can."""
     if machine.is_home:
         return ""
+    if machine.state == "on" and behind(machine) and machine.id in update_failed():
+        return placement.UPDATE_FAILED.format(machine=machine.name)
     if machine.state == "updating" or (machine.state == "on" and behind(machine)):
         return f"{machine.name} is being brought up to date. Try again in a few minutes."
     if machine.state != "on":

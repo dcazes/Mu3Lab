@@ -50,6 +50,7 @@ def gather(paths: RuntimePaths = RuntimePaths()) -> placement.Layout:
             machine.id: machine_versions.home_version() if machine.is_home else machine.agent_version
             for machine in machines
         },
+        update_failed=machine_versions.update_failed(paths),
     )
 
 

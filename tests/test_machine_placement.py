@@ -423,6 +423,10 @@ class PlacementRulesTests(unittest.TestCase):
             self.plan(layout=layout).blockers, ("Power PC is being brought up to date. Try again in a few minutes.",)
         )
 
+    def test_a_failed_update_says_so_instead_of_asking_to_wait(self):
+        layout = replace(self.layout(versions={"box": "v2", "power-pc": "v1"}), update_failed=frozenset({"power-pc"}))
+        self.assertIn("Power PC couldn't be updated", self.plan(layout=layout).blockers[0])
+
     # ------------------------------------------------------------ libraries that go with the group
 
     DRIVES = (

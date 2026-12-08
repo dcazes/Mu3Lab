@@ -27,6 +27,10 @@ _NOT_ON = {
     "updating": "{machine} is being brought up to date. Try again in a few minutes.",
     "leaving": "{machine} is being removed.",
 }
+# Said instead of "being brought up to date" once that update failed: waiting would change nothing.
+UPDATE_FAILED = (
+    "{machine} couldn't be updated to this computer's Mu3Lab, so nothing can be sent to it. Its page says why."
+)
 _GRAPHICS = {"nvidia": "NVIDIA", "amd": "AMD"}
 
 
@@ -43,6 +47,8 @@ class Layout:
     libraries: Mapping[str, str]
     # Each machine's Mu3Lab version, by machine id.
     versions: Mapping[str, str]
+    # Machines whose last update to home's version failed (its "needs updating" alert is open).
+    update_failed: frozenset[str] = frozenset()
 
     @property
     def home(self) -> Machine:
@@ -513,8 +519,11 @@ def _busy(app_ids: tuple[str, ...], busy: Mapping[str, str], layout: Layout) -> 
 
 
 def _out_of_date(target: Machine, layout: Layout) -> list[str]:
-    same = layout.versions.get(target.id) == layout.versions.get(layout.home.id)
-    return [] if same else [f"{target.name} is being brought up to date. Try again in a few minutes."]
+    if layout.versions.get(target.id) == layout.versions.get(layout.home.id):
+        return []
+    if target.id in layout.update_failed:
+        return [UPDATE_FAILED.format(machine=target.name)]
+    return [f"{target.name} is being brought up to date. Try again in a few minutes."]
 
 
 # ---------------------------------------------------------------- warnings

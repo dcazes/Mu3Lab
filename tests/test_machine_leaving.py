@@ -107,6 +107,8 @@ class AgentVersion(Fleet):
         self.assertEqual(
             versions.refusal(self.machine()), "Power PC is being brought up to date. Try again in a few minutes."
         )
+        with patch.object(versions, "update_failed", return_value=frozenset({"power-pc"})):
+            self.assertIn("couldn't be updated", versions.refusal(self.machine()))
         self.state.set_machine("power-pc", agent_version=home_version())
         self.state.set_machine_state("power-pc", "asleep", now=registry.now())
         self.assertEqual(versions.refusal(self.machine()), "Power PC isn't on. Wake it first.")
