@@ -122,7 +122,9 @@ class StallTests(AgentServerCase):
         self.addCleanup(server.shutdown)
         silent = self.raw(server.server_address[1])
         started = time.monotonic()
-        self.assertEqual(silent.recv(1), b"")  # the agent closed it; with no limit this waits for the 5 s socket timeout
+        self.assertEqual(
+            silent.recv(1), b""
+        )  # the agent closed it; with no limit this waits for the 5 s socket timeout
         self.assertLess(time.monotonic() - started, 3)
 
     def test_the_timeout_is_on_by_default(self):

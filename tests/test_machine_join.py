@@ -163,9 +163,7 @@ class JoinCodeTests(HomeCase):
             statuses.append(refused.exception.status)
         self.assertEqual(statuses, [401] * 5 + [429])
         # Another address is not held back, and the real code still works.
-        self.assertTrue(
-            self.accept(made["code"], from_address("100.64.0.10"), source="100.64.0.10")["machine_id"]
-        )
+        self.assertTrue(self.accept(made["code"], from_address("100.64.0.10"), source="100.64.0.10")["machine_id"])
 
 
 class AcceptTests(HomeCase):

@@ -32,9 +32,8 @@ class DeleteGuardTests(unittest.TestCase):
     def test_names_that_are_not_a_folder_of_their_own_are_refused(self):
         for place in (Path("/"), Path("/srv/mu3lab/..")):
             with self.subTest(place=str(place)):
-                with mock.patch.object(transfer, "mover") as mover:
-                    with self.assertRaises(transfer.TransferError):
-                        transfer.delete(transfer.Endpoint(None, place), lambda _line: None)
+                with mock.patch.object(transfer, "mover") as mover, self.assertRaises(transfer.TransferError):
+                    transfer.delete(transfer.Endpoint(None, place), lambda _line: None)
                 mover.assert_not_called()
 
 
