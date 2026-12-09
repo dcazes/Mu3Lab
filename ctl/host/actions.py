@@ -530,6 +530,7 @@ def compose_action(
     verbs = {
         "start": ["up", "-d"],
         "stop": ["stop"],
+        "create": ["create"],
         "restart": ["up", "-d", "--force-recreate"],
     }
     if action not in verbs:

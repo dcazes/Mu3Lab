@@ -594,6 +594,11 @@ def move_app(
                 healthy, why = app_control.start(services.get(member), root, log)
                 if not healthy:
                     raise MoveFailed(f"{names[member]} did not start on {target.name}: {why}")
+            else:
+                try:
+                    app_control.create(services.get(member), root, log)
+                except app_control.StopFailed as exc:
+                    raise MoveFailed(str(exc)) from exc
         stage("verify_move", "Checking that the apps answer.")
         for member in group:
             if member in running:

@@ -285,6 +285,10 @@ class MoveCase(Household):
             "prepare": ("_prepare", MagicMock(side_effect=prepare)),
             "stop": ("app_control.stop", MagicMock(side_effect=stop)),
             "start": ("app_control.start", MagicMock(side_effect=start)),
+            "create": (
+                "app_control.create",
+                MagicMock(side_effect=lambda service, *_a: self.calls.append(f"create {service.id}")),
+            ),
             "down": ("actions.compose_down", MagicMock(side_effect=down)),
             "copy": ("transfer.copy", MagicMock(side_effect=copy)),
             "compare": ("transfer.compare", MagicMock(side_effect=compare)),
@@ -376,6 +380,9 @@ class SuccessfulMove(MoveCase):
         self.run_move()
         self.assertNotIn("stop radarr", self.calls)
         self.assertNotIn("start radarr on power-pc", self.calls)
+        # Its containers are made, stopped, so it shows as stopped there and not as missing.
+        self.assertIn("create radarr", self.calls)
+        self.assertNotIn("create sonarr", self.calls)
         self.assertEqual(self.state.app_machine("radarr"), "power-pc")
         self.assertIn("start sonarr on power-pc", self.calls)
 

@@ -49,6 +49,18 @@ def stop(service: Service, root: Path, log: Log) -> None:
     refresh_chat(service, root, log, running=False)
 
 
+def create(service: Service, root: Path, log: Log) -> None:
+    """Make the app's containers without starting them: a stopped app shows as stopped, not as missing."""
+    folder = project(service, root)
+    try:
+        env, extra = compose_settings.settings(service, folder)
+    except RuntimeError as exc:
+        raise StopFailed(f"{service.name} could not be prepared: {exc}") from exc
+    rc, output = actions.compose_action(folder, "create", log, env=env, extra_files=extra)
+    if rc:
+        raise StopFailed(f"{service.name} could not be prepared: {output[-300:]}")
+
+
 def start(service: Service, root: Path, log: Log, *, build: bool = False) -> tuple[bool, str]:
     """Start the app and wait for its health check; returns (healthy, why not).
 
