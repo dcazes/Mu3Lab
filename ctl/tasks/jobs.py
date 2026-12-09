@@ -514,7 +514,9 @@ class JobStore:
             )
             if previous:
                 return {key: str(previous[key]) for key in ("id", "state", "created_at")}
-            if row["state"] not in {"failed", "waiting_for_confirmation"}:
+            # A paused move resumes: the copy already on the target is reused.
+            paused_move = row["state"] == "cancelled" and row["action"] == "move-app"
+            if row["state"] not in {"failed", "waiting_for_confirmation"} and not paused_move:
                 raise ValueError("job is not retryable")
             if row["state"] == "waiting_for_confirmation":
                 self.transition(job_id, "cancelled", actor=actor, detail="Superseded by an explicit retry.")

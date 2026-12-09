@@ -128,6 +128,20 @@ class JobStoreTests(unittest.TestCase):
         self.assertNotEqual(first["id"], retried["id"])
         self.assertEqual(retried["state"], "queued")
 
+    def test_only_a_paused_move_resumes_from_cancelled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = JobStore(Path(tmp) / "db.sqlite3")
+            move = store.create(
+                kind="lifecycle", service_id="system:machines", action="move-app", actor="o", params={"app": "x"}
+            )
+            other = store.create(kind="lifecycle", service_id="x", action="install", actor="o")
+            for job in (move, other):
+                store.transition(job["id"], "cancelled", actor="o")
+            resumed = store.retry(move["id"], actor="o")
+            self.assertEqual(resumed["state"], "queued")
+            with self.assertRaises(ValueError):
+                store.retry(other["id"], actor="o")
+
 
 class JobHistoryTests(unittest.TestCase):
     def _store_with_old_job(self, tmp: str, state: str = "succeeded") -> tuple[JobStore, str]:

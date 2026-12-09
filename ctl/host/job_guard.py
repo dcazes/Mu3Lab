@@ -24,6 +24,8 @@ class LeaseStore(Protocol):
 
     def interruption(self, job_id: str, worker_id: str) -> str: ...
 
+    def append_event(self, job_id: str, event: str, detail: str) -> None: ...
+
 
 CANCELLED = "cancelled"
 LEASE_LOST = "lease_lost"

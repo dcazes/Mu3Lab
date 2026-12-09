@@ -706,7 +706,7 @@ def _roll_back(
     reason = str(failure) or type(failure).__name__
     failed: list[tuple[str, str]] = []
     with job_guard.uncancellable():
-        log(f"The move failed: {redact(reason)}")
+        log("The move was paused." if interrupted else f"The move failed: {redact(reason)}")
         if restore is not None:
             libraries.save(restore, paths)
         for member in group:

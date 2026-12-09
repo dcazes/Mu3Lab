@@ -1,5 +1,6 @@
-import { RotateCcw, X } from 'lucide-react';
-import { type Job, type JobDetailResponse, postApi } from '../../api';
+import { Pause, Play, RotateCcw, X } from 'lucide-react';
+import { useState } from 'react';
+import { type Job, type JobDetailResponse, type JobResponse, postApi } from '../../api';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { StateBadge } from '../../components/Status';
@@ -39,20 +40,28 @@ export function JobRow({ job, onOpen, showService = true }: { job: Job; onOpen: 
 }
 
 export function JobDialog({ jobId, onClose }: { jobId: string | null; onClose: () => void }) {
-  const detail = useApi<JobDetailResponse>(jobId ? `/api/v1/jobs/${jobId}` : null, {
+  // A resumed move is a new job: the dialog follows it.
+  const [resumed, setResumed] = useState<{ from: string; id: string } | null>(null);
+  const shownId = resumed && resumed.from === jobId ? resumed.id : jobId;
+  const detail = useApi<JobDetailResponse>(shownId ? `/api/v1/jobs/${shownId}` : null, {
     interval: (data) => (jobActive(data?.job.state) ? JOB_POLL_MS : 0),
   });
   const { pending, run } = useAction();
   const subject = useJobSubject();
   const job = detail.data?.job;
+  // A move can be paused while it copies and resumed later; what was copied is kept.
+  const move = job?.action === 'move-app';
+  const events = detail.data?.events || [];
+  const progress = events.filter((event) => event.event === 'progress').pop()?.detail;
   const act = async (action: 'retry' | 'cancel') => {
     if (!job) return;
-    await run(
+    const done = await run(
       action,
-      () => postApi(`/api/v1/jobs/${job.id}/${action}`),
-      action === 'retry' ? 'Retry started' : 'Cancelling',
+      () => postApi<JobResponse>(`/api/v1/jobs/${job.id}/${action}`),
+      action === 'retry' ? (move ? 'Move resumed' : 'Retry started') : move ? 'Pausing' : 'Cancelling',
     );
-    void detail.reload();
+    if (action === 'retry' && done?.job && jobId) setResumed({ from: jobId, id: done.job.id });
+    else void detail.reload();
   };
   return (
     <Dialog
@@ -65,8 +74,13 @@ export function JobDialog({ jobId, onClose }: { jobId: string | null; onClose: (
         job && (
           <>
             {['queued', 'running'].includes(job.state) && (
-              <Button icon={X} loading={pending === 'cancel'} onClick={() => void act('cancel')}>
-                Cancel job
+              <Button icon={move ? Pause : X} loading={pending === 'cancel'} onClick={() => void act('cancel')}>
+                {move ? 'Pause move' : 'Cancel job'}
+              </Button>
+            )}
+            {move && job.state === 'cancelled' && (
+              <Button variant="primary" icon={Play} loading={pending === 'retry'} onClick={() => void act('retry')}>
+                Resume move
               </Button>
             )}
             {['failed', 'waiting_for_confirmation'].includes(job.state) && (
@@ -87,9 +101,15 @@ export function JobDialog({ jobId, onClose }: { jobId: string | null; onClose: (
       {job && (
         <>
           <p>{job.detail}</p>
+          {progress && jobActive(job.state) && <p className="muted">{progress}</p>}
+          {move && job.state === 'cancelled' && (
+            <p className="muted">
+              What was already copied stays on the other machine; Resume move sends only the rest.
+            </p>
+          )}
           {job.error_code && <p className="muted">Error code: {job.error_code}</p>}
           <pre className="log">
-            {(detail.data?.events || [])
+            {events
               .map((event) => `${new Date(event.created_at).toLocaleTimeString()}  ${event.detail || event.event}`)
               .join('\n') || 'No events recorded.'}
           </pre>

@@ -22,6 +22,8 @@ import ipaddress
 import re
 import secrets
 import shlex
+import threading
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -43,6 +45,8 @@ _DIFFERENCE = re.compile(r"^[<>ch.*][fdLDS]")
 # rsync's exit code for a socket error: the receiver is not listening yet.
 _NOT_LISTENING = 10
 _CONNECT_TRIES = 20
+# How often a long copy reports how far it is, and notices a pause.
+PROGRESS_SECONDS = 30
 
 
 class TransferError(RuntimeError):
@@ -90,16 +94,19 @@ def mover(
     context: str | None = None,
     network: bool = False,
     env: dict[str, str] | None = None,
+    name: str = "",
 ) -> str:
     """One step as root in the file mover on the ``context`` machine, seeing only ``mounts``.
 
     A mount's source is a folder (``Path``) or a named volume (its name). The container has no
     network unless ``network`` asks for the host's (the copy between machines). ``env`` names
     variables the container gets from this process's environment; their values never appear in
-    the command.
+    the command. ``name`` names the container, so a pause can stop it.
     """
     if not network and not env and all(isinstance(source, Path) for source, _target, _ro in mounts):
         command = ["docker", "compose", "-f", str(MOVER), "run", "--rm", "--no-deps"]
+        if name:
+            command.extend(["--name", name])
         if shell:
             command.extend(["--entrypoint", "sh"])
         for source, target, read_only in mounts:
@@ -108,7 +115,7 @@ def mover(
         rc, output = actions.docker_cmd_stream(command, log, timeout=timeout, context=context)
     else:
         _have_image(context, log)
-        command = _run(mounts, network=network, env=env, shell=shell)
+        command = _run(mounts, network=network, env=env, shell=shell, name=name)
         command.extend(["-c", arguments[0]] if shell else arguments)
         rc, output = actions.docker_cmd_stream(command, log, timeout=timeout, env=_values(env), context=context)
     if rc:
@@ -123,9 +130,12 @@ def _run(
     env: dict[str, str] | None,
     shell: bool,
     detach: str = "",
+    name: str = "",
 ) -> list[str]:
     """``docker run`` for the file mover up to the image; the caller adds what it runs."""
     command = ["docker", "run", "--rm", *(["-d", "--name", detach] if detach else [])]
+    if name:
+        command.extend(["--name", name])
     command.extend(["--network", "host" if network else "none"])
     if shell:
         command.extend(["--entrypoint", "sh"])
@@ -209,7 +219,68 @@ def copy(source: Endpoint, target: Endpoint, log: Log, *, final: bool, exclude: 
     """
     _prepare(target, log)
     log("Copying what changed meanwhile." if final else "Copying while the apps keep working. This can take a while.")
-    _rsync(source, target, _flags(exclude), log, timeout=COPY_TIMEOUT)
+    name = f"mu3lab-copy-{secrets.token_hex(4)}"
+    with _watching(source, target, name):
+        try:
+            _rsync(source, target, _flags(exclude), log, timeout=COPY_TIMEOUT, name=name)
+        except TransferError:
+            job_guard.checkpoint()  # a pause stopped the copy: the job ends cancelled, not failed
+            raise
+
+
+@contextmanager
+def _watching(source: Endpoint, target: Endpoint, name: str) -> Iterator[None]:
+    """While a job copies: report how far it is every ``PROGRESS_SECONDS``, and stop the copy when it is paused.
+
+    A cancel otherwise waits for the running command to end (``job_guard``), which for a big
+    library is hours. What was copied stays; starting the move again sends only the rest.
+    """
+    execution = job_guard.current()
+    if execution is None:
+        yield
+        return
+    done = threading.Event()
+
+    def stop_asked() -> bool:
+        reason = execution.store.interruption(execution.job_id, execution.worker_id)
+        return bool(reason) and not (reason == job_guard.CANCELLED and execution.shielded)
+
+    def watch() -> None:
+        total = size(source.place, context=source.context) or 0
+        first: tuple[float, int] | None = None
+        while not done.wait(PROGRESS_SECONDS):
+            if stop_asked():
+                actions.docker_cmd(
+                    ["docker", "stop", "--time", "3", name], lambda _line: None, timeout=60, context=source.context
+                )
+                return
+            copied = size(target.place, context=target.context) or 0
+            first = first or (time.monotonic(), copied)
+            if total and not done.is_set():
+                execution.store.append_event(execution.job_id, "progress", progress_text(copied, total, first))
+
+    def guarded() -> None:
+        try:
+            watch()
+        except Exception:  # a failed size check must not touch the copy itself
+            pass
+
+    thread = threading.Thread(target=guarded, daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        done.set()
+
+
+def progress_text(copied: int, total: int, first: tuple[float, int], now: float | None = None) -> str:
+    """The line a copy reports, such as "Copied 31.2 of 68.0 GB (45%), about 25 min left."."""
+    started, at_start = first
+    elapsed = (time.monotonic() if now is None else now) - started
+    rate = (copied - at_start) / elapsed if elapsed > 0 else 0
+    left = f", about {max(1, round((total - copied) / rate / 60))} min left" if rate > 0 and copied < total else ""
+    percent = min(100, copied * 100 // total)
+    return f"Copied {copied / 1e9:.1f} of {total / 1e9:.1f} GB ({percent}%){left}."
 
 
 def compare(source: Endpoint, target: Endpoint, log: Log, *, exclude: tuple[str, ...] = ()) -> list[str]:
@@ -242,17 +313,24 @@ def _prepare(target: Endpoint, log: Log) -> None:
 
 
 def _rsync(
-    source: Endpoint, target: Endpoint, flags: list[str], log: Log, *, timeout: int, read_only: bool = False
+    source: Endpoint,
+    target: Endpoint,
+    flags: list[str],
+    log: Log,
+    *,
+    timeout: int,
+    read_only: bool = False,
+    name: str = "",
 ) -> str:
     """Run one rsync from the source to the target, wherever they are; returns its output."""
     if _same_machine(source, target):
         mounts = [(source.place, "/from", True), (target.place, "/to", read_only)]
-        return mover([*flags, "/from/", "/to/"], mounts, log, timeout=timeout, context=source.context)
+        return mover([*flags, "/from/", "/to/"], mounts, log, timeout=timeout, context=source.context, name=name)
     secret = secrets.token_urlsafe(32)
     # The receiver stays writable even for the comparison: rsync's server refuses any push into a
     # read-only module, a dry run included, and a dry run writes nothing.
     with _receiver(source, target, secret, log) as address:
-        return _send(source, flags, address, secret, log, timeout=timeout)
+        return _send(source, flags, address, secret, log, timeout=timeout, name=name)
 
 
 def _address(machine: Machine | None) -> str:
@@ -308,7 +386,9 @@ def _receiver(source: Endpoint, target: Endpoint, secret: str, log: Log) -> Iter
             actions.docker_cmd(["docker", "stop", "--time", "3", name], log, timeout=60, context=context)
 
 
-def _send(source: Endpoint, flags: list[str], address: str, secret: str, log: Log, *, timeout: int) -> str:
+def _send(
+    source: Endpoint, flags: list[str], address: str, secret: str, log: Log, *, timeout: int, name: str = ""
+) -> str:
     """Run the sending rsync on the source machine, trying again while the receiver is still starting."""
     rsync = shlex.join(
         [
@@ -336,4 +416,5 @@ def _send(source: Endpoint, flags: list[str], address: str, secret: str, log: Lo
         context=source.context,
         network=True,
         env={SECRET_ENV: secret},
+        name=name,
     )
