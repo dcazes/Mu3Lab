@@ -1595,6 +1595,25 @@ body > li[data-kind] .board-kind-detail {
 }
 
 /* ---------- Stocks ---------- */
+.stocks-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  height: 100%;
+}
+
+.stocks-box > .fit {
+  flex: 1;
+  min-height: 0;
+}
+
+/* The period picker: small, so a short widget still shows its tickers. */
+.stocks-range button {
+  height: 22px;
+  padding: 0 7px;
+  font-size: var(--text-xs);
+}
+
 .stocks {
   display: flex;
   flex-direction: column;

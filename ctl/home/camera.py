@@ -444,6 +444,13 @@ def problem(store: SecretStore | None = None) -> str:
             "models) and switch on RTSP. Battery-powered Reolink cameras have no RTSP of their own."
         )
     except OSError:
+        if record.get("mac"):
+            # follow() has just searched the whole home network for its hardware address.
+            return (
+                f"The camera did not answer at {host}, and no device on the home network has its hardware address: "
+                "it is switched off or off the Wi-Fi. Check it in the Reolink app. Reserving an address for it in "
+                "the router stops it moving."
+            )
         return f"The camera at {host} did not answer. Check its address and that it is online."
     return ""
 

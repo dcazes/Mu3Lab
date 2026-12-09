@@ -212,7 +212,13 @@ export function WidgetCard({
       <div ref={body} className="widget-body">
         <BoxContext.Provider value={box}>
           <WidgetBoundary>
-            <info.Component key={round} widget={widget} kind={kind} onConfigure={() => onConfigure(widget.id)} />
+            <info.Component
+              key={round}
+              widget={widget}
+              kind={kind}
+              onConfigure={() => onConfigure(widget.id)}
+              onSetting={(patch) => void board.setSetting(widget.id, patch)}
+            />
           </WidgetBoundary>
         </BoxContext.Provider>
       </div>

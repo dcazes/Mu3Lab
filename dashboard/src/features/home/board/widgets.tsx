@@ -45,6 +45,8 @@ export interface WidgetProps {
   kind?: HomeWidgetKind;
   /** Open this widget's settings (switching to edit mode), for a widget not set up yet. */
   onConfigure: () => void;
+  /** Save some of its settings outside edit mode (a quick choice on the widget itself). */
+  onSetting?: (patch: Record<string, unknown>) => void;
 }
 
 export interface SettingsProps {

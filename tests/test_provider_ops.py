@@ -6,7 +6,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from ctl.ai.provider_ops import _reconcile
+from ctl.ai import provider_ops
+from ctl.ai.provider_ops import StreamProbe, _reconcile
 from ctl.catalog.registry import load
 
 
@@ -82,6 +83,40 @@ class ProviderRemovalTests(unittest.TestCase):
         self.assertEqual(transition.args[1], "succeeded")
         self.assertIsNone(record)
         delete_secret.assert_called_once_with("groq")
+
+
+class SlowChatTests(unittest.TestCase):
+    """A test chat that times out is called slow, not unavailable, and is tried once more."""
+
+    def test_a_timeout_is_slow_not_unavailable(self):
+        with patch("ctl.ai.provider_ops.urllib.request.urlopen", side_effect=TimeoutError("timed out")):
+            probe = provider_ops._probe_stream("mu3lab-fast", "k", gateway="LiteLLM")
+        self.assertEqual(probe.error_code, "stream_slow")
+        self.assertIn("LiteLLM is running", probe.detail)
+
+    def test_a_slow_chat_is_tried_once_more(self):
+        slow = StreamProbe(False, 0, "", "", "stream_slow", "slow")
+        fine = StreamProbe(True, 200, "", "", "", "Stream completed.")
+        admin = type(
+            "A",
+            (),
+            {
+                "api_keys": lambda self: [{"id": 1, "platform": "groq"}],
+                "check_key": lambda self, _id: ("healthy", ""),
+                "ranked_models": lambda self, _p: [{"id": 2, "modelId": "m"}],
+                "test_model": lambda self, _id: (True, ""),
+            },
+        )()
+        with (
+            patch("ctl.ai.provider_ops.records", return_value=[{"id": "groq", "api_key": "gsk_" + "x" * 40}]),
+            patch("ctl.ai.provider_ops.key_problem", return_value=""),
+            patch("ctl.ai.provider_ops._reconcile", return_value=(True, "", [])),
+            patch("ctl.ai.provider_ops.GatewayAdmin.sign_in", return_value=admin),
+            patch("ctl.ai.provider_ops._chat_route_check", side_effect=[slow, fine]) as chat,
+        ):
+            probe = provider_ops._verify("groq", Path("."), lambda _line: None)
+        self.assertTrue(probe.success)
+        self.assertEqual(chat.call_count, 2)
 
 
 if __name__ == "__main__":

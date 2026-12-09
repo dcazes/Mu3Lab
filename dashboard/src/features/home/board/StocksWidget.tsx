@@ -11,13 +11,13 @@ function symbolsOf(widget: WidgetProps['widget']) {
 
 /** How far back the change and the line look: Yahoo's range, and what it is compared with. */
 const RANGES = [
-  ['1d', 'Yesterday’s close'],
-  ['5d', '5 days ago'],
-  ['1mo', '1 month ago'],
-  ['6mo', '6 months ago'],
-  ['ytd', 'January 1'],
-  ['1y', '1 year ago'],
-  ['5y', '5 years ago'],
+  ['1d', 'Yesterday’s close', '1D'],
+  ['5d', '5 days ago', '5D'],
+  ['1mo', '1 month ago', '1M'],
+  ['6mo', '6 months ago', '6M'],
+  ['ytd', 'January 1', 'YTD'],
+  ['1y', '1 year ago', '1Y'],
+  ['5y', '5 years ago', '5Y'],
 ] as const;
 type Range = (typeof RANGES)[number][0];
 
@@ -94,7 +94,7 @@ function Row({
 }
 
 /** A watchlist from Yahoo Finance: price, the change over the chosen range, and its line. */
-export function StocksWidget({ widget, onConfigure }: WidgetProps) {
+export function StocksWidget({ widget, onConfigure, onSetting }: WidgetProps) {
   const { width } = useBox();
   const symbols = symbolsOf(widget);
   const range = rangeOf(widget);
@@ -116,14 +116,32 @@ export function StocksWidget({ widget, onConfigure }: WidgetProps) {
   const showLine = !measured || width >= 140;
   const since = RANGES.find(([id]) => id === range)?.[1] ?? '';
   return (
-    <FitList
-      className={`stocks${wide ? ' is-wide' : showPrice ? '' : ' is-narrow'}${showLine ? '' : ' no-line'}`}
-      label={`Watchlist, compared with ${since.toLowerCase()}`}
-      more={(hidden) => `+${hidden} more`}
-    >
-      {(data.quotes ?? []).map((quote) => (
-        <Row key={quote.symbol} quote={quote} wide={wide} showPrice={showPrice} showLine={showLine} since={since} />
-      ))}
-    </FitList>
+    <div className="stocks-box">
+      {onSetting && (
+        <div className="segmented stocks-range" role="radiogroup" aria-label="Compare with">
+          {RANGES.map(([id, long, short]) => (
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={range === id}
+              title={`Compared with ${long.toLowerCase()}`}
+              onClick={() => onSetting({ range: id })}
+            >
+              {short}
+            </button>
+          ))}
+        </div>
+      )}
+      <FitList
+        className={`stocks${wide ? ' is-wide' : showPrice ? '' : ' is-narrow'}${showLine ? '' : ' no-line'}`}
+        label={`Watchlist, compared with ${since.toLowerCase()}`}
+        more={(hidden) => `+${hidden} more`}
+      >
+        {(data.quotes ?? []).map((quote) => (
+          <Row key={quote.symbol} quote={quote} wide={wide} showPrice={showPrice} showLine={showLine} since={since} />
+        ))}
+      </FitList>
+    </div>
   );
 }

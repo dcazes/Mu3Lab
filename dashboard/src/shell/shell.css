@@ -13,6 +13,8 @@
 .sidebar {
   position: sticky;
   top: 0;
+  /* Sticky makes the menu its own layer: above the page, so the alerts and user menus open over it. */
+  z-index: 30;
   height: 100vh;
   display: flex;
   flex-direction: column;
@@ -360,8 +362,6 @@ kbd {
 }
 
 .sidebar.is-collapsed {
-  /* Above the page, so the user menu can open over it. */
-  z-index: 20;
   padding: 14px 10px;
 }
 

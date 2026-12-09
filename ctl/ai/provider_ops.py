@@ -114,6 +114,16 @@ def _probe_stream(
             code = "stream_failed"
             detail = f"{gateway} returned HTTP {exc.code} during the streamed probe."
         return StreamProbe(False, exc.code, exc.headers.get("X-Routed-Via", ""), model, code, detail)
+    except TimeoutError:
+        # It answered the connection; an outside model behind it was slow (Google can take ~50 s when busy).
+        return StreamProbe(
+            False,
+            0,
+            "",
+            model,
+            "stream_slow",
+            f"{gateway} is running, but the test chat took longer than 45 seconds: an outside model was slow.",
+        )
     except (OSError, urllib.error.URLError):
         return StreamProbe(
             False, 0, "", model, "gateway_unavailable", f"{gateway} was unavailable during provider verification."
@@ -249,8 +259,12 @@ def _verify(provider_id: str, root: Path, log) -> StreamProbe:
     if not tested and verdict not in KEY_ACCEPTED:
         return StreamProbe(False, 0, "", "", "stream_failed", redact(last_error))
     chat = _chat_route_check(log)
+    if chat.error_code == "stream_slow":
+        # FreeLLMAPI's fastest route moves off a model that was just slow, so one more try usually lands elsewhere.
+        chat = _chat_route_check(log)
     if not chat.success:
-        return StreamProbe(False, chat.http_status, "", tested, "litellm_route_failed", chat.detail)
+        code = "stream_slow" if chat.error_code == "stream_slow" else "litellm_route_failed"
+        return StreamProbe(False, chat.http_status, "", tested, code, chat.detail)
     if tested:
         return StreamProbe(
             True, 200, f"{provider_id}/{tested}", tested, "", f"{provider.name} answered with {tested}; chat is ready."
@@ -400,6 +414,7 @@ def execute_claimed(store: JobStore, job: dict, worker_id: str, root: Path) -> N
             "gateway_unavailable": "Confirm FreeLLMAPI is healthy, then verify again.",
             "litellm_unavailable": "Confirm LiteLLM is healthy and its runtime credential is configured.",
             "litellm_route_failed": "Check the LiteLLM job logs and its FreeLLMAPI route, then verify again.",
+            "stream_slow": "Verify again in a minute: chat picks a faster model once one is slow.",
             "catalog_mismatch": "Review the provider's suggested models or update the curated catalog.",
             "provider_route_mismatch": "Disable competing routes for this model, then verify this provider again.",
             "stream_failed": "Open the verification job details, then retry the streamed check.",
