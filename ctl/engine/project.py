@@ -239,14 +239,9 @@ class Facts:
     @cached_property
     def home_address(self):
         """The machine's home-network address, asked once per render and only by an app on the home network."""
-        if self.elsewhere:
-            from ctl.engine.service_state import HomeAddress
+        from ctl.engine.service_state import machine_address
 
-            other = self.elsewhere
-            return HomeAddress(other.lan_ip, other.lan_cidr, other.lan_iface) if other.lan_ip else None
-        from ctl.engine.service_state import home_address
-
-        return home_address()
+        return machine_address(self.elsewhere)
 
     @cached_property
     def media_folders(self) -> str:

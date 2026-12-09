@@ -23,13 +23,14 @@ from typing import Any
 from ctl.backup import backups
 from ctl.catalog.platform_apps import by_capability
 from ctl.catalog.registry import load as load_registry
-from ctl.engine.service_state import home_address, home_url
+from ctl.engine.service_state import home_url, machine_address
 from ctl.host.runtime import RuntimePaths
 from ctl.household import recovery_sheet
 from ctl.household.identity import authentik_only
 from ctl.household.vault_setup import FREELLMAPI_ACCOUNT, VAULTWARDEN_LOCAL_URL
 from ctl.integrations.vaultwarden import MATCH_HOST, VaultError, register
 from ctl.integrations.vaultwarden.org import STATUS_ACCEPTED, STATUS_CONFIRMED, OrgSession
+from ctl.machines import registry as machine_registry
 from ctl.store import onboarding as onboarding_state
 from ctl.store import person_logins, records
 from ctl.store.env_secrets import read_runtime_env
@@ -90,6 +91,14 @@ def _session(paths: RuntimePaths) -> OrgSession:
     return session
 
 
+def _machine(app_id: str, paths: RuntimePaths) -> machine_registry.Machine | None:
+    """The machine an app runs on; None (home) before the home machine is recorded."""
+    try:
+        return machine_registry.machine_of(app_id, paths)
+    except LookupError:
+        return None
+
+
 def items_for(person: dict[str, Any], host: str, paths: RuntimePaths) -> list[Item]:
     """The logins Mu3Lab owes this person's vault right now."""
     registry = load_registry()
@@ -117,7 +126,11 @@ def items_for(person: dict[str, Any], host: str, paths: RuntimePaths) -> list[It
         login = person_logins.get(service.id, str(person.get("username") or ""), paths)
         # An app on the home network is filled at its home address (http://<address>:<port>), and
         # at its tailnet address too when it has one (Seerr).
-        url = home_url(service, home_address()) if service.manifest.service.home_port else ""
+        url = (
+            home_url(service, machine_address(_machine(service.id, paths)))
+            if service.manifest.service.home_port
+            else ""
+        )
         private = _origin(host, service.private_https_port) if host and service.private_https_port else ""
         if login and (url or private):
             items.append(

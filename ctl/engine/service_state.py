@@ -170,6 +170,13 @@ def home_address(run=process.completed) -> HomeAddress | None:
     return None
 
 
+def machine_address(machine: Machine | None) -> HomeAddress | None:
+    """Where an app on the home network listens: its machine's home-network address (home's is read live)."""
+    if machine is None or machine.is_home:
+        return home_address()
+    return HomeAddress(machine.lan_ip, machine.lan_cidr, machine.lan_iface) if machine.lan_ip else None
+
+
 def home_url(service: Service, address: HomeAddress | None) -> str:
     """``http://<home address>:<port>`` for an app on the home network, else ""."""
     port = service.manifest.service.home_port
@@ -607,7 +614,7 @@ def status(
     # An app on the home network opens at its home address once it is healthy, unless its
     # tailnet address works (Seerr has both): that one opens from anywhere on the tailnet.
     at_home = service.manifest.service.home_port is not None
-    at_home_url = home_url(service, home_address()) if at_home and healthy and ui_available else ""
+    at_home_url = home_url(service, machine_address(machine)) if at_home and healthy and ui_available else ""
     if at_home_url and not route_ready:
         url = at_home_url
     if route_ready and ui_available and not url and dns_name:

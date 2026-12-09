@@ -17,6 +17,7 @@ from typing import ClassVar
 from unittest.mock import MagicMock, patch
 
 from ctl.catalog.registry import Service
+from ctl.catalog.registry import load as load_registry
 from ctl.engine import project, service_state
 from ctl.engine.project import Facts
 from ctl.engine.service_state import HomeAddress
@@ -90,6 +91,19 @@ class FactsPerMachineTests(FactsCase):
 
     def test_a_machine_that_reported_no_home_address_has_none(self) -> None:
         self.assertIsNone(self.facts(machine("box", "Box", lan_ip="")).home_address)
+
+    def test_an_app_on_the_home_network_opens_at_its_own_machines_address(self) -> None:
+        jellyfin = load_registry().get("jellyfin")
+        port = jellyfin.manifest.service.home_port
+        with patch("ctl.engine.service_state.home_address", return_value=HomeAddress("192.168.1.20", "")):
+            self.assertEqual(
+                service_state.home_url(jellyfin, service_state.machine_address(self.power)),
+                f"http://192.168.1.50:{port}",
+            )
+            self.assertEqual(
+                service_state.home_url(jellyfin, service_state.machine_address(self.home)),
+                f"http://192.168.1.20:{port}",
+            )
 
     def test_the_dns_name_stays_homes_whatever_the_machine(self) -> None:
         facts = self.facts(self.power)
