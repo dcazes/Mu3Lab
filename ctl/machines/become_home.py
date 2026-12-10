@@ -25,7 +25,7 @@ import re
 import subprocess
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -293,6 +293,61 @@ def _stop_here(paths: RuntimePaths, log: Log) -> None:
     subprocess.run(["tailscale", "serve", "reset"], capture_output=True, timeout=60, check=False)
 
 
+def _stand_in_address(paths: RuntimePaths, old: dict[str, Any], log: Log) -> dict[str, str]:
+    """Rename the silent home aside and take its name (Tailscale renames a machine that is off), or keep this one's."""
+    from ctl.engine.service_state import tailnet_dns_name, tailnet_node_id
+    from ctl.machines import home_address
+    from ctl.sharing import tailscale_share
+
+    fields = old["fields"]
+    old_machine = replace(
+        registry.get(old["id"], paths),
+        node_id=str(fields.get("node_id") or ""),
+        dns_name=str(fields.get("dns_name") or ""),
+    )
+    own_name = tailnet_dns_name()
+    own_id = str(json.loads((paths.state / "agent.json").read_text(encoding="utf-8")).get("machine_id") or "")
+    me = replace(registry.get(own_id, paths), node_id=tailnet_node_id(), dns_name=own_name)
+    if not tailscale_share.can_rename_devices() or not old_machine.node_id:
+        log("Mu3Lab may not rename machines in Tailscale, so it serves at this machine's own address.")
+        return {"choice": "target", "old_dns_name": old_machine.dns_name, "new_dns_name": own_name}
+    try:
+        change = home_address.move_address(
+            old_machine, me, "keep", log, keep_name_for_old=home_address.label_of(own_name)
+        )
+    except home_address.AddressError as exc:
+        log(f"The address couldn't be moved ({exc}); serving at this machine's own address.")
+        return {"choice": "target", "old_dns_name": old_machine.dns_name, "new_dns_name": own_name}
+    return {"choice": "keep", "old_dns_name": change.old_dns_name, "new_dns_name": change.new_dns_name}
+
+
+def _write_kit(paths: RuntimePaths, own_id: str, stand_in_id: str, log: Log) -> None:
+    """This home's way back to being an ordinary machine of the machine that stands in for it (standby.write_kit)."""
+    from ctl.machines import standby
+
+    try:
+        standby.write_kit(paths, registry.get(own_id, paths), registry.get(stand_in_id, paths))
+    except (standby.StandbyError, OSError, LookupError) as exc:
+        log(f"Standing in back for this machine needs a fresh copy first: {exc}")
+
+
+def _load_dumps(paths: RuntimePaths, log: Log) -> None:
+    """Each core app's databases from the dumps that came with the copy, before the app starts."""
+    from ctl.backup import database_dumps
+    from ctl.catalog.registry import load
+    from ctl.lifecycle.uninstall import data_directories
+
+    for service in core_move.core_services(load().services):
+        folders = {folder.name: folder for folder in data_directories(service, ROOT, paths=paths) if folder.is_dir()}
+        if not folders:
+            continue
+        try:
+            wanted = database_dumps.prepare(service, ROOT, folders, log, paths)
+            database_dumps.load(service, ROOT, wanted, log, paths)
+        except database_dumps.DumpFailed as exc:
+            raise BecomeHomeError(str(exc)) from exc
+
+
 @dataclass
 class Effects:
     """Everything that reaches outside the state folder, so the order of the steps can be tested with fakes."""
@@ -310,6 +365,9 @@ class Effects:
     stop_agent_later: Callable[[RuntimePaths, Log], None] = _stop_agent_later
     alert: Callable[[str, str, RuntimePaths], None] = _alert
     stop_here: Callable[[RuntimePaths, Log], None] = _stop_here
+    stand_in_address: Callable[[RuntimePaths, dict[str, Any], Log], dict[str, str]] = _stand_in_address
+    load_dumps: Callable[[RuntimePaths, Log], None] = _load_dumps
+    write_kit: Callable[[RuntimePaths, str, str, Log], None] = _write_kit
 
 
 # ---------------------------------------------------------------- the steps of start
@@ -362,7 +420,7 @@ def check_input(data: Any) -> dict[str, Any]:
             and _valid_backup(data.get("backup", {}))
             and isinstance(data.get("generation", 0), int)
             and not isinstance(data.get("generation", 0), bool)
-            and all(isinstance(data.get(key, False), bool) for key in ("usual", "old_stands_in"))
+            and all(isinstance(data.get(key, False), bool) for key in ("usual", "old_stands_in", "stand_in"))
         )
     except (KeyError, TypeError, ValueError):
         ok = False
@@ -426,13 +484,16 @@ def switch_roles(run: Run) -> None:
             state.place_app(app_id, old["id"], None)
     # Home follows the power (plan 16.6): the generation, the usual home and who stands in for whom.
     generation = int(run.data.get("generation") or 0)
+    standing_in = bool(run.data.get("stand_in"))
     if generation:
-        state.set_home_epoch(run.own_id, "move", generation)
+        state.set_home_epoch(run.own_id, "stand_in" if standing_in else "move", generation)
         home_guard.write(paths.state, generation)
     if run.data.get("usual"):
         state.set_preferred_home(run.own_id)
     stands_in = bool(run.data.get("old_stands_in"))
-    state.set_machine(run.own_id, can_stand_in=0, standby_copy_at=None, standby_copy_fingerprint=None)
+    if not standing_in:
+        # Standing in keeps its mark: home goes back from it, and it stands in again afterwards.
+        state.set_machine(run.own_id, can_stand_in=0, standby_copy_at=None, standby_copy_fingerprint=None)
     if stands_in:
         # The old home's live core is its copy now: as fresh as the final copy of this move.
         state.set_machine(
@@ -442,6 +503,9 @@ def switch_roles(run: Run) -> None:
             standby_copy_fingerprint=None,
             standby_copy_generation=generation,
         )
+    elif standing_in:
+        # The old home is silent: it is off until it comes back, steps down (home_guard) and answers.
+        state.set_machine_state(old["id"], "offline", now=now)
     else:
         # The old home keeps its own state as ``state.previous-home``: the machine's Old copies card lists it.
         registry.note_previous_home(old["id"], paths)
@@ -491,6 +555,18 @@ def connect_machines(run: Run) -> None:
     run.fx.connect(run.paths, registry.all_machines(run.paths), run.own_id, run.log)
 
 
+def stand_in_address(run: Run) -> None:
+    """Standing in (plan 16.7): take the home's name when Mu3Lab may rename machines, else serve at this one's own."""
+    if run.data.get("stand_in"):
+        run.data["address"] = run.fx.stand_in_address(run.paths, run.data["old_home"], run.log)
+
+
+def load_dumps(run: Run) -> None:
+    """Standing in: the copy holds the core's databases as dumps (the live folders never travel); load them."""
+    if run.data.get("stand_in"):
+        run.fx.load_dumps(run.paths, run.log)
+
+
 def render_core(run: Run) -> None:
     run.fx.render_core(run.paths, run.log)
 
@@ -508,7 +584,12 @@ def start_services(run: Run) -> None:
 
 
 def refresh_links(run: Run) -> None:
-    run.fx.refresh_links(run.paths, run.log)
+    try:
+        run.fx.refresh_links(run.paths, run.log)
+    except BecomeHomeError as exc:
+        if not run.data.get("stand_in"):
+            raise
+        run.log(f"Not every machine could be linked; the silent home is linked once it is back: {exc}")
 
 
 def verify(run: Run) -> None:
@@ -516,19 +597,28 @@ def verify(run: Run) -> None:
 
 
 def finish(run: Run) -> None:
+    if run.data.get("old_stands_in"):
+        run.fx.write_kit(run.paths, run.own_id, run.data["old_home"]["id"], run.log)
     name = registry.get(run.own_id, run.paths).name
-    run.fx.alert(run.own_id, name, run.paths)
+    if run.data.get("stand_in"):
+        from ctl.alerts import checks
+
+        checks.standing_in(run.own_id, name, registry.get(run.data["old_home"]["id"], run.paths).name, run.paths)
+    else:
+        run.fx.alert(run.own_id, name, run.paths)
     run.fx.stop_agent_later(run.paths, run.log)
 
 
 # (id, words shown to people, function): the order is the plan's steps 0 to 7.
 START_STEPS: tuple[tuple[str, str, Callable[[Run], None]], ...] = (
     ("swap_state", "Putting Mu3Lab's settings in place", swap_state),
+    ("stand_in_address", "Taking over Mu3Lab's address", stand_in_address),
     ("switch_roles", "Making this machine the home machine", switch_roles),
     ("swap_boards", "Keeping everyone's Home boards", swap_boards),
     ("apply_backup", "Choosing where the backups go", apply_backup),
     ("connect_machines", "Connecting to the other machines", connect_machines),
     ("render_core", "Setting up sign-in, the vault and backups", render_core),
+    ("load_dumps", "Loading the copy of sign-in and the vault", load_dumps),
     ("publish_routes", "Opening the private addresses", publish_routes),
     ("start_apps", "Starting sign-in, the vault and backups", start_apps),
     ("start_services", "Starting the dashboard", start_services),

@@ -1,0 +1,230 @@
+"""Standing in while the home is off (plan 16.7): the page, its passphrase, the input from the copy, the guard.
+
+Nothing is started and no machine is asked: the agent's launch and network checks and the guard's
+questions are fakes. Real machines are checked live.
+"""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from cryptography.fernet import Fernet
+
+from ctl.host.runtime import RuntimePaths
+from ctl.machines import home_guard, passphrase, stand_in, stand_in_page, standby
+from ctl.machines.agent import Agent, _PathsWithState
+from ctl.store.control_state import ControlState
+from ctl.store.secrets import SecretStore
+
+NOW = "2026-12-10T10:00:00+00:00"
+SECRET = "correct horse battery"
+
+
+class Case(unittest.TestCase):
+    """This is the stand-in ("small"); the copy says "big" is home."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.paths = RuntimePaths(Path(folder.name) / "mu3lab")
+        self.paths.state.mkdir(parents=True)
+        (self.paths.state / "agent.json").write_text(
+            json.dumps({"home_tailnet_ip": "100.64.0.1", "machine_id": "small"})
+        )
+        (self.paths.state / "agent.token").write_text("t" * 64)
+        incoming = self.paths.root / "state.incoming"
+        incoming.mkdir()
+        (incoming / "secrets.key").write_bytes(Fernet.generate_key())
+        self.copy = ControlState(incoming / "mu3lab.db")
+        self.copy.ensure_home_machine("Big", "big")
+        self.copy.set_machine(
+            "big",
+            tailnet_ip="100.64.0.1",
+            dns_name="mu3lab.t.ts.net",
+            node_id="n-big",
+            facts_json=json.dumps({"ssh_user": "dak", "lan": {"ip": "192.168.1.10"}}),
+        )
+        self.copy.add_machine("small", "Small", NOW, node_id="n-small", tailnet_ip="100.64.0.2")
+        self.copy.place_app("jellyfin", "small", None)
+        self.copy_store = SecretStore(_PathsWithState(self.paths.root, incoming))
+
+    def kit(self) -> None:
+        self.copy_store.put("machine:big", "agent_token", "k" * 64)
+        self.copy_store.put("machine:big", "ssh_host_key", "ssh-ed25519 " + "A" * 60)
+
+
+class InputFromTheCopy(Case):
+    def test_everything_start_needs_comes_from_the_copy(self) -> None:
+        self.kit()
+        with patch.object(stand_in, "_home_only", return_value=False):
+            with self.copy._connect() as conn:
+                conn.execute(
+                    "INSERT INTO service_installations (service_id, state, updated_at) VALUES ('immich', 'running', ?),"
+                    " ('jellyfin', 'running', ?)",
+                    (NOW, NOW),
+                )
+            data = stand_in.build_input(self.paths)
+        self.assertEqual(data["old_home"]["id"], "big")
+        self.assertEqual(data["old_home"]["agent_token"], "k" * 64)
+        self.assertEqual(data["old_home"]["fields"]["ssh_user"], "dak")
+        self.assertEqual(data["old_home"]["fields"]["lan_ip"], "192.168.1.10")
+        self.assertEqual(data["stayed"], ["immich"])  # jellyfin runs here already
+        self.assertEqual((data["generation"], data["stand_in"]), (2, True))
+
+    def test_a_copy_from_before_the_kit_is_refused_with_what_to_do(self) -> None:
+        with self.assertRaisesRegex(stand_in.StandInError, "Refresh the copy"):
+            stand_in.build_input(self.paths)
+
+    def test_the_page_reads_the_home_and_the_wait_from_the_copy(self) -> None:
+        self.copy.set_home_settings("dak", stand_in_after_minutes=5)
+        facts = stand_in.copy_facts(self.paths)
+        self.assertEqual(
+            (facts["home_name"], facts["silent_minutes"], facts["home_lan_ip"]), ("Big", 5, "192.168.1.10")
+        )
+
+
+class Page(unittest.TestCase):
+    def test_only_tailnet_addresses_may_open_it(self) -> None:
+        self.assertTrue(stand_in_page.on_tailnet("100.101.102.103"))
+        self.assertTrue(stand_in_page.on_tailnet("fd7a:115c:a1e0::1"))
+        self.assertFalse(stand_in_page.on_tailnet("192.168.1.20"))
+        self.assertFalse(stand_in_page.on_tailnet("not an address"))
+
+    def test_the_button_waits_for_the_home_to_be_silent_long_enough(self) -> None:
+        facts = {"home_name": "Big", "silent_minutes": 30}
+        self.assertIn("in 20 minutes", stand_in_page.offer(facts, 600, True, ""))
+        self.assertEqual(stand_in_page.offer(facts, 1800, True, ""), "")
+        self.assertIn("isn't set up", stand_in_page.offer(facts, 1800, False, ""))
+        self.assertIn("isn't set up", stand_in_page.offer({}, 1800, True, ""))
+        self.assertEqual(stand_in_page.offer(facts, 1800, True, "busy"), "busy")
+
+    def test_five_wrong_passphrases_pause_it(self) -> None:
+        clock = [0.0]
+        guard = stand_in_page.Guard(clock=lambda: clock[0])
+        for _ in range(stand_in_page.TRIES):
+            guard.failed()
+        self.assertGreater(guard.paused(), 0)
+        clock[0] += stand_in_page.PAUSE_SECONDS + 1
+        self.assertEqual(guard.paused(), 0)
+
+    def test_names_are_escaped_and_a_home_still_on_the_network_needs_a_second_yes(self) -> None:
+        text = stand_in_page.page({"home_name": "<b>Big</b>"}, reason="", copy_at=None, home_on_network=True)
+        self.assertNotIn("<b>Big</b>", text)
+        self.assertIn('name="confirm"', text)
+        self.assertNotIn('name="confirm"', stand_in_page.page({}, reason="", copy_at=None, home_on_network=False))
+
+
+class AgentStandIn(Case):
+    def setUp(self) -> None:
+        super().setUp()
+        self.kit()
+        (self.paths.state / passphrase.FILE).write_text(passphrase.hash_text(SECRET))
+        self.agent = Agent(self.paths)
+        self.agent.home_heard -= 3600  # an hour of silence
+        self.agent.network_answers = lambda host, port: False
+        self.launched: list[RuntimePaths] = []
+        launch = patch.object(stand_in, "launch", side_effect=self.launched.append)
+        launch.start()
+        self.addCleanup(launch.stop)
+
+    def test_the_right_passphrase_starts_standing_in(self) -> None:
+        started, text = self.agent.stand_in(SECRET, False)
+        self.assertTrue(started)
+        self.assertEqual(len(self.launched), 1)
+        self.assertIn("/stand-in/status", text)
+
+    def test_a_wrong_passphrase_starts_nothing_and_counts(self) -> None:
+        started, text = self.agent.stand_in("guess", False)
+        self.assertFalse(started)
+        self.assertIn("isn&#x27;t the takeover passphrase", text)
+        self.assertEqual(self.agent.stand_in_guard.failures, 1)
+        self.assertEqual(self.launched, [])
+
+    def test_nothing_starts_while_the_home_was_heard_recently(self) -> None:
+        self.agent.home_heard += 3600
+        self.assertFalse(self.agent.stand_in(SECRET, False)[0])
+        self.assertEqual(self.launched, [])
+
+    def test_home_speaking_to_the_agent_resets_the_silence(self) -> None:
+        self.agent.allows("100.64.0.1", "Bearer " + "t" * 64)
+        self.assertIn("heard from recently", self.agent.stand_in_view())
+
+    def test_a_home_still_on_the_network_needs_the_box_ticked(self) -> None:
+        self.agent.network_answers = lambda host, port: host == "192.168.1.10"
+        started, text = self.agent.stand_in(SECRET, False)
+        self.assertFalse(started)
+        self.assertIn("Tick the box", text)
+        self.assertTrue(self.agent.stand_in(SECRET, True)[0])
+
+    def test_health_reports_the_generation_and_a_kept_aside_state(self) -> None:
+        home_guard.write(self.paths.state, 6)
+        (self.paths.root / "state.diverged-20261210-100000").mkdir()
+        with patch("ctl.machines.versions.home_version", return_value="v1"):
+            health = self.agent.health()
+        self.assertEqual((health["generation"], health["diverged"]), (6, "state.diverged-20261210-100000"))
+
+
+class Guard(unittest.TestCase):
+    def test_a_newer_home_elsewhere_makes_this_one_step_down(self) -> None:
+        answers = {"100.64.0.2": {"generation": 5, "machine_id": "small"}, "100.64.0.3": {}}
+        found = home_guard.newer_home("big", 4, [("small", "100.64.0.2"), ("third", "100.64.0.3")], answers.get)
+        self.assertEqual(found, ("small", "100.64.0.2", 5))
+
+    def test_an_older_or_equal_answer_or_none_starts_normally(self) -> None:
+        self.assertIsNone(
+            home_guard.newer_home("big", 5, [("small", "a")], lambda _a: {"generation": 5, "machine_id": "small"})
+        )
+        self.assertIsNone(home_guard.newer_home("big", 5, [("small", "a")], lambda _a: {}))
+        self.assertIsNone(home_guard.newer_home("big", 5, [], lambda _a: {"generation": 9}))
+        self.assertIsNone(home_guard.newer_home("big", 5, [("small", "a")], lambda _a: {"generation": True}))
+
+    def test_a_lone_home_and_a_broken_check_both_start(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        paths = RuntimePaths(Path(folder.name) / "mu3lab")
+        paths.state.mkdir(parents=True)
+        self.assertIsNone(home_guard.check(paths))  # no database yet
+        ControlState(paths.state / "mu3lab.db").ensure_home_machine("Big", "big")
+        self.assertIsNone(home_guard.check(paths, ask=lambda _a: {"generation": 99}))  # no other machine
+        with (
+            patch.object(home_guard, "check", side_effect=ValueError("broken")),
+            patch.object(home_guard, "_launch_step_down") as launch,
+            patch("ctl.host.runtime.RuntimePaths", return_value=paths),
+        ):
+            self.assertEqual(home_guard.main(["check"]), 0)
+        launch.assert_not_called()
+
+    def test_stepping_down_keeps_the_state_aside_and_takes_up_the_kit(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        paths = RuntimePaths(Path(folder.name) / "mu3lab")
+        (paths.state / standby.KIT).mkdir(parents=True)
+        (paths.state / standby.KIT / "agent.json").write_text('{"home_tailnet_ip": "100.64.0.2"}')
+        (paths.state / standby.KIT / "agent.token").write_text("k" * 64)
+        (paths.state / "mu3lab.db").write_text("mine")
+        finished: list[str] = []
+        with patch("ctl.machines.core_move.stop_core") as stop_core:
+            kept = home_guard.step_down(paths, 5, lambda _line: None, finish=lambda p, log: finished.append("done"))
+        stop_core.assert_called_once()
+        self.assertEqual(finished, ["done"])
+        self.assertEqual((paths.root / kept / "mu3lab.db").read_text(), "mine")
+        self.assertEqual(json.loads((paths.state / "agent.json").read_text())["home_tailnet_ip"], "100.64.0.2")
+        self.assertEqual(home_guard.read(paths.state), 5)
+        self.assertEqual(home_guard.diverged(paths.root), kept)
+
+    def test_without_a_kit_it_does_not_step_down(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        paths = RuntimePaths(Path(folder.name) / "mu3lab")
+        paths.state.mkdir(parents=True)
+        with self.assertRaises(RuntimeError):
+            home_guard.step_down(paths, 5, lambda _line: None)
+        self.assertTrue(paths.state.is_dir())
+
+
+if __name__ == "__main__":
+    unittest.main()

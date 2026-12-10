@@ -31,6 +31,7 @@ import tarfile
 import tempfile
 import threading
 import time
+import urllib.parse
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -46,7 +47,7 @@ from ctl.catalog.registry import load as load_registry
 from ctl.engine.service_state import home_address, tailnet_dns_name, tailnet_ip
 from ctl.host import compute, hostinfo
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import AGENT_PORT, HASH_HEADER, KEY_MARKER, PROTOCOL
+from ctl.machines import AGENT_PORT, HASH_HEADER, KEY_MARKER, PROTOCOL, stand_in_page
 from ctl.manifest.models import APP_ID
 from ctl.status import resource_usage
 from ctl.status.host import observe_machine
@@ -87,6 +88,11 @@ class Agent:
         self.last_activity = time.monotonic()
         self.launch: Callable[[list[str]], subprocess.CompletedProcess[str]] = _launch
         self.later: Callable[[Callable[[], None]], None] = _in_thread  # tests run it at once
+        # The stand-in page (plan 16.7): when home last spoke to this agent (its start counts), and
+        # wrong passphrases.
+        self.home_heard = time.monotonic()
+        self.stand_in_guard = stand_in_page.Guard()
+        self.network_answers: Callable[[str, int], bool] = stand_in_page.answers
 
     # ------------------------------------------------------------ who may ask
 
@@ -122,14 +128,28 @@ class Agent:
         # Both comparisons always run, so the answer's timing says nothing about which one failed.
         right_address = hmac.compare_digest(client.encode(), home.encode())
         right_token = hmac.compare_digest(sent.encode(), token.encode())
-        return right_address and right_token
+        if right_address and right_token:
+            self.home_heard = time.monotonic()
+            return True
+        return False
 
     # ------------------------------------------------------------ answers
 
     def health(self) -> dict[str, Any]:
-        from ctl.machines import versions  # imported here: it reads the store, which this process rarely needs
+        from ctl.machines import (
+            home_guard,
+            versions,  # imported here: it reads the store, which this process rarely needs
+        )
 
-        return {"ok": True, "version": versions.home_version(), "protocol": PROTOCOL, "booted_at": self.booted_at}
+        return {
+            "ok": True,
+            "version": versions.home_version(),
+            "protocol": PROTOCOL,
+            "booted_at": self.booted_at,
+            # Plan 16.7: the home generation it follows, and the state a step-down kept aside ("" if none).
+            "generation": home_guard.read(self.paths.state),
+            "diverged": home_guard.diverged(self.paths.root),
+        }
 
     def facts(self) -> dict[str, Any]:
         """Hardware and addresses, in the fields of ``MachineFacts`` plus what joining records."""
@@ -350,6 +370,79 @@ class Agent:
 
         write_atomic(path, (hash_text.strip() + "\n").encode())
         return {"ok": True, "stand_in": True}
+
+    # ------------------------------------------------------------ the stand-in page (plan 16.7)
+
+    def _stand_in_facts(self) -> tuple[dict[str, Any], bool]:
+        from ctl.machines import passphrase, stand_in
+
+        try:
+            facts = stand_in.copy_facts(self.paths)
+        except (OSError, LookupError, ValueError) as exc:
+            print(f"The copy couldn't be read: {exc}", file=sys.stderr, flush=True)
+            facts = {}
+        return facts, (self.paths.state / passphrase.FILE).is_file()
+
+    def _stand_in_busy(self) -> str:
+        from ctl.machines import become_home
+
+        record = become_home.read_record(self.paths)
+        if record.get("action") == "start" and record.get("state") in {"running", "done"}:
+            return "This machine is already starting Mu3Lab, or serving it."
+        return ""
+
+    def _home_on_network(self, facts: dict[str, Any]) -> bool:
+        from ctl.machines import LINK_CONTROL_PORT
+
+        home_ip = str(self.settings().get("home_tailnet_ip") or "")
+        return self.network_answers(home_ip, LINK_CONTROL_PORT) or self.network_answers(
+            str(facts.get("home_lan_ip") or ""), 22
+        )
+
+    def stand_in_view(self, message: str = "") -> str:
+        from ctl.machines import stand_in
+
+        facts, has_hash = self._stand_in_facts()
+        reason = stand_in_page.offer(facts, time.monotonic() - self.home_heard, has_hash, self._stand_in_busy())
+        return stand_in_page.page(
+            facts,
+            reason=reason,
+            copy_at=stand_in.copy_time(self.paths),
+            home_on_network=not reason and self._home_on_network(facts),
+            message=message,
+            paused=self.stand_in_guard.paused(),
+        )
+
+    def stand_in(self, given: str, confirmed: bool) -> tuple[bool, str]:
+        """Check the passphrase and start standing in; (started, the page to show)."""
+        from ctl.machines import passphrase, stand_in
+
+        facts, has_hash = self._stand_in_facts()
+        reason = stand_in_page.offer(facts, time.monotonic() - self.home_heard, has_hash, self._stand_in_busy())
+        if reason or self.stand_in_guard.paused():
+            return False, self.stand_in_view()
+        try:
+            saved = (self.paths.state / passphrase.FILE).read_text(encoding="utf-8")
+        except OSError:
+            return False, self.stand_in_view()
+        if not passphrase.matches(given, saved):
+            self.stand_in_guard.failed()
+            return False, self.stand_in_view("That isn't the takeover passphrase.")
+        self.stand_in_guard.succeeded()
+        if self._home_on_network(facts) and not confirmed:
+            return False, self.stand_in_view("Tick the box to serve here while the home machine is on.")
+        try:
+            stand_in.launch(self.paths)
+        except (stand_in.StandInError, OSError, subprocess.SubprocessError) as exc:
+            return False, self.stand_in_view(f"Standing in couldn't start: {exc}")
+        address = facts.get("home_dns_name") if facts.get("can_rename") else tailnet_dns_name()
+        return True, stand_in_page.progress_page(f"https://{str(address or '').rstrip('.')}" if address else "")
+
+    def stand_in_status(self) -> dict[str, Any]:
+        from ctl.machines import become_home
+
+        record = become_home.read_record(self.paths)
+        return {key: record.get(key, "") for key in ("state", "step", "detail", "error")}
 
     def become_home_record(self) -> dict[str, Any]:
         from ctl.machines import become_home
@@ -583,7 +676,47 @@ def handler(agent: Agent) -> type[BaseHTTPRequestHandler]:
                 print(f"{self.command} {path} failed: {exc}", file=sys.stderr, flush=True)
                 self._send(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "message": "This machine couldn't do that."})
 
+        def _page(self, status: int, text: str) -> None:
+            body = text.encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header(
+                "Content-Security-Policy",
+                "default-src 'none'; style-src 'unsafe-inline'; "
+                "script-src 'unsafe-inline'; connect-src 'self'; form-action 'self'",
+            )
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _stand_in(self) -> bool:
+            """The stand-in page: no token (home is what's missing), tailnet addresses only. True when answered."""
+            path = self.path.split("?", 1)[0]
+            if path not in {"/stand-in", "/stand-in/status"}:
+                return False
+            if not stand_in_page.on_tailnet(self.client_address[0]):
+                self._send(HTTPStatus.FORBIDDEN)
+                return True
+            if self.command == "GET" and path == "/stand-in/status":
+                self._send(HTTPStatus.OK, agent.stand_in_status())
+            elif self.command == "GET":
+                self._page(HTTPStatus.OK, agent.stand_in_view())
+            elif path == "/stand-in":
+                length = min(int(self.headers.get("Content-Length") or 0), 4096)
+                form = urllib.parse.parse_qs(self.rfile.read(length).decode(errors="replace"))
+                started, text = agent.stand_in(
+                    (form.get("passphrase") or [""])[0], (form.get("confirm") or [""])[0] == "yes"
+                )
+                self._page(HTTPStatus.OK if started else HTTPStatus.FORBIDDEN, text)
+            else:
+                self._send(HTTPStatus.NOT_FOUND)
+            return True
+
         def do_GET(self) -> None:
+            if self._stand_in():
+                return
+
             def route(path: str) -> dict[str, Any]:
                 answers = {
                     "/v1/health": agent.health,
@@ -635,6 +768,9 @@ def handler(agent: Agent) -> type[BaseHTTPRequestHandler]:
             self._run(route)
 
         def do_POST(self) -> None:
+            if self._stand_in():
+                return
+
             def route(path: str) -> dict[str, Any]:
                 if path == "/v1/power/sleep":
                     return agent.sleep()

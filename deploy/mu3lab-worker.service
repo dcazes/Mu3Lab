@@ -6,6 +6,8 @@ Wants=network-online.target
 [Service]
 Type=exec
 WorkingDirectory=@MU3LAB_ROOT@
+# Never two homes: step down when another machine serves a newer home generation (plan 16.7).
+ExecStartPre=@MU3LAB_ROOT@/.venv/bin/python -m ctl.machines.home_guard check
 ExecStart=@MU3LAB_ROOT@/.venv/bin/python -m ctl.worker
 Restart=always
 RestartSec=5

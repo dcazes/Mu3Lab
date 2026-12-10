@@ -413,8 +413,20 @@ def write_kit(paths: RuntimePaths, home: Machine, stand_in: Machine) -> None:
         kit, home_tailnet_ip=stand_in.tailnet_ip, home_dns_name=stand_in.dns_name, machine_id=home.id
     )
     token = install_join.ensure_token(kit)
-    SecretStore(paths).put(f"machine:{home.id}", agent_client.SECRET_NAME, token)
+    store = SecretStore(paths)
+    store.put(f"machine:{home.id}", agent_client.SECRET_NAME, token)
+    # The stand-in pins this key when it connects to this machine later (join.connect).
+    store.put(f"machine:{home.id}", "ssh_host_key", " ".join(host_key().split()[:2]))
     make_home.authorize_key(paths, stand_in.tailnet_ip)
+
+
+def host_key() -> str:
+    from ctl.machines.agent import HOST_KEY
+
+    try:
+        return HOST_KEY.read_text(encoding="utf-8").strip()
+    except OSError as exc:
+        raise StandbyError("This machine's SSH key couldn't be read.") from exc
 
 
 def remove_kit(paths: RuntimePaths) -> None:

@@ -59,6 +59,7 @@ class Fakes(Effects):
             "verify",
             "stop_agent_later",
             "stop_here",
+            "load_dumps",
         ):
             setattr(self, name, self.note(name, fail))
 
@@ -71,6 +72,8 @@ class Fakes(Effects):
             self.alerted = (machine_id, name)
 
         self.connect, self.alert = connect, alert
+        self.write_kit = lambda paths, own, other, log: self.calls.append(f"write_kit {own} {other}")
+        self.stand_in_address = lambda paths, old, log: {"choice": "keep", "old_dns_name": "x", "new_dns_name": "y"}
 
     def note(self, name: str, fail: str):
         def run(paths, log):
@@ -359,3 +362,48 @@ class HomeFollowsThePowerTests(BecomeHomeCase):
             become_home.check_input(json.loads(json.dumps(DATA)) | {"generation": "7"})
         with self.assertRaises(become_home.BecomeHomeError):
             become_home.check_input(json.loads(json.dumps(DATA)) | {"usual": "yes"})
+
+
+class StandingInTests(BecomeHomeCase):
+    """Plan 16.7: starting from the copy while the home is silent."""
+
+    def stand_in(self, **fx_changes: object) -> ControlState:
+        for name, value in fx_changes.items():
+            setattr(self.fx, name, value)
+        data = json.loads(json.dumps(DATA)) | {"generation": 4, "stand_in": True}
+        become_home.start(self.paths, data, lambda _line: None, self.fx)
+        return ControlState(self.paths.state / "mu3lab.db")
+
+    def test_the_databases_come_from_the_copy_and_the_silent_home_is_offline(self) -> None:
+        state = self.stand_in()
+        self.assertIn("load_dumps", self.fx.calls)
+        self.assertLess(self.fx.calls.index("render_core"), self.fx.calls.index("load_dumps"))
+        self.assertLess(self.fx.calls.index("load_dumps"), self.fx.calls.index("start_apps"))
+        self.assertEqual(registry.get("big", self.paths).state, "offline")
+        self.assertEqual((state.home_epoch()["generation"], state.home_epoch()["reason"]), (4, "stand_in"))
+
+    def test_the_address_is_settled_here_and_written_down(self) -> None:
+        self.stand_in()
+        self.assertEqual(registry.home(self.paths).dns_name, "y")
+        self.assertEqual(registry.get("big", self.paths).dns_name, "x")
+
+    def test_a_silent_home_that_cannot_be_linked_does_not_stop_it(self) -> None:
+        def refuse(paths, log):
+            raise BecomeHomeError("big didn't answer")
+
+        self.stand_in(refresh_links=refuse)
+        self.assertEqual(become_home.read_record(self.paths)["state"], "done")
+
+    def test_it_keeps_its_stand_in_mark_and_alerts_differently(self) -> None:
+        from unittest.mock import patch
+
+        ControlState(self.paths.root / "state.incoming" / "mu3lab.db").set_machine("small", can_stand_in=1)
+        with patch("ctl.alerts.checks.standing_in") as standing_in:
+            self.stand_in()
+        self.assertTrue(registry.get("small", self.paths).can_stand_in)
+        standing_in.assert_called_once()
+        self.assertNotIn("alert", self.fx.calls)
+
+    def test_a_plain_move_neither_loads_dumps_nor_settles_the_address_itself(self) -> None:
+        self.start()
+        self.assertNotIn("load_dumps", self.fx.calls)

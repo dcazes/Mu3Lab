@@ -2630,6 +2630,24 @@ addresses (own mode); wake switches and Test wake.
 - Hand back (`ctl/machines/hand_back.py`) runs on the machine upkeep thread: the banner when the usual
   home came back *after* the last move (its `state_since` is later than `home_epoch.since`); "auto" asks
   `make_home.request` after five quiet minutes, at most once an hour. `POST /machines/hand-back/snooze`.
+- **A3 (2026-12-10). Standing in.** The page is the agent's own (`ctl/machines/stand_in_page.py`), at
+  `http://<stand-in's tailnet address>:7731/stand-in`, tailnet addresses only, no token. Silence is
+  measured from the last request home's agent client made (home's upkeep asks every 15-60 s), so a
+  machine that slept counts only the time it was awake. "Home still on the network" = its link port
+  or its LAN SSH port accepts a connection. `ctl/machines/stand_in.py` builds `become_home.start`'s input
+  from the copy alone; `become_home` with `stand_in` takes the name (renaming the silent home aside, or
+  its own address), loads the dumps after rendering, marks the silent home offline, tolerates it not
+  being linkable, keeps its own stand-in mark and raises "{stand-in} is serving Mu3Lab while {home} is off".
+- The kit now also records home's SSH host key (`machine:<home>`/`ssh_host_key`), so the stand-in can pin
+  it. After any move where the two swap, the new home writes a fresh kit for the stand-in.
+- **Guard.** A home answers `GET /api/v1/machines/generation` (no sign-in, through its link control port
+  only). `ExecStartPre` of the ctl and worker units runs `home_guard check`: a newer generation on
+  another machine launches `mu3lab-step-down` (core stopped, `state/` kept as `state.diverged-<time>`,
+  the kit becomes `state/`, the agent unit installed and started) and the unit doesn't start. Any error
+  in the guard starts normally. The units change, so the installer has to write them again
+  (`./install.sh`). The serving home raises "came back after … stood in" when the agent reports `diverged`.
+- `swap_home_machine` no longer sets the new home to Always on: a home never sleeps anyway, and its own
+  habit applies again once it isn't home.
 
 ---
 

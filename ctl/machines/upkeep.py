@@ -91,6 +91,9 @@ def look(
     memory.failures[machine.id] = 0
     now = registry.now()
     state.set_machine(machine.id, last_seen=now)
+    if folder := str(reported.get("diverged") or ""):
+        # It came back after another machine stood in and kept its own later changes aside (plan 16.7).
+        alert_checks.came_back_diverged(machine.id, machine.name, registry.home(paths).name, folder, paths)
     consider_update(machine, str(reported.get("version") or ""), memory, paths, clock=clock)
     booted = str(reported.get("booted_at") or "")
     if booted and memory.booted.get(machine.id) != booted:

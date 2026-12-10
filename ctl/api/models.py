@@ -2859,6 +2859,13 @@ class HomeStatus(ApiModel):
     backups_on: str = ""
 
 
+class HomeGeneration(ApiModel):
+    """Which home generation this machine serves (plan 16.7): asked by a home that comes back."""
+
+    generation: int
+    machine_id: str
+
+
 class StandInRequest(RequestModel):
     """Switch standing in on (with the takeover passphrase) or off for a machine."""
 

@@ -875,6 +875,7 @@ class Job:
     did: set[str] = field(default_factory=set)  # what has been done, so a rollback undoes only that
     target_is_home: bool = False
     generation: int = 0
+    old_stands_in: bool = False
 
     def say(self, step: str, detail: str) -> None:
         self.log(detail)
@@ -1049,6 +1050,8 @@ def start(job: Job) -> None:
     if job.change is None:
         raise MakeHomeError("The address wasn't settled.")
     job.generation = job.fx.next_generation(job.paths)
+    # The two swap places when either stood in for the other (a move to the stand-in, or home handed back).
+    job.old_stands_in = job.target.can_stand_in or job.old.can_stand_in
     body = start_input(
         job.old,
         job.fx.old_facts(job.paths),
@@ -1059,7 +1062,7 @@ def start(job: Job) -> None:
         backup=job.backup,
         generation=job.generation,
         usual=job.choices.usual,
-        old_stands_in=job.target.can_stand_in,
+        old_stands_in=job.old_stands_in,
     )
     job.did.add("target_started")  # even if the answer is lost, the request may have landed
     _follow(job, "start", body, START_WAIT, uncertain=True)
@@ -1072,14 +1075,14 @@ def finish(job: Job) -> None:
     shutil.copy2(
         paths.state / RECORD, paths.root / HELPER / RECORD
     )  # the record goes on in the state that replaces this one
-    if job.target.can_stand_in:
-        # The two swap places: the new home stood in for this one, so this one stands in for it now.
+    if job.old_stands_in:
+        # The two swap places: this one stands in for the new home now.
         fx.ready_stand_in(paths)
     fx.swap_state(paths)
     if job.generation:
         home_guard.write(paths.state, job.generation)
     fx.finish_here(paths, job.log)
-    if job.target.can_stand_in:
+    if job.old_stands_in:
         fx.keep_copy(paths)
 
 

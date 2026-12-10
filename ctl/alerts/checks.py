@@ -337,6 +337,40 @@ def machine_joined(machine_id: str, name: str, paths: RuntimePaths | None = None
     store.resolve([alert.key], paths)  # a one-off message: listed as done straight away
 
 
+def standing_in(machine_id: str, name: str, home_name: str, paths: RuntimePaths | None = None) -> None:
+    """Tell the administrators once that another machine serves Mu3Lab while the home machine is off (plan 16.7)."""
+    paths = paths or RuntimePaths()
+    alert = Alert(
+        f"machines:stand-in:{machine_id}",
+        "machines",
+        "info",
+        f"{name} is serving Mu3Lab while {home_name} is off",
+        f"Sign-in, the vault and the dashboard run on {name} from its last copy. When {home_name} is back, "
+        f"what changed meanwhile goes back to it.",
+        "/settings/machines",
+    )
+    fresh = [alert] if store.raise_alert(alert, paths) else []
+    push.deliver(fresh, paths)
+    store.resolve([alert.key], paths)
+
+
+def came_back_diverged(
+    machine_id: str, name: str, home_name: str, folder: str, paths: RuntimePaths | None = None
+) -> None:
+    """The usual home came back after another stood in: its own later changes were kept aside, not merged."""
+    paths = paths or RuntimePaths()
+    alert = Alert(
+        f"machines:diverged:{machine_id}:{folder}",
+        "machines",
+        "info",
+        f"{name} came back after {home_name} stood in",
+        f"Changes {name} had that weren't in {home_name}'s copy were kept aside on {name} in {folder}, not merged.",
+        "/settings/machines",
+    )
+    fresh = [alert] if store.raise_alert(alert, paths) else []
+    push.deliver(fresh, paths)
+
+
 def home_moved(machine_id: str, name: str, paths: RuntimePaths | None = None) -> None:
     """Tell the administrators once that Mu3Lab's home is now another machine."""
     paths = paths or RuntimePaths()

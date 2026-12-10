@@ -891,7 +891,9 @@ class ControlState:
                 (*old_fields.values(), now, now, old_id),
             )
             conn.execute(
-                "UPDATE machines SET role = 'home', power = 'always_on', state = 'on', keep_awake_until = NULL, "
+                # Its power habit stays: a home never sleeps anyway (power.should_sleep), and the habit
+                # applies again once it isn't home (plan 16.6).
+                "UPDATE machines SET role = 'home', state = 'on', keep_awake_until = NULL, "
                 "updated_at = ? WHERE id = ?",
                 (now, new_id),
             )

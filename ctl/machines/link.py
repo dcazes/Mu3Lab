@@ -53,6 +53,7 @@ PROJECT = "mu3lab-link"
 API = "127.0.0.1:8787"
 JOIN_PATH = "/api/v1/machines/join"
 HOOKS_PATH = "/api/v1/backup-hooks/*"
+GENERATION_PATH = "/api/v1/machines/generation"
 HOOKS_ALIAS = "mu3lab-hooks"  # what a machine's backup client calls home's backup hooks (ctl/backup/remote.py)
 # A code used this recently keeps the port open, so the answer to that computer isn't cut off.
 LINGER = timedelta(minutes=2)
@@ -208,6 +209,20 @@ http://{tailnet_ip}:{LINK_CONTROL_PORT} {{
 			request_header -{LINK_HEADER}
 			# A backup waits for its databases to be copied, so this answers late; the hook's own bearer
 			# token is the authentication (ctl/api/routes/backup_hooks.py).
+			reverse_proxy {API}
+		}}
+	}}
+	@generation {{
+		method GET
+		path {GENERATION_PATH}
+	}}
+	handle @generation {{
+		route {{
+			request_header -X-Authentik-*
+			request_header -X-Mu3Lab-Proxy-Token
+			request_header -X-Mu3Lab-Join-Token
+			request_header -{LINK_HEADER}
+			# Which home generation this machine serves: a home coming back asks it (home_guard, plan 16.7).
 			reverse_proxy {API}
 		}}
 	}}

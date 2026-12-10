@@ -246,6 +246,7 @@ workspace "Mu3Lab" "A private home cloud: household apps, sign-in, passwords, AI
         machines -> status "Looks at an app's state right after its machine wakes through"
         machines -> power "Stops and starts the core in turning-off order, when the home machine moves, through"
         machines -> installer "Writes the dashboard, wake page and agent units and the SSH key lines when the home machine moves, through"
+        machines -> sharing "Renames machines in Tailscale so the home's address follows it, and reads whether it may, through"
         engine -> jobs "Reports progress and checks cancellation through"
         engine -> ai "Wires chat assistants and connectors through"
         engine -> identity "Registers sign-in and saves logins through"

@@ -201,6 +201,14 @@ def _home_status(person: IdentityData) -> models.HomeStatus:
     )
 
 
+@router.get("/generation", response_model=models.HomeGeneration, include_in_schema=False)
+def home_generation() -> models.HomeGeneration:
+    """The home generation this machine serves, without sign-in: only this machine and its link control port
+    (other machines on the tailnet) reach it, and it says nothing private (home_guard, plan 16.7)."""
+    epoch = runtime.control_state().home_epoch()
+    return models.HomeGeneration(generation=int(epoch["generation"]), machine_id=str(epoch["machine_id"]))
+
+
 @router.get("/home", response_model=models.HomeStatus, response_model_exclude_none=True)
 def home_status(person: Member) -> models.HomeStatus:
     """Which machine serves Mu3Lab's core and every address the dashboard may be at (plan 16.12)."""
