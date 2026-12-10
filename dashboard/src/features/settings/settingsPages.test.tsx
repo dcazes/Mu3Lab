@@ -98,13 +98,37 @@ describe('Chat integrations', () => {
     renderWithDashboard(<IntegrationsSettings />, data);
     const automatic = await screen.findByRole('region', { name: 'Set up automatically' });
     expect(screen.queryByText('Assistants in chat')).not.toBeInTheDocument();
-    // The assistant count sits in the summary line; the tools link in the card below.
-    expect(screen.getByLabelText('Integration summary')).toHaveTextContent('1 of 2 assistants in chat');
+    // One sentence and one bar say how many apps chat can use; the tools link sits in the card below.
+    expect(screen.getByText('2 of 2 apps can be used from chat.')).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: '2 reachable from chat' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Manage tools' })).toHaveAttribute('href', '/apps/contextforge');
     // Only an assistant that is not ready yet adds a line, to its own app.
     expect(
       within(automatic).getByText('Assistant: Adding to chat and checking it within five minutes.'),
     ).toBeInTheDocument();
     expect(within(automatic).queryByText(/Assistant: Available/)).not.toBeInTheDocument();
+  });
+
+  it('says once that the tool gateway is stopped, and calls cut-off apps connected but not reachable', async () => {
+    stubFetch((path) =>
+      path === '/api/v1/mcp/servers'
+        ? {
+            ok: true,
+            servers: [connector('immich', 'Immich'), connector('grocy', 'Grocy', { state: 'stopped' })],
+            policy: '',
+          }
+        : undefined,
+    );
+    const data = dashboardData([
+      service('immich', 'Immich', 'optional'),
+      service('grocy', 'Grocy', 'optional'),
+      service('contextforge', 'ContextForge', 'core', { display_state: 'stopped' }),
+    ]);
+    renderWithDashboard(<IntegrationsSettings />, data);
+    expect(await screen.findByText('Connected, not reachable')).toBeInTheDocument();
+    expect(screen.getByText('Chat can’t reach Immich: the tool gateway is stopped.')).toBeInTheDocument();
+    expect(screen.getByText(/1 can’t be reached: the tool gateway is stopped/)).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Start it' })).toHaveLength(1);
+    expect(screen.queryByText(/ContextForge/)).not.toBeInTheDocument();
   });
 });

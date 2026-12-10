@@ -33,7 +33,7 @@ imports:
   - 'Google Drive: go to takeout.google.com, choose Deselect all, tick only Drive, and Create export as .zip. Dropbox:
     on dropbox.com, select everything in your files and choose Download.'
   - Download the zip files when they are ready.
-  - Put them in your Nextcloud (or upload them below), then choose them here.
+  - Put them in your Nextcloud (or upload them in the window that opens), then choose them here.
 placement:
   move_note: "Phones and computers syncing files keep the same address; Nextcloud only shows the media libraries on its own machine."
   shows_media: true

@@ -125,8 +125,8 @@ export function CameraForm({ onSaved, children }: { onSaved?: () => void; childr
         </div>
       </details>
       <p className="muted device-hint">
-        In the Reolink app, switch on RTSP under <b>Settings › Network › Advanced › Server settings</b>. A separate
-        camera user that can only view is safest.
+        In the Reolink app, switch on the network stream under <b>Settings › Network › Advanced › Server settings</b>. A
+        separate camera user that can only view is safest. Mu3Lab finds the camera again if its address changes.
       </p>
       <div className="device-actions">
         <Button type="submit" variant="primary" loading={saving}>

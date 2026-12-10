@@ -1,15 +1,32 @@
-import { PackageOpen } from 'lucide-react';
+import { Download, FolderInput, PackageOpen, Cog } from 'lucide-react';
 import { useState } from 'react';
 import type { ImportKind, ImportsResponse, JobResponse } from '../../api';
 import { postJsonApi } from '../../api/client';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { Callout, Card, EmptyState, PageHeader } from '../../components/Layout';
+import { PageHelp } from '../../components/PageHelp';
 import { Badge } from '../../components/Status';
+import { Flow, Summary } from '../../components/Viz';
 import { JOB_POLL_MS, jobActive } from '../../lib/jobs';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
 import { FilePicker, type Picked } from '../sharing/FilePicker';
+
+const SITES = /(takeout\.google\.com|dropbox\.com)/;
+
+/** The two sites the steps send you to become links. */
+export function linkSites(step: string) {
+  return step.split(SITES).map((part, index) =>
+    SITES.test(part) ? (
+      <a key={index} href={`https://${part}`} target="_blank" rel="noopener noreferrer">
+        {part}
+      </a>
+    ) : (
+      part
+    ),
+  );
+}
 
 const STATE: Record<string, { tone: 'green' | 'amber' | 'blue' | 'gray'; label: string }> = {
   queued: { tone: 'gray', label: 'Waiting' },
@@ -69,6 +86,10 @@ export function MoveInSettings() {
   });
   const [choosing, setChoosing] = useState<ImportKind | null>(null);
   const data = status.data;
+  const latest = data?.recent.reduce<(typeof data.recent)[number] | undefined>(
+    (best, item) => (!best || item.created_at > best.created_at ? item : best),
+    undefined,
+  );
   const names = new Map((data?.imports ?? []).map((kind) => [`${kind.app}/${kind.id}`, kind.title]));
   return (
     <>
@@ -76,6 +97,66 @@ export function MoveInSettings() {
         title="Move in"
         description="Bring your photos and files from Google or Dropbox. You make an export there; Mu3Lab brings it into your own apps here. Nothing here signs in to Google or Dropbox."
       />
+      {data && (
+        <Summary
+          tone={!data.files_app || latest?.state === 'failed' ? 'amber' : 'gray'}
+          picture={
+            <Flow
+              label="How moving in works"
+              steps={[
+                {
+                  key: 'export',
+                  icon: <Download aria-hidden="true" />,
+                  title: 'Export from Google or Dropbox',
+                  detail: (
+                    <>
+                      Make the export at{' '}
+                      <a href="https://takeout.google.com" target="_blank" rel="noopener noreferrer">
+                        takeout.google.com
+                      </a>{' '}
+                      or{' '}
+                      <a href="https://www.dropbox.com" target="_blank" rel="noopener noreferrer">
+                        dropbox.com
+                      </a>
+                      .
+                    </>
+                  ),
+                },
+                {
+                  key: 'nextcloud',
+                  icon: <FolderInput aria-hidden="true" />,
+                  title: 'Put the files in Nextcloud',
+                  detail: 'Or upload the zip files when you choose the export.',
+                },
+                {
+                  key: 'import',
+                  icon: <Cog aria-hidden="true" />,
+                  title: 'Mu3Lab imports them',
+                  detail: 'Photos go to Immich, files to Nextcloud. You get a note when it is done.',
+                },
+              ]}
+            />
+          }
+        >
+          {!data.files_app
+            ? 'Moving in needs Nextcloud first, so there is nothing to import yet.'
+            : data.recent.some((item) => jobActive(item.state))
+              ? 'An import is running now. Mu3Lab tells you when it is done.'
+              : latest?.state === 'failed'
+                ? 'Your last import stopped before it finished. You can choose the export again.'
+                : data.recent.length
+                  ? `You have moved in ${data.recent.length} ${data.recent.length === 1 ? 'export' : 'exports'} so far.`
+                  : 'Bring your photos and files over in three steps. Nothing has been imported yet.'}
+        </Summary>
+      )}
+      <PageHelp>
+        <p>
+          You make an export at Google or Dropbox and put its zip files in your Nextcloud. Choosing them here starts the
+          import.
+        </p>
+        <p>Photos arrive in your own Immich and files in your own Nextcloud; other people never see them.</p>
+        <p>Nothing here signs in to Google or Dropbox, and your original files are not changed.</p>
+      </PageHelp>
       {status.error && !data && <p className="error-text">Could not load this: {status.error}</p>}
       {data && !data.files_app && (
         <Callout tone="info" title="Nextcloud is needed first">
@@ -100,7 +181,7 @@ export function MoveInSettings() {
         >
           <ol className="guide-steps">
             {kind.how.map((step) => (
-              <li key={step}>{step}</li>
+              <li key={step}>{linkSites(step)}</li>
             ))}
           </ol>
         </Card>

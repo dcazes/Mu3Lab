@@ -60,7 +60,7 @@ export function ChatAppCard({ readOnly }: { readOnly: boolean }) {
     );
   return (
     <Card title={title} description={description}>
-      <div className="segmented" role="radiogroup" aria-label="Chat app">
+      <div className="segmented segmented-touch" role="radiogroup" aria-label="Chat app">
         {apps
           .filter((app) => app.installed)
           .map((app) => (

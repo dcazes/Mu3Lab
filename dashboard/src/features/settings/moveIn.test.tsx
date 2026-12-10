@@ -1,7 +1,7 @@
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { dashboardData, renderWithDashboard, stubFetch } from '../../test/fixtures';
-import { MoveInSettings } from './MoveInSettings';
+import { linkSites, MoveInSettings } from './MoveInSettings';
 
 afterEach(() => {
   cleanup();
@@ -55,5 +55,18 @@ describe('Move in', () => {
         }),
       ),
     );
+  });
+});
+
+describe('Move in links', () => {
+  it('turns the two sites into links', () => {
+    const { container } = render(
+      <ul>
+        <li>{linkSites('Go to takeout.google.com or dropbox.com.')}</li>
+      </ul>,
+    );
+    const links = [...container.querySelectorAll('a')];
+    expect(links.map((a) => a.getAttribute('href'))).toEqual(['https://takeout.google.com', 'https://dropbox.com']);
+    expect(links.every((a) => a.rel === 'noopener noreferrer' && a.target === '_blank')).toBe(true);
   });
 });

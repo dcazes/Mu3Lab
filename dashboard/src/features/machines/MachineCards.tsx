@@ -1,19 +1,52 @@
 import { MoreHorizontal } from 'lucide-react';
 import { useState } from 'react';
-import { type JobResponse, type MachineDetail, postJsonApi } from '../../api';
+import { type JobResponse, type MachineDetail, type MachineView, postJsonApi, type SystemResponse } from '../../api';
 import { AppIcon } from '../../components/AppIcon';
 import { Button } from '../../components/Button';
 import { useConfirm } from '../../components/Dialog';
 import { Menu } from '../../components/Menu';
 import { Card, Facts } from '../../components/Layout';
+import { DriveBar, Meter } from '../../components/Viz';
 import { bytes } from '../../lib/format';
 import { navigate } from '../../lib/router';
 import { stateLabel } from '../../lib/services';
 import { useAction } from '../../lib/useAction';
 import { useDashboard, useIsAdmin, useMachine } from '../../state/dashboard';
 import { JobDialog } from '../activity/JobDialog';
-import { displayName, cpuName } from './machineText';
+import { cpuName, displayName, drivesOf, lastSeenText, notAnswering } from './machineText';
 import { MoveAppDialog } from './MoveAppDialog';
+
+/**
+ * How full a machine is: memory, and one thin bar per drive. A machine that isn't on shows its last
+ * report greyed out and labelled with when it was seen, never as if it were live.
+ */
+export function MachineGlance({ machine, system }: { machine: MachineView; system: SystemResponse | null }) {
+  const stale = machine.state !== 'on';
+  return (
+    <div className={`machine-glance${stale ? ' is-stale' : ''}`}>
+      {stale && <p className="muted">{lastSeenText(machine)}</p>}
+      {system && (
+        <div className="machine-meters">
+          <Meter
+            label="Memory"
+            percent={system.memory.percent}
+            detail={`${bytes(system.memory.used)} of ${bytes(system.memory.total)}`}
+          />
+        </div>
+      )}
+      {drivesOf(machine).map((drive) => (
+        <DriveBar
+          key={drive.mount}
+          name={drive.name}
+          total={drive.total}
+          used={drive.used}
+          free={drive.free}
+          muted={stale}
+        />
+      ))}
+    </div>
+  );
+}
 
 /** The apps placed on this machine, with Move… for administrators and a way to install another here. */
 export function AppsCard({ machine }: { machine: MachineDetail }) {
@@ -43,7 +76,11 @@ export function AppsCard({ machine }: { machine: MachineDetail }) {
               <AppIcon id={app.id} size="md" />
               <span className="machine-app-text">
                 <b>{app.name}</b>
-                <small>{stateLabel[app.state as keyof typeof stateLabel] ?? app.state}</small>
+                <small>
+                  {notAnswering(machine)
+                    ? 'Unknown: machine not answering'
+                    : (stateLabel[app.state as keyof typeof stateLabel] ?? app.state)}
+                </small>
               </span>
               {isAdmin && service && (
                 <Menu
@@ -82,21 +119,35 @@ export function HardwareCard({ machine }: { machine: MachineDetail }) {
   );
 }
 
-/** Only what the API gives: the home network, Wake-on-LAN and the agent. The addresses wait for the server. */
+/** The agent as people know it: the date it was built when the version carries one, else its short code. */
+const agentText = (version: string) => {
+  const date = version.match(/\d{4}-\d{2}-\d{2}/)?.[0];
+  return date ? `Version from ${new Date(date).toLocaleDateString([], { dateStyle: 'medium' })}` : version.slice(0, 7);
+};
+
+/** The home address and Wake-on-LAN up front; the network's own details and the agent fold under Advanced. */
 export function NetworkCard({ machine }: { machine: MachineDetail }) {
   const wol = machine.facts.wol;
   const items = [
     { label: 'Private name', value: machine.dns_name },
-    { label: 'Tailnet address', value: machine.tailnet_ip },
     { label: 'Home address', value: machine.lan_ip },
-    { label: 'Home network', value: machine.lan_cidr },
     { label: 'Wake-on-LAN', value: machine.is_home || !wol ? '' : wol === 'enabled' ? 'Enabled' : 'Not available' },
-    { label: 'Mu3Lab agent', value: machine.agent_version },
   ].filter((item) => item.value);
-  if (!items.length) return null;
+  const advanced = [
+    { label: 'Tailscale address', value: machine.tailnet_ip },
+    { label: 'Home network', value: machine.lan_cidr },
+    { label: 'Mu3Lab agent', value: machine.agent_version && agentText(machine.agent_version) },
+  ].filter((item) => item.value);
+  if (!items.length && !advanced.length) return null;
   return (
     <Card title="Network">
-      <Facts items={items} />
+      {items.length > 0 && <Facts items={items} />}
+      {advanced.length > 0 && (
+        <details className="machine-advanced">
+          <summary>Advanced</summary>
+          <Facts items={advanced} />
+        </details>
+      )}
     </Card>
   );
 }

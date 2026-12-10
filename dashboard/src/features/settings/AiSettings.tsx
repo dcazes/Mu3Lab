@@ -1,5 +1,6 @@
 import { type AiModels, type ChatApps, type ProviderMetadataResponse } from '../../api';
 import { Collapsible, PageHeader } from '../../components/Layout';
+import { PageHelp } from '../../components/PageHelp';
 import { useApi } from '../../lib/useApi';
 import { JOB_POLL_MS } from '../../lib/jobs';
 import { useIsAdmin } from '../../state/dashboard';
@@ -19,9 +20,20 @@ export function AiSettings() {
   return (
     <>
       <PageHeader
-        title="Where answers come from"
+        title="AI: where answers come from"
         description="Choose whether chat answers on this server, through outside providers, or both."
       />
+      <PageHelp>
+        <p>
+          Chat and the voice assistant answer on this server, through outside providers, or both in the order you
+          choose.
+        </p>
+        <p>
+          Changes here wait for Save and apply. Mu3Lab then downloads and checks the models, and nothing changes until
+          they work.
+        </p>
+        <p>Local answers stay at home; outside providers send the text of your messages to that service.</p>
+      </PageHelp>
       <AiModelsCard models={models} />
       {/* Set once and rarely changed, so they wait behind one line. */}
       <Collapsible title="Chat app and AI acceleration">
@@ -40,7 +52,10 @@ function AiChoices({ models }: { models: AiModels | null }) {
   const list = providers.data?.providers ?? [];
   return (
     <>
-      <PageHeader title="Where answers come from" description="Where chat and the voice assistant get their answers." />
+      <PageHeader
+        title="AI: where answers come from"
+        description="Where chat and the voice assistant get their answers."
+      />
       <AdminChoices
         items={[
           { label: 'Where AI runs', value: models ? whereChatRuns(models) : '—' },

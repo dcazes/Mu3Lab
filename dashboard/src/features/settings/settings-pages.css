@@ -278,3 +278,98 @@
 .notify-row span {
   flex: 1;
 }
+
+/* Activity: the last seven days as small bars; a folded group's runs */
+.activity-week {
+  display: flex;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.activity-week li {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  min-width: 36px;
+}
+.activity-week-bars {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  width: 14px;
+  height: 40px;
+  border-radius: 3px;
+  background: var(--chart-track);
+  overflow: hidden;
+}
+.activity-week-bars i {
+  display: block;
+  width: 100%;
+}
+.activity-week-bars .is-done {
+  background: var(--green);
+}
+.activity-week-bars .is-failed {
+  background: var(--red);
+}
+.activity-week small {
+  color: var(--text-2);
+  font-size: 12px;
+}
+.activity-group-runs {
+  margin-left: 32px;
+  border-top: 1px solid var(--border);
+}
+.activity-group-runs .activity-entry {
+  border-bottom: 1px solid var(--border);
+}
+.activity-group-runs .activity-entry:last-child {
+  border-bottom: 0;
+}
+
+/* Ports: who can reach the addresses, as one split bar */
+.ports-reach {
+  display: grid;
+  gap: 8px;
+}
+.ports-reach-bar {
+  display: flex;
+  height: 10px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--chart-track);
+}
+.ports-reach i.is-tailnet {
+  background: var(--series-1);
+}
+.ports-reach i.is-home {
+  background: var(--series-2);
+}
+.ports-reach i.is-loopback {
+  background: var(--text-3);
+}
+.ports-reach-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.ports-reach-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ports-reach-legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.ports-reach-legend b {
+  color: var(--text);
+}

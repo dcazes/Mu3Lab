@@ -4,9 +4,9 @@ import type { MachineView, MachinesResponse } from '../../api';
 import { Button } from '../../components/Button';
 import { AppIcon } from '../../components/AppIcon';
 import { EmptyState, PageHeader } from '../../components/Layout';
+import { PageHelp } from '../../components/PageHelp';
 import { Badge, Dot } from '../../components/Status';
-import { Meter, Summary } from '../../components/Viz';
-import { bytes } from '../../lib/format';
+import { Summary } from '../../components/Viz';
 import { Link } from '../../lib/router';
 import { useDashboard } from '../../state/dashboard';
 import { useMachineSystem } from './useMachineSystem';
@@ -15,7 +15,8 @@ import { useApi } from '../../lib/useApi';
 import { AddMachineDialog } from './AddMachineDialog';
 import { HandBackBanner, HomeStandbyPanel } from './HomeStandby';
 import { MachineSetupStatus } from './MachineSetup';
-import { displayName, drivesOf, MachineGlyph, STATE } from './machineText';
+import { MachineGlance } from './MachineCards';
+import { displayName, MachineGlyph, STATE } from './machineText';
 
 const POWER = { always_on: 'Always on', sleeps: 'Sleeps when idle' } as const;
 const ICONS_SHOWN = 10;
@@ -29,7 +30,6 @@ function MachineTile({ machine, onChange }: { machine: MachineView; onChange: ()
   const apps = data.services.services.filter(
     (service) => service.installed && (service.machine ? service.machine === machine.id : machine.is_home),
   );
-  const drive = drivesOf(machine).find((item) => item.mount === '/') ?? drivesOf(machine)[0];
   return (
     <div className={`machine-tile${machine.is_home ? ' is-home' : ''}`}>
       <div className="machine-head">
@@ -73,22 +73,7 @@ function MachineTile({ machine, onChange }: { machine: MachineView; onChange: ()
             </span>
             <span className="muted">{machine.apps === 1 ? '1 app' : `${machine.apps} apps`}</span>
           </div>
-          <div className="machine-meters">
-            {system && (
-              <Meter
-                label="Memory"
-                percent={system.memory.percent}
-                detail={`${bytes(system.memory.used)} of ${bytes(system.memory.total)}`}
-              />
-            )}
-            {drive && (
-              <Meter
-                label="Disk"
-                percent={(drive.used / Math.max(drive.total, 1)) * 100}
-                detail={`${bytes(Math.max(0, drive.total - drive.used))} free of ${bytes(drive.total)}`}
-              />
-            )}
-          </div>
+          <MachineGlance machine={machine} system={system} />
         </>
       )}
       <div className="machine-tile-setup">
@@ -137,6 +122,13 @@ export function MachinesSettings() {
         description="The computers Mu3Lab runs on. The home machine keeps sign-in, passwords and this dashboard; other machines run apps and can sleep when idle."
         actions={add}
       />
+      <PageHelp>
+        <p>Each tile is one computer Mu3Lab runs on; open it for its power settings, apps and drives.</p>
+        <p>
+          The home machine keeps sign-in, passwords and this dashboard. Other machines run apps and can sleep when idle;
+          a machine that isn't answering shows its last known figures, greyed out.
+        </p>
+      </PageHelp>
       {list.error && !list.data && <p className="error-text">{list.error}</p>}
       <HandBackBanner />
       <HomeStandbyPanel machines={machines} />

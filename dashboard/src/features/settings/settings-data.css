@@ -67,3 +67,55 @@
   display: block;
   font-weight: 400;
 }
+
+/* Backups runs: dots with the date of the last and the next one under them */
+.dated-runs {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: var(--text-sm);
+}
+.dated-runs-label {
+  min-width: 9em;
+  padding-top: 0;
+  color: var(--text-2);
+}
+.dated-runs ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dated-runs li {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+}
+.dated-runs li i {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--chart-track);
+}
+.dated-runs li.is-ok i {
+  background: var(--green);
+}
+.dated-runs li.is-failed i {
+  background: var(--red);
+}
+.dated-runs li.is-next i {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.dated-runs li.is-none i {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--border-strong);
+}
+.dated-runs li small {
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

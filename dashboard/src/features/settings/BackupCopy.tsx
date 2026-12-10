@@ -8,6 +8,8 @@ import { bytes } from '../../lib/format';
 import { JOB_POLL_MS, jobActive } from '../../lib/jobs';
 import { useAction } from '../../lib/useAction';
 import { type ApiState, useApi } from '../../lib/useApi';
+import { displayName } from '../machines/machineText';
+import { driveLabel } from './StorageLibraries';
 
 const NONE = '';
 
@@ -33,7 +35,7 @@ export function BackupCopySection({ source }: { source?: ApiState<BackupCopy> })
   const options = choices.flatMap((machine) =>
     machine.drives.map((drive) => ({
       value: `${machine.id}|${drive.id}`,
-      label: `${machine.name}, ${drive.name}: ${bytes(drive.free_bytes)} free`,
+      label: `${displayName(machine.name)}, ${driveLabel(drive.id, drive.name)}: ${bytes(drive.free_bytes)} free`,
       problem: drive.problem,
     })),
   );
@@ -76,7 +78,7 @@ export function BackupCopySection({ source }: { source?: ApiState<BackupCopy> })
       )}
       {!copying && data.behind && (
         <Callout tone="warning" title="The copy is behind">
-          It is more than a week older than your newest backups. Check that {data.machine} is on.
+          It is more than a week older than your newest backups. Check that {displayName(data.machine ?? '')} is on.
         </Callout>
       )}
       <div className="form schedule-form">

@@ -9,10 +9,11 @@ import { bytes } from '../../lib/format';
 import { JOB_POLL_MS, jobActive } from '../../lib/jobs';
 import { useAction } from '../../lib/useAction';
 import { type ApiState, useApi } from '../../lib/useApi';
+import { driveLabel } from './StorageLibraries';
 
 // The drive's model code is on hover (title), not in the list: "WDC WDS100T2B0A" means nothing to most people.
 function label(drive: BackupDrive) {
-  return `${drive.name}: ${bytes(drive.free_bytes)} free of ${bytes(drive.size_bytes)}`;
+  return `${driveLabel(drive.id, drive.name)}: ${bytes(drive.free_bytes)} free of ${bytes(drive.size_bytes)}`;
 }
 
 /**
@@ -39,7 +40,7 @@ export function BackupLocationSection({ source }: { source?: ApiState<BackupLoca
   const move = async () => {
     if (!target || target.current) return;
     const ok = await confirm({
-      title: `Move the backups to ${target.name}?`,
+      title: `Move the backups to ${driveLabel(target.id, target.name)}?`,
       description:
         `Mu3Lab pauses backups, copies ${bytes(data.used_bytes)} to ${target.path}, checks every backup there, ` +
         'and only then removes the old copy. Large backups take a while; nothing is lost if it stops halfway.',

@@ -461,3 +461,90 @@
     display: none;
   }
 }
+
+/* ---------- Offline pictures, advanced details, skeleton ---------- */
+.machine-glance {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+/* A machine that isn't on: its last report, greyed so it never reads as live. */
+.machine-glance.is-stale .viz-meter-bar {
+  filter: grayscale(1);
+  opacity: 0.62;
+}
+
+.machine-advanced {
+  margin-top: 12px;
+}
+
+.machine-advanced > summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.btn.btn-danger-outline {
+  background: transparent;
+  color: var(--red-text);
+  border: 1px solid var(--red);
+}
+
+.btn.btn-danger-outline:hover {
+  background: color-mix(in srgb, var(--red) 10%, transparent);
+}
+
+.machine-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.machine-skeleton > i {
+  display: block;
+  height: 72px;
+  border-radius: var(--radius-md, 10px);
+  background: var(--surface-2);
+  animation: machine-skeleton-pulse 1.4s ease-in-out infinite;
+}
+
+.machine-skeleton > i:first-child {
+  height: 120px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .machine-skeleton > i {
+    animation: none;
+  }
+}
+
+@keyframes machine-skeleton-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+.machine-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 0;
+}
+
+.machine-row + .machine-row {
+  border-top: 1px solid var(--border);
+}
+
+.machine-row-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.machine-row-head a:last-child {
+  margin-left: auto;
+}

@@ -6,17 +6,20 @@ import { Button } from '../../components/Button';
 import { Dialog, useConfirm } from '../../components/Dialog';
 import { Callout, Card } from '../../components/Layout';
 import { Badge } from '../../components/Status';
+import { bytes } from '../../lib/format';
 import { JOB_POLL_MS, jobActive } from '../../lib/jobs';
 import { useAction } from '../../lib/useAction';
 import { type ApiState, useApi } from '../../lib/useApi';
 import { machineQuery, useMachine } from '../../state/dashboard';
 
 const GB = 1000 ** 3;
-const size = (count: number) => (count >= 10 * GB ? `${Math.round(count / GB)} GB` : `${(count / GB).toFixed(1)} GB`);
+
+/** One name per drive on every page: the system drive is "Main drive", a drive called "Storage" is "Storage drive". */
+export const driveLabel = (id: string, name = '') =>
+  id === 'main' || id === 'default' ? 'Main drive' : name.trim() === 'Storage' ? 'Storage drive' : name || id;
 
 /** Where a library is now, in words. */
-const whereIs = (library: StorageLibrary) =>
-  library.drive === 'main' ? 'Main drive' : library.drive_name || library.drive;
+const whereIs = (library: StorageLibrary) => driveLabel(library.drive, library.drive_name);
 
 function MoveDialog({
   library,
@@ -53,7 +56,7 @@ function MoveDialog({
       open
       onClose={onClose}
       title={`Move ${library.title}`}
-      description={`Now on ${whereIs(library)}${library.bytes ? `, ${size(library.bytes)}` : ''}.`}
+      description={`Now on ${whereIs(library)}${library.bytes ? `, ${bytes(library.bytes)}` : ''}.`}
       footer={
         <Button variant="primary" disabled={!chosen || !fits} loading={pending === 'move'} onClick={() => void start()}>
           Move
@@ -70,9 +73,9 @@ function MoveDialog({
               <label className="radio-row" key={drive.id}>
                 <input type="radio" name="drive" checked={chosen === drive.id} onChange={() => setChosen(drive.id)} />
                 <span>
-                  <b>{drive.id === 'main' ? 'Main drive' : drive.name}</b>
+                  <b>{driveLabel(drive.id, drive.name)}</b>
                   <small>
-                    {size(drive.free_bytes)} free of {size(drive.size_bytes)}
+                    {bytes(drive.free_bytes)} free of {bytes(drive.size_bytes)}
                   </small>
                 </span>
               </label>
@@ -122,7 +125,7 @@ export function LibrariesRows({ status }: { status: ApiState<StorageLibraries> }
     if (
       !(await confirm({
         title: `Delete the old copy of ${library.title}?`,
-        description: `The copy on ${driveName || 'the main drive'} (${path}) is deleted for good. ${library.title} itself stays on ${whereIs(library)}.`,
+        description: `The copy on ${driveName ? driveLabel('', driveName) : 'the Main drive'} (${path}) is deleted for good. ${library.title} itself stays on ${whereIs(library)}.`,
         confirmLabel: 'Delete old copy',
         tone: 'danger',
       }))
@@ -165,7 +168,7 @@ export function LibrariesRows({ status }: { status: ApiState<StorageLibraries> }
               </b>
               <small>
                 {whereIs(library)}
-                {library.bytes ? ` · ${size(library.bytes)}` : data.measuring ? ' · measuring…' : ''}
+                {library.bytes ? ` · ${bytes(library.bytes)}` : data.measuring ? ' · measuring…' : ''}
                 {library.apps.length ? ` · ${library.apps.join(', ')}` : ''}
               </small>
               {library.attention && (
@@ -192,7 +195,7 @@ export function LibrariesRows({ status }: { status: ApiState<StorageLibraries> }
               )}
               {library.old.map((old) => (
                 <small className="library-old" key={old.path}>
-                  Old copy on {old.drive_name || 'the main drive'}, kept since{' '}
+                  Old copy on {driveLabel(old.drive_name ? '' : 'main', old.drive_name)}, kept since{' '}
                   {new Date(old.moved_at).toLocaleDateString()}
                   <Button
                     size="sm"

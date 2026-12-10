@@ -18,6 +18,7 @@ import { ArrowLeftRight, Cloud, HardDrive, MessageSquare } from 'lucide-react';
 import { DownloadStatus } from '../apps/InstallProgress';
 import { useRemoveModel } from './ModelChoices';
 import { ModelPicker } from './ModelPicker';
+import { StartApp } from './StartApp';
 import { humanize } from '../../lib/format';
 import { useAction } from '../../lib/useAction';
 import { type ApiState, useApi } from '../../lib/useApi';
@@ -309,12 +310,17 @@ export function AiModelsCard({ models, readOnly = false }: { models: ApiState<Ai
     : draft.sources[0] === 'local'
       ? 'If the local model stops working, chat and the voice assistant stop too: they never fall back to an outside provider.'
       : 'Turn on local models too to offer a private choice in chat.';
-  const trouble = localOn && saved.sources.includes('local') && runnerLine.tone === 'amber';
+  // Never green while the local runner chat depends on is not running.
+  const trouble = localOn && saved.sources.includes('local') && runnerLine.tone !== 'green';
 
   return (
     <form className="model-form" onSubmit={(event) => void save(event)}>
-      <Summary tone={trouble ? 'amber' : 'green'}>
+      <Summary
+        tone={trouble ? 'amber' : 'green'}
+        picture={trouble && data.runner_stopped && !data.runner_asleep ? <StartApp id={data.runner} /> : undefined}
+      >
         {whereChatRuns(data)}
+        {trouble && !data.runner_asleep && ` ${runnerLine.text}`}
         {data.runner_asleep &&
           data.settings.sources.join() === 'local,outside' &&
           ' Until it wakes, outside providers answer.'}
@@ -431,16 +437,18 @@ export function AiModelsCard({ models, readOnly = false }: { models: ApiState<Ai
           </Callout>
         )}
         {missingLocal && <p className="error-text">Choose a local chat model to run chat on this server.</p>}
-        {!readOnly && (
-          <div className="button-row">
-            <Button type="submit" size="sm" loading={pending === 'models'} disabled={!changed || missingLocal || busy}>
-              Save and apply
-            </Button>
-            {changed && !busy && <small className="muted">Not saved yet: nothing changes until you save.</small>}
-          </div>
-        )}
         {(jobId || data.active_job_id) && <JobLog id={jobId || data.active_job_id} finished={finished} />}
       </Card>
+      {/* One place to save for the whole page: the route picture, the models and the runner. */}
+      {!readOnly && changed && !busy && (
+        <div className="save-bar" role="region" aria-label="Unsaved changes">
+          <span>Not saved yet: nothing changes until you save.</span>
+          <Button onClick={() => setEdits(null)}>Cancel</Button>
+          <Button type="submit" variant="primary" loading={pending === 'models'} disabled={missingLocal}>
+            Save and apply
+          </Button>
+        </div>
+      )}
     </form>
   );
 }

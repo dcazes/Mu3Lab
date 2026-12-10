@@ -385,3 +385,9 @@
 .page-help-body p {
   margin: 0;
 }
+
+/* A summary's action (Start it) sits at its own size, not across the band. */
+.viz-summary-body > .btn,
+.viz-summary-body > a.btn {
+  justify-self: start;
+}

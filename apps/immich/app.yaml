@@ -50,7 +50,7 @@ imports:
   - Choose Deselect all, then tick only Google Photos.
   - Choose Next step, keep .zip, choose the largest file size offered, and Create export.
   - When Google emails you (hours or a day later), download every part.
-  - Put the zip files in your Nextcloud (or upload them below), then choose them here.
+  - Put the zip files in your Nextcloud (or upload them in the window that opens), then choose them here.
 placement:
   move_note: "The Immich phone app keeps the same address."
 service:

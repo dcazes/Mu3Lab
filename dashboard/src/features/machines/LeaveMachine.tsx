@@ -61,6 +61,10 @@ export function LeaveMachineCard({ machine }: { machine: MachineDetail }) {
     <div className="danger-row">
       <div>
         <h3>Remove this machine</h3>
+        <p>
+          Remove deletes Mu3Lab from the machine and needs it on. Forget only drops it from this list and leaves its
+          files.
+        </p>
         {machine.cannot_remove && <p>{machine.cannot_remove}</p>}
       </div>
       <div className="machine-actions">
@@ -73,7 +77,7 @@ export function LeaveMachineCard({ machine }: { machine: MachineDetail }) {
           Remove
         </Button>
         {!machine.cannot_forget && (
-          <Button variant="danger" loading={pending === 'forget'} onClick={() => void start('forget')}>
+          <Button className="btn-danger-outline" loading={pending === 'forget'} onClick={() => void start('forget')}>
             Forget
           </Button>
         )}

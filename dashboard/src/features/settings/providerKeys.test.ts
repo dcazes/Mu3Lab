@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { ProviderCatalogItem } from '../../api';
-import { detectProvider, keyWarning, providerError } from './providerKeys';
+import type { ProviderCatalogItem, ProviderMetadata } from '../../api';
+import { detectProvider, keyWarning, oneHint, providerError, providerSummary } from './providerKeys';
 
 const item = (id: string, prefix: string | string[], key_pattern = ''): ProviderCatalogItem => ({
   id,
@@ -61,5 +61,38 @@ describe('providerError', () => {
     });
     expect(providerError('Groq', 'rate_limited_or_quota')?.action?.label).toBe('Check again later');
     expect(providerError('Groq', 'something_else')).toBeNull();
+  });
+});
+
+describe('providerSummary', () => {
+  const row = (name: string, state: string, error = '', error_code = '') => ({
+    name,
+    state: state as ProviderMetadata['state'],
+    error,
+    error_code,
+  });
+  const base = [row('Google', 'verified'), row('NVIDIA', 'degraded', 'x', 'litellm_unavailable')];
+
+  it('is amber and names the cause when keys only could not be checked', () => {
+    expect(providerSummary(base, 'stopped')).toEqual({
+      tone: 'amber',
+      text: 'Chat works through Google. NVIDIA couldn’t be checked: the AI router is stopped.',
+    });
+  });
+
+  it('does not blame a router that is back up for an old failed check', () => {
+    expect(providerSummary(base, 'ok')?.text).toBe(
+      'Chat works through Google. NVIDIA couldn’t be checked last time: check again.',
+    );
+    expect(providerError('NVIDIA', 'litellm_unavailable', 'ok')?.text).toBe('Couldn’t check this key last time.');
+  });
+
+  it('is red when a key has its own problem, and null when all is well', () => {
+    expect(providerSummary([...base, row('Groq', 'degraded', 'x', 'credential_rejected')], 'down')?.tone).toBe('red');
+    expect(providerSummary([row('Google', 'verified')], 'ok')).toBeNull();
+  });
+
+  it('shows one key format', () => {
+    expect(oneHint('AIza•••• or AQ.••••')).toBe('AIza••••');
   });
 });

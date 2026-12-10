@@ -7,6 +7,7 @@ import {
   Network,
   Send,
   Server,
+  Monitor,
   Smartphone,
   User,
   X,
@@ -17,6 +18,7 @@ import type { AlertSettingsResponse, OkResponse } from '../../api';
 import { postJsonApi, putJsonApi } from '../../api/client';
 import { Button } from '../../components/Button';
 import { Callout, Card, PageHeader } from '../../components/Layout';
+import { PageHelp } from '../../components/PageHelp';
 import { Summary } from '../../components/Viz';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
@@ -25,6 +27,9 @@ import { currentSubscription, deviceId, pushBlocker, turnOffHere, turnOnHere } f
 function when(stamp: string) {
   return stamp ? new Date(stamp).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '';
 }
+
+/** A phone or a computer, guessed from the browser's own name for the device. */
+export const deviceType = (name: string) => (/android|iphone|ipad|ios|mobile|phone/i.test(name) ? 'Phone' : 'Computer');
 
 /** The kinds of alert, in two groups, each with the icon that says what it is about. */
 const GROUPS: { title: string; kinds: Record<string, LucideIcon> }[] = [
@@ -65,10 +70,13 @@ export function NotificationsSettings() {
     if (next) setSettings(next);
     else void reload().then((fresh) => fresh && setSettings(fresh));
   };
-  const toggle = (kind: string, hear: boolean) => {
+  // A switch saves at once: one or several kinds (a group's All on / All off) are heard or muted.
+  const toggle = (kinds: string[], hear: boolean) => {
     if (!shown) return;
-    const muted = shown.kinds.filter((item) => (item.id === kind ? !hear : item.muted)).map((item) => item.id);
-    void run('kinds', () => putJsonApi<AlertSettingsResponse>('/api/v1/alerts/settings', { muted })).then(update);
+    const muted = shown.kinds.filter((item) => (kinds.includes(item.id) ? !hear : item.muted)).map((item) => item.id);
+    void run('kinds', () => putJsonApi<AlertSettingsResponse>('/api/v1/alerts/settings', { muted }), 'Saved').then(
+      update,
+    );
   };
 
   return (
@@ -78,12 +86,34 @@ export function NotificationsSettings() {
         description="Mu3Lab speaks up when something needs you: a backup that failed, a drive filling up, an app that stopped. Alerts always show in the bell; here you choose where else they reach you."
       />
       {shown && (
-        <Summary tone={shown.devices.length ? 'green' : 'gray'}>
+        <Summary
+          tone={shown.devices.length ? 'green' : 'gray'}
+          picture={
+            shown.devices.length > 0 && (
+              <ul className="you-chips" aria-label="Devices that get alerts">
+                {shown.devices.map((device) => (
+                  <li key={device.id} className="chip">
+                    {deviceType(device.device) === 'Phone' ? <Smartphone aria-hidden /> : <Monitor aria-hidden />}
+                    {device.device}
+                    <small>{deviceType(device.device)}</small>
+                  </li>
+                ))}
+              </ul>
+            )
+          }
+        >
           {shown.devices.length
             ? `Alerts reach ${shown.devices.length} ${shown.devices.length === 1 ? 'device' : 'devices'}${on ? ', this one included' : ''}, and always show in the bell.`
             : 'Alerts only show in the bell, no phone or computer is set up to hear them.'}
         </Summary>
       )}
+      <PageHelp>
+        <p>Alerts always show in the bell. Turning on notifications on a phone or computer also sends them there.</p>
+        <p>
+          Each switch below is a kind of alert; turning it off keeps that kind in the bell only. Switches save as soon
+          as you move them.
+        </p>
+      </PageHelp>
       <Card
         title="This device"
         description="Get alerts here even when Mu3Lab isn’t open. The message goes straight to this device, encrypted, through its maker’s notification service."
@@ -180,7 +210,39 @@ export function NotificationsSettings() {
             );
             return kinds.length ? (
               <section key={group.title} className="notify-group" aria-label={group.title}>
-                <h3>{group.title}</h3>
+                <div className="you-group-head">
+                  <h3>{group.title}</h3>
+                  <span>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`All on, ${group.title}`}
+                      disabled={pending === 'kinds'}
+                      onClick={() =>
+                        toggle(
+                          kinds.map((kind) => kind.id),
+                          true,
+                        )
+                      }
+                    >
+                      All on
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-label={`All off, ${group.title}`}
+                      disabled={pending === 'kinds'}
+                      onClick={() =>
+                        toggle(
+                          kinds.map((kind) => kind.id),
+                          false,
+                        )
+                      }
+                    >
+                      All off
+                    </Button>
+                  </span>
+                </div>
                 <Card flush>
                   <ul className="notify-list">
                     {kinds.map((kind) => {
@@ -196,7 +258,7 @@ export function NotificationsSettings() {
                               aria-label={kind.label}
                               checked={!kind.muted}
                               disabled={pending === 'kinds'}
-                              onChange={(event) => toggle(kind.id, event.target.checked)}
+                              onChange={(event) => toggle([kind.id], event.target.checked)}
                             />
                           </label>
                         </li>

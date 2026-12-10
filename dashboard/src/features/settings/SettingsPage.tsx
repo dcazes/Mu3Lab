@@ -1,7 +1,8 @@
-import { Fragment, useEffect, useRef } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { Fragment, useEffect, useRef, useSyncExternalStore } from 'react';
 import { EmptyState } from '../../components/Layout';
 import { GetStartedSettings, useGetStarted } from '../home/GetStarted';
-import { Link } from '../../lib/router';
+import { Link, navigate } from '../../lib/router';
 import { ActivitySettings } from './ActivitySettings';
 import { AiProvidersSettings } from './AiProvidersSettings';
 import { AiSettings } from './AiSettings';
@@ -21,6 +22,23 @@ import { StorageSettings } from './StorageSettings';
 import { SystemSettings } from './SystemSettings';
 import { VoiceSettings } from './VoiceSettings';
 import { WhatsNew } from './WhatsNew';
+
+const PHONE = '(max-width: 720px)';
+
+/** True on a phone, where Settings is an index list and each page has a way back to it. */
+function useIsPhone() {
+  return useSyncExternalStore(
+    (notify) => {
+      const query = window.matchMedia(PHONE);
+      query.addEventListener('change', notify);
+      return () => query.removeEventListener('change', notify);
+    },
+    () => window.matchMedia(PHONE).matches,
+  );
+}
+
+/** The phone's own address for the index: /settings itself leads to Appearance for everyone else. */
+export const SETTINGS_INDEX = '/settings/menu';
 
 const PAGES: Record<string, (props: { id?: string }) => JSX.Element> = {
   'get-started': GetStartedSettings,
@@ -56,15 +74,45 @@ export function SettingsPage({ section, id }: { section: string; id?: string }) 
   useEffect(() => {
     nav.current?.querySelector('a.active')?.scrollIntoView?.({ inline: 'center', block: 'nearest' });
   }, [highlighted]);
+  const phone = useIsPhone();
+  const index = section === 'menu';
+  // Off a phone there is no index: the menu is always beside the page, so go to the first page.
+  useEffect(() => {
+    if (index && !phone) navigate('/settings/appearance', { replace: true });
+  }, [index, phone]);
+  const items = sections.filter(
+    (item) => !item.within && !(item.id === 'get-started' && finished && section !== item.id),
+  );
+  if (index && !phone) return null;
+  if (index)
+    return (
+      <div className="settings-index page">
+        <h1>Settings</h1>
+        {items.map(({ id, label, icon: Icon, group }, position) => (
+          <Fragment key={id}>
+            {group !== items[position - 1]?.group && <h2>{group}</h2>}
+            <Link to={`/settings/${id}`} className="settings-index-link">
+              <Icon aria-hidden="true" />
+              <span>{label}</span>
+              <ChevronRight aria-hidden="true" />
+            </Link>
+          </Fragment>
+        ))}
+      </div>
+    );
   return (
     <div className="settings">
-      <nav className="settings-nav" aria-label="Settings" ref={nav}>
-        <h1 className="settings-nav-title">Settings</h1>
-        {sections
-          .filter((item) => !item.within && !(item.id === 'get-started' && finished && section !== item.id))
-          .map(({ id, label, icon: Icon, group }, index, shown) => (
+      {phone ? (
+        <Link to={SETTINGS_INDEX} className="settings-back">
+          <ChevronLeft aria-hidden="true" />
+          Settings
+        </Link>
+      ) : (
+        <nav className="settings-nav" aria-label="Settings" ref={nav}>
+          <h1 className="settings-nav-title">Settings</h1>
+          {items.map(({ id, label, icon: Icon, group }, position) => (
             <Fragment key={id}>
-              {group !== shown[index - 1]?.group && <h2 className="settings-nav-group">{group}</h2>}
+              {group !== items[position - 1]?.group && <h2 className="settings-nav-group">{group}</h2>}
               <Link
                 to={`/settings/${id}`}
                 className={id === highlighted ? 'active' : ''}
@@ -75,7 +123,8 @@ export function SettingsPage({ section, id }: { section: string; id?: string }) 
               </Link>
             </Fragment>
           ))}
-      </nav>
+        </nav>
+      )}
       <div className="settings-content page">
         {Page ? <Page id={id} /> : <EmptyState title="Settings page not found" />}
       </div>

@@ -71,22 +71,48 @@ function providersApi(connected: ProviderMetadata[], recommendedVerified: string
 }
 
 describe('AI provider checklist', () => {
+  it('names a stopped AI router once, above the list, not on every key', async () => {
+    const unchecked = (id: string, name: string) => ({
+      ...connection(id, name),
+      state: 'degraded' as const,
+      error_code: 'litellm_route_failed',
+      error: 'LiteLLM was unavailable during provider verification.',
+    });
+    stubFetch(
+      providersApi(
+        [connection('google', 'Google AI Studio'), unchecked('nvidia', 'NVIDIA'), unchecked('groq', 'Groq')],
+        ['google'],
+      ),
+    );
+    renderWithDashboard(
+      <AiProvidersSettings />,
+      dashboardData([service('litellm', 'LiteLLM', 'core', { display_state: 'stopped' })]),
+    );
+    expect(await screen.findByText('The AI router is stopped')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Chat works through Google AI Studio. NVIDIA and Groq couldn’t be checked: the AI router is stopped.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Start it' })).toHaveLength(1);
+    expect(screen.queryByText(/Couldn’t check this key/)).not.toBeInTheDocument();
+    expect(screen.queryByText('degraded')).not.toBeInTheDocument();
+  });
+
   it('says a failed check in one sentence with one action, and keeps the technical text under Details', async () => {
     const failed = {
       ...connection('groq', 'Groq'),
       state: 'degraded' as const,
-      error_code: 'litellm_route_failed',
-      error: 'LiteLLM was unavailable during provider verification.',
-      recommended_action: 'Check the LiteLLM job logs.',
+      error_code: 'credential_rejected',
+      error: 'The provider rejected the key.',
+      recommended_action: 'Paste a new key.',
     };
     stubFetch(providersApi([failed], []));
     renderWithDashboard(<AiProvidersSettings />, dashboardData([]));
-    expect(await screen.findByText(/Couldn’t check this key: the AI router isn’t answering\./)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Check again' })).toBeInTheDocument();
+    expect(await screen.findByText(/Groq rejected this key\./)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Paste a new key' })).toBeInTheDocument();
     const details = screen.getByText('Details').closest('details') as HTMLElement;
-    expect(details).toHaveTextContent(
-      'LiteLLM was unavailable during provider verification. Check the LiteLLM job logs.',
-    );
+    expect(details).toHaveTextContent('The provider rejected the key. Paste a new key.');
   });
 
   it('lists recommended providers first with one key link each', async () => {

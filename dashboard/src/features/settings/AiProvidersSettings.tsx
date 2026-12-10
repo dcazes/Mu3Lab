@@ -21,18 +21,31 @@ import {
   type ProviderSetupProgress,
   type AiModels,
 } from '../../api';
-import { Button, ExternalButton } from '../../components/Button';
+import { Button, ExternalButton, LinkButton } from '../../components/Button';
 import { Dialog, useConfirm } from '../../components/Dialog';
-import { Card, Collapsible, EmptyState, PageHeader } from '../../components/Layout';
+import { Callout, Card, Collapsible, EmptyState, PageHeader } from '../../components/Layout';
+import { PageHelp } from '../../components/PageHelp';
 import { Menu } from '../../components/Menu';
 import { Badge, StateBadge } from '../../components/Status';
 import { Meter, Summary } from '../../components/Viz';
 import { humanize, relativeTime } from '../../lib/format';
 import { Link } from '../../lib/router';
+import { isRunning } from '../../lib/services';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
 import { JOB_POLL_MS, jobActive } from '../../lib/jobs';
-import { detectProvider, keyWarning, providerError } from './providerKeys';
+import { useDashboard } from '../../state/dashboard';
+import {
+  detectProvider,
+  isRouterCause,
+  keyWarning,
+  names,
+  oneHint,
+  providerError,
+  providerSummary,
+  type RouterState,
+} from './providerKeys';
+import { StartApp } from './StartApp';
 
 function VerificationJob({ id }: { id: string }) {
   const job = useApi<JobDetailResponse>(`/api/v1/jobs/${id}`, {
@@ -108,7 +121,7 @@ function ProviderDialog({
           <p className="hint">
             <KeyRound />
             <span>
-              {selected.instructions} <code>{selected.key_hint}</code>
+              {selected.instructions} <code>{oneHint(selected.key_hint)}</code>
               {selected.keys_url && (
                 <>
                   {' '}
@@ -135,7 +148,7 @@ function ProviderDialog({
             spellCheck={false}
             value={apiKey}
             onChange={(event) => setApiKey(event.target.value)}
-            placeholder={selected?.key_hint || ''}
+            placeholder={oneHint(selected?.key_hint || '')}
           />
         </label>
         <footer className="form-footer">
@@ -156,13 +169,15 @@ function ProviderProblem({
   act,
   replace,
   readOnly,
+  router,
 }: {
   provider: ProviderMetadata;
   act: (provider: ProviderMetadata, action: 'verify') => void;
   replace: () => void;
   readOnly: boolean;
+  router: RouterState;
 }) {
-  const view = providerError(provider.name, provider.error_code);
+  const view = providerError(provider.name, provider.error_code, router);
   const original = `${provider.error} ${provider.recommended_action ?? ''}`.trim();
   if (!view) return <p className="error-text provider-error">{original}</p>;
   return (
@@ -191,22 +206,26 @@ function ProviderRow({
   act,
   replace,
   readOnly = false,
+  router = 'ok',
 }: {
   provider: ProviderMetadata;
   act: (provider: ProviderMetadata, action: 'verify' | 'enable' | 'disable' | 'remove') => void;
   replace: () => void;
   readOnly?: boolean;
+  router?: RouterState;
 }) {
+  // A router cause is said once for the page while the router is down; once it is back, each row says so itself.
+  const ownProblem = provider.error && (router === 'ok' || !isRouterCause(provider.error_code));
   return (
     <div className="provider">
       <div className="row">
         <span className="row-text">
           <b>{provider.name}</b>
           <small>
-            {provider.label !== provider.name ? provider.label : provider.credential_indicator}
+            {provider.label !== provider.name ? provider.label : oneHint(provider.credential_indicator)}
             {' · '}
             {provider.last_verified_at
-              ? `verified ${relativeTime(provider.last_verified_at)}`
+              ? `checked ${relativeTime(provider.last_verified_at)}`
               : `saved ${relativeTime(provider.updated_at)}`}
           </small>
         </span>
@@ -217,7 +236,11 @@ function ProviderRow({
             </span>
           ))}
         </span>
-        <StateBadge state={provider.state} />
+        {/* A key that only couldn't be checked is amber: the router, not the key, is the problem. */}
+        <StateBadge
+          state={provider.state}
+          tone={provider.error && isRouterCause(provider.error_code) ? 'amber' : undefined}
+        />
         {!readOnly && (
           <Menu
             label={`${provider.name} actions`}
@@ -238,7 +261,9 @@ function ProviderRow({
           />
         )}
       </div>
-      {provider.error && <ProviderProblem provider={provider} act={act} replace={replace} readOnly={readOnly} />}
+      {ownProblem && (
+        <ProviderProblem provider={provider} act={act} replace={replace} readOnly={readOnly} router={router} />
+      )}
       {provider.active_job_id && provider.state === 'verifying' && <VerificationJob id={provider.active_job_id} />}
     </div>
   );
@@ -510,6 +535,19 @@ export function AiProvidersSettings() {
   const list = providers.data?.providers || [];
   const reload = providers.reload;
   const status = setupStatus(providers.data?.setup || undefined);
+  const { data: dashboard } = useDashboard();
+  const router = dashboard.services.services.find((item) => item.id === 'litellm');
+  const routerState: RouterState = !router
+    ? 'down'
+    : !isRunning(router)
+      ? 'stopped'
+      : router.health_state === 'healthy'
+        ? 'ok'
+        : 'down';
+  const routerStopped = routerState === 'stopped';
+  const problem = providerSummary(list, routerState);
+  const routerDown = routerState !== 'ok' && list.some((item) => item.error && isRouterCause(item.error_code));
+  const recommended = (catalog.data?.providers ?? []).filter((item) => item.recommended).map((item) => item.name);
 
   const act = async (provider: ProviderMetadata, action: 'verify' | 'enable' | 'disable' | 'remove') => {
     if (
@@ -536,21 +574,51 @@ export function AiProvidersSettings() {
   return (
     <>
       <PageHeader title="AI providers" description="The outside AI providers chat and the voice assistant may use." />
+      <PageHelp>
+        <p>Providers are outside AI services. Add a key and chat and the voice assistant can use that service.</p>
+        <p>
+          Keys stay encrypted on this server. Removing or disabling a provider stops it being used; nothing else
+          changes.
+        </p>
+        <p>Free tiers have limits, so a second recommended provider keeps chat going when the first runs out.</p>
+      </PageHelp>
       {providers.data && (
         <Summary
-          tone={localOnly ? 'gray' : status.ok ? 'green' : 'amber'}
+          tone={localOnly ? 'gray' : (problem?.tone ?? (status.ok ? 'green' : 'amber'))}
           picture={
             <Meter
-              label="Recommended providers connected"
+              label={
+                <>
+                  Recommended providers working
+                  {recommended.length > 0 && <small className="muted"> · from {names(recommended)}</small>}
+                </>
+              }
               percent={(status.done / status.minimum) * 100}
-              detail={`${status.done} of ${status.minimum}`}
+              detail={`${status.done} of ${status.minimum} needed`}
             />
           }
         >
           {localOnly
             ? 'Chat and the voice assistant are local only: saved keys are kept but not used or checked.'
-            : status.text}
+            : (problem?.text ?? status.text)}
         </Summary>
+      )}
+      {routerDown && !localOnly && (
+        <Callout
+          tone="warning"
+          title={`The AI router ${routerStopped ? 'is stopped' : 'isn’t answering'}`}
+          action={
+            routerStopped ? (
+              <StartApp id="litellm" />
+            ) : (
+              <LinkButton size="sm" to="/apps/litellm">
+                Open its page
+              </LinkButton>
+            )
+          }
+        >
+          It passes chat to your providers, so their keys can’t be checked until it runs.
+        </Callout>
       )}
       {/* One card for providers: the ones connected, then the ones to add. */}
       <Card title="Providers" description="Free tiers are never guaranteed." flush>
@@ -566,6 +634,7 @@ export function AiProvidersSettings() {
                 provider={provider}
                 act={(item, action) => void act(item, action)}
                 replace={() => setDialog({ id: provider.id })}
+                router={routerState}
               />
             ))}
           </div>

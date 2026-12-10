@@ -54,7 +54,7 @@ describe('LibrariesCard', () => {
     );
     renderWithDashboard(<LibrariesCard />, dashboardData([]));
     const photos = (await screen.findByText('Immich: Photos and videos')).closest('.row') as HTMLElement;
-    expect(photos).toHaveTextContent('Main drive · 70 GB · Immich');
+    expect(photos).toHaveTextContent('Main drive · 65.2 GB · Immich');
     fireEvent.click(within(photos).getByRole('button', { name: 'Move' }));
     const dialog = screen.getByRole('dialog', { name: 'Move Immich: Photos and videos' });
     expect(within(dialog).getByRole('radio', { name: /Storage/ })).toBeChecked();

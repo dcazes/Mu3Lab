@@ -1,5 +1,5 @@
 import { Ear, Mic, Play, Volume2, Brain } from 'lucide-react';
-import { type FormEvent, useCallback, useState } from 'react';
+import { type FormEvent, type ReactNode, useCallback, useState } from 'react';
 import {
   type AiModels,
   type JobResponse,
@@ -13,6 +13,7 @@ import { Button, LinkButton } from '../../components/Button';
 import { useConfirm } from '../../components/Dialog';
 import { Callout, Card } from '../../components/Layout';
 import { Summary, Flow, type Step } from '../../components/Viz';
+import { Link } from '../../lib/router';
 import type { Tone } from '../../lib/services';
 import { useAction } from '../../lib/useAction';
 import type { ApiState } from '../../lib/useApi';
@@ -52,7 +53,7 @@ export function VoiceSoundCard({
   api: ApiState<VoicePage>;
   ai: ApiState<AiModels>;
   /** The page's one sentence, and the colour of its dot. */
-  status?: { tone: Tone; text: string };
+  status?: { tone: Tone; text: string; action?: ReactNode };
   readOnly?: boolean;
 }) {
   const { data, error, reload } = api;
@@ -75,7 +76,11 @@ export function VoiceSoundCard({
   );
   const title = 'Voice';
   const description = 'How the voice assistant sounds, and the speech models that turn speech into text and back.';
-  const sentence = status && <Summary tone={status.tone}>{status.text}</Summary>;
+  const sentence = status && (
+    <Summary tone={status.tone} picture={status.action}>
+      {status.text}
+    </Summary>
+  );
   if (!data)
     return (
       <Card title={title} description={description}>
@@ -202,9 +207,7 @@ export function VoiceSoundCard({
                 : 'The local runner is stopped: start it from Home.'}
             </small>
           )}
-          <LinkButton size="sm" to="/settings/ai">
-            Open Settings, AI
-          </LinkButton>
+          <Link to="/settings/ai">Change in AI →</Link>
         </>
       ),
     },

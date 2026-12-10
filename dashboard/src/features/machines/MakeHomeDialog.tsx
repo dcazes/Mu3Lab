@@ -14,7 +14,7 @@ const STEPS = ['What moves', 'Checks', 'Confirm'];
 /** On a machine that isn't home: the way to move home to it, for a while or for good (plan 16.6). */
 export function MakeHomeCard({ machine }: { machine: MachineDetail }) {
   const [open, setOpen] = useState(false);
-  if (!useIsAdmin() || machine.is_home || machine.state === 'joining') return null;
+  if (!useIsAdmin() || machine.is_home || machine.state !== 'on') return null;
   return (
     <>
       <div className="danger-row">

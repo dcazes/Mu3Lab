@@ -14,18 +14,46 @@ import { copyText } from '../../components/CopyField';
 import { useConfirm } from '../../components/Dialog';
 import { Callout, Card, Facts, PageHeader } from '../../components/Layout';
 import { Badge, Dot, StateBadge } from '../../components/Status';
-import { DriveBar, Meter, meterTone, Summary } from '../../components/Viz';
+import { DriveBar, driveFree, Meter, meterTone, Summary } from '../../components/Viz';
+import { PageHelp } from '../../components/PageHelp';
 import { bytes } from '../../lib/format';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
 import { useDashboard } from '../../state/dashboard';
-import { displayName } from '../machines/machineText';
+import { MachineGlance } from '../machines/MachineCards';
+import { displayName, notAnswering, STATE, lastSeenText } from '../machines/machineText';
 import { useMachineSystem } from '../machines/useMachineSystem';
 import { Link } from '../../lib/router';
 import { ResourceCharts } from '../home/ResourceCharts';
 
-/** The sentence the page opens with, and the picture under it: meters, then one bar per drive. */
+/** One machine as a compact row: its name and state, memory, a thin bar per drive, and a link to its page. */
+function MachineRow({ machine }: { machine: MachinesResponse['machines'][number] }) {
+  const { system } = useMachineSystem(machine.id);
+  const state = STATE[machine.state];
+  return (
+    <div className="machine-row">
+      <div className="machine-row-head">
+        <Dot tone={state.tone} />
+        <b>{displayName(machine.name)}</b>
+        <span className="muted">{state.label}</span>
+        <Link
+          to={`/settings/machine/${encodeURIComponent(machine.id)}`}
+          aria-label={`Details of ${displayName(machine.name)}`}
+        >
+          Details →
+        </Link>
+      </div>
+      <MachineGlance machine={machine} system={system} />
+    </div>
+  );
+}
+
+/** The sentence the page opens with, and the picture under it: with several machines one compact row each, else meters then one bar per drive. */
 function ServerSummary({ system, name }: { system: SystemResponse; name: string }) {
+  const many = (useDashboard().data.machines?.length ?? 0) > 1;
+  const list = useApi<MachinesResponse>(many ? '/api/v1/machines' : null);
+  const rows = (list.data?.machines ?? []).filter((machine) => machine.state !== 'joining');
+  const silent = rows.find(notAnswering);
   const meters = [
     {
       label: 'Memory',
@@ -45,31 +73,51 @@ function ServerSummary({ system, name }: { system: SystemResponse; name: string 
   ];
   const drives = [{ mount: '/', name: 'Main drive', ...system.disk }, ...(system.drives ?? [])];
   const worst = Math.max(...meters.map((m) => m.percent), ...drives.map((d) => (d.used / Math.max(d.total, 1)) * 100));
-  const tone = !system.docker_ready ? 'red' : meterTone(worst) === 'green' ? 'green' : meterTone(worst);
+  const tone = !system.docker_ready
+    ? 'red'
+    : meterTone(worst) !== 'green'
+      ? meterTone(worst)
+      : silent
+        ? 'amber'
+        : 'green';
+  const single = (
+    <div className="machine-picture">
+      <div className="machine-meters machine-meters-strip">
+        {meters.map((meter) => (
+          <Meter key={meter.label} {...meter} />
+        ))}
+      </div>
+      {drives.map((drive) => (
+        <DriveBar
+          key={drive.mount}
+          name={<span title={drive.mount}>{drive.name}</span>}
+          total={drive.total}
+          used={drive.used}
+          free={driveFree(drive)}
+        />
+      ))}
+    </div>
+  );
   return (
     <Summary
       tone={tone}
       picture={
-        <div className="machine-picture">
-          <div className="machine-meters machine-meters-strip">
-            {meters.map((meter) => (
-              <Meter key={meter.label} {...meter} />
+        rows.length > 1 ? (
+          <div>
+            {rows.map((machine) => (
+              <MachineRow key={machine.id} machine={machine} />
             ))}
           </div>
-          {drives.map((drive) => (
-            <DriveBar
-              key={drive.mount}
-              name={<span title={drive.mount}>{drive.name}</span>}
-              total={drive.total}
-              used={drive.used}
-            />
-          ))}
-        </div>
+        ) : (
+          single
+        )
       }
     >
-      {system.docker_ready
-        ? `${name} is running normally${tone === 'green' ? '' : ' but is getting full'}.`
-        : `${name} isn’t running its apps: Docker isn’t ready.`}
+      {!system.docker_ready
+        ? `${name} isn’t running its apps: Docker isn’t ready.`
+        : silent
+          ? `${displayName(silent.name)} isn’t answering, so its apps can’t be checked.`
+          : `${name} is running normally${tone === 'green' ? '' : ' but is getting full'}.`}
     </Summary>
   );
 }
@@ -195,12 +243,14 @@ function MachineVersions() {
       ? `${short(machine.version)}, up to date`
       : machine.state === 'asleep'
         ? `${short(machine.version)}, updates when it next wakes`
-        : 'being brought up to date';
+        : machine.state === 'offline'
+          ? `Waiting: not answering since ${lastSeenText(machine).replace('Last seen ', '')}`
+          : 'being brought up to date';
   return (
     <ul className="change-list">
       {machines.map((machine) => (
         <li key={machine.id}>
-          {machine.name} — {status(machine)}
+          {displayName(machine.name)} — {status(machine)}
         </li>
       ))}
     </ul>
@@ -334,6 +384,13 @@ export function SystemSettings() {
   return (
     <>
       <PageHeader title="System" description="Keep Mu3Lab up to date, and monitor server health and network access." />
+      <PageHelp>
+        <p>This page shows how healthy the server is and keeps Mu3Lab itself up to date.</p>
+        <p>
+          With several machines, each gets a row; open one for its power settings and apps. Checking for updates changes
+          nothing until you choose Update Mu3Lab.
+        </p>
+      </PageHelp>
       <SetupProblem />
       {shown ? (
         <ServerSummary system={system} name={displayName(machine.name)} />

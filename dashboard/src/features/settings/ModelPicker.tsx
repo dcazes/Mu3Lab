@@ -177,11 +177,14 @@ export function ModelPicker<M extends ModelChoice & Fit>({
                               className={`model-picker-meter tone-${modelFit?.tone ?? 'gray'}`}
                               role="img"
                               aria-label={`Needs about ${model.memory_gb} GB of memory`}
+                              title={`Needs about ${model.memory_gb} GB of memory`}
                             >
                               <i style={{ width: `${Math.max(6, (model.memory_gb / maxMemory) * 100)}%` }} />
                             </span>
                           )}
-                          <span className="model-picker-size">{model.download_gb} GB</span>
+                          <span className="model-picker-size">
+                            {model.download_gb} GB download · needs {model.memory_gb} GB memory
+                          </span>
                           {model.downloaded && <Badge>Downloaded</Badge>}
                           {badges?.(model)}
                         </li>

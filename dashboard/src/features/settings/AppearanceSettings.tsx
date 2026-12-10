@@ -1,4 +1,6 @@
+import { toast } from 'sonner';
 import { Card, PageHeader } from '../../components/Layout';
+import { PageHelp } from '../../components/PageHelp';
 import { Summary } from '../../components/Viz';
 import { type Appearance, useAppearance } from '../../lib/theme';
 import { ACCENTS, DENSITY as SPACING, ROUNDNESS as ROUND, THEMES, type Theme } from '../../lib/themes';
@@ -98,7 +100,13 @@ function Choices<T extends string>({
  * changed below is kept on top of it. Each Home board can still choose its own backdrop (Edit, Look).
  */
 export function AppearanceSettings() {
-  const { appearance, resolved, deviceOnly, setAppearance, setDeviceOnly } = useAppearance();
+  const { appearance, resolved, deviceOnly, setAppearance: save, setDeviceOnly } = useAppearance();
+  // Every choice here applies at once, so each says so.
+  const setAppearance: typeof save = (patch) => {
+    save(patch);
+    toast.success('Saved', { id: 'appearance-saved' });
+  };
+  const accentName = appearance.accent ? (ACCENT_NAMES[appearance.accent.toLowerCase()] ?? 'Custom') : 'The theme’s';
   return (
     <>
       <PageHeader
@@ -106,9 +114,19 @@ export function AppearanceSettings() {
         description="How Mu3Lab looks for you. It follows you to every device you sign in on, unless this one keeps its own."
       />
       <Summary tone="gray" picture={<ThemeSample theme={resolved.theme} accent={resolved.accent} large />}>
-        {resolved.theme.name}, {appearance.mode === 'system' ? 'matching this device' : appearance.mode}
-        {deviceOnly ? ', kept on this device only.' : ', on every device you sign in on.'}
+        {resolved.theme.name} theme, {resolved.dark ? 'dark' : 'light'} mode, {accentName.toLowerCase()} accent,{' '}
+        {deviceOnly ? 'kept on this device only.' : 'on every device you sign in on.'}
       </Summary>
+      <PageHelp>
+        <p>
+          A theme sets colour, corners, spacing and the Home board's backdrop together. Anything you change after
+          picking one is kept on top of it.
+        </p>
+        <p>
+          Changes apply as you click and follow you to every device you sign in on, unless you choose This device. The
+          preview above is how it looks now.
+        </p>
+      </PageHelp>
       <div className="appearance-scope">
         <Choices
           label="Apply changes to"
@@ -117,7 +135,10 @@ export function AppearanceSettings() {
             ['everywhere', 'Everywhere'],
             ['device', 'This device'],
           ]}
-          onChange={(scope) => setDeviceOnly(scope === 'device')}
+          onChange={(scope) => {
+            setDeviceOnly(scope === 'device');
+            toast.success('Saved', { id: 'appearance-saved' });
+          }}
         />
         <small className="muted">
           {deviceOnly
@@ -137,8 +158,11 @@ export function AppearanceSettings() {
               // A new theme brings its own colour, corners and spacing; text size stays.
               onClick={() => setAppearance({ theme: theme.id, accent: '', roundness: 'theme', density: 'theme' })}
             >
-              <ThemeSample theme={theme} />
-              <strong>{theme.name}</strong>
+              {resolved.theme.id !== theme.id && <ThemeSample theme={theme} />}
+              <strong>
+                {theme.name}
+                {resolved.theme.id === theme.id && <small> · in use, shown above</small>}
+              </strong>
               <small>{theme.description}</small>
             </button>
           ))}

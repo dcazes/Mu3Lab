@@ -1,4 +1,5 @@
 import { type McpRegistryResponse, type McpServer, postApi } from '../../api';
+import type { ChatAssistant } from '../../api/models';
 import type { Tone } from '../../lib/services';
 import { useApi } from '../../lib/useApi';
 import { navigate } from '../../lib/router';
@@ -16,25 +17,30 @@ export function mcpTone(state: McpServer['state']): Tone {
 
 export const mcpStateLabel: Record<McpServer['state'], string> = {
   live: 'Connected',
-  degraded: 'Degraded',
+  degraded: 'Not answering',
   authentication_required: 'Needs credential',
   disabled: 'Not connected',
   prepared: 'Prepared',
   unavailable: 'Unavailable',
   starting: 'Connecting',
-  incompatible: 'Incompatible',
+  incompatible: 'Doesn’t fit',
   failed: 'Failed',
   stopped: 'App stopped',
 };
 
 /** A short, plain-language status line for a connection. */
-export function mcpSummary(server: McpServer, appName: string): { label: string; tone: Tone; detail: string } {
+export function mcpSummary(
+  server: McpServer,
+  appName: string,
+  /** False when the connection is made but chat can't get through to the app right now. */
+  reachable = true,
+): { label: string; tone: Tone; detail: string } {
   switch (server.state) {
     case 'live':
       return {
-        label: 'Connected',
-        tone: 'green',
-        detail: `${server.tools.length} tool${server.tools.length === 1 ? '' : 's'} offered; ContextForge chooses which chat uses`,
+        label: reachable ? 'Connected' : 'Connected, not reachable',
+        tone: reachable ? 'green' : 'amber',
+        detail: `${server.tools.length} tool${server.tools.length === 1 ? '' : 's'} offered; the tool gateway chooses which chat uses`,
       };
     case 'stopped':
       return { label: 'App stopped', tone: 'gray', detail: `Start ${appName} to use it from chat.` };
@@ -102,4 +108,25 @@ export function openChatFor(server: McpServer) {
     JSON.stringify({ name: server.name, serviceId: server.service_id }),
   );
   navigate('/chat');
+}
+
+export type Reach = 'reachable' | 'unreachable' | 'off';
+
+/** Whether chat can use an app now: connected and answering, connected but cut off, or not connected at all. */
+export function reach(
+  server: McpServer,
+  assistant: Pick<ChatAssistant, 'status'> | undefined,
+  gatewayDown: boolean,
+): Reach {
+  if (server.state === 'live')
+    return gatewayDown || ['connector_down', 'failed'].includes(assistant?.status ?? '') ? 'unreachable' : 'reachable';
+  return ['degraded', 'failed', 'incompatible'].includes(server.state) ? 'unreachable' : 'off';
+}
+
+/** Why chat can't reach an app, in one sentence that names the cause and leaves the fix to the page's one callout. */
+export function unreachableText(appName: string, gatewayDown: boolean, detail = ''): string {
+  if (gatewayDown) return `Chat can’t reach ${appName}: the tool gateway is stopped.`;
+  const state = /^Its chat connector is (.+)\.$/.exec(detail)?.[1];
+  if (state) return `Chat can’t reach ${appName}: its connector is ${state === 'failed' ? 'not working' : state}.`;
+  return detail || `Chat can’t reach ${appName} right now.`;
 }

@@ -2,6 +2,8 @@ import { Box, Cpu, Gamepad2, HardDrive, Laptop, type LucideIcon, Monitor, Server
 import type { MachineView } from '../../api';
 import { bytes } from '../../lib/format';
 import type { Tone } from '../../lib/services';
+import { driveFree } from '../../components/Viz';
+import { SETTINGS_SECTIONS } from '../settings/sections';
 
 /** The icons a machine can have: the eight the server accepts (`MachineIcon`). */
 export const MACHINE_ICONS: { id: MachineView['icon']; label: string; icon: LucideIcon }[] = [
@@ -49,7 +51,24 @@ export interface MachineDrive {
   name: string;
   total: number;
   used: number;
+  /** What people can still use, as the machine measured it. */
+  free: number;
 }
+
+/** A machine that should be answering and isn't (asleep and joining are expected, so they don't count). */
+export const notAnswering = (machine: { state: string }) => machine.state === 'offline';
+
+/** "Last seen 14:05" (or with the date when it was not today): when a machine that isn't on last reported. */
+export function lastSeenText(machine: { last_seen?: string | null; state_since?: string }) {
+  const at = new Date(machine.last_seen || machine.state_since || '');
+  if (Number.isNaN(at.getTime())) return 'Last seen a while ago';
+  const today = at.toDateString() === new Date().toDateString();
+  return `Last seen ${today ? '' : `${at.toLocaleDateString([], { dateStyle: 'medium' })}, `}${at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+/** A drive the person named "Storage" is not the Storage page: any name that is a Settings section gets "drive" added. */
+const driveName = (name: string) =>
+  SETTINGS_SECTIONS.some((section) => section.label.toLowerCase() === name.toLowerCase()) ? `${name} drive` : name;
 
 /** "Dak ROG Strix G10DK G10DK" shows as "Dak ROG Strix G10DK": a name's repeated last word is dropped (display only). */
 export function displayName(name: string) {
@@ -75,21 +94,28 @@ export function drivesOf(machine: { facts?: MachineView['facts'] }): MachineDriv
     .map((drive) => {
       const mount = String(drive.mount ?? '');
       const folder = (mount.split('/').filter(Boolean).pop() ?? '').replace(/[_-]+/g, ' ');
+      const total = Number(drive.total ?? 0);
+      const used = Number(drive.used ?? 0);
       return {
         mount,
         name: drive.main
           ? 'Main drive'
-          : String(drive.name ?? '') || folder.charAt(0).toUpperCase() + folder.slice(1) || 'Drive',
-        total: Number(drive.total ?? 0),
-        used: Number(drive.used ?? 0),
+          : driveName(String(drive.name ?? '') || folder.charAt(0).toUpperCase() + folder.slice(1) || 'Drive'),
+        total,
+        used,
+        free: driveFree({
+          total,
+          used,
+          free: drive.free as number | undefined,
+          free_bytes: drive.free_bytes as number | undefined,
+        }),
       };
     })
     .filter((drive) => drive.total >= MIN_DRIVE);
 }
 
 /** Space left on the machine's drives, summed: only for choosing where something fits, never shown as one figure. */
-export const freeBytes = (machine: MachineView) =>
-  drivesOf(machine).reduce((sum, drive) => sum + Math.max(0, drive.total - drive.used), 0);
+export const freeBytes = (machine: MachineView) => drivesOf(machine).reduce((sum, drive) => sum + drive.free, 0);
 
 /** "Ryzen 9 · 64 GB · RTX 4090 24 GB · 110 GB free of 500 GB · 235 GB free of 566 GB": what the machine reported, left out when it didn't. */
 export function factsLine(machine: MachineView, { noGpuText = '', withDrives = true } = {}) {
@@ -99,7 +125,7 @@ export function factsLine(machine: MachineView, { noGpuText = '', withDrives = t
       ? `${facts.gpu_name}${facts.gpu_memory_bytes ? ` ${bytes(facts.gpu_memory_bytes)}` : ''}`
       : noGpuText;
   const drives = (withDrives ? drivesOf(machine) : []).map(
-    (drive) => `${bytes(Math.max(0, drive.total - drive.used))} free of ${bytes(drive.total)}`,
+    (drive) => `${bytes(drive.free)} free of ${bytes(drive.total)}`,
   );
   return [
     facts.cpu_model && cpuName(facts.cpu_model),

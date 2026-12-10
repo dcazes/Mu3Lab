@@ -1,0 +1,214 @@
+/* ---------- Settings: You and Household pages (pictures, phone index) ---------- */
+
+/* Sign-in: how the apps sign people in, as one stacked bar and its legend. */
+.you-stack {
+  display: grid;
+  gap: 10px;
+  max-width: 560px;
+}
+
+.you-stack-bar {
+  display: flex;
+  gap: 2px;
+  height: 14px;
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--chart-track);
+}
+
+.you-stack-bar i,
+.you-legend i {
+  background: var(--accent);
+}
+
+.you-stack-bar i {
+  flex-basis: 0;
+  min-width: 6px;
+}
+
+.you-stack-bar i.is-own,
+.you-legend i.is-own {
+  background: var(--series-3);
+}
+
+.you-stack-bar i.is-unavailable,
+.you-legend i.is-unavailable {
+  background: var(--red);
+}
+
+.you-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.you-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.you-legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.you-legend b {
+  color: var(--text);
+}
+
+/* Home devices: each device's state, with the latest camera picture when there is one. */
+.you-devices {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.you-device {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.you-device > svg,
+.you-device > img {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  padding: 9px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text-2);
+}
+
+.you-device > img {
+  padding: 0;
+  object-fit: cover;
+  width: 64px;
+  border: 1px solid var(--border);
+}
+
+.you-device span {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.you-device small {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Notifications: the devices that get alerts, as chips, and a group's All on / All off. */
+.you-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.you-chips .chip {
+  height: 28px;
+  padding: 0 10px;
+  font-size: var(--text-sm);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.you-chips .chip svg {
+  width: 14px;
+  height: 14px;
+}
+
+.you-chips .chip small {
+  color: var(--text-2);
+}
+
+.you-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.you-group-head span {
+  display: flex;
+  gap: 2px;
+}
+
+/* Appearance: the chosen theme is the big preview above, so its own tile carries no picture. */
+.theme-choice[aria-checked='true'] {
+  border-color: var(--accent);
+  justify-content: center;
+}
+
+/* Phone: Settings is an index of the same groups, and each page has a way back to it. */
+.settings-index {
+  display: grid;
+  gap: 0;
+}
+
+.settings-index h1 {
+  font-size: var(--text-xl);
+  margin: 0 0 var(--space-2);
+}
+
+.settings-index h2 {
+  margin: var(--space-4) 0 var(--space-1);
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.settings-index-link {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 0 4px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.settings-index-link span {
+  flex: 1;
+}
+
+.settings-index-link svg {
+  width: 18px;
+  height: 18px;
+  color: var(--text-2);
+}
+
+.settings-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 44px;
+  color: var(--accent-text);
+  font-weight: 500;
+}
+
+.settings-back svg {
+  width: 20px;
+  height: 20px;
+}
+
+@media (pointer: coarse) {
+  .you-group-head .btn {
+    min-height: 44px;
+  }
+}

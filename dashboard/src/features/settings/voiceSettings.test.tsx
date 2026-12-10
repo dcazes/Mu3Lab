@@ -233,7 +233,7 @@ describe('Voice assistant settings', () => {
   it("answers with chat's setting, with no model choice of its own", async () => {
     renderPage();
     expect(await screen.findByText('Same as chat: Outside providers')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open Settings, AI' })).toHaveAttribute('href', '/settings/ai');
+    expect(screen.getByRole('link', { name: 'Change in AI →' })).toHaveAttribute('href', '/settings/ai');
     expect(screen.queryByRole('radio', { name: /Same as chat/ })).not.toBeInTheDocument();
   });
 });

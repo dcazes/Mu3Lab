@@ -5,24 +5,53 @@ import { Button, ExternalButton, LinkButton } from '../../components/Button';
 import { Card, Facts, PageHeader } from '../../components/Layout';
 import { Badge } from '../../components/Status';
 import { bytes, relativeTime } from '../../lib/format';
-import { Flow, type Run, Runs, Summary } from '../../components/Viz';
+import { PageHelp } from '../../components/PageHelp';
+import { Flow, type Run, Summary } from '../../components/Viz';
 import { BACKUP_APP_ID, backupsOn, launchTarget } from '../../lib/services';
 import { useDashboard } from '../../state/dashboard';
 import { useApi } from '../../lib/useApi';
+import { displayName } from '../machines/machineText';
 import { BackupCopySection, useBackupCopy } from './BackupCopy';
 import { BackupLocationSection, useBackupLocation } from './BackupLocation';
 import { BackupScheduleSection, describe, formatWhen, SCHEDULE_PATH } from './BackupSchedule';
 import { RecoverySheetSection } from './RecoverySheet';
+import { driveLabel } from './StorageLibraries';
 
 function protection(value: BackupProtection | null | undefined) {
   if (!value) return <Badge>Not backed up yet</Badge>;
-  const when = value.completed_at ? ` · ${relativeTime(value.completed_at)}` : '';
+  const when = value.completed_at ? ` ${relativeTime(value.completed_at)}` : '';
   if (value.state === 'checked') return <Badge tone="green">{`Checked${when}`}</Badge>;
   if (value.state === 'missing') return <Badge tone="amber">No backup yet</Badge>;
-  return <Badge tone="amber">{`${value.state === 'stale' ? 'Out of date' : 'Not checked yet'}${when}`}</Badge>;
+  return (
+    <Badge tone="amber">{`${value.state === 'stale' ? 'Out of date' : 'Not checked yet'}${when && ` · ${when.trim()}`}`}</Badge>
+  );
 }
 
 type Panel = 'schedule' | 'drive' | 'copy';
+
+/** "Mon 7 Dec": short enough to sit under a dot. */
+const shortDay = (value: string) =>
+  new Date(value).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+
+/** Past runs as dots with the date of the last and the next one written under them. */
+function DatedRuns({ label, runs }: { label: string; runs: (Run & { when?: string; text?: string })[] }) {
+  return (
+    <div className="dated-runs">
+      <span className="dated-runs-label">{label}</span>
+      <ol>
+        {runs.map((run) => (
+          <li key={run.key} className={`is-${run.state}`} title={run.label}>
+            <i aria-hidden="true" />
+            <small>
+              <span className="sr-only">{run.label}</span>
+              <span aria-hidden="true">{run.when ? `${run.text} ${shortDay(run.when)}` : run.text}</span>
+            </small>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
 
 /** The admin view: the sentence, the runs, where backups live (each step with its Change), then the rest. */
 function BackupsAdmin() {
@@ -46,37 +75,48 @@ function BackupsAdmin() {
   const verified = backup.state === 'verified';
   const problems = sched?.problems ?? [];
 
-  const run = (key: string, state: Run['state'], when: string, what: string): Run => ({
+  const run = (key: string, state: Run['state'], when: string, what: string, text = '') => ({
     key,
     state,
+    when,
+    text,
     label: when ? `${formatWhen(when)} · ${what}` : what,
   });
-  const backupRuns: Run[] = [
-    ...(last ? [run('last', 'ok', last, 'backed up')] : []),
-    ...(problems.length ? [run('failed', 'failed', '', `did not finish: ${problems.join('; ')}`)] : []),
-    ...(scheduled && sched?.next_run_at ? [run('next', 'next', sched.next_run_at, 'next backup')] : []),
+  const backupRuns = [
+    ...(last ? [run('last', 'ok', last, 'backed up', 'Last')] : []),
+    ...(problems.length ? [run('failed', 'failed', '', `did not finish: ${problems.join('; ')}`, 'Failed')] : []),
+    ...(scheduled && sched?.next_run_at ? [run('next', 'next', sched.next_run_at, 'next backup', 'Next')] : []),
   ];
-  if (!backupRuns.length) backupRuns.push(run('none', 'none', '', 'no backup yet'));
-  const copyRuns: Run[] = copyOn
+  if (!backupRuns.length) backupRuns.push(run('none', 'none', '', 'no backup yet', 'None yet'));
+  const copyName = displayName(other?.machine ?? '');
+  const copyRuns = copyOn
     ? [
         run(
           'copied',
           other?.copied_at ? (other.last_ok ? 'ok' : 'failed') : 'none',
           other?.copied_at ?? '',
           other?.copied_at ? (other.last_ok ? 'copied' : 'copy did not finish') : 'not copied yet',
+          other?.copied_at ? 'Copied' : 'Not yet',
         ),
         ...(scheduled && sched?.next_run_at
-          ? [run('next', 'next', sched.next_run_at, 'next copy, after the backup')]
+          ? [run('next', 'next', sched.next_run_at, 'next copy, after the backup', 'Next')]
           : []),
       ]
-    : [run('off', 'none', '', 'no copy on another machine')];
+    : [run('off', 'none', '', 'no copy on another machine', 'Off')];
 
   const sentence = !verified
     ? 'Backups are not verified yet. Mu3Lab won’t call your data protected until a backup and its check succeed.'
-    : `${last ? `Last backed up ${formatWhen(last)}` : 'Backed up'}${sched ? `, ${scheduled ? `then ${describe(sched).replace(/^Every /, 'every ')}` : 'but scheduled backups are off'}` : ''}. ${copyOn ? `A copy is kept on ${other?.machine}.` : 'No copy is kept on another machine.'}`;
-  const tone = !verified || !scheduled || sched?.service_running === false || problems.length ? 'amber' : 'green';
-  const toggle = (name: Panel) => (
-    <Button size="sm" aria-expanded={panel === name} onClick={() => setPanel(panel === name ? null : name)}>
+    : `${last ? `Last backed up ${formatWhen(last)}` : 'Backed up'}${sched ? `, ${scheduled ? `then ${describe(sched).replace(/^Every /, 'every ')}` : 'but scheduled backups are off'}` : ''}. ${copyOn ? `2 copies: here and on ${copyName}.` : '1 copy, on this machine.'}`;
+  const copyTrouble = copyOn && (other?.behind || other?.last_ok === false);
+  const tone =
+    !verified || !scheduled || sched?.service_running === false || problems.length || copyTrouble ? 'amber' : 'green';
+  const toggle = (name: Panel, what: string) => (
+    <Button
+      size="sm"
+      aria-expanded={panel === name}
+      aria-label={panel === name ? undefined : `Change ${what}`}
+      onClick={() => setPanel(panel === name ? null : name)}
+    >
       {panel === name ? 'Done' : 'Change'}
     </Button>
   );
@@ -86,8 +126,8 @@ function BackupsAdmin() {
         tone={tone}
         picture={
           <div className="backup-runs">
-            <Runs label="Backups on this machine" runs={backupRuns} />
-            <Runs label={copyOn ? `Copy on ${other?.machine}` : 'Copy on another machine'} runs={copyRuns} />
+            <DatedRuns label="Backups on this machine" runs={backupRuns} />
+            <DatedRuns label={copyOn ? `Copy on ${copyName}` : 'Copy on another machine'} runs={copyRuns} />
           </div>
         }
       >
@@ -101,22 +141,22 @@ function BackupsAdmin() {
             title: 'Apps on this machine',
             detail: sched ? describe(sched) : '…',
             tone: scheduled ? 'green' : 'amber',
-            control: toggle('schedule'),
+            control: toggle('schedule', 'schedule'),
           },
           {
             key: 'drive',
-            title: where ? <span title={where.detail}>{where.name}</span> : 'Backup drive',
+            title: where ? <span title={where.detail}>{driveLabel(where.id, where.name)}</span> : 'Backup drive',
             detail: place && where ? `${bytes(place.used_bytes)} of backups · ${bytes(where.free_bytes)} free` : '…',
             tone: place?.problem ? 'red' : where?.same_drive_as_data ? 'amber' : 'green',
             tag: where?.same_drive_as_data ? 'Same drive as your apps’ data' : undefined,
-            control: toggle('drive'),
+            control: toggle('drive', 'drive'),
           },
           {
             key: 'copy',
-            title: copyOn ? `Copy on ${other?.machine}` : 'Copy on another machine',
+            title: copyOn ? `Copy on ${copyName}` : 'Copy on another machine',
             detail: copyOn ? (other?.behind ? 'Behind' : 'On') : 'Off',
             tone: copyOn ? (other?.behind || other?.last_ok === false ? 'amber' : 'green') : 'gray',
-            control: toggle('copy'),
+            control: toggle('copy', 'copy'),
           },
         ]}
       />
@@ -129,7 +169,7 @@ function BackupsAdmin() {
       )}
       <Facts
         items={[
-          { label: 'Mu3Lab core', value: core.data ? protection(core.data.platform) : '—' },
+          { label: 'Settings & passwords backup', value: core.data ? protection(core.data.platform) : '—' },
           { label: 'Integrity check', value: backup.integrity_verified ? 'Passed' : 'Not verified' },
         ]}
       />
@@ -139,9 +179,11 @@ function BackupsAdmin() {
             Open backups
           </ExternalButton>
           <span className="muted">
-            Look inside any backup and restore single files into{' '}
-            {(backup.repository_path ?? '/srv/mu3lab/backups/kopia').replace(/\/kopia$/, '/restores')}. To roll back a
-            whole app, use that app’s Backups card.
+            Look inside any backup and restore single files into the{' '}
+            <span title={(backup.repository_path ?? '/srv/mu3lab/backups/kopia').replace(/\/kopia$/, '/restores')}>
+              Restores folder
+            </span>{' '}
+            on the backup drive. To roll back a whole app, use that app’s Backups card.
           </span>
         </div>
       )}
@@ -164,6 +206,11 @@ export function BackupsSettings() {
   return (
     <>
       <PageHeader title="Backups" />
+      <PageHelp>
+        <p>Mu3Lab backs up its settings and every app on the schedule you choose, to the backup drive.</p>
+        <p>A copy on another machine is made after each backup, so losing one computer never loses the backups.</p>
+        <p>Change a step to move it: the picture above updates once you save.</p>
+      </PageHelp>
       {!on ? (
         <Card
           title="Backups"

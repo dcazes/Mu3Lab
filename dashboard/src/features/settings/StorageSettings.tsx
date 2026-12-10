@@ -1,5 +1,5 @@
 import { FolderPlus, Users } from 'lucide-react';
-import { LibrariesRows, useLibraries } from './StorageLibraries';
+import { driveLabel, LibrariesRows, useLibraries } from './StorageLibraries';
 import { type FormEvent, useEffect, useState } from 'react';
 import type {
   BackupLocation,
@@ -13,8 +13,9 @@ import { postApi, postJsonApi, putJsonApi } from '../../api/client';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { Callout, Card, EmptyState, PageHeader } from '../../components/Layout';
+import { PageHelp } from '../../components/PageHelp';
 import { Badge } from '../../components/Status';
-import { DriveBar, Summary, type Segment } from '../../components/Viz';
+import { DriveBar, driveFree, Summary, type Segment } from '../../components/Viz';
 import { displayName, drivesOf } from '../machines/machineText';
 import { bytes } from '../../lib/format';
 import { JOB_POLL_MS, jobActive } from '../../lib/jobs';
@@ -184,7 +185,7 @@ function NewFolderDialog({
           <select value={chosen} onChange={(event) => setDrive(event.target.value)}>
             {usable.map((item) => (
               <option key={item.id} value={item.id}>
-                {item.name}: {bytes(item.free_bytes)} free
+                {driveLabel(item.id, item.name)}: {bytes(item.free_bytes)} free
               </option>
             ))}
           </select>
@@ -417,8 +418,15 @@ export function StorageSettings() {
   const folders = data.folders;
   const otherDrives = data.drives.filter((drive) => drive.id !== 'main' && drive.state !== 'missing');
   const usable = data.drives.filter((drive) => drive.state !== 'missing');
-  const free = usable.reduce((sum, drive) => sum + drive.free_bytes, 0);
-  const full = usable.some((drive) => drive.free_bytes / Math.max(drive.size_bytes, 1) < 0.1);
+  // One source for a drive's size and free space: the machine's own report, the one the other pages show.
+  const figures = (drive: StorageDrive) => {
+    const reported = (current as Partial<MachineDetail>).facts?.drives?.find((item) => item.mount === drive.mount);
+    return reported
+      ? { total: Number(reported.total), free: driveFree(reported) }
+      : { total: drive.size_bytes, free: drive.free_bytes };
+  };
+  const free = usable.reduce((sum, drive) => sum + figures(drive).free, 0);
+  const full = usable.some((drive) => figures(drive).free / Math.max(figures(drive).total, 1) < 0.1);
   const missing = data.drives.some((drive) => drive.state === 'missing');
   // Everything with a known size, on its drive. A media library is both a folder and a library: one segment.
   const sized = new Map<string, Segment[]>();
@@ -503,6 +511,11 @@ export function StorageSettings() {
           )
         }
       />
+      <PageHelp>
+        <p>Each bar is one drive, and each colour is a library or shared folder kept on it.</p>
+        <p>Moving a library copies and checks it first; its apps follow to the new drive by themselves.</p>
+        <p>Choosing people for a folder changes who sees it in Nextcloud. The files are never copied.</p>
+      </PageHelp>
       {home && !data.files_app && (
         <Callout tone="info" title="Nextcloud isn't installed">
           Choices made here take effect once Nextcloud is installed from Apps.
@@ -525,14 +538,15 @@ export function StorageSettings() {
             {data.drives.map((drive) =>
               drive.state === 'missing' ? (
                 <p className="viz-drive is-muted" key={drive.id}>
-                  <b>{drive.name}</b> <Badge tone="amber">Not connected</Badge> <span>{drive.problem}</span>
+                  <b>{driveLabel(drive.id, drive.name)}</b> <Badge tone="amber">Not connected</Badge>{' '}
+                  <span>{drive.problem}</span>
                 </p>
               ) : (
                 <DriveBar
                   key={drive.id}
                   name={
                     <span title={[drive.detail, home && `Shared folders: ${drive.path}`].filter(Boolean).join(' · ')}>
-                      {drive.name}
+                      {driveLabel(drive.id, drive.name)}
                       {drive.new && <Badge tone="blue">New</Badge>}
                     </span>
                   }
@@ -546,8 +560,9 @@ export function StorageSettings() {
                       .filter(Boolean)
                       .join(' · ') || undefined
                   }
-                  total={drive.size_bytes}
-                  used={drive.size_bytes - drive.free_bytes}
+                  total={figures(drive).total}
+                  used={figures(drive).total - figures(drive).free}
+                  free={figures(drive).free}
                   segments={sized.get(drive.id) ?? []}
                 />
               ),
@@ -557,8 +572,9 @@ export function StorageSettings() {
                 <DriveBar
                   muted
                   key={`${other.id}${drive.mount}`}
-                  name={`${other.name}: ${drive.name}`}
-                  detail={`Managed on ${other.name}`}
+                  name={`${displayName(other.name)}: ${drive.name}`}
+                  detail={`Managed on ${displayName(other.name)}`}
+                  free={drive.free}
                   total={drive.total}
                   used={drive.used}
                 />
@@ -607,5 +623,6 @@ export function StorageSettings() {
 }
 
 function driveName(drives: StorageDrive[], id: string) {
-  return drives.find((drive) => drive.id === id)?.name || id;
+  const drive = drives.find((item) => item.id === id);
+  return driveLabel(id, drive?.name);
 }

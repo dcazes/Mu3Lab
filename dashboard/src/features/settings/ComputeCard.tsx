@@ -27,7 +27,7 @@ export function ComputeCard() {
       title="AI acceleration"
       description={`Used by local AI models, photo recognition and document reading. Automatic currently uses ${config.data?.resolved_compute_mode?.toUpperCase() || '…'}.`}
     >
-      <div className="segmented" role="radiogroup" aria-label="Compute mode">
+      <div className="segmented segmented-touch" role="radiogroup" aria-label="Compute mode">
         {modes.map((mode) => (
           <button
             key={mode}

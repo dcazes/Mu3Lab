@@ -13,7 +13,7 @@ import {
 import { useState, useSyncExternalStore } from 'react';
 import { Dot } from '../components/Status';
 import { MachineSwitcher } from '../features/machines/MachineSwitcher';
-import { STATE } from '../features/machines/machineText';
+import { displayName, notAnswering, STATE } from '../features/machines/machineText';
 import { useHomeNotices } from '../features/home/warnings';
 import { Link, usePath } from '../lib/router';
 import { needsAttention } from '../lib/services';
@@ -130,12 +130,16 @@ export function Sidebar({
   const hint = (text: string) => (collapsed ? text : undefined);
   // The warning count covers every machine; with several, the selected one's own state shows too.
   const { current, many } = useMachine();
+  const silent = (data.machines ?? []).find(notAnswering);
   const away = many && current.state !== 'on';
   const health = warnings
     ? `${warnings} ${warnings === 1 ? 'thing needs' : 'things need'} attention`
-    : away
-      ? `${current.name}: ${(STATE[current.state]?.label ?? current.state).toLowerCase()}`
-      : 'All systems normal';
+    : silent
+      ? `${displayName(silent.name)} not answering`
+      : away
+        ? `${displayName(current.name)}: ${(STATE[current.state]?.label ?? current.state).toLowerCase()}`
+        : 'All systems normal';
+  const healthTo = warnings ? '/' : silent ? `/settings/machine/${encodeURIComponent(silent.id)}` : '/settings/system';
   return (
     <aside className={`sidebar${collapsed ? ' is-collapsed' : ''}`}>
       <div className="sidebar-top">
@@ -190,8 +194,8 @@ export function Sidebar({
       </nav>
       <div className="sidebar-footer">
         <div className="sidebar-status">
-          <Link to={warnings ? '/' : '/settings/system'} className="system-pill" title={hint(health)}>
-            <Dot tone={warnings || away ? 'amber' : 'green'} />
+          <Link to={healthTo} className="system-pill" title={hint(health)}>
+            <Dot tone={warnings || silent || away ? 'amber' : 'green'} />
             {label(health)}
           </Link>
           <AlertsBell placement="up" />
@@ -232,7 +236,8 @@ export function MobileBar({
         {NAV.map(({ label, to, icon: Icon, match }) => (
           <Link
             key={to}
-            to={to}
+            // On a phone, Settings opens its grouped index (SettingsPage's SETTINGS_INDEX), not one page.
+            to={to.startsWith('/settings') ? '/settings/menu' : to}
             className={match(path) ? 'active' : ''}
             aria-current={match(path) ? 'page' : undefined}
           >

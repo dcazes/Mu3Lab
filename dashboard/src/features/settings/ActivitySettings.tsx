@@ -2,6 +2,7 @@ import { ChevronRight, History } from 'lucide-react';
 import { useState } from 'react';
 import type { AuditEvent, Job } from '../../api';
 import { EmptyState, PageHeader } from '../../components/Layout';
+import { PageHelp } from '../../components/PageHelp';
 import { StateBadge } from '../../components/Status';
 import { Summary } from '../../components/Viz';
 import { humanize, relativeTime } from '../../lib/format';
@@ -20,8 +21,41 @@ const FILTERS: [Filter, string][] = [
 // Changes about who may use Mu3Lab and how they sign in.
 const PEOPLE = /^(people|vault|identity|access|invite)\b/;
 
-type Entry =
+export type Entry =
   { kind: 'job'; at: number; job: Job; steps: AuditEvent[] } | { kind: 'change'; at: number; event: AuditEvent };
+
+type JobEntryData = Extract<Entry, { kind: 'job' }>;
+/** One row of the list: a single entry, or several jobs folded into one. */
+export type Row = { kind: 'one'; entry: Entry } | { kind: 'repeat' | 'batch'; jobs: JobEntryData[] };
+
+const BATCH_GAP = 5 * 60_000;
+const BATCHED = ['start', 'stop'];
+const isApp = (serviceId: string) => !serviceId.includes(':');
+
+const compatible = (a: JobEntryData, b: JobEntryData): 'repeat' | 'batch' | null => {
+  if (a.job.state !== b.job.state || a.job.action !== b.job.action) return null;
+  if (a.job.service_id === b.job.service_id) return 'repeat';
+  const together = BATCHED.includes(a.job.action) && isApp(a.job.service_id) && isApp(b.job.service_id);
+  return together && a.at - b.at <= BATCH_GAP ? 'batch' : null;
+};
+
+/**
+ * Folds a newest-first list: the same action with the same result in a row becomes one "N×" row, and app
+ * starts or stops that follow each other within a few minutes become one "12 apps stopped" row.
+ */
+export function collapseRuns(entries: Entry[]): Row[] {
+  const rows: Row[] = [];
+  for (const entry of entries) {
+    const last = rows[rows.length - 1];
+    const prev = last && (last.kind === 'one' ? last.entry : last.jobs[last.jobs.length - 1]);
+    const kind = entry.kind === 'job' && prev?.kind === 'job' ? compatible(prev, entry) : null;
+    if (kind && last?.kind === 'one')
+      rows[rows.length - 1] = { kind, jobs: [prev as JobEntryData, entry as JobEntryData] };
+    else if (kind && last?.kind === kind) last.jobs.push(entry as JobEntryData);
+    else rows.push({ kind: 'one', entry });
+  }
+  return rows;
+}
 
 const time = (value: string | undefined) => {
   const at = Date.parse(value ?? '');
@@ -57,7 +91,7 @@ export function groupByDay<T extends { at: number }>(entries: T[], now = Date.no
 const stepLine = (event: AuditEvent) =>
   `${new Date(event.created_at).toLocaleTimeString()}  ${event.actor} · ${event.event} · ${event.detail}`;
 
-function JobEntry({ job, steps, onOpen }: { job: Job; steps: AuditEvent[]; onOpen: () => void }) {
+function JobEntry({ job, steps, onOpen }: { job: Job; steps: AuditEvent[]; onOpen: (id: string) => void }) {
   const subject = useJobSubject();
   const [open, setOpen] = useState(false);
   const title = `${subject(job.service_id)} · ${humanize(job.action)}`;
@@ -73,7 +107,7 @@ function JobEntry({ job, steps, onOpen }: { job: Job; steps: AuditEvent[]; onOpe
         >
           <ChevronRight className={open ? 'is-open' : undefined} />
         </button>
-        <button type="button" className="row-text activity-open" onClick={onOpen}>
+        <button type="button" className="row-text activity-open" onClick={() => onOpen(job.id)}>
           <b>{title}</b>
           <small>{job.detail || humanize(job.step_id)}</small>
         </button>
@@ -87,6 +121,123 @@ function JobEntry({ job, steps, onOpen }: { job: Job; steps: AuditEvent[]; onOpe
       )}
     </div>
   );
+}
+
+const PAST: Record<string, string> = { start: 'started', stop: 'stopped' };
+const RESULT: Record<string, string> = { failed: 'failed', succeeded: 'done', cancelled: 'cancelled' };
+
+/** Several jobs folded into one row: "Update agent failed 4×" or "12 apps stopped", the runs behind a disclosure. */
+function GroupEntry({
+  row,
+  steps,
+  onOpen,
+}: {
+  row: Extract<Row, { jobs: JobEntryData[] }>;
+  steps: Map<string, AuditEvent[]>;
+  onOpen: (id: string) => void;
+}) {
+  const subject = useJobSubject();
+  const [open, setOpen] = useState(false);
+  const newest = row.jobs[0].job;
+  const oldest = row.jobs[row.jobs.length - 1].job;
+  const count = row.jobs.length;
+  const title =
+    row.kind === 'batch'
+      ? `${count} apps ${PAST[newest.action] ?? humanize(newest.action).toLowerCase()}`
+      : `${subject(newest.service_id)} · ${humanize(newest.action)} ${RESULT[newest.state] ?? newest.state} ${count}×`;
+  const stamp = (job: Job) => relativeTime(job.updated_at || job.created_at);
+  return (
+    <div className="activity-entry">
+      <div className="row">
+        <button
+          type="button"
+          className="activity-toggle"
+          aria-expanded={open}
+          aria-label={`Runs of ${title}`}
+          onClick={() => setOpen(!open)}
+        >
+          <ChevronRight className={open ? 'is-open' : undefined} />
+        </button>
+        <span className="row-text">
+          <b>{title}</b>
+          <small>
+            {row.kind === 'batch'
+              ? row.jobs.map((entry) => subject(entry.job.service_id)).join(', ')
+              : `First ${stamp(oldest)}, last ${stamp(newest)}`}
+          </small>
+        </span>
+        <small className="row-time">{stamp(newest)}</small>
+        <StateBadge state={newest.state} />
+      </div>
+      {open && (
+        <div className="activity-group-runs">
+          {row.jobs.map((entry) => (
+            <JobEntry key={entry.job.id} job={entry.job} steps={steps.get(entry.job.id) ?? []} onOpen={onOpen} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+const DAY = 86_400_000;
+
+/** The last seven days, oldest first: what was done and what failed on each, as small bars with day labels. */
+function WeekStrip({ days }: { days: { label: string; done: number; failed: number }[] }) {
+  const peak = Math.max(1, ...days.map((day) => day.done + day.failed));
+  return (
+    <ol className="activity-week" aria-label="Actions per day, last 7 days">
+      {days.map((day) => (
+        <li key={day.label} title={`${day.label}: ${day.done} done, ${day.failed} failed`}>
+          <span className="activity-week-bars" aria-hidden="true">
+            <i className="is-failed" style={{ height: `${(day.failed / peak) * 100}%` }} />
+            <i className="is-done" style={{ height: `${(day.done / peak) * 100}%` }} />
+          </span>
+          <small>{day.label}</small>
+          <span className="sr-only">
+            {day.done} done, {day.failed} failed
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** The sentence and the week behind it, from every entry of the last 7 days (whatever filter is chosen below). */
+export function weekSummary(entries: Entry[], isFailure: (entry: Entry) => boolean, now = Date.now()) {
+  const days = Array.from({ length: 7 }, (_, index) => {
+    const start = startOfDay(now - (6 - index) * DAY);
+    return {
+      start,
+      label: index === 6 ? 'Today' : new Date(start).toLocaleDateString(undefined, { weekday: 'short' }),
+      done: 0,
+      failed: 0,
+    };
+  });
+  const failedDays = new Set<number>();
+  for (const entry of entries) {
+    const day = days.find((item) => entry.at >= item.start && entry.at < item.start + DAY);
+    if (!day) continue;
+    if (isFailure(entry)) {
+      day.failed += 1;
+      failedDays.add(day.start);
+    } else day.done += 1;
+  }
+  const total = days.reduce((sum, day) => sum + day.done + day.failed, 0);
+  const failed = days.reduce((sum, day) => sum + day.failed, 0);
+  const only = failedDays.size === 1 ? [...failedDays][0] : null;
+  const when = only === null ? '' : `, all ${dayHeading(only, now).toLowerCase()}`;
+  const text = total
+    ? `${total} ${total === 1 ? 'action' : 'actions'} in the last 7 days${failed ? ` · ${failed} failed${when}` : ''}`
+    : 'Nothing has happened in the last 7 days.';
+  const tone: 'gray' | 'green' | 'amber' | 'red' = !total
+    ? 'gray'
+    : failedDays.has(days[6].start)
+      ? 'red'
+      : failed
+        ? 'amber'
+        : 'green';
+  return { days, text, tone };
 }
 
 /**
@@ -114,6 +265,15 @@ export function ActivitySettings() {
     } else changes.push(event);
   }
   const failedChange = (event: AuditEvent) => /fail/.test(event.event);
+  const everything: Entry[] = [
+    ...data.jobs.jobs.map((job) => ({
+      kind: 'job' as const,
+      at: time(job.updated_at || job.created_at),
+      job,
+      steps: stepsOf.get(job.id) ?? [],
+    })),
+    ...changes.map((event) => ({ kind: 'change' as const, at: time(event.created_at), event })),
+  ];
   const all: Entry[] = [
     ...(filter === 'all' || filter === 'jobs'
       ? data.jobs.jobs.map((job) => ({
@@ -133,11 +293,7 @@ export function ActivitySettings() {
   const entries = (failuresOnly ? all.filter(isFailure) : all).slice(0, 100);
   const groups = groupByDay(entries);
 
-  const today = all.filter((entry) => dayHeading(entry.at) === 'Today');
-  const failedToday = today.filter(isFailure).length;
-  const summary = today.length
-    ? `${today.length} ${today.length === 1 ? 'action' : 'actions'} today${failedToday ? ` · ${failedToday} failed` : ''}`
-    : 'Nothing has happened today.';
+  const week = weekSummary(everything, isFailure);
 
   return (
     <>
@@ -145,7 +301,17 @@ export function ActivitySettings() {
         title="Activity"
         description="What happened on this Mu3Lab: installs, updates and changes, newest first."
       />
-      <Summary tone={failedToday ? 'red' : 'green'}>{summary}</Summary>
+      <PageHelp>
+        <p>Every install, update and change on this Mu3Lab is listed here, newest first.</p>
+        <p>
+          The same action with the same result in a row is folded into one line, and so are apps started or stopped
+          together.
+        </p>
+        <p>Open a line to see each run; Failures only shows what went wrong.</p>
+      </PageHelp>
+      <Summary tone={week.tone} picture={<WeekStrip days={week.days} />}>
+        {week.text}
+      </Summary>
       <div className="activity-filters">
         <div className="segmented activity-filter" role="radiogroup" aria-label="Show">
           {FILTERS.map(([value, label]) => (
@@ -174,23 +340,25 @@ export function ActivitySettings() {
           <section key={group.heading} className="activity-day" aria-label={group.heading}>
             <h3>{group.heading}</h3>
             <div className="activity-list">
-              {group.entries.map((entry) =>
-                entry.kind === 'job' ? (
+              {collapseRuns(group.entries).map((row) =>
+                row.kind !== 'one' ? (
+                  <GroupEntry key={`group-${row.jobs[0].job.id}`} row={row} steps={stepsOf} onOpen={setJobId} />
+                ) : row.entry.kind === 'job' ? (
                   <JobEntry
-                    key={`job-${entry.job.id}`}
-                    job={entry.job}
-                    steps={entry.steps}
-                    onOpen={() => setJobId(entry.job.id)}
+                    key={`job-${row.entry.job.id}`}
+                    job={row.entry.job}
+                    steps={row.entry.steps}
+                    onOpen={setJobId}
                   />
                 ) : (
-                  <div className="row" key={`change-${entry.event.id}`}>
+                  <div className="row" key={`change-${row.entry.event.id}`}>
                     <span className="row-text">
-                      <b>{humanize(entry.event.event.replace(/\./g, ' '))}</b>
+                      <b>{humanize(row.entry.event.event.replace(/\./g, ' '))}</b>
                       <small>
-                        {entry.event.actor} · {entry.event.detail}
+                        {row.entry.event.actor} · {row.entry.event.detail}
                       </small>
                     </span>
-                    <small className="row-time">{relativeTime(entry.event.created_at)}</small>
+                    <small className="row-time">{relativeTime(row.entry.event.created_at)}</small>
                   </div>
                 ),
               )}

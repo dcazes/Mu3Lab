@@ -254,3 +254,102 @@
 .provider-error .error-text {
   margin: 0 0 4px;
 }
+
+/* One save bar per page: pinned to the bottom of the content while something is unsaved. */
+.save-bar {
+  position: sticky;
+  bottom: 8px;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  font-size: var(--text-sm);
+  color: var(--text);
+}
+
+.save-bar > span {
+  flex: 1 1 200px;
+}
+
+/* Phone: every control the page asks you to press is at least 44 px tall. */
+@media (pointer: coarse) {
+  .model-form .btn,
+  .save-bar .btn,
+  .segmented-touch button,
+  .model-picker-button,
+  .model-picker-line .btn,
+  .viz-step select,
+  .voice-flow .btn,
+  .route-switch {
+    min-height: 44px;
+  }
+
+  .model-picker-option {
+    min-height: 44px;
+  }
+}
+
+/* Integrations: a sentence that explains a problem is never cut off. */
+.integration-row .row-text small {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+}
+
+.reach-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.reach-bar .viz-drive-bar {
+  height: 12px;
+}
+
+/* Voice tools: plain divider rows, not a bordered box per switch. */
+.switch-list .switch-field {
+  padding: 10px 0;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+}
+
+.switch-list .switch-field:last-child {
+  border-bottom: 0;
+}
+
+.voice-flow select,
+.voice-flow .model-picker-button {
+  height: 36px;
+  min-height: 36px;
+  padding: 4px 10px;
+  font-size: var(--text-sm);
+  border: 1px solid var(--border-strong, var(--border));
+  border-radius: var(--radius);
+}
+
+.voice-flow .inline-field .btn {
+  height: 36px;
+}
+
+@media (pointer: coarse) {
+  .voice-flow select,
+  .voice-flow .model-picker-button,
+  .voice-flow .inline-field .btn {
+    height: 44px;
+    min-height: 44px;
+  }
+
+  .app-group .btn,
+  .switch-list .switch-field {
+    min-height: 44px;
+  }
+}

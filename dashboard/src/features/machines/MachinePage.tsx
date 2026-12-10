@@ -1,8 +1,10 @@
 import { AlertTriangle, Moon, Power } from 'lucide-react';
 import { useState } from 'react';
+import { toast } from 'sonner';
 import { type MachineDetail, patchJsonApi, postJsonApi } from '../../api';
 import { Button } from '../../components/Button';
 import { Callout, Card, EmptyState, PageHeader } from '../../components/Layout';
+import { PageHelp } from '../../components/PageHelp';
 import { errorText } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { DriveBar, Meter, Summary } from '../../components/Viz';
@@ -14,7 +16,7 @@ import { LeaveMachineCard } from './LeaveMachine';
 import { MakeHomeCard } from './MakeHomeDialog';
 import { AppsCard, HardwareCard, NetworkCard, OldCopiesCard } from './MachineCards';
 import { MachineSetupStatus } from './MachineSetup';
-import { displayName, drivesOf, factsLine, STATE } from './machineText';
+import { displayName, drivesOf, factsLine, lastSeenText, STATE } from './machineText';
 import { useMachineJob, useWake } from './wake';
 
 const LOOK_MS = 5000;
@@ -79,6 +81,7 @@ function PowerCard({
     setError('');
     try {
       await work();
+      toast.success('Saved');
       onChange();
     } catch (cause) {
       setError(errorText(cause));
@@ -182,12 +185,14 @@ function PowerCard({
   );
 }
 
-/** The strip of meters and one bar per drive: how full this machine is, before any setting. */
+/** The strip of meters and one bar per drive: how full this machine is, before any setting. Greyed and dated when it isn't on. */
 function MachinePicture({ machine }: { machine: MachineDetail }) {
   const { system } = useMachineSystem(machine.id);
   const drives = drivesOf(machine);
+  const stale = machine.state !== 'on';
   return (
-    <div className="machine-picture">
+    <div className={`machine-picture${stale ? ' machine-glance is-stale' : ''}`}>
+      {stale && <p className="muted">{lastSeenText(machine)}</p>}
       {system && (
         <div className="machine-meters machine-meters-strip">
           <Meter
@@ -202,7 +207,9 @@ function MachinePicture({ machine }: { machine: MachineDetail }) {
               detail={`${bytes(system.gpu.used)} of ${bytes(system.gpu.total)}`}
             />
           )}
-          <Meter label="Processor" percent={system.cpu_percent} detail={`${Math.round(system.cpu_percent)}%`} />
+          {!stale && (
+            <Meter label="Processor" percent={system.cpu_percent} detail={`${Math.round(system.cpu_percent)}%`} />
+          )}
         </div>
       )}
       {drives.map((drive) => (
@@ -211,6 +218,8 @@ function MachinePicture({ machine }: { machine: MachineDetail }) {
           name={<span title={drive.mount}>{drive.name}</span>}
           total={drive.total}
           used={drive.used}
+          free={drive.free}
+          muted={stale}
         />
       ))}
     </div>
@@ -230,7 +239,15 @@ export function MachinePage({ id }: { id?: string }) {
     return (
       <>
         <PageHeader title="Machine" breadcrumb={breadcrumb} />
-        {machine.error ? <EmptyState title="Machine not found">{machine.error}</EmptyState> : null}
+        {machine.error ? (
+          <EmptyState title="Machine not found">{machine.error}</EmptyState>
+        ) : (
+          <div className="machine-skeleton" aria-busy="true" aria-label="Loading the machine">
+            <i />
+            <i />
+            <i />
+          </div>
+        )}
       </>
     );
   const detail = machine.data;
@@ -247,6 +264,11 @@ export function MachinePage({ id }: { id?: string }) {
   const since = detail.state_since ? ` since ${clock(new Date(detail.state_since))}` : '';
   const state = `${STATE[detail.state]?.label ?? detail.state}${detail.state === 'on' ? '' : since}`;
   const wakeable = ['asleep', 'offline'].includes(detail.state);
+  // A wake is a network message: it only works when one of the machine's wake switches is on.
+  const wakeBlocked =
+    detail.facts.wol !== 'enabled' && detail.facts.wowlan !== 'enabled'
+      ? `${displayName(detail.name)} can't be woken over the network: turn on Wake-on-LAN in its settings first.`
+      : '';
   const dangerous = isAdmin && !detail.is_home && detail.state !== 'joining';
   const apps = detail.apps === 1 ? '1 app' : `${detail.apps} apps`;
   return (
@@ -257,12 +279,24 @@ export function MachinePage({ id }: { id?: string }) {
         breadcrumb={breadcrumb}
         actions={
           wakeable && (
-            <Button variant="primary" icon={Power} onClick={() => void wake(detail)}>
+            <Button icon={Power} disabled={Boolean(wakeBlocked)} title={wakeBlocked} onClick={() => void wake(detail)}>
               Wake
             </Button>
           )
         }
       />
+      {wakeable && wakeBlocked && <p className="muted">{wakeBlocked}</p>}
+      <PageHelp>
+        <p>This page shows how one computer is doing and how Mu3Lab treats it.</p>
+        <p>
+          Power decides whether it sleeps when idle or stays on; changes save at once. The apps listed run on this
+          computer, and Move… sends one to another.
+        </p>
+        <p>
+          Remove deletes Mu3Lab from the machine; Forget drops it from the list when it is gone for good. Moving the
+          home here is only offered while it is on.
+        </p>
+      </PageHelp>
       <MachineSetupStatus machine={detail} onChange={() => void machine.reload()} />
       <Mu3LabStopped machine={detail} onChange={() => void machine.reload()} />
       {detail.state !== 'joining' && (
