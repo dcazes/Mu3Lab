@@ -244,7 +244,8 @@ describe('a machine’s apps and old copies', () => {
     expect(await screen.findByRole('heading', { name: 'Apps on Power PC' })).toBeInTheDocument();
     expect(screen.getByText('Immich')).toBeInTheDocument();
     expect(screen.getByText('Running')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Move Immich' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Actions for Immich' }));
+    expect(screen.getByRole('menuitem', { name: 'Move…' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Install an app here' }));
     await waitFor(() => expect(window.location.pathname).toBe('/apps/discover'));
     expect(localStorage.getItem('mu3lab.machine')).toBe('power-pc');
@@ -259,7 +260,9 @@ describe('a machine’s apps and old copies', () => {
           : undefined,
     );
     renderWithDashboard(<MachinePage id="power-pc" />, data());
-    expect(await screen.findByText(/^nextcloud – 2\.0 GB – moved /)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: /Old copies/ }));
+    expect(await screen.findByText(/^2\.0 GB · moved /)).toBeInTheDocument();
+    expect(screen.getByText('1 old copy · 2.0 GB')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Delete the old copy of nextcloud' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Delete old copy' }));
     await waitFor(() =>

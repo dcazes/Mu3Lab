@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { type BackupStarted, type MachineDetail, type MakeHomePlanResponse, postApi, postJsonApi } from '../../api';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
-import { Callout, Card } from '../../components/Layout';
+import { Callout } from '../../components/Layout';
 import { bytes, errorText } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { useIsAdmin } from '../../state/dashboard';
@@ -17,11 +17,16 @@ export function MakeHomeCard({ machine }: { machine: MachineDetail }) {
   if (!useIsAdmin() || machine.is_home || machine.state === 'joining') return null;
   return (
     <>
-      <Card
-        title="Home machine"
-        description={`Move Mu3Lab’s sign-in, vault and settings to ${machine.name}. Your other apps keep running where they are, and the address stays the same when Mu3Lab may rename machines in Tailscale.`}
-        actions={<Button onClick={() => setOpen(true)}>Move home to {machine.name}</Button>}
-      />
+      <div className="danger-row">
+        <div>
+          <h3>Home machine</h3>
+          <p>
+            Move Mu3Lab’s sign-in, vault and settings to {machine.name}. Your other apps keep running where they are,
+            and the address stays the same when Mu3Lab may rename machines in Tailscale.
+          </p>
+        </div>
+        <Button onClick={() => setOpen(true)}>Move home to {machine.name}</Button>
+      </div>
       {open && <MakeHomeDialog machine={machine} onClose={() => setOpen(false)} />}
     </>
   );

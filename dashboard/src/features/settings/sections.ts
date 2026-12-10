@@ -43,6 +43,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { id: 'move-in', label: 'Move in', icon: PackageOpen, group: 'You' },
   { id: 'home-devices', label: 'Home devices', icon: House, adminOnly: true, group: 'Household' },
   { id: 'ai', label: 'AI', icon: Bot, group: 'AI' },
+  { id: 'ai-providers', label: 'AI providers', icon: KeyRound, adminOnly: true, group: 'AI' },
   { id: 'integrations', label: 'Chat integrations', icon: Plug, group: 'AI' },
   { id: 'voice', label: 'Voice assistant', icon: Mic, group: 'AI' },
   { id: 'system', label: 'System', icon: ServerCog, adminOnly: true, group: 'Server' },

@@ -13,25 +13,17 @@ import { Button } from '../../components/Button';
 import { useConfirm } from '../../components/Dialog';
 import { Callout, Card, Collapsible } from '../../components/Layout';
 import { Badge } from '../../components/Status';
+import { Flow, type Step, Summary } from '../../components/Viz';
+import { ArrowLeftRight, Cloud, HardDrive, MessageSquare } from 'lucide-react';
 import { DownloadStatus } from '../apps/InstallProgress';
-import { ModelChoices, useRemoveModel } from './ModelChoices';
+import { useRemoveModel } from './ModelChoices';
+import { ModelPicker } from './ModelPicker';
 import { humanize } from '../../lib/format';
 import { useAction } from '../../lib/useAction';
 import { type ApiState, useApi } from '../../lib/useApi';
 import { JOB_POLL_MS, jobActive } from '../../lib/jobs';
 
 type Source = AiModelsRequest['sources'][number];
-
-const SOURCES: Record<Source, { title: string; body: string }> = {
-  local: {
-    title: 'Local models',
-    body: 'Private: answers on this server with the chat model chosen below. Nothing you send leaves it.',
-  },
-  outside: {
-    title: 'Outside providers',
-    body: 'The providers you connect below. Messages, and any documents an assistant includes, leave this server.',
-  },
-};
 
 /** Where chat runs, in words for the person choosing a model. */
 export function whereChatRuns(data: Pick<AiModels, 'settings' | 'chat_models'>): string {
@@ -45,12 +37,6 @@ export function whereChatRuns(data: Pick<AiModels, 'settings' | 'chat_models'>):
     ? `Through your outside providers by default. ${local.name} (private) runs on this server and can be chosen in chat.`
     : 'Through your outside providers. Local models are off.';
 }
-
-const FIT: Record<string, { label: string; tone: 'green' | 'amber' | 'gray' }> = {
-  good: { label: 'Runs well here', tone: 'green' },
-  slow: { label: 'Slow here', tone: 'amber' },
-  too_big: { label: 'Too big for this computer now', tone: 'gray' },
-};
 
 function fitText(model: LocalModel): string {
   if (model.fit === 'good') return model.fit_where === 'gpu' ? 'Runs on the graphics card.' : 'Runs on the processor.';
@@ -149,12 +135,10 @@ export function AiModelsCard({ models, readOnly = false }: { models: ApiState<Ai
     (model) => postJsonApi(`/api/v1/ai/models/${model.id}/remove`, {}),
     () => void reload(),
   );
-  const title = 'Where AI runs';
-  const description =
-    'Choose where chat runs and which models run on this server. Only models reviewed for Mu3Lab are offered, each marked by how well it fits beside your other apps.';
+  const title = 'Models on this server';
   if (!data)
     return (
-      <Card title={title} description={description}>
+      <Card title={title}>
         {error ? (
           <p className="error-text">Could not load: {error}</p>
         ) : (
@@ -250,100 +234,124 @@ export function AiModelsCard({ models, readOnly = false }: { models: ApiState<Ai
     }
   };
 
-  return (
-    <Card title={title} description={description}>
-      {/* The selected option below says the rest; this line adds which model runs where. */}
-      <p className="model-where">{whereChatRuns(data)}</p>
-      {data.runner_machine && !data.runner_asleep && (
-        <p className="model-where">
-          {runnerName(data.runner)} runs on {data.runner_machine}, so what fits is judged by that computer.
-        </p>
-      )}
-      {data.runner_asleep && (
-        <Callout tone="info" title={`${runnerName(data.runner)} runs on ${data.runner_machine}, which is asleep`}>
-          Local models answer once an administrator wakes {data.runner_machine}.
-          {data.settings.sources.join() === 'local,outside' &&
-            ' Until then chat answers through your outside providers.'}
-        </Callout>
-      )}
-      {/* What fits this computer beside the other apps, while local models are off. */}
-      {!saved.sources.includes('local') && data.suggestion_reason && (
-        <Callout
-          tone="info"
-          title={suggested ? `Suggested for this computer: ${suggested.name}` : 'Suggested: outside providers'}
-        >
-          {data.suggestion_reason}
-        </Callout>
-      )}
-      {data.runner_asleep ? null : data.runner_stopped ? (
-        <Callout tone="info" title={`${runnerName(data.runner)} is stopped`}>
-          Trying, removing or switching a model starts {runnerName(data.runner)} for that and stops it again, so the
-          first answer takes longer. Local chat and document search answer only while it runs: start it from Home.
-        </Callout>
-      ) : (
-        !data.runner_reachable && (
-          <Callout tone="warning" title={`${runnerName(data.runner)} is not answering`}>
-            Trying, removing or switching a model starts it again first.
-          </Callout>
-        )
-      )}
-      <form className="form" onSubmit={(event) => void save(event)}>
-        <fieldset className="choice-list" disabled={readOnly || busy}>
-          <legend>Where chat runs</legend>
-          {rows.map((source, index) => {
-            const on = draft.sources.includes(source);
-            return (
-              <div key={source} className="source-row">
-                <label className="choice">
+  // The local runner's state, as the step's status dot and one short line.
+  const runnerLine = data.runner_asleep
+    ? { tone: 'amber' as const, text: `${data.runner_machine} is asleep: an administrator can wake it.` }
+    : data.runner_stopped
+      ? { tone: 'gray' as const, text: 'The local runner is stopped.' }
+      : !data.runner_reachable
+        ? { tone: 'amber' as const, text: 'The local runner isn’t answering.' }
+        : { tone: 'green' as const, text: data.runner_machine ? `Runs on ${data.runner_machine}.` : 'Ready.' };
+  const steps: Step[] = [
+    { key: 'chat', icon: <MessageSquare />, title: 'Chat', detail: 'Chat and the voice assistant ask here first.' },
+    ...rows.map((source, index): Step => {
+      const on = draft.sources.includes(source);
+      const place = on && draft.sources.length > 1 ? `${index + 1} ` : '';
+      return source === 'outside'
+        ? {
+            key: source,
+            icon: <Cloud />,
+            title: `${place}Outside providers`,
+            detail: on ? 'The providers you connect. Messages leave this server.' : 'Off',
+            tag: 'Leaves the house',
+            control: (
+              <>
+                <label className="route-switch">
                   <input
                     type="checkbox"
                     checked={on}
                     // At least one stays on: chat needs somewhere to run.
-                    disabled={on && draft.sources.length === 1}
+                    disabled={readOnly || busy || (on && draft.sources.length === 1)}
                     onChange={() => toggle(source)}
                   />
-                  <span>
-                    <strong>
-                      {SOURCES[source].title}
-                      {on && draft.sources.length > 1 && (
-                        <Badge tone={index === 0 ? 'blue' : 'gray'}>
-                          {index === 0 ? 'First' : 'Second, a choice in chat'}
-                        </Badge>
-                      )}
-                    </strong>
-                    <small>{SOURCES[source].body}</small>
-                  </span>
+                  Use outside providers
                 </label>
-                {on && index === 1 && !readOnly && (
+                {saved.sources.includes('outside') && !readOnly && (
                   <Button
                     size="sm"
                     variant="ghost"
-                    aria-label={`Put ${SOURCES[source].title.toLowerCase()} first`}
-                    onClick={() => setEdits({ ...draft, sources: [...draft.sources].reverse() })}
+                    loading={pending === 'try-outside'}
+                    onClick={() => void tryIt('outside')}
                   >
-                    Move up
+                    Try your outside providers
                   </Button>
                 )}
-              </div>
-            );
-          })}
-          <small className="muted">
-            {draft.sources.length > 1
-              ? draft.sources[0] === 'local'
-                ? 'The first answers in every app. The second is a choice in the chat model menu; it never answers chat on its own when the first fails. The voice assistant does use it when the local model is slow or stopped, so a call never goes silent.'
-                : 'The first answers in every app. The second is a choice in the chat model menu; it never answers on its own when the first fails.'
-              : draft.sources[0] === 'local'
-                ? 'If the local model stops working, chat and the voice assistant stop too: they never fall back to an outside provider.'
-                : 'Turn on local models too to offer a private choice in chat.'}
-          </small>
-          {localOn && draft.sources[0] === 'outside' && (
-            <Callout tone="info" title="Local models are second">
-              Chat and the voice assistant still answer through outside providers by default. Move local models up to
-              answer on this server first.
-            </Callout>
+                {tried.outside && <TryResult result={tried.outside} />}
+              </>
+            ),
+          }
+        : {
+            key: source,
+            icon: <HardDrive />,
+            title: `${place}This server${on && chosenChat ? `: ${chosenChat.name}` : ''}`,
+            detail: on ? runnerLine.text : 'Off',
+            tone: on ? runnerLine.tone : 'gray',
+            tag: 'Stays home',
+            control: (
+              <label className="route-switch">
+                <input
+                  type="checkbox"
+                  checked={on}
+                  disabled={readOnly || busy || (on && draft.sources.length === 1)}
+                  onChange={() => toggle(source)}
+                />
+                Use local models
+              </label>
+            ),
+          };
+    }),
+  ];
+  const both = draft.sources.length > 1;
+  const order = both
+    ? draft.sources[0] === 'local'
+      ? 'The first answers in every app. The second is a choice in the chat model menu; it never answers chat on its own when the first fails. The voice assistant does use it when the local model is slow or stopped, so a call never goes silent.'
+      : 'The first answers in every app. The second is a choice in the chat model menu; it never answers on its own when the first fails.'
+    : draft.sources[0] === 'local'
+      ? 'If the local model stops working, chat and the voice assistant stop too: they never fall back to an outside provider.'
+      : 'Turn on local models too to offer a private choice in chat.';
+  const trouble = localOn && saved.sources.includes('local') && runnerLine.tone === 'amber';
+
+  return (
+    <form className="model-form" onSubmit={(event) => void save(event)}>
+      <Summary tone={trouble ? 'amber' : 'green'}>
+        {whereChatRuns(data)}
+        {data.runner_asleep &&
+          data.settings.sources.join() === 'local,outside' &&
+          ' Until it wakes, outside providers answer.'}
+      </Summary>
+      <fieldset className="route" disabled={readOnly || busy}>
+        <legend className="sr-only">Where chat runs</legend>
+        <Flow steps={steps} label="Where chat runs" />
+        <div className="route-foot">
+          {both && !readOnly && (
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={ArrowLeftRight}
+              aria-label={`Put ${draft.sources[0] === 'local' ? 'outside providers' : 'local models'} first`}
+              onClick={() => setEdits({ ...draft, sources: [...draft.sources].reverse() })}
+            >
+              Swap order
+            </Button>
           )}
-        </fieldset>
-        {/* The runner and the local chat model matter only while chat stays on this server. */}
+          <Collapsible title="What the order means">
+            <p className="muted">{order}</p>
+          </Collapsible>
+        </div>
+      </fieldset>
+      <Card
+        title={title}
+        description="Only models reviewed for Mu3Lab are offered, each marked by how well it fits beside your other apps."
+      >
+        {/* What fits this computer beside the other apps, while local models are off. */}
+        {!saved.sources.includes('local') && data.suggestion_reason && (
+          <Callout
+            tone="info"
+            title={suggested ? `Suggested for this computer: ${suggested.name}` : 'Suggested: outside providers'}
+          >
+            {data.suggestion_reason}
+          </Callout>
+        )}
         {/* The runner is only worth a choice when more than one exists. */}
         {data.runners.length > 1 && (
           <label className="field">
@@ -363,60 +371,44 @@ export function AiModelsCard({ models, readOnly = false }: { models: ApiState<Ai
             <small className="muted">Runs the models below.</small>
           </label>
         )}
-        <ModelChoices
-          name="chat-model"
-          legend="Local chat model"
-          grouped
-          hint={!localOn && <small className="muted">Used when local models are on.</small>}
-          footer={
-            <small className="muted">
-              Downloaded models stay on this server, so switching back is instant. Try it sends one test question.
-            </small>
-          }
-          // The fit verdict joins the reviewer's note.
-          models={data.chat_models.map((model) => ({ ...model, note: `${model.note} ${fitText(model)}`.trim() }))}
-          value={draft.chat_model ?? ''}
-          onChange={(id) => setEdits({ ...draft, chat_model: id })}
-          disabled={busy}
-          readOnly={readOnly}
-          remove={(model) => void remove(model)}
-          removing={removing}
-          badges={(model) => {
-            const fit = FIT[model.fit || ''];
-            return (
-              <>
-                {model.id === data.suggested && <Badge tone="blue">Suggested</Badge>}
-                {fit && <Badge tone={fit.tone}>{fit.label}</Badge>}
-              </>
-            );
-          }}
-          actions={(model) =>
-            model.downloaded &&
-            !readOnly && (
-              <Button
-                size="sm"
-                variant="ghost"
-                loading={pending === `try-${model.id}`}
-                aria-label={`Try ${model.name}`}
-                onClick={() => void tryIt(model.id)}
-              >
-                Try it
-              </Button>
-            )
-          }
-          below={(model) => tried[model.id] && <TryResult result={tried[model.id]} />}
-        />
-        {saved.sources.includes('outside') && !readOnly && (
-          <div className="model-entry">
-            <Button size="sm" variant="ghost" loading={pending === 'try-outside'} onClick={() => void tryIt('outside')}>
-              Try your outside providers
-            </Button>
-            {tried.outside && <TryResult result={tried.outside} />}
-          </div>
+        {localOn ? (
+          <ModelPicker
+            label="Chat model on this server"
+            // The fit verdict joins the reviewer's note.
+            models={data.chat_models.map((model) => ({ ...model, note: `${model.note} ${fitText(model)}`.trim() }))}
+            value={draft.chat_model ?? ''}
+            onChange={(id) => setEdits({ ...draft, chat_model: id })}
+            disabled={busy}
+            readOnly={readOnly}
+            remove={(model) => void remove(model)}
+            removing={removing}
+            badges={(model) => model.id === data.suggested && <Badge tone="blue">Suggested</Badge>}
+            actions={(model) =>
+              model.downloaded &&
+              !readOnly && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  loading={pending === `try-${model.id}`}
+                  aria-label={`Try ${model.name}`}
+                  onClick={() => void tryIt(model.id)}
+                >
+                  Try it
+                </Button>
+              )
+            }
+            below={(model) => tried[model.id] && <TryResult result={tried[model.id]} />}
+            note={
+              <small className="muted">
+                Downloaded models stay on this server, so switching back is instant. Try it sends one test question.
+              </small>
+            }
+          />
+        ) : (
+          <p className="muted">Turn on “Use local models” above to choose a chat model for this server.</p>
         )}
-        <ModelChoices
-          name="search-model"
-          legend="Search model"
+        <ModelPicker
+          label="Search model"
           models={data.embedding_models}
           value={draft.embedding_model}
           onChange={(id) => setEdits({ ...draft, embedding_model: id })}
@@ -425,13 +417,14 @@ export function AiModelsCard({ models, readOnly = false }: { models: ApiState<Ai
           readOnly={readOnly}
           remove={(model) => void remove(model)}
           removing={removing}
+          note={
+            <small className="muted">
+              {locked
+                ? `${data.embedding_locked_by.join(', ')} keeps a search index built for one search model, so the search model cannot change while it is installed.`
+                : 'Finds your documents by meaning, in every app that searches them.'}
+            </small>
+          }
         />
-        {locked && (
-          <p className="muted">
-            {data.embedding_locked_by.join(', ')} keeps a search index built for one search model, so the search model
-            cannot change while it is installed.
-          </p>
-        )}
         {embeddingChanged && (
           <Callout tone="warning" title="Documents need indexing again">
             Apps that search your documents index them again with the new model.
@@ -446,8 +439,8 @@ export function AiModelsCard({ models, readOnly = false }: { models: ApiState<Ai
             {changed && !busy && <small className="muted">Not saved yet: nothing changes until you save.</small>}
           </div>
         )}
-      </form>
-      {(jobId || data.active_job_id) && <JobLog id={jobId || data.active_job_id} finished={finished} />}
-    </Card>
+        {(jobId || data.active_job_id) && <JobLog id={jobId || data.active_job_id} finished={finished} />}
+      </Card>
+    </form>
   );
 }

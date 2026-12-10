@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { api, deleteApi, type JobDetailResponse, type JobResponse, type MachineDetail, postJsonApi } from '../../api';
 import { Button } from '../../components/Button';
 import { useConfirm } from '../../components/Dialog';
-import { Card } from '../../components/Layout';
 import { navigate } from '../../lib/router';
 import { useAction } from '../../lib/useAction';
 import { useDashboard, useIsAdmin } from '../../state/dashboard';
@@ -59,26 +58,27 @@ export function LeaveMachineCard({ machine }: { machine: MachineDetail }) {
     if (job?.job.state === 'succeeded') navigate('/settings/machines');
   };
   return (
-    <Card title="Remove this machine">
-      <div className="stack">
-        {machine.cannot_remove && <p className="muted">{machine.cannot_remove}</p>}
-        <div className="machine-actions">
-          <Button
-            variant="danger"
-            disabled={Boolean(machine.cannot_remove)}
-            loading={pending === 'remove'}
-            onClick={() => void start('remove')}
-          >
-            Remove
+    <div className="danger-row">
+      <div>
+        <h3>Remove this machine</h3>
+        {machine.cannot_remove && <p>{machine.cannot_remove}</p>}
+      </div>
+      <div className="machine-actions">
+        <Button
+          variant="danger"
+          disabled={Boolean(machine.cannot_remove)}
+          loading={pending === 'remove'}
+          onClick={() => void start('remove')}
+        >
+          Remove
+        </Button>
+        {!machine.cannot_forget && (
+          <Button variant="danger" loading={pending === 'forget'} onClick={() => void start('forget')}>
+            Forget
           </Button>
-          {!machine.cannot_forget && (
-            <Button variant="danger" loading={pending === 'forget'} onClick={() => void start('forget')}>
-              Forget
-            </Button>
-          )}
-        </div>
+        )}
       </div>
       <JobDialog jobId={jobId} onClose={() => void closed()} />
-    </Card>
+    </div>
   );
 }

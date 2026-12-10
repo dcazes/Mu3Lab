@@ -1,119 +1,105 @@
-import { ChevronDown, Search } from 'lucide-react';
+import { Check, ChevronDown, Copy, Search } from 'lucide-react';
 import { useState } from 'react';
 import type { PortsResponse, Service } from '../../api';
 import { AppIcon } from '../../components/AppIcon';
 import { Card, EmptyState, PageHeader } from '../../components/Layout';
-import { Badge } from '../../components/Status';
+import { copyText } from '../../components/CopyField';
+import { Summary } from '../../components/Viz';
 import { Link } from '../../lib/router';
-import { launcherSections, type Tone } from '../../lib/services';
+import { launcherSections } from '../../lib/services';
 import { useApi } from '../../lib/useApi';
 import { machineQuery, useDashboard, useMachine } from '../../state/dashboard';
 
 type AppPorts = PortsResponse['apps'][number];
 type Entry = AppPorts['entries'][number];
 
-const KIND: Record<Entry['kind'], { label: string; tone: Tone; hint: string }> = {
-  tailnet: { label: 'Tailnet', tone: 'blue', hint: 'Opens on any device signed in to your Tailscale network.' },
-  home: { label: 'Home', tone: 'green', hint: 'Opens on devices on your home Wi-Fi or plugged into your router.' },
-  loopback: {
-    label: 'Local port',
-    tone: 'gray',
-    hint: 'Only programs on the Mu3Lab server itself can reach it; not from a phone or another computer.',
-  },
-};
+type Kind = Entry['kind'];
 
-/** The port, as a link where a person can open it (tailnet and home addresses). */
-function Port({ entry }: { entry: Entry }) {
-  const openable = (entry.kind === 'tailnet' || entry.kind === 'home') && /^https?:\/\//.test(entry.address);
+/** The three columns: who can reach the port, in plain words. */
+const COLUMNS: { kind: Kind; label: string; hint: string }[] = [
+  { kind: 'tailnet', label: 'Tailnet', hint: 'Any device signed in to your Tailscale network' },
+  { kind: 'home', label: 'Home network', hint: 'Devices on your home Wi-Fi or router' },
+  { kind: 'loopback', label: 'On this server', hint: 'Only programs on the server itself' },
+];
+
+/** One address: the port as a link where a person can open it, and a button that copies it. */
+function Address({ entry, many }: { entry: Entry; many: boolean }) {
+  const openable = entry.kind !== 'loopback' && /^https?:\/\//.test(entry.address);
   const number = (
     <>
       {entry.port}
       {entry.protocol === 'udp' && <small> UDP</small>}
     </>
   );
-  return openable ? (
-    <a href={entry.address} target="_blank" rel="noreferrer" title={entry.address}>
-      {number}
-    </a>
-  ) : (
-    number
+  return (
+    <span className="ports-address">
+      {openable ? (
+        <a href={entry.address} target="_blank" rel="noreferrer" title={entry.address}>
+          {number}
+        </a>
+      ) : (
+        <span title={entry.address}>{number}</span>
+      )}
+      {many && <small className="ports-label">{entry.label}</small>}
+      {entry.kind === 'loopback' && entry.container_port != null && entry.container_port !== entry.port && (
+        <small className="ports-label" title="The port inside the app's container">
+          → {entry.container_port}
+        </small>
+      )}
+      <CopyButton value={entry.address} label={`${entry.label} address of ${entry.port}`} />
+    </span>
   );
 }
 
-/** How each kind of port is reached, said once at the top instead of on every row. */
-function Prefixes({ data }: { data: PortsResponse }) {
-  const rows: { kind: Entry['kind']; prefix: string }[] = [
-    { kind: 'tailnet', prefix: data.tailnet_dns_name ? `https://${data.tailnet_dns_name}:` : '' },
-    { kind: 'home', prefix: data.home_ip ? `http://${data.home_ip}:` : '' },
-    { kind: 'loopback', prefix: 'http://127.0.0.1:' },
-  ];
+function CopyButton({ value, label }: { value: string; label: string }) {
+  const [copied, setCopied] = useState(false);
   return (
-    <Card>
-      <dl className="ports-prefixes">
-        {rows.map(({ kind, prefix }) => (
-          <div key={kind}>
-            <dt>
-              <Badge tone={KIND[kind].tone}>{KIND[kind].label}</Badge>
-            </dt>
-            <dd>
-              {prefix ? (
-                <code>
-                  {prefix}
-                  <em>port</em>
-                </code>
-              ) : (
-                <span className="muted">Not known yet</span>
-              )}
-              <span className="muted">{KIND[kind].hint}</span>
-            </dd>
-          </div>
-        ))}
-      </dl>
-    </Card>
+    <button
+      type="button"
+      className="btn btn-ghost btn-sm btn-icon ports-copy"
+      aria-label={`Copy ${label}`}
+      onClick={async () => {
+        if (await copyText(value, 'Address copied')) {
+          setCopied(true);
+          window.setTimeout(() => setCopied(false), 1500);
+        }
+      }}
+    >
+      {copied ? <Check /> : <Copy />}
+    </button>
   );
 }
 
-function PortsTable({ apps }: { apps: AppPorts[] }) {
+function AppRow({ app }: { app: AppPorts }) {
   return (
-    <Card flush>
-      <table className="ports-table">
-        <thead>
-          <tr>
-            <th scope="col">Where</th>
-            <th scope="col">Port</th>
-            <th scope="col" title="The port inside the app's container, when it differs or is mapped">
-              Inside
-            </th>
-          </tr>
-        </thead>
-        {apps.map((app) => (
-          <tbody key={app.id}>
-            <tr className="ports-app">
-              <th scope="rowgroup" colSpan={3}>
-                <Link to={`/apps/${app.id}`}>
-                  <AppIcon id={app.id} size="sm" />
-                  {app.name}
-                </Link>
-              </th>
-            </tr>
-            {app.entries.map((entry) => (
-              <tr key={`${entry.kind}-${entry.port}-${entry.protocol}-${entry.label}`}>
-                <td>
-                  <span title={KIND[entry.kind].hint}>
-                    <Badge tone={KIND[entry.kind].tone}>{KIND[entry.kind].label}</Badge>
-                  </span>{' '}
-                  <span className="ports-label">{entry.label}</span>
-                </td>
-                <td className="ports-number">
-                  <Port entry={entry} />
-                </td>
-                <td className="ports-number">{entry.container_port ?? '—'}</td>
-              </tr>
-            ))}
-          </tbody>
-        ))}
-      </table>
-    </Card>
+    <tr>
+      <th scope="row" className="ports-app">
+        <Link to={`/apps/${app.id}`}>
+          <AppIcon id={app.id} size="sm" />
+          {app.name}
+        </Link>
+      </th>
+      {COLUMNS.map(({ kind }) => {
+        const entries = app.entries.filter((entry) => entry.kind === kind);
+        return (
+          <td key={kind} className="ports-number">
+            {entries.length ? (
+              entries.map((entry) => (
+                <Address
+                  key={`${entry.port}-${entry.protocol}-${entry.label}`}
+                  entry={entry}
+                  many={app.entries.filter((item) => item.kind === kind).length > 1}
+                />
+              ))
+            ) : (
+              <span className="muted" aria-label="none">
+                —
+              </span>
+            )}
+          </td>
+        );
+      })}
+    </tr>
   );
 }
 
@@ -139,7 +125,8 @@ export function PortsSettings() {
   );
   const { data: dashboard } = useDashboard();
   const [query, setQuery] = useState('');
-  const [folded, setFolded] = useState<string[]>([]);
+  // Groups start folded; a search opens every one that has a match.
+  const [opened, setOpened] = useState<string[]>([]);
   const term = query.trim().toLowerCase();
   const apps = (data?.apps || []).filter(
     (app) =>
@@ -151,14 +138,19 @@ export function PortsSettings() {
   );
   const sections = sectionsOf(apps, dashboard.services.services);
   const toggle = (id: string) =>
-    setFolded((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
+    setOpened((current) => (current.includes(id) ? current.filter((item) => item !== id) : [...current, id]));
   return (
     <>
       <PageHeader
         title={many ? `Ports on ${current.name}` : 'Ports'}
         description={`Every port each installed app uses on ${many ? current.name : 'this server'}, and how to reach it.`}
       />
-      {data && <Prefixes data={data} />}
+      {data && (
+        <Summary tone="gray">
+          {data.apps.length} {data.apps.length === 1 ? 'app uses' : 'apps use'}{' '}
+          {data.apps.reduce((sum, app) => sum + app.entries.length, 0)} ports on {many ? current.name : 'this server'}.
+        </Summary>
+      )}
       <div className="ports-toolbar">
         <label className="search-input">
           <Search />
@@ -180,29 +172,45 @@ export function PortsSettings() {
           {term ? 'Try an app name or a port number.' : 'Installed apps show their ports here.'}
         </EmptyState>
       ) : (
-        sections.map((section) => {
-          // A search opens every section, so nothing that matches is hidden.
-          const open = Boolean(term) || !folded.includes(section.id);
-          return (
-            <section key={section.id} className="ports-section" aria-label={section.label}>
-              <h3>
-                <button
-                  type="button"
-                  className="launcher-toggle"
-                  aria-expanded={open}
-                  onClick={() => toggle(section.id)}
-                >
-                  <ChevronDown className={open ? undefined : 'is-closed'} />
-                  {section.label}
-                </button>
-                <span className="muted">
-                  {section.apps.length} {section.apps.length === 1 ? 'app' : 'apps'}
-                </span>
-              </h3>
-              {open && <PortsTable apps={section.apps} />}
-            </section>
-          );
-        })
+        <Card flush>
+          <table className="ports-table">
+            <thead>
+              <tr>
+                <th scope="col">App</th>
+                {COLUMNS.map((column) => (
+                  <th key={column.kind} scope="col">
+                    {column.label}
+                    <small>{column.hint}</small>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            {sections.map((section) => {
+              const open = Boolean(term) || opened.includes(section.id);
+              return (
+                <tbody key={section.id}>
+                  <tr className="ports-group">
+                    <th scope="rowgroup" colSpan={4}>
+                      <button
+                        type="button"
+                        className="launcher-toggle"
+                        aria-expanded={open}
+                        onClick={() => toggle(section.id)}
+                      >
+                        <ChevronDown className={open ? undefined : 'is-closed'} />
+                        {section.label}
+                        <span className="muted">
+                          {section.apps.length} {section.apps.length === 1 ? 'app' : 'apps'}
+                        </span>
+                      </button>
+                    </th>
+                  </tr>
+                  {open && section.apps.map((app) => <AppRow key={app.id} app={app} />)}
+                </tbody>
+              );
+            })}
+          </table>
+        </Card>
       )}
     </>
   );

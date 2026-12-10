@@ -384,7 +384,7 @@ describe('App page', () => {
     });
     renderWithDashboard(<AppDetailPage id="freellmapi" tab="overview" />, dashboardData([free]));
     expect(screen.getByRole('link', { name: /^Open/ })).toHaveAttribute('href', 'https://host.ts.net:8455');
-    expect(screen.getByRole('link', { name: 'Manage providers' })).toHaveAttribute('href', '/settings/ai');
+    expect(screen.getByRole('link', { name: 'Manage providers' })).toHaveAttribute('href', '/settings/ai-providers');
   });
 
   it('links an app’s other private addresses beside its Open button', () => {
@@ -830,8 +830,26 @@ describe('Settings', () => {
     // Who is signed in is in the user menu, not repeated here while protection is verified.
     expect(screen.queryByText('Your access')).not.toBeInTheDocument();
     expect(screen.queryByText('Sign-in protection is not verified')).not.toBeInTheDocument();
-    expect(screen.getByText('Backup protection is not verified')).toBeInTheDocument();
+    expect(screen.getByText(/Backups are not verified yet/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Export credentials' })).not.toBeInTheDocument();
+  });
+
+  it('tells a household member in one sentence when their files were last backed up', () => {
+    stubFetch(() => undefined);
+    const kopia = service('kopia-ui', 'Kopia backups', 'optional', { group: 'infrastructure' });
+    const base = dashboardData([kopia]);
+    renderWithDashboard(
+      <BackupsSettings />,
+      dashboardData([kopia], {
+        identity: { ...base.identity, is_admin: false, role: 'member' },
+        system: {
+          ...base.system,
+          backup: { ...base.system.backup, state: 'verified', last_verified_at: '2026-12-06T08:30:00+00:00' },
+        },
+      }),
+    );
+    expect(screen.getByText(/Your files were last backed up/)).toBeInTheDocument();
+    expect(screen.queryByText('Change')).not.toBeInTheDocument();
   });
 
   it('says backups are off until Kopia backups is installed', () => {
@@ -1050,7 +1068,7 @@ describe('Shell', () => {
   });
 
   it('redirects old dashboard paths to their new homes', () => {
-    expect(resolvePath('/connections/providers')).toBe('/settings/ai');
+    expect(resolvePath('/connections/providers')).toBe('/settings/ai-providers');
     expect(resolvePath('/connections/mcp')).toBe('/settings/integrations');
     expect(resolvePath('/system/')).toBe('/settings/system');
     expect(resolvePath('/apps/immich')).toBe('/apps/immich');

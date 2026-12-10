@@ -1,0 +1,69 @@
+/* ---------- settings-data (Settings redesign) ---------- */
+.storage-drives {
+  display: grid;
+  gap: var(--space-4, 16px);
+}
+.storage-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  margin-right: 8px;
+}
+.storage-people {
+  display: inline-flex;
+  align-items: center;
+  font-size: 13px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.avatar-row {
+  display: inline-flex;
+}
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-left: -6px;
+  border-radius: 50%;
+  border: 2px solid var(--surface, #fff);
+  background: var(--text-2);
+  color: var(--surface, #fff);
+  font-size: 10px;
+  font-weight: 600;
+}
+.avatar:first-child {
+  margin-left: 0;
+}
+.avatar.is-view {
+  background: var(--text-3);
+}
+.avatar.is-more {
+  background: var(--border, #ddd);
+  color: var(--text);
+}
+.row:focus-visible,
+.library-row:focus-visible {
+  outline: 2px solid var(--accent, #2a78d6);
+  outline-offset: -2px;
+}
+
+/* Backups: the three-step flow, and the one panel open under it */
+.backup-panel {
+  display: grid;
+  gap: var(--space-3, 12px);
+  margin-top: var(--space-4, 16px);
+}
+.backup-runs {
+  display: grid;
+  gap: var(--space-2, 8px);
+}
+.backup-runs small {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.backup-runs .viz-runs-label small {
+  display: block;
+  font-weight: 400;
+}

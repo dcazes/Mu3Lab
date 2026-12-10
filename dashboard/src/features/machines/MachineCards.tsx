@@ -1,8 +1,10 @@
+import { MoreHorizontal } from 'lucide-react';
 import { useState } from 'react';
 import { type JobResponse, type MachineDetail, postJsonApi } from '../../api';
 import { AppIcon } from '../../components/AppIcon';
 import { Button } from '../../components/Button';
 import { useConfirm } from '../../components/Dialog';
+import { Menu } from '../../components/Menu';
 import { Card, Facts } from '../../components/Layout';
 import { bytes } from '../../lib/format';
 import { navigate } from '../../lib/router';
@@ -10,6 +12,7 @@ import { stateLabel } from '../../lib/services';
 import { useAction } from '../../lib/useAction';
 import { useDashboard, useIsAdmin, useMachine } from '../../state/dashboard';
 import { JobDialog } from '../activity/JobDialog';
+import { displayName, cpuName } from './machineText';
 import { MoveAppDialog } from './MoveAppDialog';
 
 /** The apps placed on this machine, with Move… for administrators and a way to install another here. */
@@ -22,8 +25,7 @@ export function AppsCard({ machine }: { machine: MachineDetail }) {
   const moved = data.services.services.find((service) => service.id === moving);
   return (
     <Card
-      title={`Apps on ${machine.name}`}
-      flush
+      title={`Apps on ${displayName(machine.name)}`}
       actions={
         isAdmin && (
           <Button size="sm" onClick={() => void select(machine.id).then(() => navigate('/apps/discover'))}>
@@ -33,25 +35,27 @@ export function AppsCard({ machine }: { machine: MachineDetail }) {
       }
     >
       {apps.length === 0 && <p className="muted card-note">No apps here yet.</p>}
-      <div className="rows">
+      <ul className="machine-app-grid">
         {apps.map((app) => {
           const service = data.services.services.find((item) => item.id === app.id);
           return (
-            <div className="row" key={app.id}>
-              <AppIcon id={app.id} size="sm" />
-              <span className="row-text">
+            <li className="machine-app" key={app.id}>
+              <AppIcon id={app.id} size="md" />
+              <span className="machine-app-text">
                 <b>{app.name}</b>
                 <small>{stateLabel[app.state as keyof typeof stateLabel] ?? app.state}</small>
               </span>
               {isAdmin && service && (
-                <Button size="sm" variant="ghost" aria-label={`Move ${app.name}`} onClick={() => setMoving(app.id)}>
-                  Move…
-                </Button>
+                <Menu
+                  label={`Actions for ${app.name}`}
+                  trigger={{ className: 'btn btn-ghost btn-sm btn-icon', children: <MoreHorizontal /> }}
+                  items={[{ label: 'Move…', onSelect: () => setMoving(app.id) }]}
+                />
               )}
-            </div>
+            </li>
           );
         })}
-      </div>
+      </ul>
       {moved && <MoveAppDialog service={moved} onClose={() => setMoving('')} />}
     </Card>
   );
@@ -64,17 +68,11 @@ export function HardwareCard({ machine }: { machine: MachineDetail }) {
     facts.gpu_kind !== 'cpu' && facts.gpu_name
       ? `${facts.gpu_name}${facts.gpu_memory_bytes ? ` ${bytes(facts.gpu_memory_bytes)}` : ''}`
       : '';
-  const drives = (facts.drives ?? []).map((drive) => {
-    const total = Number(drive.total ?? 0);
-    const free = Math.max(0, total - Number(drive.used ?? 0));
-    return `${String(drive.name ?? drive.mount ?? 'Drive')}: ${bytes(total)}, ${bytes(free)} free`;
-  });
   const items = [
-    { label: 'Processor', value: facts.cpu_model },
+    { label: 'Processor', value: facts.cpu_model && cpuName(facts.cpu_model) },
     { label: 'Cores', value: facts.cores ? String(facts.cores) : '' },
     { label: 'Memory', value: facts.memory_bytes ? bytes(facts.memory_bytes) : '' },
     { label: 'Graphics card', value: gpu },
-    { label: 'Drives', value: drives.length ? drives.map((line) => <div key={line}>{line}</div>) : '' },
   ].filter((item) => item.value);
   if (!items.length) return null;
   return (
@@ -135,10 +133,18 @@ export function OldCopiesCard({ machine, onChange }: { machine: MachineDetail; o
     );
     if (started) setJobId(started.job.id);
   };
+  const sorted = [...copies].sort((x, y) => (y.bytes ?? 0) - (x.bytes ?? 0));
+  const total = sorted.reduce((sum, copy) => sum + (copy.bytes ?? 0), 0);
+  const largest = Math.max(sorted[0]?.bytes ?? 0, 1);
   return (
-    <Card title="Old copies" flush>
+    <Card
+      title="Old copies"
+      description={`${copies.length} old ${copies.length === 1 ? 'copy' : 'copies'} · ${bytes(total)}`}
+      collapsible
+      defaultOpen={false}
+    >
       <div className="rows">
-        {copies.map((copy) => {
+        {sorted.map((copy) => {
           const home = copy.kind === 'home';
           const id = home ? 'home' : copy.app;
           const name = home
@@ -150,11 +156,13 @@ export function OldCopiesCard({ machine, onChange }: { machine: MachineDetail; o
           return (
             <div className="row" key={id}>
               <span className="row-text">
-                <b>
-                  {[name, bytes(copy.bytes ?? 0), date && `${home ? 'kept' : 'moved'} ${date}`]
-                    .filter(Boolean)
-                    .join(' – ')}
-                </b>
+                <b>{name}</b>
+                <small>
+                  {[bytes(copy.bytes ?? 0), date && `${home ? 'kept' : 'moved'} ${date}`].filter(Boolean).join(' · ')}
+                </small>
+              </span>
+              <span className="copy-bar" aria-hidden="true">
+                <i style={{ width: `${((copy.bytes ?? 0) / largest) * 100}%` }} />
               </span>
               {isAdmin && (
                 <Button

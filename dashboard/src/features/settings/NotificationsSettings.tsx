@@ -1,9 +1,23 @@
-import { BellRing, Send, Smartphone, X } from 'lucide-react';
+import {
+  BellRing,
+  Boxes,
+  DatabaseBackup,
+  Download,
+  HardDrive,
+  Network,
+  Send,
+  Server,
+  Smartphone,
+  User,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { AlertSettingsResponse, OkResponse } from '../../api';
 import { postJsonApi, putJsonApi } from '../../api/client';
 import { Button } from '../../components/Button';
 import { Callout, Card, PageHeader } from '../../components/Layout';
+import { Summary } from '../../components/Viz';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
 import { currentSubscription, deviceId, pushBlocker, turnOffHere, turnOnHere } from '../../lib/push';
@@ -11,6 +25,12 @@ import { currentSubscription, deviceId, pushBlocker, turnOffHere, turnOnHere } f
 function when(stamp: string) {
   return stamp ? new Date(stamp).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '';
 }
+
+/** The kinds of alert, in two groups, each with the icon that says what it is about. */
+const GROUPS: { title: string; kinds: Record<string, LucideIcon> }[] = [
+  { title: 'Server health', kinds: { backups: DatabaseBackup, storage: HardDrive, apps: Boxes, network: Network } },
+  { title: 'Changes', kinds: { updates: Download, machines: Server, personal: User } },
+];
 
 /** Which of this person's devices is the one they are using now (its push address's id). */
 function useThisDevice(settings: AlertSettingsResponse | null) {
@@ -57,6 +77,13 @@ export function NotificationsSettings() {
         title="Notifications"
         description="Mu3Lab speaks up when something needs you: a backup that failed, a drive filling up, an app that stopped. Alerts always show in the bell; here you choose where else they reach you."
       />
+      {shown && (
+        <Summary tone={shown.devices.length ? 'green' : 'gray'}>
+          {shown.devices.length
+            ? `Alerts reach ${shown.devices.length} ${shown.devices.length === 1 ? 'device' : 'devices'}${on ? ', this one included' : ''}, and always show in the bell.`
+            : 'Alerts only show in the bell, no phone or computer is set up to hear them.'}
+        </Summary>
+      )}
       <Card
         title="This device"
         description="Get alerts here even when Mu3Lab isn’t open. The message goes straight to this device, encrypted, through its maker’s notification service."
@@ -143,23 +170,44 @@ export function NotificationsSettings() {
         </Card>
       )}
       {shown && (
-        <Card title="What to tell you" description="Turn off a kind to keep it in the bell only.">
-          <div className="form">
-            {shown.kinds.map((kind) => (
-              <label key={kind.id} className="switch-field">
-                <span className="switch-label">{kind.label}</span>
-                <input
-                  type="checkbox"
-                  role="switch"
-                  aria-label={kind.label}
-                  checked={!kind.muted}
-                  disabled={pending === 'kinds'}
-                  onChange={(event) => toggle(kind.id, event.target.checked)}
-                />
-              </label>
-            ))}
-          </div>
-        </Card>
+        <>
+          <p className="muted">Turn off a kind to keep it in the bell only.</p>
+          {GROUPS.map((group, index) => {
+            // A kind the groups do not know yet lands under Changes.
+            const known = GROUPS.flatMap((item) => Object.keys(item.kinds));
+            const kinds = shown.kinds.filter((kind) =>
+              index === GROUPS.length - 1 ? !known.includes(kind.id) || kind.id in group.kinds : kind.id in group.kinds,
+            );
+            return kinds.length ? (
+              <section key={group.title} className="notify-group" aria-label={group.title}>
+                <h3>{group.title}</h3>
+                <Card flush>
+                  <ul className="notify-list">
+                    {kinds.map((kind) => {
+                      const Icon = group.kinds[kind.id] ?? BellRing;
+                      return (
+                        <li key={kind.id}>
+                          <label className="notify-row">
+                            <Icon aria-hidden="true" />
+                            <span>{kind.label}</span>
+                            <input
+                              type="checkbox"
+                              role="switch"
+                              aria-label={kind.label}
+                              checked={!kind.muted}
+                              disabled={pending === 'kinds'}
+                              onChange={(event) => toggle(kind.id, event.target.checked)}
+                            />
+                          </label>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </Card>
+              </section>
+            ) : null;
+          })}
+        </>
       )}
     </>
   );

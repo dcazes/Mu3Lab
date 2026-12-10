@@ -5,13 +5,16 @@ import { Button } from '../../components/Button';
 import { Callout, Card, EmptyState, PageHeader } from '../../components/Layout';
 import { errorText } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
-import { useDashboard } from '../../state/dashboard';
+import { DriveBar, Meter, Summary } from '../../components/Viz';
+import { bytes } from '../../lib/format';
+import { useDashboard, useIsAdmin } from '../../state/dashboard';
 import { Mu3LabStopped, StandInCard, WakeCard } from './HomeStandby';
+import { useMachineSystem } from './useMachineSystem';
 import { LeaveMachineCard } from './LeaveMachine';
 import { MakeHomeCard } from './MakeHomeDialog';
 import { AppsCard, HardwareCard, NetworkCard, OldCopiesCard } from './MachineCards';
 import { MachineSetupStatus } from './MachineSetup';
-import { factsLine, STATE } from './machineText';
+import { displayName, drivesOf, factsLine, STATE } from './machineText';
 import { useMachineJob, useWake } from './wake';
 
 const LOOK_MS = 5000;
@@ -179,6 +182,41 @@ function PowerCard({
   );
 }
 
+/** The strip of meters and one bar per drive: how full this machine is, before any setting. */
+function MachinePicture({ machine }: { machine: MachineDetail }) {
+  const { system } = useMachineSystem(machine.id);
+  const drives = drivesOf(machine);
+  return (
+    <div className="machine-picture">
+      {system && (
+        <div className="machine-meters machine-meters-strip">
+          <Meter
+            label="Memory"
+            percent={system.memory.percent}
+            detail={`${bytes(system.memory.used)} of ${bytes(system.memory.total)}`}
+          />
+          {system.gpu && system.gpu.total > 0 && (
+            <Meter
+              label="Graphics memory"
+              percent={(system.gpu.used / system.gpu.total) * 100}
+              detail={`${bytes(system.gpu.used)} of ${bytes(system.gpu.total)}`}
+            />
+          )}
+          <Meter label="Processor" percent={system.cpu_percent} detail={`${Math.round(system.cpu_percent)}%`} />
+        </div>
+      )}
+      {drives.map((drive) => (
+        <DriveBar
+          key={drive.mount}
+          name={<span title={drive.mount}>{drive.name}</span>}
+          total={drive.total}
+          used={drive.used}
+        />
+      ))}
+    </div>
+  );
+}
+
 /** One computer's page: its state, how it sleeps and wakes, and its set-up. Hardware, apps and the rest come with later phases. */
 export function MachinePage({ id }: { id?: string }) {
   const machine = useApi<MachineDetail>(id ? `/api/v1/machines/${encodeURIComponent(id)}` : null, {
@@ -186,6 +224,7 @@ export function MachinePage({ id }: { id?: string }) {
   });
   const wake = useWake();
   const { data } = useDashboard();
+  const isAdmin = useIsAdmin();
   const breadcrumb = { label: 'Machines', to: '/settings/machines' };
   if (!machine.data)
     return (
@@ -208,11 +247,13 @@ export function MachinePage({ id }: { id?: string }) {
   const since = detail.state_since ? ` since ${clock(new Date(detail.state_since))}` : '';
   const state = `${STATE[detail.state]?.label ?? detail.state}${detail.state === 'on' ? '' : since}`;
   const wakeable = ['asleep', 'offline'].includes(detail.state);
+  const dangerous = isAdmin && !detail.is_home && detail.state !== 'joining';
+  const apps = detail.apps === 1 ? '1 app' : `${detail.apps} apps`;
   return (
     <>
       <PageHeader
-        title={detail.name}
-        description={[state, factsLine(detail)].filter(Boolean).join(' · ')}
+        title={displayName(detail.name)}
+        description={factsLine(detail, { withDrives: false })}
         breadcrumb={breadcrumb}
         actions={
           wakeable && (
@@ -224,19 +265,29 @@ export function MachinePage({ id }: { id?: string }) {
       />
       <MachineSetupStatus machine={detail} onChange={() => void machine.reload()} />
       <Mu3LabStopped machine={detail} onChange={() => void machine.reload()} />
+      {detail.state !== 'joining' && (
+        <Summary tone={STATE[detail.state]?.tone ?? 'gray'} picture={<MachinePicture machine={detail} />}>
+          {[state, apps].join(' · ')}
+        </Summary>
+      )}
       {!detail.is_home && detail.state !== 'joining' && (
         <PowerCard machine={detail} home={home} failed={failed} onChange={() => void machine.reload()} />
       )}
       {detail.state !== 'joining' && (
         <>
           <AppsCard machine={detail} />
+          <OldCopiesCard machine={detail} onChange={() => void machine.reload()} />
           <HardwareCard machine={detail} />
           <NetworkCard machine={detail} />
-          <OldCopiesCard machine={detail} onChange={() => void machine.reload()} />
           <StandInCard machine={detail} onChange={() => void machine.reload()} />
           <WakeCard machine={detail} onChange={() => void machine.reload()} />
-          <MakeHomeCard machine={detail} />
-          <LeaveMachineCard machine={detail} />
+          {dangerous && (
+            <section className="danger-zone" aria-labelledby="danger-zone-title">
+              <h2 id="danger-zone-title">Danger zone</h2>
+              <MakeHomeCard machine={detail} />
+              <LeaveMachineCard machine={detail} />
+            </section>
+          )}
         </>
       )}
     </>

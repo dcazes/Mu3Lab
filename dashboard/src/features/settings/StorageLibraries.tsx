@@ -8,7 +8,7 @@ import { Callout, Card } from '../../components/Layout';
 import { Badge } from '../../components/Status';
 import { JOB_POLL_MS, jobActive } from '../../lib/jobs';
 import { useAction } from '../../lib/useAction';
-import { useApi } from '../../lib/useApi';
+import { type ApiState, useApi } from '../../lib/useApi';
 import { machineQuery, useMachine } from '../../state/dashboard';
 
 const GB = 1000 ** 3;
@@ -95,14 +95,22 @@ function MoveDialog({
  * Settings > Storage: the big libraries (photos, media, people's files), the drive each is on and
  * moving one to another drive (ctl/drives/libraries.py). Old copies stay until deleted here.
  */
-export function LibrariesCard() {
+export function useLibraries() {
   const machine = machineQuery(useMachine().current);
-  const status = useApi<StorageLibraries>(
+  return useApi<StorageLibraries>(
     `/api/v1/system/storage/libraries${machine ? `?machine=${encodeURIComponent(machine)}` : ''}`,
     {
       interval: (latest) => (latest?.job && jobActive(latest.job.state) ? JOB_POLL_MS : latest?.measuring ? 15000 : 0),
     },
   );
+}
+
+export function LibrariesCard() {
+  return <LibrariesRows status={useLibraries()} />;
+}
+
+/** The library list with its Move controls; the Storage page passes the answer it also draws its bars from. */
+export function LibrariesRows({ status }: { status: ApiState<StorageLibraries> }) {
   const confirm = useConfirm();
   const { pending, run } = useAction();
   const [moving, setMoving] = useState<StorageLibrary | null>(null);
@@ -136,11 +144,7 @@ export function LibrariesCard() {
     if (started) void status.reload();
   };
   return (
-    <Card
-      title="Where your libraries are"
-      description="Photos, media and people's files can live on any drive. Moving one copies and checks it first; its apps follow by themselves."
-      flush
-    >
+    <Card title="Move a library" description="Moving copies and checks it first; its apps follow by themselves." flush>
       {working && job && (
         <Callout tone="info" title="Working on a library">
           {job.detail}
@@ -153,7 +157,7 @@ export function LibrariesCard() {
       )}
       <div className="rows">
         {data.libraries.map((library) => (
-          <div className="row library-row" key={library.id}>
+          <div className="row library-row" key={library.id} id={`library-${library.id}`} tabIndex={-1}>
             <span className="row-text">
               <b>
                 {library.title}

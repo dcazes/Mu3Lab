@@ -2,7 +2,7 @@ import { Mic } from 'lucide-react';
 import type { AiModels, Service, VoicePage } from '../../api';
 import { ExternalButton, LinkButton } from '../../components/Button';
 import { Callout, Collapsible, PageHeader } from '../../components/Layout';
-import { Dot } from '../../components/Status';
+import { Summary } from '../../components/Viz';
 import { JOB_POLL_MS } from '../../lib/jobs';
 import { launchTarget, stateTone, statusText } from '../../lib/services';
 import { useApi } from '../../lib/useApi';
@@ -18,25 +18,17 @@ import { VoiceTimingCard } from './VoiceTimingCard';
 
 const VOICE_APP = 'livekit';
 
-/** One line saying how the voice assistant stands now: running, where answers come from, its voice. */
-function VoiceStatus({ app, ai, page }: { app?: Service; ai: AiModels | null; page: VoicePage | null }) {
-  if (!app || !ai || !page) return null;
-  const tone = stateTone(app.display_state);
+/** The page's one sentence: how the voice assistant stands now: running, where answers come from, its voice. */
+function voiceStatus(app?: Service, ai?: AiModels | null, page?: VoicePage | null) {
+  if (!app || !ai || !page) return undefined;
   const voice = page.voices.find((item) => item.id === (page.settings.voice || page.speech.default_voice));
   const parts = [
+    statusText(app),
     voiceSourceLabel(ai),
     voice ? `Voice ${voice.name}` : '',
     page.settings.search && page.search_installed ? 'Web search on' : '',
   ];
-  return (
-    <p className="status-line">
-      <Dot tone={tone} />
-      <strong>{statusText(app)}</strong>
-      {parts.filter(Boolean).map((part) => (
-        <span key={part}>· {part}</span>
-      ))}
-    </p>
-  );
+  return { tone: stateTone(app.display_state), text: parts.filter(Boolean).join(' · ') };
 }
 
 export function VoiceSettings() {
@@ -51,6 +43,7 @@ export function VoiceSettings() {
   });
   const app = dashboard.services.services.find((service) => service.id === VOICE_APP);
   const talk = app ? launchTarget(app) : null;
+  const status = voiceStatus(app, ai.data, page.data);
   return (
     <>
       <PageHeader
@@ -64,7 +57,6 @@ export function VoiceSettings() {
           )
         }
       />
-      <VoiceStatus app={app} ai={ai.data} page={page.data} />
       {page.data && !page.data.installed && (
         <Callout
           tone="info"
@@ -74,10 +66,9 @@ export function VoiceSettings() {
           The voice assistant runs in LiveKit. You can choose its settings now; they apply once it is installed.
         </Callout>
       )}
-      <VoiceModelCard api={ai} />
       {isAdmin ? (
         <>
-          <VoiceSoundCard api={page} />
+          <VoiceSoundCard api={page} ai={ai} status={status} />
           <VoiceAppsCard page={page} />
           <VoiceKeyCard />
           {/* Most households never need these: how it listens and takes turns, and call reports. */}
@@ -89,6 +80,8 @@ export function VoiceSettings() {
         </>
       ) : (
         <>
+          {status && <Summary tone={status.tone}>{status.text}</Summary>}
+          <VoiceModelCard api={ai} />
           <VoiceKeyCard />
           <AdminChoices
             items={[

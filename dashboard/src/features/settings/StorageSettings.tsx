@@ -1,18 +1,27 @@
-import { FolderPlus, HardDrive, Users } from 'lucide-react';
-import { LibrariesCard } from './StorageLibraries';
+import { FolderPlus, Users } from 'lucide-react';
+import { LibrariesRows, useLibraries } from './StorageLibraries';
 import { type FormEvent, useEffect, useState } from 'react';
-import type { StorageAccess, StorageDrive, StorageFolder, StorageStatus } from '../../api';
+import type {
+  BackupLocation,
+  MachineDetail,
+  StorageAccess,
+  StorageDrive,
+  StorageFolder,
+  StorageStatus,
+} from '../../api';
 import { postApi, postJsonApi, putJsonApi } from '../../api/client';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { Callout, Card, EmptyState, PageHeader } from '../../components/Layout';
 import { Badge } from '../../components/Status';
+import { DriveBar, Summary, type Segment } from '../../components/Viz';
+import { displayName, drivesOf } from '../machines/machineText';
 import { bytes } from '../../lib/format';
 import { JOB_POLL_MS, jobActive } from '../../lib/jobs';
 import { Link } from '../../lib/router';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
-import { machineQuery, useMachine } from '../../state/dashboard';
+import { machineQuery, useDashboard, useMachine } from '../../state/dashboard';
 
 type Level = StorageAccess['everyone'];
 
@@ -296,16 +305,78 @@ export function PersonFoldersDialog({
   );
 }
 
-function driveName(drives: StorageDrive[], id: string) {
-  return drives.find((drive) => drive.id === id)?.name || id;
+// Mu3Lab's own libraries and folders each have a colour of their own, so two never look alike on one bar.
+const KNOWN: Record<string, number> = {
+  'immich-photos': 1,
+  'nextcloud-files': 5,
+  'media-audiobooks': 4,
+  'media-podcasts': 12,
+  'media-roms': 9,
+  'media-movies': 2,
+  'media-shows': 7,
+  'media-downloads': 11,
+  'media-add-torrents': 10,
+  backups: 3,
+};
+
+/** The same colour for the same library or folder every time; a shared folder's comes from a hash of its id. */
+export function colourOf(id: string) {
+  if (KNOWN[id]) return `var(--series-${KNOWN[id]})`;
+  let hash = 0;
+  for (const char of id) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return `var(--series-${[6, 8, 13, 14, 15, 16][hash % 6]})`;
+}
+
+/** Scroll to an item's controls and put keyboard focus on it. */
+function jump(id: string) {
+  const element = document.getElementById(id);
+  element?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  element?.focus({ preventScroll: true });
+}
+
+const initials = (name: string) =>
+  name
+    .split(/\s+/)
+    .map((part) => part[0])
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+
+/** Who can open a folder, as a row of initials; the words stay for screen readers. */
+function People({ folder, people }: { folder: StorageFolder; people: StorageStatus['people'] }) {
+  const { everyone, people: own = {} } = folder.access;
+  const level = (username: string) => own[username] ?? everyone;
+  const who = people.filter((person) => level(person.username) !== 'none');
+  const words = accessSummary(folder, people);
+  if (!who.length && everyone === 'none') return <span className="storage-people muted">{words}</span>;
+  if (everyone !== 'none' && who.length === people.length && people.every((p) => level(p.username) === everyone))
+    return <span className="storage-people">{`Everyone · ${LEVEL_TEXT[everyone]}`}</span>;
+  return (
+    <span className="storage-people">
+      <span className="sr-only">{words}</span>
+      <span className="avatar-row" aria-hidden="true">
+        {who.slice(0, 5).map((person) => (
+          <span
+            className={`avatar${level(person.username) === 'view' ? ' is-view' : ''}`}
+            key={person.username}
+            title={`${person.name}: ${LEVEL_TEXT[level(person.username)]}`}
+          >
+            {initials(person.name || person.username)}
+          </span>
+        ))}
+        {who.length > 5 && <span className="avatar is-more">+{who.length - 5}</span>}
+      </span>
+    </span>
+  );
 }
 
 /**
- * Settings > Storage: the drives, where Mu3Lab keeps things, and the shared folders Nextcloud shows
- * to the people chosen here (ctl/drives/storage.py). Nothing is copied: folders appear where they are.
+ * Settings > Storage: one bar per drive with what is on it, then who sees each shared folder in
+ * Nextcloud (ctl/drives/storage.py). Nothing is copied: folders appear where they are.
  */
 export function StorageSettings() {
   const { current, many } = useMachine();
+  const machines = useDashboard().data.machines ?? [];
   // Another machine has its drives and libraries here; shared folders and people are the household's, shown for home.
   const home = current.is_home;
   const machine = machineQuery(current);
@@ -315,6 +386,9 @@ export function StorageSettings() {
       interval: (latest) => (latest?.job && jobActive(latest.job.state) ? JOB_POLL_MS : 0),
     },
   );
+  const libraries = useLibraries();
+  // How much the backups take: the one folder that is not a library.
+  const location = useApi<BackupLocation>(home ? '/api/v1/system/backups/location' : null);
   const [editing, setEditing] = useState<StorageFolder | null>(null);
   const [creating, setCreating] = useState(false);
   const data = status.data;
@@ -340,21 +414,78 @@ export function StorageSettings() {
     );
   const job = data.job;
   const working = Boolean(job && jobActive(job.state));
-  const backups = data.folders.find((folder) => folder.kind === 'backups');
-  const onDrives = data.folders.filter((folder) => folder.kind === 'folder');
-  const media = data.folders.filter((folder) => folder.kind === 'media');
+  const folders = data.folders;
   const otherDrives = data.drives.filter((drive) => drive.id !== 'main' && drive.state !== 'missing');
+  const usable = data.drives.filter((drive) => drive.state !== 'missing');
+  const free = usable.reduce((sum, drive) => sum + drive.free_bytes, 0);
+  const full = usable.some((drive) => drive.free_bytes / Math.max(drive.size_bytes, 1) < 0.1);
+  const missing = data.drives.some((drive) => drive.state === 'missing');
+  // Everything with a known size, on its drive. A media library is both a folder and a library: one segment.
+  const sized = new Map<string, Segment[]>();
+  const unsized = new Map<string, string[]>();
+  const add = (drive: string, segment: Segment | null, name: string) => {
+    if (segment) sized.set(drive, [...(sized.get(drive) ?? []), segment]);
+    else unsized.set(drive, [...(unsized.get(drive) ?? []), name]);
+  };
+  const seen = new Set<string>();
+  for (const library of libraries.data?.libraries ?? []) {
+    if (library.missing) continue;
+    seen.add(library.id);
+    const target = folders.find((folder) => folder.id === library.id);
+    add(
+      library.drive,
+      library.bytes
+        ? {
+            key: library.id,
+            label: library.title,
+            bytes: library.bytes,
+            color: colourOf(library.id),
+            title: library.path,
+            onSelect: () => jump(target ? `folder-${target.id}` : `library-${library.id}`),
+          }
+        : null,
+      library.title,
+    );
+  }
+  for (const folder of folders) {
+    if (seen.has(folder.id) || folder.state === 'missing') continue;
+    const size = folder.kind === 'backups' ? (location.data?.used_bytes ?? 0) : 0;
+    add(
+      folder.drive,
+      size
+        ? {
+            key: folder.id,
+            label: folder.name,
+            bytes: size,
+            color: colourOf(folder.id),
+            title: folder.path,
+            onSelect: () => jump(`folder-${folder.id}`),
+          }
+        : null,
+      folder.name,
+    );
+  }
+  const elsewhere = machines.filter((item) => item.id !== current.id);
   const row = (folder: StorageFolder) => (
-    <div className="row" key={folder.id}>
+    <div className="row" key={folder.id} id={`folder-${folder.id}`} tabIndex={-1}>
       <span className="row-text">
-        <b>
+        <b title={folder.path}>
+          <i className="storage-swatch" style={{ background: colourOf(folder.id) }} aria-hidden="true" />
           {folder.name}
           {folder.state === 'missing' && <Badge tone="amber">Drive not connected</Badge>}
           {folder.kind === 'backups' && <Badge>View only</Badge>}
         </b>
-        <small>{accessSummary(folder, data.people)}</small>
-        <small className="muted">{folder.path}</small>
+        <small>
+          On {driveName(data.drives, folder.drive)}
+          {folder.kind === 'backups' && (
+            <>
+              {' · '}
+              <Link to="/settings/backups">Move backups</Link>
+            </>
+          )}
+        </small>
       </span>
+      <People folder={folder} people={data.people} />
       <Button icon={Users} onClick={() => setEditing(folder)} disabled={folder.state === 'missing'}>
         Choose people
       </Button>
@@ -363,12 +494,7 @@ export function StorageSettings() {
   return (
     <>
       <PageHeader
-        title={many ? `Storage on ${current.name}` : 'Storage'}
-        description={
-          home
-            ? 'Your drives, and which folders each person sees in Nextcloud. Folders appear where they already are: nothing is copied.'
-            : `The drives on ${current.name} and the libraries kept there.`
-        }
+        title={many ? `Storage on ${displayName(current.name)}` : 'Storage'}
         actions={
           home && (
             <Button variant="primary" icon={FolderPlus} onClick={() => setCreating(true)}>
@@ -392,53 +518,63 @@ export function StorageSettings() {
           {job.detail} Mu3Lab tries again within the hour.
         </Callout>
       )}
-      <Card title="Drives" flush>
-        <div className="rows">
-          {data.drives.map((drive) => (
-            <div className="row" key={drive.id}>
-              <HardDrive aria-hidden="true" />
-              <span className="row-text">
-                <b>
-                  {drive.name}
-                  {drive.new && <Badge tone="blue">New</Badge>}
-                  {drive.state === 'missing' && <Badge tone="amber">Not connected</Badge>}
-                </b>
-                <small>
-                  {drive.state === 'missing'
-                    ? drive.problem
-                    : `${bytes(drive.free_bytes)} free of ${bytes(drive.size_bytes)}${drive.detail ? ` · ${drive.detail}` : ''}`}
-                </small>
-                {drive.state === 'problem' && <small className="warning-text">{drive.problem}</small>}
-                {home && <small className="muted">Shared folders: {drive.path}</small>}
-              </span>
-            </div>
-          ))}
-        </div>
-      </Card>
-      <LibrariesCard />
-      {backups && (
-        <Card title="Backups location" flush>
-          <div className="rows">
-            <div className="row">
-              <span className="row-text">
-                <b>Backups</b>
-                <small>
-                  {driveName(data.drives, backups.drive)} · <Link to="/settings/backups">Move backups</Link>
-                </small>
-              </span>
-            </div>
+      <Summary
+        tone={missing || full ? 'amber' : 'green'}
+        picture={
+          <div className="storage-drives">
+            {data.drives.map((drive) =>
+              drive.state === 'missing' ? (
+                <p className="viz-drive is-muted" key={drive.id}>
+                  <b>{drive.name}</b> <Badge tone="amber">Not connected</Badge> <span>{drive.problem}</span>
+                </p>
+              ) : (
+                <DriveBar
+                  key={drive.id}
+                  name={
+                    <span title={[drive.detail, home && `Shared folders: ${drive.path}`].filter(Boolean).join(' · ')}>
+                      {drive.name}
+                      {drive.new && <Badge tone="blue">New</Badge>}
+                    </span>
+                  }
+                  detail={
+                    [
+                      drive.state === 'problem' && drive.problem,
+                      unsized.get(drive.id)?.length &&
+                        `Also here, size not measured: ${unsized.get(drive.id)?.join(', ')}`,
+                      drive.id === 'main' && libraries.data?.measuring && 'Measuring libraries…',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || undefined
+                  }
+                  total={drive.size_bytes}
+                  used={drive.size_bytes - drive.free_bytes}
+                  segments={sized.get(drive.id) ?? []}
+                />
+              ),
+            )}
+            {elsewhere.flatMap((other) =>
+              drivesOf({ facts: (other as Partial<MachineDetail>).facts ?? {} }).map((drive) => (
+                <DriveBar
+                  muted
+                  key={`${other.id}${drive.mount}`}
+                  name={`${other.name}: ${drive.name}`}
+                  detail={`Managed on ${other.name}`}
+                  total={drive.total}
+                  used={drive.used}
+                />
+              )),
+            )}
           </div>
-        </Card>
-      )}
+        }
+      >
+        {`${usable.length === 1 ? 'One drive' : `${usable.length} drives`} with ${bytes(free)} free. Shared folders show in Nextcloud where they already are; nothing is copied.`}
+      </Summary>
+      <LibrariesRows status={libraries} />
       {home && (
         <>
-          <Card
-            title="Shared folders"
-            description="Folders at the top of each drive. Make new ones with New folder."
-            flush
-          >
-            {onDrives.length ? (
-              <div className="rows">{onDrives.map(row)}</div>
+          <Card title="Who sees what in Nextcloud" flush>
+            {folders.length ? (
+              <div className="rows">{folders.map(row)}</div>
             ) : (
               <EmptyState icon={FolderPlus} title={otherDrives.length ? 'No folders yet' : 'No other drives yet'}>
                 {otherDrives.length
@@ -447,16 +583,6 @@ export function StorageSettings() {
               </EmptyState>
             )}
           </Card>
-          {media.length > 0 && (
-            <Card title="Media libraries" description="The folders your media apps play and fill." flush>
-              <div className="rows">{media.map(row)}</div>
-            </Card>
-          )}
-          {backups && (
-            <Card title="Backups" description="The encrypted backups, to download or sync to another device." flush>
-              <div className="rows">{row(backups)}</div>
-            </Card>
-          )}
           <p className="hint">
             <Users />
             <span>
@@ -478,4 +604,8 @@ export function StorageSettings() {
       <NewFolderDialog open={creating} drives={data.drives} onClose={() => setCreating(false)} saved={saved} />
     </>
   );
+}
+
+function driveName(drives: StorageDrive[], id: string) {
+  return drives.find((drive) => drive.id === id)?.name || id;
 }

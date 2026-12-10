@@ -42,22 +42,71 @@ export const STATE: Record<MachineView['state'], { label: string; tone: Tone }> 
   leaving: { label: 'Leaving', tone: 'blue' },
 };
 
-/** Space left on the machine's drives, as it last reported them. */
-export const freeBytes = (machine: MachineView) =>
-  (machine.facts.drives ?? []).reduce(
-    (sum, drive) => sum + Math.max(0, Number(drive.total ?? 0) - Number(drive.used ?? 0)),
-    0,
-  );
+const MIN_DRIVE = 2 * 1024 ** 3;
 
-/** "Ryzen 9 · 64 GB · RTX 4090 24 GB · 1.2 TB free": what the machine reported, left out when it didn't. */
-export function factsLine(machine: MachineView, { noGpuText = '' } = {}) {
+export interface MachineDrive {
+  mount: string;
+  name: string;
+  total: number;
+  used: number;
+}
+
+/** "Dak ROG Strix G10DK G10DK" shows as "Dak ROG Strix G10DK": a name's repeated last word is dropped (display only). */
+export function displayName(name: string) {
+  const words = name.trim().split(/\s+/);
+  return words.length > 1 && words[words.length - 1] === words[words.length - 2] ? words.slice(0, -1).join(' ') : name;
+}
+
+/** "Intel(R) Core(TM) i5-8400 CPU @ 2.80GHz" shows as "Intel Core i5-8400 · 6 cores". */
+export function cpuName(model: string, cores = 0) {
+  const name = model
+    .replace(/\((R|TM)\)/gi, '')
+    .replace(/@\s*[\d.]+\s*GHz/i, '')
+    .replace(/\b(\d+-Core )?Processor\b/gi, '')
+    .replace(/\bCPU\b/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return name && cores ? `${name} · ${cores} cores` : name;
+}
+
+/** The machine's real drives as it reported them: the small system partitions (/boot/efi) are left out. */
+export function drivesOf(machine: { facts?: MachineView['facts'] }): MachineDrive[] {
+  return (machine.facts?.drives ?? [])
+    .map((drive) => {
+      const mount = String(drive.mount ?? '');
+      const folder = (mount.split('/').filter(Boolean).pop() ?? '').replace(/[_-]+/g, ' ');
+      return {
+        mount,
+        name: drive.main
+          ? 'Main drive'
+          : String(drive.name ?? '') || folder.charAt(0).toUpperCase() + folder.slice(1) || 'Drive',
+        total: Number(drive.total ?? 0),
+        used: Number(drive.used ?? 0),
+      };
+    })
+    .filter((drive) => drive.total >= MIN_DRIVE);
+}
+
+/** Space left on the machine's drives, summed: only for choosing where something fits, never shown as one figure. */
+export const freeBytes = (machine: MachineView) =>
+  drivesOf(machine).reduce((sum, drive) => sum + Math.max(0, drive.total - drive.used), 0);
+
+/** "Ryzen 9 · 64 GB · RTX 4090 24 GB · 110 GB free of 500 GB · 235 GB free of 566 GB": what the machine reported, left out when it didn't. */
+export function factsLine(machine: MachineView, { noGpuText = '', withDrives = true } = {}) {
   const { facts } = machine;
   const gpu =
     facts.gpu_kind !== 'cpu' && facts.gpu_name
       ? `${facts.gpu_name}${facts.gpu_memory_bytes ? ` ${bytes(facts.gpu_memory_bytes)}` : ''}`
       : noGpuText;
-  const free = freeBytes(machine);
-  return [facts.cpu_model, facts.memory_bytes ? bytes(facts.memory_bytes) : '', gpu, free ? `${bytes(free)} free` : '']
+  const drives = (withDrives ? drivesOf(machine) : []).map(
+    (drive) => `${bytes(Math.max(0, drive.total - drive.used))} free of ${bytes(drive.total)}`,
+  );
+  return [
+    facts.cpu_model && cpuName(facts.cpu_model),
+    facts.memory_bytes ? bytes(facts.memory_bytes) : '',
+    gpu,
+    ...drives,
+  ]
     .filter(Boolean)
     .join(' · ');
 }

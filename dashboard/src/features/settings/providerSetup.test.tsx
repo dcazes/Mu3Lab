@@ -2,7 +2,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProviderCatalogItem, ProviderMetadata } from '../../api';
 import { dashboardData, renderWithDashboard, service, stubFetch } from '../../test/fixtures';
-import { AiSettings } from './AiSettings';
+import { AiProvidersSettings } from './AiProvidersSettings';
 import { VaultSetupDialog } from './VaultSetup';
 
 afterEach(() => {
@@ -71,9 +71,27 @@ function providersApi(connected: ProviderMetadata[], recommendedVerified: string
 }
 
 describe('AI provider checklist', () => {
+  it('says a failed check in one sentence with one action, and keeps the technical text under Details', async () => {
+    const failed = {
+      ...connection('groq', 'Groq'),
+      state: 'degraded' as const,
+      error_code: 'litellm_route_failed',
+      error: 'LiteLLM was unavailable during provider verification.',
+      recommended_action: 'Check the LiteLLM job logs.',
+    };
+    stubFetch(providersApi([failed], []));
+    renderWithDashboard(<AiProvidersSettings />, dashboardData([]));
+    expect(await screen.findByText(/Couldn’t check this key: the AI router isn’t answering\./)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Check again' })).toBeInTheDocument();
+    const details = screen.getByText('Details').closest('details') as HTMLElement;
+    expect(details).toHaveTextContent(
+      'LiteLLM was unavailable during provider verification. Check the LiteLLM job logs.',
+    );
+  });
+
   it('lists recommended providers first with one key link each', async () => {
     stubFetch(providersApi([], []));
-    renderWithDashboard(<AiSettings />, dashboardData([]));
+    renderWithDashboard(<AiProvidersSettings />, dashboardData([]));
     expect(await screen.findByText(/Connect one provider to finish setup/)).toBeInTheDocument();
     // Recommended providers show at once; the rest wait behind one row.
     expect(screen.getAllByRole('link', { name: /Get key/ })).toHaveLength(2);
@@ -94,7 +112,7 @@ describe('AI provider checklist', () => {
 
   it('accepts one provider but recommends a backup', async () => {
     stubFetch(providersApi([connection('groq', 'Groq')], ['groq']));
-    renderWithDashboard(<AiSettings />, dashboardData([]));
+    renderWithDashboard(<AiProvidersSettings />, dashboardData([]));
     // One line says chat works and why a second provider helps.
     expect(
       await screen.findByText(/Chat works\. A second recommended provider .* 1 of 2 connected/),
@@ -108,7 +126,7 @@ describe('AI provider checklist', () => {
 
   it('stops nagging once two recommended providers work', async () => {
     stubFetch(providersApi([connection('groq', 'Groq'), connection('nvidia', 'NVIDIA')], ['groq', 'nvidia']));
-    renderWithDashboard(<AiSettings />, dashboardData([]));
+    renderWithDashboard(<AiProvidersSettings />, dashboardData([]));
     expect(await screen.findByText('More free providers')).toBeInTheDocument();
     expect(screen.queryByText(/Chat works/)).not.toBeInTheDocument();
   });
@@ -125,7 +143,7 @@ describe('One key field for every provider', () => {
 
   it('shows the pasted key and waits for Connect', async () => {
     const fetchMock = stubFetch(api);
-    renderWithDashboard(<AiSettings />, dashboardData([]));
+    renderWithDashboard(<AiProvidersSettings />, dashboardData([]));
     const input = await screen.findByLabelText('API key');
     fireEvent.paste(input, { clipboardData: { getData: () => ' gsk_abc ' } });
     expect(input).toHaveValue('gsk_abc');
@@ -140,7 +158,7 @@ describe('One key field for every provider', () => {
 
   it('lets the owner change a recognised provider', async () => {
     const fetchMock = stubFetch(api);
-    renderWithDashboard(<AiSettings />, dashboardData([]));
+    renderWithDashboard(<AiProvidersSettings />, dashboardData([]));
     fireEvent.paste(await screen.findByLabelText('API key'), { clipboardData: { getData: () => 'gsk_abc' } });
     fireEvent.click(screen.getByRole('button', { name: 'Not Groq? Change' }));
     fireEvent.change(screen.getByLabelText(/Which provider is this key for/), { target: { value: 'cerebras' } });
@@ -152,7 +170,7 @@ describe('One key field for every provider', () => {
 
   it('asks which provider a key is for when it cannot tell', async () => {
     const fetchMock = stubFetch(api);
-    renderWithDashboard(<AiSettings />, dashboardData([]));
+    renderWithDashboard(<AiProvidersSettings />, dashboardData([]));
     fireEvent.change(await screen.findByLabelText('API key'), { target: { value: 'mystery-key' } });
     expect(screen.getByRole('button', { name: 'Connect' })).toBeDisabled();
     fireEvent.change(screen.getByLabelText(/Which provider is this key for/), { target: { value: 'cerebras' } });
@@ -164,7 +182,7 @@ describe('One key field for every provider', () => {
 
   it('never blocks an unusual paste; it warns and asks for the provider', async () => {
     const fetchMock = stubFetch(api);
-    renderWithDashboard(<AiSettings />, dashboardData([]));
+    renderWithDashboard(<AiProvidersSettings />, dashboardData([]));
     const text = 'CEREBRAS_API_KEY = csk-abc';
     fireEvent.paste(await screen.findByLabelText('API key'), { clipboardData: { getData: () => text } });
     expect(screen.getByText(/spaces or line breaks/)).toBeInTheDocument();
@@ -177,7 +195,7 @@ describe('One key field for every provider', () => {
 
   it('offers a best guess for keys without a prefix but waits for the owner', async () => {
     const fetchMock = stubFetch(api);
-    renderWithDashboard(<AiSettings />, dashboardData([]));
+    renderWithDashboard(<AiProvidersSettings />, dashboardData([]));
     fireEvent.paste(await screen.findByLabelText('API key'), { clipboardData: { getData: () => 'A1b2'.repeat(8) } });
     expect(await screen.findByText(/Looks like a Mistral key/)).toBeInTheDocument();
     expect(posted(fetchMock, '/api/v1/providers')).toEqual([]);
@@ -190,7 +208,7 @@ describe('One key field for every provider', () => {
       permissions: { query: async () => ({ state: 'granted' }) },
       clipboard: { readText: async () => 'csk-copied' },
     });
-    renderWithDashboard(<AiSettings />, dashboardData([]));
+    renderWithDashboard(<AiProvidersSettings />, dashboardData([]));
     // The pickup only takes a key for the provider just opened.
     fireEvent.click(await screen.findByRole('button', { name: /more providers/ }));
     fireEvent.click(

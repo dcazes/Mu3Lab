@@ -749,3 +749,11 @@
   gap: 8px;
   color: var(--text-2);
 }
+
+/* On a phone the menu scrolls sideways: fade the right edge so it reads as "more this way". */
+@media (max-width: 1000px) {
+  .settings-nav {
+    padding-inline-end: 32px;
+    mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+  }
+}

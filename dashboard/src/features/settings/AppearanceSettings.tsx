@@ -1,6 +1,7 @@
 import { Card, PageHeader } from '../../components/Layout';
+import { Summary } from '../../components/Viz';
 import { type Appearance, useAppearance } from '../../lib/theme';
-import { ACCENTS, THEMES } from '../../lib/themes';
+import { ACCENTS, DENSITY as SPACING, ROUNDNESS as ROUND, THEMES, type Theme } from '../../lib/themes';
 
 const MODES: [Appearance['mode'], string][] = [
   ['system', 'Match device'],
@@ -24,6 +25,44 @@ const TEXT: [Appearance['text'], string][] = [
   ['default', 'Default'],
   ['large', 'Large'],
 ];
+
+/** Plain names for the offered accent colours, so a screen reader says "Teal" and not "#0e8f8a". */
+const ACCENT_NAMES: Record<string, string> = {
+  '#5e6ad2': 'Indigo',
+  '#1d78c1': 'Blue',
+  '#0e8f8a': 'Teal',
+  '#2f8a57': 'Green',
+  '#b7791f': 'Amber',
+  '#d0612a': 'Orange',
+  '#d33f2c': 'Red',
+  '#c2477a': 'Pink',
+  '#7b6cf0': 'Violet',
+  '#59606e': 'Grey',
+};
+
+/** A tiny Home board drawn the way the theme draws it: its backdrop, corners, spacing, cards and accent. */
+function ThemeSample({ theme, accent = theme.accent, large }: { theme: Theme; accent?: string; large?: boolean }) {
+  return (
+    <span
+      className={`theme-sample${theme.backdrop ? '' : ' is-plain'}${large ? ' is-large' : ''}`}
+      data-tile={theme.tile}
+      style={
+        {
+          '--sample-accent': accent,
+          '--sample-radius': `${Math.round(8 * ROUND[theme.roundness])}px`,
+          '--sample-gap': `${Math.round(SPACING[theme.density].gap / 2)}px`,
+        } as React.CSSProperties
+      }
+      aria-hidden
+    >
+      {theme.backdrop && <u className={`is-${theme.backdrop}`} />}
+      <i />
+      <i />
+      <i />
+      <b />
+    </span>
+  );
+}
 
 function Choices<T extends string>({
   label,
@@ -66,6 +105,26 @@ export function AppearanceSettings() {
         title="Appearance"
         description="How Mu3Lab looks for you. It follows you to every device you sign in on, unless this one keeps its own."
       />
+      <Summary tone="gray" picture={<ThemeSample theme={resolved.theme} accent={resolved.accent} large />}>
+        {resolved.theme.name}, {appearance.mode === 'system' ? 'matching this device' : appearance.mode}
+        {deviceOnly ? ', kept on this device only.' : ', on every device you sign in on.'}
+      </Summary>
+      <div className="appearance-scope">
+        <Choices
+          label="Apply changes to"
+          value={deviceOnly ? 'device' : 'everywhere'}
+          options={[
+            ['everywhere', 'Everywhere'],
+            ['device', 'This device'],
+          ]}
+          onChange={(scope) => setDeviceOnly(scope === 'device')}
+        />
+        <small className="muted">
+          {deviceOnly
+            ? 'Changes below apply to this device alone; your other devices keep your usual look.'
+            : 'Changes below follow you to every device you sign in on.'}
+        </small>
+      </div>
       <Card title="Theme" description="Colour, corners, spacing and the Home board's backdrop, chosen together.">
         <div className="theme-choices" role="radiogroup" aria-label="Theme">
           {THEMES.map((theme) => (
@@ -78,16 +137,7 @@ export function AppearanceSettings() {
               // A new theme brings its own colour, corners and spacing; text size stays.
               onClick={() => setAppearance({ theme: theme.id, accent: '', roundness: 'theme', density: 'theme' })}
             >
-              <span
-                className={`theme-sample${theme.backdrop ? ` is-${theme.backdrop}` : ''}`}
-                data-tile={theme.tile}
-                style={{ '--sample-accent': theme.accent } as React.CSSProperties}
-                aria-hidden
-              >
-                <i />
-                <i />
-                <b />
-              </span>
+              <ThemeSample theme={theme} />
               <strong>{theme.name}</strong>
               <small>{theme.description}</small>
             </button>
@@ -121,7 +171,8 @@ export function AppearanceSettings() {
               type="button"
               role="radio"
               aria-checked={appearance.accent === accent}
-              aria-label={accent}
+              aria-label={ACCENT_NAMES[accent] ?? accent}
+              title={ACCENT_NAMES[accent]}
               className="accent-choice"
               style={{ background: accent }}
               onClick={() => setAppearance({ accent })}
@@ -160,18 +211,6 @@ export function AppearanceSettings() {
           options={TEXT}
           onChange={(text) => setAppearance({ text })}
         />
-      </Card>
-      <Card>
-        <label className="board-panel-switch">
-          <input type="checkbox" checked={deviceOnly} onChange={(event) => setDeviceOnly(event.target.checked)} />
-          <span>
-            Only on this device
-            <small>
-              On: changes here apply to this device alone, and your other devices keep your usual look. Off: this device
-              goes back to your usual look.
-            </small>
-          </span>
-        </label>
       </Card>
     </>
   );

@@ -197,3 +197,267 @@
   padding-left: 20px;
   font-size: var(--text-sm);
 }
+
+/* ---------- The machine map (Settings > Machines) ---------- */
+.machine-map {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.machine-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  transition:
+    border-color 120ms,
+    background 120ms;
+}
+
+.machine-tile:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+}
+
+.machine-tile:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.machine-tile.is-home {
+  padding: 22px 24px;
+  gap: 16px;
+}
+
+.machine-tile.is-home .machine-icon {
+  width: 44px;
+  height: 44px;
+}
+
+.machine-tile.is-home .machine-title h2 {
+  font-size: 17px;
+}
+
+/* The name's link covers the whole tile, so the tile is one target. */
+.machine-tile-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.machine-tile-link::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.machine-tile-link:focus-visible {
+  outline: none;
+}
+
+.machine-chevron {
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  color: var(--text-2);
+  transition: transform 120ms;
+}
+
+.machine-tile:hover .machine-chevron {
+  transform: translateX(2px);
+  color: var(--text);
+}
+
+.machine-tile-setup {
+  position: relative;
+}
+
+.machine-tile-setup:empty {
+  display: none;
+}
+
+.machine-apps {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.machine-app-icons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.machine-more {
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.machine-meters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px 24px;
+}
+
+/* Other machines hang off the home machine by a line. */
+.machine-others {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin-left: 28px;
+}
+
+.machine-others::before {
+  content: '';
+  position: absolute;
+  left: -16px;
+  top: -16px;
+  bottom: 40px;
+  border-left: 2px solid var(--border-strong);
+}
+
+.machine-others > .machine-tile::before {
+  content: '';
+  position: absolute;
+  left: -16px;
+  top: 34px;
+  width: 16px;
+  border-top: 2px solid var(--border-strong);
+}
+
+/* ---------- One machine's page ---------- */
+.machine-picture {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.machine-meters-strip {
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+}
+
+.machine-app-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.machine-app {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.machine-app-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.machine-app-text b {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.machine-app-text small {
+  color: var(--text-2);
+}
+
+.copy-bar {
+  flex: 0 0 90px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--chart-track);
+}
+
+.copy-bar > i {
+  display: block;
+  height: 100%;
+  min-width: 2px;
+  border-radius: inherit;
+  background: var(--series-1);
+}
+
+.danger-zone {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 8px;
+  padding: 16px 20px;
+  border: 1px solid color-mix(in srgb, var(--red) 40%, var(--border));
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--red-soft) 50%, var(--surface));
+}
+
+.danger-zone > h2 {
+  margin: 0;
+  color: var(--red-text);
+  font-size: var(--text-md);
+}
+
+.danger-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+}
+
+.danger-row + .danger-row {
+  padding-top: 12px;
+  border-top: 1px solid color-mix(in srgb, var(--red) 25%, var(--border));
+}
+
+.danger-row h3 {
+  margin: 0;
+  font-size: var(--text-md);
+}
+
+.danger-row p {
+  max-width: 60ch;
+  margin: 2px 0 0;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+@media (max-width: 640px) {
+  .machine-others {
+    margin-left: 18px;
+  }
+
+  .machine-others::before,
+  .machine-others > .machine-tile::before {
+    left: -10px;
+  }
+
+  .machine-others > .machine-tile::before {
+    width: 10px;
+  }
+
+  .copy-bar {
+    display: none;
+  }
+}

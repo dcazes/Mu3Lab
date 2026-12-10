@@ -50,7 +50,7 @@ function HeaderActions({ service }: { service: Service }) {
   const busy = isWorking(service);
   return (
     <>
-      {service.id === 'freellmapi' && <LinkButton to="/settings/ai">Manage providers</LinkButton>}
+      {service.id === 'freellmapi' && <LinkButton to="/settings/ai-providers">Manage providers</LinkButton>}
       {service.id === 'nextcloud' && target && (
         <LinkButton to="/people/send" icon={Share2}>
           Share outside…

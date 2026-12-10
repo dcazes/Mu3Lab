@@ -2,9 +2,9 @@ import { CalendarClock } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { type BackupSchedule, type BackupScheduleRequest, putJsonApi } from '../../api';
 import { Button } from '../../components/Button';
-import { Callout, Facts } from '../../components/Layout';
+import { Callout } from '../../components/Layout';
 import { useAction } from '../../lib/useAction';
-import { useApi } from '../../lib/useApi';
+import { type ApiState, useApi } from '../../lib/useApi';
 
 const FREQUENCIES: { value: BackupScheduleRequest['frequency']; label: string }[] = [
   { value: 'weekly', label: 'Weekly' },
@@ -39,8 +39,22 @@ export function describe(schedule: Pick<BackupSchedule, 'frequency' | 'weekday' 
  * How often Kopia's backup service backs up everything, in this server's local time.
  * A section of the Backups card; ``disabled`` while Kopia backups isn't installed.
  */
-export function BackupScheduleSection({ disabled = false }: { disabled?: boolean }) {
-  const { data, reload } = useApi<BackupSchedule>('/api/v1/system/backups/schedule');
+export const SCHEDULE_PATH = '/api/v1/system/backups/schedule';
+
+/** A moment as "Dec 7, 10:52 PM": one format on the whole page, no seconds. */
+export const formatWhen = (value: string) =>
+  new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+export function BackupScheduleSection({
+  disabled = false,
+  source,
+}: {
+  disabled?: boolean;
+  /** The page's own copy of the schedule, so its summary follows a save; otherwise this fetches its own. */
+  source?: ApiState<BackupSchedule>;
+}) {
+  const own = useApi<BackupSchedule>(source ? null : SCHEDULE_PATH);
+  const { data, reload } = source ?? own;
   const { pending, run } = useAction();
   // Unsaved edits; until someone edits, the form shows the saved schedule.
   const [edits, setEdits] = useState<BackupScheduleRequest | null>(null);
@@ -62,10 +76,7 @@ export function BackupScheduleSection({ disabled = false }: { disabled?: boolean
   return (
     <section className="card-section" aria-labelledby="backup-schedule">
       <h3 id="backup-schedule">Schedule</h3>
-      <p className="muted">
-        Kopia backs up Mu3Lab and every installed app on its own, one at a time. Each app pauses for a moment while its
-        data is copied, so choose a quiet time.
-      </p>
+      <p className="muted">Each app pauses for a moment while its data is copied, so choose a quiet time.</p>
       {!disabled && data.frequency === 'off' && (
         <Callout tone="warning" title="Scheduled backups are off">
           Apps are still backed up before every update, but nothing else protects new data.
@@ -126,15 +137,6 @@ export function BackupScheduleSection({ disabled = false }: { disabled?: boolean
           </div>
         </fieldset>
       </form>
-      {/* The form above already shows the schedule; only the next run is new information. */}
-      <Facts
-        items={[
-          {
-            label: 'Next backup',
-            value: !disabled && data.next_run_at ? new Date(data.next_run_at).toLocaleString() : '—',
-          },
-        ]}
-      />
       {data.problems.length > 0 && (
         <>
           <p className="warning-text">These backups did not finish last time:</p>

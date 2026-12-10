@@ -3,11 +3,11 @@ import { useState } from 'react';
 import type { BackupCopy, JobResponse } from '../../api';
 import { postApi, putJsonApi } from '../../api/client';
 import { Button } from '../../components/Button';
-import { Callout, Facts } from '../../components/Layout';
-import { bytes, relativeTime } from '../../lib/format';
+import { Callout } from '../../components/Layout';
+import { bytes } from '../../lib/format';
 import { JOB_POLL_MS, jobActive } from '../../lib/jobs';
 import { useAction } from '../../lib/useAction';
-import { useApi } from '../../lib/useApi';
+import { type ApiState, useApi } from '../../lib/useApi';
 
 const NONE = '';
 
@@ -15,10 +15,15 @@ const NONE = '';
  * A second copy of the backups on another machine (ctl/backup/second_copy.py): made after each
  * backup run, so losing either computer still leaves a full set of backups on the other.
  */
-export function BackupCopySection() {
-  const { data, reload } = useApi<BackupCopy>('/api/v1/system/backups/copy', {
+export function useBackupCopy() {
+  return useApi<BackupCopy>('/api/v1/system/backups/copy', {
     interval: (latest) => (latest?.job && jobActive(latest.job.state) ? JOB_POLL_MS : 0),
   });
+}
+
+export function BackupCopySection({ source }: { source?: ApiState<BackupCopy> }) {
+  const own = useBackupCopy();
+  const { data, reload } = source ?? own;
   const { pending, run } = useAction();
   const [picked, setPicked] = useState<string | null>(null);
   const choices = data?.choices ?? [];
@@ -57,8 +62,7 @@ export function BackupCopySection() {
     <section className="card-section" aria-labelledby="backup-copy">
       <h3 id="backup-copy">Copy on another machine</h3>
       <p className="muted">
-        After each backup, Mu3Lab copies all of them to another of your computers and checks the copy there. If one
-        computer is lost, a full set of backups is still on the other.
+        After each backup, Mu3Lab copies all of them to another of your computers and checks the copy there.
       </p>
       {copying && data.job && (
         <Callout tone="info" title="Copying the backups">
@@ -74,18 +78,6 @@ export function BackupCopySection() {
         <Callout tone="warning" title="The copy is behind">
           It is more than a week older than your newest backups. Check that {data.machine} is on.
         </Callout>
-      )}
-      {data.machine_id && (
-        <Facts
-          items={[
-            { label: 'Kept on', value: `${data.machine} (${data.path})` },
-            { label: 'Last copied', value: data.copied_at ? relativeTime(data.copied_at) : 'Not yet' },
-            {
-              label: 'Backups in the copy',
-              value: data.copied_at ? `${data.backups ?? 0}, ${bytes(data.bytes ?? 0)}` : '—',
-            },
-          ]}
-        />
       )}
       <div className="form schedule-form">
         <fieldset disabled={copying} className="plain-fieldset">

@@ -4,25 +4,30 @@ import type { BackupDrive, BackupLocation, JobResponse } from '../../api';
 import { postJsonApi } from '../../api/client';
 import { Button } from '../../components/Button';
 import { useConfirm } from '../../components/Dialog';
-import { Callout, Facts } from '../../components/Layout';
+import { Callout } from '../../components/Layout';
 import { bytes } from '../../lib/format';
 import { JOB_POLL_MS, jobActive } from '../../lib/jobs';
 import { useAction } from '../../lib/useAction';
-import { useApi } from '../../lib/useApi';
+import { type ApiState, useApi } from '../../lib/useApi';
 
+// The drive's model code is on hover (title), not in the list: "WDC WDS100T2B0A" means nothing to most people.
 function label(drive: BackupDrive) {
-  const model = drive.detail && drive.detail !== drive.name ? ` (${drive.detail})` : '';
-  return `${drive.name}${model}: ${bytes(drive.free_bytes)} free`;
+  return `${drive.name}: ${bytes(drive.free_bytes)} free of ${bytes(drive.size_bytes)}`;
 }
 
 /**
  * Which drive keeps the backups. Moving them is a job: backups pause while Mu3Lab copies and
  * checks them, and the old copy goes only once the new one has passed Kopia's check.
  */
-export function BackupLocationSection() {
-  const { data, reload } = useApi<BackupLocation>('/api/v1/system/backups/location', {
+export function useBackupLocation() {
+  return useApi<BackupLocation>('/api/v1/system/backups/location', {
     interval: (latest) => (latest?.move && jobActive(latest.move.state) ? JOB_POLL_MS : 0),
   });
+}
+
+export function BackupLocationSection({ source }: { source?: ApiState<BackupLocation> }) {
+  const own = useBackupLocation();
+  const { data, reload } = source ?? own;
   const confirm = useConfirm();
   const { pending, run } = useAction();
   const [picked, setPicked] = useState('');
@@ -77,20 +82,13 @@ export function BackupLocationSection() {
           If this drive fails, the backups go with it. Choose another drive below.
         </Callout>
       )}
-      <Facts
-        items={[
-          { label: 'Kept in', value: data.path },
-          { label: 'Size', value: data.used_bytes ? bytes(data.used_bytes) : '—' },
-          { label: 'Free on that drive', value: current ? bytes(current.free_bytes) : '—' },
-        ]}
-      />
       <div className="form schedule-form">
         <fieldset disabled={moving} className="plain-fieldset">
           <label className="field">
             <span>Drive</span>
             <select value={target?.id ?? ''} onChange={(event) => setPicked(event.target.value)}>
               {data.drives.map((drive) => (
-                <option key={drive.id} value={drive.id} disabled={Boolean(drive.problem)}>
+                <option key={drive.id} value={drive.id} disabled={Boolean(drive.problem)} title={drive.detail}>
                   {label(drive)}
                   {drive.current ? ' (in use)' : ''}
                 </option>

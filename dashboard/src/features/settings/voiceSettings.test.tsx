@@ -177,7 +177,7 @@ describe('Voice assistant settings', () => {
   it('chooses a streaming speech model', async () => {
     const puts = renderPage();
     const select = await screen.findByRole('combobox', { name: 'How it hears you' });
-    expect(screen.getByText(/Speaches writes down each phrase/)).toBeInTheDocument();
+    expect(screen.getByText(/Writes down each phrase once you stop talking/)).toBeInTheDocument();
     fireEvent.change(select, { target: { value: 'kroko' } });
     await vi.waitFor(() =>
       expect(puts).toContainEqual({ path: '/api/v1/ai/voice/settings', body: { stt_engine: 'kroko' } }),
@@ -188,7 +188,7 @@ describe('Voice assistant settings', () => {
   it('chooses the assistant’s voice without a restart', async () => {
     const puts = renderPage();
     const select = await screen.findByRole('combobox', { name: 'The assistant’s voice' });
-    expect(within(select).getByRole('option', { name: 'Speaches’ default (Heart, American)' })).toBeInTheDocument();
+    expect(within(select).getByRole('option', { name: 'Default voice (Heart, American)' })).toBeInTheDocument();
     fireEvent.change(select, { target: { value: 'bm_george' } });
     await vi.waitFor(() =>
       expect(puts).toContainEqual({ path: '/api/v1/ai/voice/settings', body: { voice: 'bm_george' } }),
@@ -197,8 +197,9 @@ describe('Voice assistant settings', () => {
 
   it('changes the speech models only after confirming Speaches is set up again', async () => {
     const puts = renderPage();
-    fireEvent.click(await screen.findByRole('radio', { name: 'Whisper small' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save and set up Speaches' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Hearing model/ }));
+    fireEvent.click(screen.getByRole('option', { name: /Whisper small/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save speech models' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Change models' }));
     await vi.waitFor(() =>
       expect(puts).toContainEqual({
@@ -210,13 +211,16 @@ describe('Voice assistant settings', () => {
 
   it('shows which speech models are downloaded and removes an unused one', async () => {
     const puts = renderPage();
-    const small = (await screen.findByRole('radio', { name: 'Kokoro small' })).closest('.model-entry') as HTMLElement;
-    expect(small).toHaveTextContent('Downloaded');
-    expect(small).toHaveTextContent('16-bit: 0.5 GB download, about 1 GB memory.');
-    // The model Speaches uses now cannot be removed.
+    // The hearing model in use shows as the chosen one, and its picker lists its size when opened.
+    fireEvent.click(await screen.findByRole('button', { name: /Speaking model/ }));
+    expect(screen.getByRole('option', { name: /Kokoro small/ })).toHaveTextContent('Downloaded');
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'ArrowUp' });
+    expect(screen.getByRole('listbox').parentElement).toHaveTextContent('16-bit: 0.5 GB download, about 1 GB memory.');
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
+    // The model the speech app uses now cannot be removed.
     expect(screen.queryByRole('button', { name: 'Remove Kokoro full' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Remove Whisper small' })).not.toBeInTheDocument();
-    fireEvent.click(within(small).getByRole('button', { name: 'Remove Kokoro small' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Kokoro small' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));
     await vi.waitFor(() =>
       expect(puts).toContainEqual({
@@ -228,7 +232,7 @@ describe('Voice assistant settings', () => {
 
   it("answers with chat's setting, with no model choice of its own", async () => {
     renderPage();
-    expect(await screen.findByText(/^Answers come from your outside providers\./)).toBeInTheDocument();
+    expect(await screen.findByText('Same as chat: Outside providers')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open Settings, AI' })).toHaveAttribute('href', '/settings/ai');
     expect(screen.queryByRole('radio', { name: /Same as chat/ })).not.toBeInTheDocument();
   });

@@ -161,7 +161,7 @@ export function UserMenu({
         aria-label={compact ? `${user} menu` : undefined}
         onClick={() => setOpen((value) => !value)}
       >
-        <span className="avatar" aria-hidden="true">
+        <span className="user-avatar" aria-hidden="true">
           {user.slice(0, 1).toUpperCase()}
         </span>
         {!compact && (

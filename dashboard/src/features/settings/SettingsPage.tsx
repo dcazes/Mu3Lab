@@ -1,8 +1,9 @@
-import { Fragment } from 'react';
+import { Fragment, useEffect, useRef } from 'react';
 import { EmptyState } from '../../components/Layout';
 import { GetStartedSettings, useGetStarted } from '../home/GetStarted';
 import { Link } from '../../lib/router';
 import { ActivitySettings } from './ActivitySettings';
+import { AiProvidersSettings } from './AiProvidersSettings';
 import { AiSettings } from './AiSettings';
 import { AppearanceSettings } from './AppearanceSettings';
 import { IntegrationsSettings } from './IntegrationsSettings';
@@ -24,6 +25,7 @@ import { WhatsNew } from './WhatsNew';
 const PAGES: Record<string, (props: { id?: string }) => JSX.Element> = {
   'get-started': GetStartedSettings,
   ai: AiSettings,
+  'ai-providers': AiProvidersSettings,
   integrations: IntegrationsSettings,
   'sign-in': SignInSettings,
   notifications: NotificationsSettings,
@@ -49,9 +51,14 @@ export function SettingsPage({ section, id }: { section: string; id?: string }) 
   const highlighted = current?.within || section;
   // Get started leaves the menu once every step is done; it is still one click away in the user menu.
   const finished = useGetStarted()?.complete === true;
+  // On a phone the menu is a scrolling strip: bring the current page's link into view.
+  const nav = useRef<HTMLElement>(null);
+  useEffect(() => {
+    nav.current?.querySelector('a.active')?.scrollIntoView?.({ inline: 'center', block: 'nearest' });
+  }, [highlighted]);
   return (
     <div className="settings">
-      <nav className="settings-nav" aria-label="Settings">
+      <nav className="settings-nav" aria-label="Settings" ref={nav}>
         <h1 className="settings-nav-title">Settings</h1>
         {sections
           .filter((item) => !item.within && !(item.id === 'get-started' && finished && section !== item.id))

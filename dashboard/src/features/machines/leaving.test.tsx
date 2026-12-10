@@ -97,7 +97,8 @@ describe('Mu3Lab’s old settings', () => {
           : undefined,
     );
     renderWithDashboard(<MachinePage id="power-pc" />, many());
-    expect(await screen.findByText(/^Mu3Lab’s old settings – 1\.0 GB/)).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: /Old copies/ }));
+    expect(await screen.findByText(/^1\.0 GB · kept /)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Delete Mu3Lab’s old settings' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Delete old settings' }));
     await waitFor(() =>

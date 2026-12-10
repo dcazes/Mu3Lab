@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ProviderCatalogItem } from '../../api';
-import { detectProvider, keyWarning } from './providerKeys';
+import { detectProvider, keyWarning, providerError } from './providerKeys';
 
 const item = (id: string, prefix: string | string[], key_pattern = ''): ProviderCatalogItem => ({
   id,
@@ -45,5 +45,21 @@ describe('detectProvider', () => {
   it('gives up on anything else', () => {
     expect(detectProvider('', catalog)).toBeNull();
     expect(detectProvider('mystery', catalog)).toBeNull();
+  });
+});
+
+describe('providerError', () => {
+  it('turns a failed check into one sentence and one action', () => {
+    expect(providerError('Groq', 'litellm_route_failed')).toEqual({
+      text: 'Couldn’t check this key: the AI router isn’t answering.',
+      action: { label: 'Check again', kind: 'verify' },
+    });
+    expect(providerError('Groq', 'stream_slow')?.text).toBe('An outside model was slow during the check.');
+    expect(providerError('Groq', 'credential_rejected')).toMatchObject({
+      text: 'Groq rejected this key.',
+      action: { label: 'Paste a new key', kind: 'replace' },
+    });
+    expect(providerError('Groq', 'rate_limited_or_quota')?.action?.label).toBe('Check again later');
+    expect(providerError('Groq', 'something_else')).toBeNull();
   });
 });

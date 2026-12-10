@@ -1,0 +1,280 @@
+/* ---------- settings-pages (Settings redesign) ---------- */
+
+/* ---------- Activity ---------- */
+.activity-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.activity-filters .activity-filter {
+  margin-bottom: 0;
+}
+
+.activity-filters [aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.activity-day {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-5);
+}
+
+.activity-day h3 {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.activity-list {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.activity-list > .row,
+.activity-entry {
+  border-bottom: 1px solid var(--border);
+}
+
+.activity-list > :last-child {
+  border-bottom: 0;
+}
+
+.activity-entry > .row {
+  border-bottom: 0;
+}
+
+.activity-toggle {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.activity-toggle svg {
+  width: 16px;
+  height: 16px;
+  transition: transform 0.15s;
+}
+
+.activity-toggle svg.is-open {
+  transform: rotate(90deg);
+}
+
+.activity-open {
+  flex: 1;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.activity-open:hover b {
+  color: var(--accent-text);
+}
+
+.activity-entry .row-time {
+  color: var(--text-2);
+}
+
+.activity-steps {
+  margin: 0 var(--space-3) var(--space-3);
+}
+
+/* ---------- Ports ---------- */
+.ports-table thead th {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  vertical-align: top;
+}
+
+.ports-table thead th small {
+  display: block;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  font-weight: 400;
+}
+
+.ports-table .ports-group th {
+  padding: 0;
+  background: var(--surface-2);
+}
+
+.ports-group .launcher-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 14px;
+  font-weight: 600;
+}
+
+.ports-group .launcher-toggle svg.is-closed {
+  transform: rotate(-90deg);
+}
+
+.ports-group .muted {
+  font-size: var(--text-xs);
+  font-weight: 400;
+}
+
+.ports-table th.ports-app {
+  background: none;
+  padding-top: 7px;
+  font-weight: 600;
+}
+
+.ports-table td.ports-number {
+  width: auto;
+  white-space: normal;
+}
+
+.ports-address {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ports-copy {
+  opacity: 0.55;
+}
+
+.ports-address:hover .ports-copy,
+.ports-copy:focus-visible {
+  opacity: 1;
+}
+
+.ports-table td a {
+  color: var(--accent-text);
+}
+
+/* A phone: the table scrolls sideways, the app name stays in view. */
+@media (max-width: 640px) {
+  .ports-table {
+    display: block;
+    overflow-x: auto;
+  }
+
+  .ports-table th.ports-app {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: var(--surface);
+  }
+}
+
+/* ---------- Appearance ---------- */
+.appearance-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* Each theme drawn as it looks: its own backdrop, corners, spacing, card style and accent. */
+.theme-sample {
+  --sample-radius: 8px;
+  --sample-gap: 6px;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: var(--sample-gap);
+  border: 1px solid var(--border);
+  border-radius: var(--sample-radius);
+  overflow: hidden;
+}
+
+.theme-sample u {
+  position: absolute;
+  inset: 0;
+}
+
+.theme-sample i {
+  position: relative;
+}
+
+.theme-sample.is-plain {
+  background: var(--bg);
+}
+
+.theme-sample i {
+  border-radius: calc(var(--sample-radius) * 0.6);
+}
+
+.theme-sample i:first-child {
+  grid-row: span 2;
+}
+
+.theme-sample.is-large {
+  height: 88px;
+  width: 180px;
+}
+
+.viz-summary .theme-sample.is-large {
+  margin-top: var(--space-3);
+}
+
+/* ---------- Notifications ---------- */
+.notify-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+
+.notify-group h3 {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.notify-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notify-list li + li {
+  border-top: 1px solid var(--border);
+}
+
+.notify-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+
+.notify-row svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--text-2);
+}
+
+.notify-row span {
+  flex: 1;
+}

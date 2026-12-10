@@ -1,6 +1,7 @@
-import { Play } from 'lucide-react';
+import { Ear, Mic, Play, Volume2, Brain } from 'lucide-react';
 import { type FormEvent, useCallback, useState } from 'react';
 import {
+  type AiModels,
   type JobResponse,
   postJsonApi,
   putJsonApi,
@@ -11,10 +12,14 @@ import {
 import { Button, LinkButton } from '../../components/Button';
 import { useConfirm } from '../../components/Dialog';
 import { Callout, Card } from '../../components/Layout';
+import { Summary, Flow, type Step } from '../../components/Viz';
+import type { Tone } from '../../lib/services';
 import { useAction } from '../../lib/useAction';
 import type { ApiState } from '../../lib/useApi';
 import { JobLog } from './AiModelsCard';
-import { ModelChoices, useRemoveModel } from './ModelChoices';
+import { useRemoveModel } from './ModelChoices';
+import { ModelPicker } from './ModelPicker';
+import { voiceSourceLabel } from './VoiceModelCard';
 
 type Engine = NonNullable<VoicePage['settings']['stt_engine']>;
 
@@ -22,8 +27,8 @@ type Engine = NonNullable<VoicePage['settings']['stt_engine']>;
 const HEARING: { id: Engine; label: string; hint: string }[] = [
   {
     id: 'whisper',
-    label: 'Whisper (most accurate)',
-    hint: 'Speaches writes down each phrase once you stop, with the hearing model below.',
+    label: 'Whole phrases (most accurate)',
+    hint: 'Writes down each phrase once you stop talking, with the hearing model chosen here.',
   },
   {
     id: 'kroko',
@@ -38,7 +43,18 @@ const HEARING: { id: Engine; label: string; hint: string }[] = [
 ];
 
 /** How the assistant sounds and hears: its own voice, and Speaches' models, which other apps share. */
-export function VoiceSoundCard({ api, readOnly = false }: { api: ApiState<VoicePage>; readOnly?: boolean }) {
+export function VoiceSoundCard({
+  api,
+  ai,
+  status,
+  readOnly = false,
+}: {
+  api: ApiState<VoicePage>;
+  ai: ApiState<AiModels>;
+  /** The page's one sentence, and the colour of its dot. */
+  status?: { tone: Tone; text: string };
+  readOnly?: boolean;
+}) {
   const { data, error, reload } = api;
   const confirm = useConfirm();
   const { pending, run } = useAction();
@@ -59,6 +75,7 @@ export function VoiceSoundCard({ api, readOnly = false }: { api: ApiState<VoiceP
   );
   const title = 'Voice';
   const description = 'How the voice assistant sounds, and the speech models that turn speech into text and back.';
+  const sentence = status && <Summary tone={status.tone}>{status.text}</Summary>;
   if (!data)
     return (
       <Card title={title} description={description}>
@@ -68,15 +85,16 @@ export function VoiceSoundCard({ api, readOnly = false }: { api: ApiState<VoiceP
   const speech = data.speech;
   if (!speech.installed)
     return (
-      <Card title={title} description={description}>
+      <>
+        {sentence}
         <Callout
           tone="info"
-          title="Speaches isn’t installed"
-          action={<LinkButton to={`/apps/${speech.app_id}`}>View Speaches</LinkButton>}
+          title="The speech app isn’t installed"
+          action={<LinkButton to={`/apps/${speech.app_id}`}>View the speech app</LinkButton>}
         >
-          The voice assistant hears and speaks through Speaches, on this server.
+          The voice assistant hears and speaks through the speech app, on this server.
         </Callout>
-      </Card>
+      </>
     );
   const busy = running || Boolean(data.active_job_id);
   const voice = data.settings.voice;
@@ -105,7 +123,7 @@ export function VoiceSoundCard({ api, readOnly = false }: { api: ApiState<VoiceP
       !(await confirm({
         title: 'Change the speech models?',
         description:
-          'Speaches is set up again: it downloads and checks the new models, then restarts. Voice calls and dictation pause for a few minutes, and every app using speech gets the new models.',
+          'The speech app is set up again: it downloads and checks the new models, then restarts. Voice calls and dictation pause for a few minutes, and every app using speech gets the new models.',
         confirmLabel: 'Change models',
       }))
     )
@@ -113,7 +131,7 @@ export function VoiceSoundCard({ api, readOnly = false }: { api: ApiState<VoiceP
     const result = await run(
       'models',
       () => putJsonApi<JobResponse>('/api/v1/ai/voice/speech', draft),
-      'Speaches is being set up with the new models.',
+      'The speech app is being set up with the new models.',
     );
     if (result) {
       setModels(null);
@@ -122,16 +140,83 @@ export function VoiceSoundCard({ api, readOnly = false }: { api: ApiState<VoiceP
     }
   };
 
-  return (
-    <Card title={title} description={description}>
-      {speech.asleep && (
-        <Callout tone="info" title={`Speech runs on ${speech.machine}, which is asleep`}>
-          Voice calls and dictation work again once an administrator wakes {speech.machine}.
-        </Callout>
-      )}
-      <div className="form">
-        <label className="field">
-          <span>The assistant’s voice</span>
+  const engine = data.settings.stt_engine ?? 'whisper';
+  const chosenStt = speech.stt.options.find((model) => model.id === draft.stt_model);
+  const chosenTts = speech.tts.options.find((model) => model.id === draft.tts_model);
+  const answers = ai.data;
+  const answerTrouble = answers?.settings.sources[0] === 'local' && (answers.runner_asleep || answers.runner_stopped);
+  const picker = (label: string, options: typeof speech.stt.options, value: string, set: (id: string) => void) => (
+    <ModelPicker
+      label={label}
+      models={options}
+      value={value}
+      onChange={set}
+      disabled={busy}
+      readOnly={readOnly}
+      remove={(model) => void remove(model)}
+      removing={removing}
+    />
+  );
+  const steps: Step[] = [
+    { key: 'speak', icon: <Mic />, title: 'You speak', detail: 'In a call or dictating.' },
+    {
+      key: 'hear',
+      icon: <Ear />,
+      title: 'Hearing',
+      detail: engine === 'whisper' ? (chosenStt?.name ?? 'Choose a model') : hearing.label.replace('Streaming: ', ''),
+      control: (
+        <>
+          <label className="field">
+            <span className="sr-only">How it hears you</span>
+            <select
+              aria-label="How it hears you"
+              value={hearing.id}
+              disabled={readOnly || pending === 'hearing'}
+              onChange={(event) => void chooseHearing(event.target.value as Engine)}
+            >
+              {HEARING.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <small className="muted">{hearing.hint} The next call uses it.</small>
+          {picker('Hearing model', speech.stt.options, draft.stt_model, (id) => setModels({ ...draft, stt_model: id }))}
+        </>
+      ),
+    },
+    {
+      key: 'answer',
+      icon: <Brain />,
+      title: 'Answer',
+      detail: answers ? `Same as chat: ${voiceSourceLabel(answers)}` : 'Same as chat',
+      tone: answerTrouble ? 'amber' : undefined,
+      tag: answers && (answers.settings.sources[0] === 'local' ? 'Stays home' : 'Leaves the house'),
+      control: (
+        <>
+          {answerTrouble && (
+            <small className="muted">
+              {answers?.runner_asleep
+                ? `The local model runs on ${answers.runner_machine}, which is asleep.`
+                : 'The local runner is stopped: start it from Home.'}
+            </small>
+          )}
+          <LinkButton size="sm" to="/settings/ai">
+            Open Settings, AI
+          </LinkButton>
+        </>
+      ),
+    },
+    {
+      key: 'speaking',
+      icon: <Volume2 />,
+      title: 'Speaking',
+      detail: voice
+        ? (data.voices.find((item) => item.id === voice)?.name ?? voice)
+        : (defaultVoice?.name ?? 'Default voice'),
+      control: (
+        <>
           <div className="inline-field">
             <select
               aria-label="The assistant’s voice"
@@ -140,7 +225,7 @@ export function VoiceSoundCard({ api, readOnly = false }: { api: ApiState<VoiceP
               onChange={(event) => void chooseVoice(event.target.value)}
             >
               <option value="">
-                Speaches’ default{defaultVoice ? ` (${defaultVoice.name}, ${defaultVoice.accent})` : ''}
+                Default voice{defaultVoice ? ` (${defaultVoice.name}, ${defaultVoice.accent})` : ''}
               </option>
               {data.voices.map((item) => (
                 <option key={item.id} value={item.id}>
@@ -162,58 +247,43 @@ export function VoiceSoundCard({ api, readOnly = false }: { api: ApiState<VoiceP
           <small className="muted">
             {data.voices.length
               ? 'The next call uses it; no restart needed.'
-              : 'Speaches is not answering, so its voices cannot be listed. Start it in Apps.'}
+              : 'The speech app isn’t answering, so its voices can’t be listed. Start it in Apps.'}
           </small>
-        </label>
-        <label className="field">
-          <span>How it hears you</span>
-          <select
-            aria-label="How it hears you"
-            value={hearing.id}
-            disabled={readOnly || pending === 'hearing'}
-            onChange={(event) => void chooseHearing(event.target.value as Engine)}
-          >
-            {HEARING.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.label}
-              </option>
-            ))}
-          </select>
-          <small className="muted">{hearing.hint} The next call uses it.</small>
-        </label>
+          {picker('Speaking model', speech.tts.options, draft.tts_model, (id) =>
+            setModels({ ...draft, tts_model: id }),
+          )}
+        </>
+      ),
+    },
+    {
+      key: 'hear-it',
+      icon: <Volume2 />,
+      title: 'You hear it',
+      detail: chosenTts ? `Read aloud by ${chosenTts.name}.` : '',
+    },
+  ];
+
+  return (
+    <form className="model-form" onSubmit={(event) => void saveModels(event)}>
+      {sentence}
+      {speech.asleep && (
+        <Callout tone="info" title={`Speech runs on ${speech.machine}, which is asleep`}>
+          Voice calls and dictation work again once an administrator wakes {speech.machine}.
+        </Callout>
+      )}
+      <div className="voice-flow">
+        <Flow steps={steps} label="How the voice assistant works" />
       </div>
-      <form className="form" onSubmit={(event) => void saveModels(event)}>
-        <fieldset className="plain-fieldset" disabled={readOnly || busy}>
-          <legend>Speech models, shared with every app that uses speech</legend>
-          <ModelChoices
-            name="hearing-model"
-            legend="Hearing model (speech to text)"
-            models={speech.stt.options}
-            value={draft.stt_model}
-            onChange={(id) => setModels({ ...draft, stt_model: id })}
-            remove={(model) => void remove(model)}
-            removing={removing}
-          />
-          <ModelChoices
-            name="speaking-model"
-            legend="Speaking model (text to speech)"
-            models={speech.tts.options}
-            value={draft.tts_model}
-            onChange={(id) => setModels({ ...draft, tts_model: id })}
-            remove={(model) => void remove(model)}
-            removing={removing}
-          />
-        </fieldset>
-        {!readOnly && (
-          <div className="button-row">
-            <Button type="submit" size="sm" loading={pending === 'models'} disabled={!modelsEdited || busy}>
-              Save and set up Speaches
-            </Button>
-            {modelsEdited && !busy && <small className="muted">Not saved yet: nothing changes until you save.</small>}
-          </div>
-        )}
-      </form>
+      <p className="muted">The speech models are shared with every app that uses speech.</p>
+      {!readOnly && (
+        <div className="button-row">
+          <Button type="submit" size="sm" loading={pending === 'models'} disabled={!modelsEdited || busy}>
+            Save speech models
+          </Button>
+          {modelsEdited && !busy && <small className="muted">Not saved yet: nothing changes until you save.</small>}
+        </div>
+      )}
       {(jobId || data.active_job_id) && <JobLog id={jobId || data.active_job_id} finished={finished} />}
-    </Card>
+    </form>
   );
 }

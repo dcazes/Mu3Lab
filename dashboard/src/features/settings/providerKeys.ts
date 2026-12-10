@@ -30,3 +30,37 @@ export function detectProvider(key: string, catalog: ProviderCatalogItem[]): Det
   const byShape = catalog.filter((item) => item.key_pattern && new RegExp(item.key_pattern).test(value));
   return byShape.length === 1 ? { provider: byShape[0], certain: false } : null;
 }
+
+export interface ProviderErrorView {
+  /** One plain sentence. */
+  text: string;
+  /** What the one button does: check again, or paste a new key. */
+  action?: { label: string; kind: 'verify' | 'replace' };
+}
+
+/** A failed key check in one sentence and one action; unknown codes keep the server's own words. */
+export function providerError(name: string, code?: string | null): ProviderErrorView | null {
+  switch (code) {
+    case 'gateway_unavailable':
+    case 'litellm_unavailable':
+    case 'litellm_route_failed':
+      return {
+        text: 'Couldn’t check this key: the AI router isn’t answering.',
+        action: { label: 'Check again', kind: 'verify' },
+      };
+    case 'stream_slow':
+      return {
+        text: 'An outside model was slow during the check.',
+        action: { label: 'Check again', kind: 'verify' },
+      };
+    case 'credential_rejected':
+      return { text: `${name} rejected this key.`, action: { label: 'Paste a new key', kind: 'replace' } };
+    case 'rate_limited_or_quota':
+      return {
+        text: `${name} is out of quota for now.`,
+        action: { label: 'Check again later', kind: 'verify' },
+      };
+    default:
+      return null;
+  }
+}

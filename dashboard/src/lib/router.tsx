@@ -2,7 +2,7 @@ import { type AnchorHTMLAttributes, type MouseEvent, useSyncExternalStore } from
 
 const REDIRECTS: Record<string, string> = {
   '/connections': '/settings/ai',
-  '/connections/providers': '/settings/ai',
+  '/connections/providers': '/settings/ai-providers',
   '/connections/mcp': '/settings/integrations',
   '/security': '/settings/backups',
   '/security/identity': '/settings/sign-in',

@@ -14,25 +14,64 @@ import { copyText } from '../../components/CopyField';
 import { useConfirm } from '../../components/Dialog';
 import { Callout, Card, Facts, PageHeader } from '../../components/Layout';
 import { Badge, Dot, StateBadge } from '../../components/Status';
+import { DriveBar, Meter, meterTone, Summary } from '../../components/Viz';
 import { bytes } from '../../lib/format';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
 import { useDashboard } from '../../state/dashboard';
+import { displayName } from '../machines/machineText';
 import { useMachineSystem } from '../machines/useMachineSystem';
 import { Link } from '../../lib/router';
 import { ResourceCharts } from '../home/ResourceCharts';
 
-/** One line for the Server card's header, so it says something useful while folded. */
-function serverSummary(system: SystemResponse): string {
-  const part = (label: string, used: number, total: number) => `${label} ${bytes(used)} of ${bytes(total)}`;
-  return [
-    part('Memory', system.memory.used, system.memory.total),
-    part('Disk', system.disk.used, system.disk.total),
-    system.gpu ? part('Graphics', system.gpu.used, system.gpu.total) : '',
-    `CPU ${Math.round(system.cpu_percent)}%`,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+/** The sentence the page opens with, and the picture under it: meters, then one bar per drive. */
+function ServerSummary({ system, name }: { system: SystemResponse; name: string }) {
+  const meters = [
+    {
+      label: 'Memory',
+      percent: system.memory.percent,
+      detail: `${bytes(system.memory.used)} of ${bytes(system.memory.total)}`,
+    },
+    ...(system.gpu && system.gpu.total > 0
+      ? [
+          {
+            label: 'Graphics memory',
+            percent: (system.gpu.used / system.gpu.total) * 100,
+            detail: `${bytes(system.gpu.used)} of ${bytes(system.gpu.total)}`,
+          },
+        ]
+      : []),
+    { label: 'Processor', percent: system.cpu_percent, detail: `${Math.round(system.cpu_percent)}%` },
+  ];
+  const drives = [{ mount: '/', name: 'Main drive', ...system.disk }, ...(system.drives ?? [])];
+  const worst = Math.max(...meters.map((m) => m.percent), ...drives.map((d) => (d.used / Math.max(d.total, 1)) * 100));
+  const tone = !system.docker_ready ? 'red' : meterTone(worst) === 'green' ? 'green' : meterTone(worst);
+  return (
+    <Summary
+      tone={tone}
+      picture={
+        <div className="machine-picture">
+          <div className="machine-meters machine-meters-strip">
+            {meters.map((meter) => (
+              <Meter key={meter.label} {...meter} />
+            ))}
+          </div>
+          {drives.map((drive) => (
+            <DriveBar
+              key={drive.mount}
+              name={<span title={drive.mount}>{drive.name}</span>}
+              total={drive.total}
+              used={drive.used}
+            />
+          ))}
+        </div>
+      }
+    >
+      {system.docker_ready
+        ? `${name} is running normally${tone === 'green' ? '' : ' but is getting full'}.`
+        : `${name} isn’t running its apps: Docker isn’t ready.`}
+    </Summary>
+  );
 }
 
 /** Setup normally finishes in the installer; this shows only when a setup step has failed. */
@@ -142,6 +181,9 @@ function Tailnet({ status }: { status: TailscaleStatus }) {
   );
 }
 
+// A release is a tag or a 40-character commit; people only need the first 7 of a commit.
+const short = (version = '') => (/^[0-9a-f]{40}$/.test(version) ? version.slice(0, 7) : version);
+
 /** Each machine's Mu3Lab version and whether it matches the home machine's; nothing while there is one machine. */
 function MachineVersions() {
   const many = (useDashboard().data.machines?.length ?? 0) > 1;
@@ -150,9 +192,9 @@ function MachineVersions() {
   if (!many || !machines.length) return null;
   const status = (machine: MachinesResponse['machines'][number]) =>
     machine.up_to_date
-      ? `${machine.version}, up to date`
+      ? `${short(machine.version)}, up to date`
       : machine.state === 'asleep'
-        ? `${machine.version}, updates when it next wakes`
+        ? `${short(machine.version)}, updates when it next wakes`
         : 'being brought up to date';
   return (
     <ul className="change-list">
@@ -197,7 +239,9 @@ export function Mu3LabUpdates() {
     <Card
       title="Mu3Lab updates"
       description={
-        update ? `Version ${update.version} · ${update.commit} (${update.date})` : 'Checking the installed version…'
+        update
+          ? `Version ${update.version} · ${(update.commit ?? '').slice(0, 7)} (${update.date})`
+          : 'Checking the installed version…'
       }
       actions={
         <>
@@ -291,11 +335,16 @@ export function SystemSettings() {
     <>
       <PageHeader title="System" description="Keep Mu3Lab up to date, and monitor server health and network access." />
       <SetupProblem />
+      {shown ? (
+        <ServerSummary system={system} name={displayName(machine.name)} />
+      ) : (
+        error && <p className="error-text">{error}</p>
+      )}
       <Mu3LabUpdates />
       {/* Its one-line summary says enough most days; the per-app table opens on demand. */}
       <Card
-        title={data.machines && data.machines.length > 1 ? `Server: ${machine.name}` : 'Server'}
-        description={shown ? serverSummary(system) : error || 'Loading…'}
+        title={data.machines && data.machines.length > 1 ? `Server: ${displayName(machine.name)}` : 'Server'}
+        description={shown ? 'Memory and disk, app by app' : 'Loading…'}
         collapsible
         defaultOpen={false}
       >
