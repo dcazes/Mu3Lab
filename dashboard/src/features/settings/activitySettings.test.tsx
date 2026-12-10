@@ -55,7 +55,7 @@ describe('Activity', () => {
     renderWithDashboard(<ActivitySettings />, data());
     fireEvent.click(screen.getByRole('button', { name: 'Failures only' }));
     expect(screen.getAllByText('Machines · Update agent')).toHaveLength(1);
-    expect(within(screen.getByRole('region', { name: 'Today' })).getByText('failed')).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Today' })).getByText('Failed')).toBeInTheDocument();
   });
 
   it('groups entries under Today and Yesterday', () => {

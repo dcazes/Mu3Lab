@@ -344,6 +344,13 @@ kbd {
   max-width: none;
 }
 
+/* Settings on a wide screen: the pages get room for a picture beside its sentence. */
+@media (min-width: 1400px) {
+  .main-inner:has(.settings) {
+    max-width: 1320px;
+  }
+}
+
 .main-full .main-inner {
   max-width: none;
   padding: 0;

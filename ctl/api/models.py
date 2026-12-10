@@ -814,6 +814,8 @@ class Metric(ApiModel):
     total: float
     used: float
     percent: float
+    # A drive's space people can still use; less than total - used by what the filesystem keeps for itself.
+    free: float | None = None
 
 
 class BackupReadiness(ApiModel):
@@ -874,6 +876,8 @@ class Drive(ApiModel):
     total: float
     used: float
     percent: float
+    # Space people can still use (see Metric.free).
+    free: float | None = None
 
 
 class CleanupRequest(ApiModel):

@@ -53,7 +53,7 @@ def observe_machine(registry=None, root: Path | None = None) -> dict:
         "cpu_percent": psutil.cpu_percent(interval=None),
         "uptime_seconds": max(0, int(time.time() - psutil.boot_time())),
         "memory": {"total": memory.total, "used": memory.used, "percent": memory.percent},
-        "disk": {"total": disk.total, "used": disk.used, "percent": disk.percent},
+        "disk": {"total": disk.total, "used": disk.used, "free": disk.free, "percent": disk.percent},
         "docker_ready": docker,
         "container_memory": by_name,
         "memory_by_owner": by_owner,

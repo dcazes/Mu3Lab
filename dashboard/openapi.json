@@ -3172,6 +3172,17 @@
       "Drive": {
         "description": "A drive besides the main one that holds Mu3Lab's data, measured live.",
         "properties": {
+          "free": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Free"
+          },
           "mount": {
             "title": "Mount",
             "type": "string"
@@ -7833,6 +7844,17 @@
       },
       "Metric": {
         "properties": {
+          "free": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Free"
+          },
           "percent": {
             "title": "Percent",
             "type": "number"

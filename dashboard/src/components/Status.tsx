@@ -31,6 +31,28 @@ export function StatusBadge({ state, service }: { state: Service['display_state'
   );
 }
 
+// What people read for the states jobs, providers and connections report.
+const STATE_WORDS: Record<string, string> = {
+  succeeded: 'Done',
+  failed: 'Failed',
+  cancelled: 'Cancelled',
+  queued: 'Waiting',
+  running: 'Working on it',
+  verified: 'Working',
+  live: 'Working',
+  ready: 'Ready',
+  connected: 'Connected',
+  degraded: 'Couldn’t check',
+  verifying: 'Checking',
+  starting: 'Starting',
+  resetting: 'Resetting',
+  removing: 'Removing',
+  incompatible: 'Doesn’t fit',
+  unsupported_legacy: 'Too old',
+  authentication_expired: 'Sign in again',
+};
+const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
 /** Badge for job, provider, and integration states that are plain strings. */
 export function StateBadge({ state, tone }: { state: string; tone?: Tone }) {
   const resolved =
@@ -45,7 +67,7 @@ export function StateBadge({ state, tone }: { state: string; tone?: Tone }) {
   return (
     <Badge tone={resolved}>
       <Dot tone={resolved} />
-      {state.replaceAll('_', ' ')}
+      {STATE_WORDS[state] ?? sentence(state.replaceAll('_', ' '))}
     </Badge>
   );
 }

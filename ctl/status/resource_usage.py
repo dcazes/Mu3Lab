@@ -461,6 +461,7 @@ def other_drives(paths: RuntimePaths | None = None) -> list[dict[str, Any]]:
                 "role": "backups",
                 "total": usage.total,
                 "used": usage.used,
+                "free": usage.free,
                 "percent": round(usage.used / usage.total * 100, 1) if usage.total else 0.0,
             }
         )

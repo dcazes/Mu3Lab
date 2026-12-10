@@ -4955,6 +4955,8 @@ export interface components {
      * @description A drive besides the main one that holds Mu3Lab's data, measured live.
      */
     Drive: {
+      /** Free */
+      free?: number | null;
       /** Mount */
       mount: string;
       /** Name */
@@ -7022,6 +7024,8 @@ export interface components {
     };
     /** Metric */
     Metric: {
+      /** Free */
+      free?: number | null;
       /** Percent */
       percent: number;
       /** Total */

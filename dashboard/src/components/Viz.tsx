@@ -25,11 +25,13 @@ export function Summary({
 }) {
   return (
     <section className={`viz-summary tone-${tone}`}>
-      <p className="viz-summary-line">
-        <Dot tone={tone} />
-        <span>{children}</span>
-      </p>
-      {picture}
+      <div className="viz-summary-body">
+        <p className="viz-summary-line">
+          <Dot tone={tone} />
+          <span>{children}</span>
+        </p>
+        {picture}
+      </div>
     </section>
   );
 }
@@ -65,6 +67,14 @@ export interface Segment {
   onSelect?: () => void;
 }
 
+/** A drive's usable free space from any of Mu3Lab's reports: ``free``, an agent's ``free_bytes``, else total − used. */
+export const driveFree = (drive: {
+  total?: number | null;
+  used?: number | null;
+  free?: number | null;
+  free_bytes?: number | null;
+}) => drive.free ?? drive.free_bytes ?? Math.max(0, Number(drive.total ?? 0) - Number(drive.used ?? 0));
+
 /**
  * One drive: a bar as long as the drive, one coloured part per library or folder on it, the rest of
  * what is used in grey, and the free space left empty. The figure is always "N free of M".
@@ -73,7 +83,8 @@ export function DriveBar({
   name,
   detail,
   total,
-  used,
+  used: measured,
+  free: available,
   segments = [],
   muted = false,
   action,
@@ -82,15 +93,22 @@ export function DriveBar({
   detail?: ReactNode;
   total: number;
   used: number;
+  /**
+   * What people can still use, as the server measures it (``free`` / ``free_bytes``): less than total − used by
+   * what the filesystem keeps for itself. Without it, total − used.
+   */
+  free?: number | null;
   segments?: Segment[];
   /** Another machine's drive: shown for the whole picture, managed there. */
   muted?: boolean;
   action?: ReactNode;
 }) {
   const size = Math.max(total, 1);
+  const free = Math.max(0, available ?? total - measured);
+  // Everything that is not free to use: the bar never shows room nobody can fill.
+  const used = Math.max(0, total - free);
   const named = segments.reduce((sum, segment) => sum + segment.bytes, 0);
   const other = Math.max(0, used - named);
-  const free = Math.max(0, total - used);
   return (
     <div className={`viz-drive${muted ? ' is-muted' : ''}`}>
       <div className="viz-drive-head">
