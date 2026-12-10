@@ -458,11 +458,18 @@ a.chip:hover {
   margin: 12px 20px 16px;
 }
 
+/* The actions drop under the title when there is no room for both. */
 .card-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 16px;
+  gap: 12px 16px;
+}
+
+.card-header > :first-child {
+  flex: 1 1 220px;
+  min-width: 0;
 }
 
 .card-header h2 {
@@ -481,9 +488,10 @@ a.chip:hover {
 
 .card-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  flex-shrink: 0;
+  max-width: 100%;
 }
 
 .lead {
@@ -599,6 +607,20 @@ a.chip:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A warning keeps its colour and is never cut off. */
+.row-text small.warning-text,
+.row-text small.error-text {
+  white-space: normal;
+}
+
+.row-text small.warning-text {
+  color: var(--amber-text);
+}
+
+.row-text small.error-text {
+  color: var(--red-text);
 }
 
 .row-meta {
@@ -1220,6 +1242,12 @@ a.row-main:hover b,
   background: var(--accent);
 }
 
+/* Cannot be changed now, which must not look like simply off. */
+.switch-field input[role='switch']:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .switch-field input[role='switch']:checked::after {
   transform: translateX(14px);
 }
@@ -1268,6 +1296,8 @@ a.row-main:hover b,
 
 .segmented {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   padding: 3px;
   gap: 2px;
   border-radius: var(--radius);
@@ -1492,7 +1522,10 @@ a.row-main:hover b,
   right: 0;
   top: calc(100% + 4px);
   z-index: 30;
+  /* As wide as its longest item, instead of as narrow as the button it hangs from. */
+  width: max-content;
   min-width: 180px;
+  max-width: min(340px, calc(100vw - 24px));
   padding: 4px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -1506,13 +1539,17 @@ a.row-main:hover b,
   align-items: center;
   gap: 10px;
   width: 100%;
-  height: 32px;
-  padding: 0 10px;
+  min-height: 32px;
+  padding: 4px 10px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
   text-align: left;
   cursor: pointer;
+}
+
+.menu-list button[aria-checked='true'] {
+  font-weight: 600;
 }
 
 .menu-list button svg {
@@ -1578,12 +1615,24 @@ a.row-main:hover b,
   overflow: hidden;
 }
 
+.command-head {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+}
+
+/* Only a phone needs it: elsewhere Escape or a click outside closes search. */
+.command-close {
+  display: none;
+  margin-right: 8px;
+}
+
 .command [cmdk-input] {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   height: 52px;
   padding: 0 18px;
   border: 0;
-  border-bottom: 1px solid var(--border);
   background: transparent;
   outline: 0;
   font-size: var(--text-lg);
@@ -1763,8 +1812,23 @@ body > .recovery-sheet {
   transform: rotate(90deg);
 }
 
-.card-toggle:hover h2 {
+.card-toggle:hover {
   text-decoration: underline;
+}
+
+/* The button stretches over the description too, so the whole heading opens the card. */
+.card-toggle-area {
+  position: relative;
+}
+
+.card-toggle::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+.card-toggle-note {
+  padding-left: 24px;
 }
 
 .card-flush.card-closed > .card-header {
@@ -1885,4 +1949,178 @@ body > .recovery-sheet {
   .power-overlay-bar {
     transition: none;
   }
+}
+
+/* ---------- Page title ---------- */
+.page-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 14px;
+}
+
+.page-title .page-help[open] {
+  flex-basis: 100%;
+}
+
+h1[tabindex='-1']:focus,
+main:focus {
+  outline: none;
+}
+
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 60;
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+}
+
+.skip-link:not(:focus) {
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.status-screen-details {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+/* ---------- Picker: a drop-down for five choices or more ---------- */
+.picker {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.picker-label {
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.picker-button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  text-align: left;
+  cursor: pointer;
+}
+
+.picker-button > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.picker-button:disabled {
+  color: var(--text-3);
+  cursor: default;
+}
+
+.picker-button svg,
+.picker-option svg {
+  width: 15px;
+  height: 15px;
+}
+
+.picker-list {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 30;
+  width: max(100%, min(260px, calc(100vw - 32px)));
+  max-height: 280px;
+  margin: 0;
+  padding: 4px;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  animation: pop 0.12s ease-out;
+}
+
+.picker-list ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.picker-group {
+  padding: 8px 10px 4px;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  font-weight: 500;
+}
+
+.picker-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.picker-option.is-active {
+  background: var(--surface-hover);
+}
+
+.picker-option[aria-disabled='true'] {
+  color: var(--text-3);
+  cursor: default;
+}
+
+.picker-option-text {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 10px;
+  min-width: 0;
+}
+
+.picker-option-text small {
+  color: var(--text-3);
+}
+
+/* ---------- Save bar: pinned to the bottom while something is unsaved ---------- */
+.save-bar {
+  position: sticky;
+  bottom: 8px;
+  z-index: 20;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  font-size: var(--text-sm);
+}
+
+.save-bar > span {
+  flex: 1 1 200px;
 }

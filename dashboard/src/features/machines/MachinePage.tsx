@@ -16,11 +16,10 @@ import { LeaveMachineCard } from './LeaveMachine';
 import { MakeHomeCard } from './MakeHomeDialog';
 import { AppsCard, HardwareCard, NetworkCard, OldCopiesCard } from './MachineCards';
 import { MachineSetupStatus } from './MachineSetup';
-import { displayName, drivesOf, factsLine, lastSeenText, STATE } from './machineText';
+import { displayName, drivesOf, factsLine, lastSeenText, STATE, whenText } from './machineText';
 import { useMachineJob, useWake } from './wake';
 
 const LOOK_MS = 5000;
-const clock = (date: Date) => date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
 /** The "Keep awake" choices as the server takes them: a time, "always", or null to stop. */
 function keepAwakeUntil(choice: string): string | null {
@@ -161,7 +160,7 @@ function PowerCard({
                   {tonight ? 'Until tonight 23:00' : 'Until tomorrow 23:00'}
                 </option>
                 {kept === 'until' && (
-                  <option value="until">Until {clock(new Date(machine.keep_awake_until ?? ''))}</option>
+                  <option value="until">Until {whenText(new Date(machine.keep_awake_until ?? ''))}</option>
                 )}
                 <option value="always">Always</option>
               </select>
@@ -185,6 +184,12 @@ function PowerCard({
   );
 }
 
+/** When an asleep or offline machine went quiet: the page's one time for it. Offline is dated by its last answer. */
+function quietSince(machine: MachineDetail): string {
+  if (machine.state === 'offline') return machine.last_seen || machine.state_since || '';
+  return machine.state === 'asleep' ? (machine.state_since ?? '') : '';
+}
+
 /** The strip of meters and one bar per drive: how full this machine is, before any setting. Greyed and dated when it isn't on. */
 function MachinePicture({ machine }: { machine: MachineDetail }) {
   const { system } = useMachineSystem(machine.id);
@@ -192,7 +197,7 @@ function MachinePicture({ machine }: { machine: MachineDetail }) {
   const stale = machine.state !== 'on';
   return (
     <div className={`machine-picture${stale ? ' machine-glance is-stale' : ''}`}>
-      {stale && <p className="muted">{lastSeenText(machine)}</p>}
+      {stale && !quietSince(machine) && <p className="muted">{lastSeenText(machine)}</p>}
       {system && (
         <div className="machine-meters machine-meters-strip">
           <Meter
@@ -261,8 +266,8 @@ export function MachinePage({ id }: { id?: string }) {
     lastWake?.state === 'failed' &&
     lastWake.error_code === 'wake_failed' &&
     lastWake.detail.startsWith(detail.name);
-  const since = detail.state_since ? ` since ${clock(new Date(detail.state_since))}` : '';
-  const state = `${STATE[detail.state]?.label ?? detail.state}${detail.state === 'on' ? '' : since}`;
+  const from = quietSince(detail) || (detail.state === 'on' ? '' : detail.state_since);
+  const state = `${STATE[detail.state]?.label ?? detail.state}${from ? ` since ${whenText(new Date(from))}` : ''}`;
   const wakeable = ['asleep', 'offline'].includes(detail.state);
   // A wake is a network message: it only works when one of the machine's wake switches is on.
   const wakeBlocked =

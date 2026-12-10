@@ -92,6 +92,22 @@ describe('the asleep page', () => {
 
   const ready = () => dashboardData([photos], { machines: [HOME, { ...POWER, state: 'on' }] });
 
+  it.each([
+    ['stopped', true, 'Immich is stopped', 'button', 'Start Immich'],
+    ['not_installed', false, 'Immich isn’t installed', 'link', 'Open its page'],
+    ['needs_attention', true, 'Immich: needs attention', 'link', 'Open its page'],
+  ] as const)('does not wait for an app that is %s', (display_state, installed, title, role, action) => {
+    window.history.replaceState(null, '', '/asleep/power-pc?app=immich');
+    const app = { ...photos, display_state, installed, allowed_actions: ['start' as const] };
+    renderWithDashboard(
+      <AsleepPage id="power-pc" />,
+      dashboardData([app], { machines: [HOME, { ...POWER, state: 'on' }] }),
+    );
+    expect(screen.getByText(title)).toBeInTheDocument();
+    expect(screen.getByRole(role, { name: action })).toBeInTheDocument();
+    expect(screen.queryByText(/Waiting for/)).toBeNull();
+  });
+
   it('goes on to a return address on Mu3Lab’s own name once the app runs', async () => {
     window.history.replaceState(
       null,

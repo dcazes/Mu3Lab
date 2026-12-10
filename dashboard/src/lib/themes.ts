@@ -170,16 +170,22 @@ export function readable(hex: string, background: string, ratio = 4.5) {
 
 /** Every accent token for one accent colour, on a light or a dark page. */
 export function accentTokens(accent: string, dark: boolean) {
-  const surface = dark ? '#141519' : '#ffffff';
+  // The darkest surface accent text sits on: a tinted or hovered row.
+  const surface = dark ? '#18191e' : '#f7f7f9';
+  const strength = dark ? 0.16 : 0.1;
   // A button's own colour: as chosen, nudged until white (or near-black) text on it reads.
-  const fill = dark ? mix(accent, '#ffffff', 0.08) : accent;
-  const onAccent = contrast('#ffffff', fill) >= 4.5 ? '#ffffff' : '#111216';
+  let fill = dark ? mix(accent, '#ffffff', 0.08) : accent;
+  let onAccent = contrast('#ffffff', fill) >= 4.5 ? '#ffffff' : '#111216';
+  if (contrast(onAccent, fill) < 4.5) {
+    fill = readable(fill, '#ffffff');
+    onAccent = '#ffffff';
+  }
   const [r, g, b] = hexToRgb(fill);
   return {
     '--accent': fill,
     '--accent-hover': dark ? mix(fill, '#ffffff', 0.12) : mix(fill, '#000000', 0.1),
-    '--accent-soft': `rgba(${r}, ${g}, ${b}, ${dark ? 0.16 : 0.1})`,
-    '--accent-text': readable(dark ? mix(accent, '#ffffff', 0.35) : accent, surface),
+    '--accent-soft': `rgba(${r}, ${g}, ${b}, ${strength})`,
+    '--accent-text': readable(dark ? mix(accent, '#ffffff', 0.35) : accent, mix(surface, fill, strength)),
     '--on-accent': onAccent,
   };
 }

@@ -1,7 +1,8 @@
 import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { dashboardData, renderWithDashboard, stubFetch } from '../../test/fixtures';
+import { dashboardData, renderWithDashboard, service, stubFetch } from '../../test/fixtures';
 import { BackupScheduleSection, describe as describeSchedule } from './BackupSchedule';
+import { BackupsSettings } from './BackupsSettings';
 
 afterEach(() => {
   cleanup();
@@ -62,5 +63,16 @@ describe('Backup schedule', () => {
     setup({ ...weekly, service_running: false, problems: ['mealie: Another task is running on Mealie'] });
     expect(await screen.findByText('The backup service is not running')).toBeTruthy();
     expect(screen.getByText('mealie: Another task is running on Mealie')).toBeTruthy();
+  });
+});
+
+describe('The Backups headline', () => {
+  it('names no time until Mu3Lab’s own backup record has answered', () => {
+    vi.stubGlobal('fetch', () => new Promise(() => {}));
+    const base = dashboardData([service('kopia-ui', 'Kopia backups', 'optional', { group: 'infrastructure' })]);
+    const backup = { ...base.system.backup, state: 'verified', last_verified_at: '2026-12-06T08:30:00+00:00' };
+    renderWithDashboard(<BackupsSettings />, { ...base, system: { ...base.system, backup } });
+    expect(screen.getByText('Looking up the last backup…')).toBeTruthy();
+    expect(screen.queryByText(/Last backed up/)).toBeNull();
   });
 });

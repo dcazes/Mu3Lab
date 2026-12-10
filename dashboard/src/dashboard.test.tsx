@@ -300,7 +300,8 @@ describe('App stacks', () => {
     const row = (name: string) =>
       within(legend).getByRole('rowheader', { name }).closest('tr')!.textContent?.replace(/\s+/g, ' ');
     expect(within(legend).getByRole('button', { name: 'Graphics' })).toBeInTheDocument();
-    expect(row('Speech')).toBe('Speech——512.0 MB');
+    // The memory cell also holds the graphics figure, which shows only where the column doesn't fit.
+    expect(row('Speech')).toBe('Speech—512.0 MB graphics—512.0 MB');
     expect(row('Other (not Mu3Lab)')).toContain('512.0 MB');
     expect(row('Free')).toContain('9.0 GB');
   });
@@ -860,7 +861,8 @@ describe('Settings', () => {
     });
     renderWithDashboard(<BackupsSettings />, dashboardData([kopia]));
     // One folded card: the reason and the way to install it; the schedule waits inside.
-    const toggle = screen.getByRole('button', { name: /Backups are off: Kopia backups isn’t installed/ });
+    const toggle = screen.getByRole('button', { name: 'Backups' });
+    expect(toggle).toHaveAccessibleDescription(/Backups are off: Kopia backups isn’t installed/);
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByRole('link', { name: 'Install Kopia backups' })).toHaveAttribute('href', '/apps/kopia-ui');
     expect(screen.queryByText('Schedule')).not.toBeInTheDocument();
@@ -1062,7 +1064,11 @@ describe('Shell', () => {
       fireEvent.keyDown(window, { key: 'k', ctrlKey: true });
     });
     const menu = await screen.findByRole('dialog');
+    // One row per app would bury the pages, so "Manage app" waits for a search.
+    expect(within(menu).queryByText('Immich settings and status')).not.toBeInTheDocument();
+    fireEvent.change(within(menu).getByRole('combobox'), { target: { value: 'immich' } });
     expect(within(menu).getByText('Immich settings and status')).toBeInTheDocument();
+    fireEvent.change(within(menu).getByRole('combobox'), { target: { value: '' } });
     fireEvent.click(within(menu).getByText('Dark theme'));
     expect(document.documentElement.dataset.theme).toBe('dark');
   });

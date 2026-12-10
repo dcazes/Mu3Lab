@@ -100,8 +100,28 @@
   gap: 8px;
 }
 
-.viz-drive.is-muted {
-  opacity: 0.62;
+/* Another machine's drive: only the bar fades; the words stay readable. */
+.viz-drive.is-muted .viz-drive-bar,
+.viz-drive.is-muted .viz-legend i {
+  opacity: 0.5;
+}
+
+.viz-drive.is-muted .viz-drive-name,
+.viz-drive.is-muted .viz-drive-figure {
+  color: var(--text-3);
+}
+
+.viz-drive-full {
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.viz-drive-full.tone-amber {
+  color: var(--amber-text);
+}
+
+.viz-drive-full.tone-red {
+  color: var(--red-text);
 }
 
 .viz-drive-head {

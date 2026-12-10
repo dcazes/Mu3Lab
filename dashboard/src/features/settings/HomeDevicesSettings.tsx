@@ -99,7 +99,9 @@ function ThermostatCard({ status }: { status: ApiState<ThermostatStatus> }) {
         ) : undefined
       }
     >
-      {paired ? (
+      {!status.data && !status.error ? (
+        <p className="muted card-loading">Loading…</p>
+      ) : paired ? (
         <p>
           <Badge tone="green">Paired</Badge> {status.data?.name}
         </p>
@@ -232,7 +234,9 @@ function CameraCard({
           Mu3Lab is installing the small program that plays the camera in a browser. It runs only while someone watches.
         </Callout>
       )}
-      {configured && !editing ? (
+      {!settings.data && !settings.error ? (
+        <p className="muted card-loading">Loading…</p>
+      ) : configured && !editing ? (
         <div className="device-actions">
           <Button variant="secondary" loading={testing} disabled={!ready} onClick={() => void test()}>
             Test picture

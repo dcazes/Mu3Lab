@@ -69,8 +69,10 @@ function BackupsAdmin() {
   const where = place?.drives.find((drive) => drive.current);
   const other = copy.data;
   const copyOn = Boolean(other?.machine_id);
-  // The newest backup of Mu3Lab's core is the last run we can date; the check time stands in before one exists.
-  const last = core.data?.platform?.completed_at || backup.last_verified_at || '';
+  // The one source for "newest": Mu3Lab's own backup record. The repository's check time is not a backup.
+  const last = core.data?.platform?.completed_at || '';
+  // Only a verified sentence carries a time, so only it waits.
+  const loading = core.loading || schedule.loading;
   const scheduled = Boolean(sched && sched.frequency !== 'off');
   const verified = backup.state === 'verified';
   const problems = sched?.problems ?? [];
@@ -87,7 +89,12 @@ function BackupsAdmin() {
     ...(problems.length ? [run('failed', 'failed', '', `did not finish: ${problems.join('; ')}`, 'Failed')] : []),
     ...(scheduled && sched?.next_run_at ? [run('next', 'next', sched.next_run_at, 'next backup', 'Next')] : []),
   ];
-  if (!backupRuns.length) backupRuns.push(run('none', 'none', '', 'no backup yet', 'None yet'));
+  if (!backupRuns.length)
+    backupRuns.push(
+      core.data
+        ? run('none', 'none', '', 'no backup yet', 'None yet')
+        : run('none', 'none', '', 'could not check', 'Unknown'),
+    );
   const copyName = displayName(other?.machine ?? '');
   const copyRuns = copyOn
     ? [
@@ -123,15 +130,17 @@ function BackupsAdmin() {
   return (
     <>
       <Summary
-        tone={tone}
+        tone={loading && verified ? 'gray' : tone}
         picture={
-          <div className="backup-runs">
-            <DatedRuns label="Backups on this machine" runs={backupRuns} />
-            <DatedRuns label={copyOn ? `Copy on ${copyName}` : 'Copy on another machine'} runs={copyRuns} />
-          </div>
+          !loading && (
+            <div className="backup-runs">
+              <DatedRuns label="Backups on this machine" runs={backupRuns} />
+              <DatedRuns label={copyOn ? `Copy on ${copyName}` : 'Copy on another machine'} runs={copyRuns} />
+            </div>
+          )
         }
       >
-        {sentence}
+        {loading && verified ? 'Looking up the last backup…' : sentence}
       </Summary>
       <Flow
         label="Where backups live"
@@ -140,7 +149,7 @@ function BackupsAdmin() {
             key: 'apps',
             title: 'Apps on this machine',
             detail: sched ? describe(sched) : '…',
-            tone: scheduled ? 'green' : 'amber',
+            tone: !sched ? 'gray' : scheduled ? 'green' : 'amber',
             control: toggle('schedule', 'schedule'),
           },
           {

@@ -8,8 +8,7 @@
   .settings-nav {
     position: static;
     flex-direction: row;
-    overflow-x: auto;
-    scrollbar-width: none;
+    flex-wrap: wrap;
     border-bottom: 1px solid var(--border);
     padding-bottom: 8px;
   }
@@ -48,7 +47,8 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    height: 52px;
+    /* The notch is extra height: the bar's own 52px stay below the status bar. */
+    height: calc(52px + env(safe-area-inset-top));
     padding: 0 12px 0 16px;
     padding-top: env(safe-area-inset-top);
     background: color-mix(in srgb, var(--bg) 88%, transparent);
@@ -101,7 +101,33 @@
 
   .main-full .main-inner,
   .chat {
-    height: calc(100vh - 52px - 58px);
+    height: calc(100vh - 52px - 58px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    /* The part of the screen the browser's own bars leave. */
+    height: calc(100dvh - 52px - 58px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+
+  /* Rows wrap rather than cut off who signed in and what is pending. */
+  .row-text small {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  /* Below the top bar and across the screen, wherever the bell sits in it. */
+  .alerts-bell.is-down .alerts-panel {
+    position: fixed;
+    top: calc(100% + 4px);
+    right: 12px;
+    left: 12px;
+    width: auto;
+  }
+
+  /* Above the tab bar. */
+  .shell .save-bar {
+    bottom: calc(66px + env(safe-area-inset-bottom));
+  }
+
+  .command-close {
+    display: inline-flex;
   }
 
   .page-header {
@@ -114,9 +140,9 @@
   }
 
   .toolbar {
-    flex-direction: column-reverse;
+    flex-direction: column;
     align-items: stretch;
-    gap: 0;
+    gap: 8px;
   }
 
   .search-input {
@@ -173,11 +199,81 @@
   }
 }
 
+/* A tablet beside the sidebar has no room for an address and its QR code side by side. */
+@media (max-width: 900px) {
+  .device-address {
+    grid-template-columns: 1fr;
+  }
+}
+
+.device-address > * {
+  min-width: 0;
+}
+
+/* The word goes before the machine switcher and the bell run into each other. */
+@media (max-width: 420px) {
+  .mobile-top:has(.machine-switcher) .brand b {
+    display: none;
+  }
+}
+
+/* Fingers: 44px to press. Inside a widget the board sets the size. */
+@media (pointer: coarse) {
+  .btn:not(.widget .btn),
+  .segmented:not(.widget .segmented) button,
+  .menu-list button,
+  .picker-button,
+  .picker-option,
+  .mobile-top .machine-switch {
+    min-height: 44px;
+  }
+
+  .btn-icon:not(.widget .btn) {
+    min-width: 44px;
+  }
+
+  /* Text links keep their size; the area that takes the tap grows around them. */
+  .link-button,
+  .breadcrumb,
+  .page-help > summary {
+    position: relative;
+  }
+
+  .link-button::after,
+  .breadcrumb::after,
+  .page-help > summary::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    right: -4px;
+    left: -4px;
+    height: 44px;
+    transform: translateY(-50%);
+  }
+
+  /* Under 16px, iOS zooms the page into a field it focuses. */
+  input:not([type='checkbox'], [type='radio'], [type='range']),
+  select,
+  textarea {
+    font-size: max(16px, var(--text-md)) !important;
+  }
+
+  /* No keyboard to press them on. */
+  .command kbd {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
     animation: none !important;
     transition: none !important;
+  }
+
+  /* A frozen spinner looks stuck, so it breathes instead. */
+  .spin {
+    animation: pulse 2s ease-in-out infinite !important;
   }
 }

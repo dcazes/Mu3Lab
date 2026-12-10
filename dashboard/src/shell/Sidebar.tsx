@@ -132,6 +132,8 @@ export function Sidebar({
   const { current, many } = useMachine();
   const silent = (data.machines ?? []).find(notAnswering);
   const away = many && current.state !== 'on';
+  // Asleep on purpose is grey (the Tone Rule); a warning or a machine that stopped answering is amber.
+  const resting = away && (current.state === 'asleep' || current.state === 'going_to_sleep');
   const health = warnings
     ? `${warnings} ${warnings === 1 ? 'thing needs' : 'things need'} attention`
     : silent
@@ -195,7 +197,7 @@ export function Sidebar({
       <div className="sidebar-footer">
         <div className="sidebar-status">
           <Link to={healthTo} className="system-pill" title={hint(health)}>
-            <Dot tone={warnings || silent || away ? 'amber' : 'green'} />
+            <Dot tone={warnings || silent || (away && !resting) ? 'amber' : resting ? 'gray' : 'green'} />
             {label(health)}
           </Link>
           <AlertsBell placement="up" />
@@ -219,7 +221,7 @@ export function MobileBar({
   return (
     <>
       <header className="mobile-top">
-        <Link to="/" className="brand">
+        <Link to="/" className="brand" aria-label="Mu3Lab home">
           <span className="brand-mark">μ</span>
           <b>Mu3Lab</b>
         </Link>

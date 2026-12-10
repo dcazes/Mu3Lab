@@ -322,7 +322,11 @@ function LegendRow({
           share.label
         )}
       </th>
-      <td>{shown(share.ram)}</td>
+      <td>
+        {shown(share.ram)}
+        {/* Shown instead of the Graphics column where there is no room for it. */}
+        {gpu && Boolean(share.gpu) && <small className="legend-gpu">{bytes(share.gpu || 0)} graphics</small>}
+      </td>
       <td title={split ? `Data ${bytes(share.data || 0)} · program ${bytes(share.program || 0)}` : undefined}>
         {shown(share.disk)}
         <DriveNotes drives={drives} sizes={share.diskOn} />
@@ -360,6 +364,8 @@ export function ResourceCharts({ detailed = false, system: shown }: { detailed?:
   const [coreOpen, setCoreOpen] = useState(false);
   // Another machine's figures when given; the apps' shares then name only what that machine reported.
   const system = shown ?? data.system;
+  // Freeing up space cleans the home machine only, so it isn't offered under another machine's figures.
+  const isHome = system === data.system;
   const hasGpu = Boolean(system.gpu);
   const { apps, last, freeable, drives } = buildShares(system, data.services.services);
   const value = (share: Share) => share[sort.key] || 0;
@@ -526,7 +532,7 @@ export function ResourceCharts({ detailed = false, system: shown }: { detailed?:
               </tr>
             </tbody>
           </table>
-          {isAdmin && freeable >= MIN_FREEABLE && (
+          {isAdmin && isHome && freeable >= MIN_FREEABLE && (
             <div className="resources-free">
               <span>
                 <b>{bytes(freeable)}</b> can be freed: old app versions, leftover build files and apps Mu3Lab no longer

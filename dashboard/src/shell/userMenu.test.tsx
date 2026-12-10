@@ -25,20 +25,13 @@ describe('UserMenu', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent),
-    ).toEqual([
-      'Settings',
-      'Get started',
-      'Apps',
-      'Update',
-      'What’s new',
-      'Restart Mu3Lab',
-      'Turn off Mu3Lab',
-      'Changelog',
-      'GitHub',
-      'Log out',
-    ]);
+    ).toEqual(['Get started', 'What’s new', 'GitHub', 'Update', 'Restart Mu3Lab', 'Turn off Mu3Lab', 'Log out']);
+    // The menu is worked with arrows: opening it focuses the first item, Escape gives focus back.
+    expect(document.activeElement).toHaveTextContent('Get started');
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    expect(document.activeElement).toHaveTextContent('What’s new');
     await waitFor(() => expect(within(menu).getByRole('menuitem', { name: 'Update available' })).toBeInTheDocument());
-    fireEvent.click(within(menu).getByRole('radio', { name: 'Dark' }));
+    fireEvent.click(within(menu).getByRole('menuitemradio', { name: 'Dark' }));
     expect(setTheme).toHaveBeenCalledWith('dark');
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'What’s new' }));
     expect(window.location.pathname).toBe('/settings/whats-new');

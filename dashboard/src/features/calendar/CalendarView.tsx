@@ -38,7 +38,6 @@ export interface CalendarControls {
 const pad = (value: number) => String(value).padStart(2, '0');
 const localInput = (date: Date) =>
   `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-const inputTime = (value: string, allDay: boolean) => (allDay ? value.slice(0, 10) : localInput(new Date(value)));
 
 function monthRange(): CalendarRange {
   const now = new Date();
@@ -57,6 +56,24 @@ const dayKey = (date: Date) => `${date.getFullYear()}-${pad(date.getMonth() + 1)
 const eventDate = (value: string, allDay: boolean) =>
   allDay ? new Date(`${value.slice(0, 10)}T00:00`) : new Date(value);
 const clock = (date: Date) => date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+/**
+ * Saved all-day events end on the day after their last one (as in iCalendar and FullCalendar);
+ * the form's "Ends" is the last day itself, so a one-day event starts and ends on the same date.
+ */
+const addDays = (value: string, days: number) => {
+  const date = eventDate(value, true);
+  date.setDate(date.getDate() + days);
+  return dayKey(date);
+};
+
+function formTimes({ start, end, all_day }: CalendarEvent) {
+  if (!all_day) return { start: localInput(new Date(start)), end: localInput(new Date(end)) };
+  const first = start.slice(0, 10);
+  const last = addDays(end, -1);
+  // An event saved without an end reports its start as the end.
+  return { start: first, end: last < first ? first : last };
+}
 
 function dayLabel(date: Date) {
   const today = new Date();
@@ -183,8 +200,7 @@ export function CalendarView({
       revision: event.revision || undefined,
       conflict: event.conflict || undefined,
       title: event.title,
-      start: inputTime(event.start, event.all_day),
-      end: inputTime(event.end, event.all_day),
+      ...formTimes(event),
       all_day: event.all_day,
     });
   };
@@ -196,7 +212,7 @@ export function CalendarView({
       const payload = {
         title: draft.title,
         start: draft.all_day ? draft.start : new Date(draft.start).toISOString(),
-        end: draft.all_day ? draft.end : new Date(draft.end).toISOString(),
+        end: draft.all_day ? addDays(draft.end, 1) : new Date(draft.end).toISOString(),
         all_day: draft.all_day,
         revision: draft.revision,
       };

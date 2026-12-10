@@ -1,18 +1,36 @@
 import { ChevronLeft, ChevronRight, type LucideIcon } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { cameFrom, Link, usePath } from '../lib/router';
+import { PageHelp } from './PageHelp';
 
 export function PageHeader({
   title,
   description,
   actions,
   breadcrumb,
+  help,
 }: {
   title: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
   breadcrumb?: { label: string; to: string };
+  /** "How this works", folded beside the title. */
+  help?: ReactNode;
 }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  // The tab, history and screen readers name the page that is open.
+  useEffect(() => {
+    // Badges beside the name (state, "In chat") are not part of it.
+    const name = heading.current?.cloneNode(true) as HTMLElement;
+    name.querySelectorAll('small, .badge').forEach((extra) => extra.remove());
+    document.title = `${name.textContent?.trim()} · Mu3Lab`;
+  });
+  // Arriving from another page, reading starts at this page's title, unless the person is typing.
+  useEffect(() => {
+    const active = document.activeElement;
+    if (cameFrom() && !active?.matches('input, textarea, select') && !document.querySelector('dialog[open]'))
+      heading.current?.focus({ preventScroll: true });
+  }, []);
   return (
     <header className="page-header">
       <div className="page-header-text">
@@ -32,7 +50,12 @@ export function PageHeader({
             {breadcrumb.label}
           </Link>
         )}
-        <h1>{title}</h1>
+        <div className="page-title">
+          <h1 ref={heading} tabIndex={-1}>
+            {title}
+          </h1>
+          {help && <PageHelp>{help}</PageHelp>}
+        </div>
         {description && <p>{description}</p>}
       </div>
       {actions && <div className="page-header-actions">{actions}</div>}
@@ -61,10 +84,33 @@ export function Card({
   defaultOpen?: boolean;
 }) {
   const [open, setOpen] = useState(defaultOpen || !collapsible);
+  const note = useId();
+  // The button sits inside the heading, so screen readers keep the card in the page's outline.
   const heading = (
-    <div>
-      {title && <h2>{title}</h2>}
-      {description && <p>{description}</p>}
+    <div className={collapsible ? 'card-toggle-area' : undefined}>
+      {title && (
+        <h2>
+          {collapsible ? (
+            <button
+              type="button"
+              className="card-toggle"
+              aria-expanded={open}
+              aria-describedby={description ? note : undefined}
+              onClick={() => setOpen(!open)}
+            >
+              <ChevronRight aria-hidden="true" />
+              {title}
+            </button>
+          ) : (
+            title
+          )}
+        </h2>
+      )}
+      {description && (
+        <p id={note} className={collapsible ? 'card-toggle-note' : undefined}>
+          {description}
+        </p>
+      )}
     </div>
   );
   return (
@@ -73,14 +119,7 @@ export function Card({
     >
       {(title || actions) && (
         <header className="card-header">
-          {collapsible ? (
-            <button type="button" className="card-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
-              <ChevronRight aria-hidden="true" />
-              {heading}
-            </button>
-          ) : (
-            heading
-          )}
+          {heading}
           {actions && <div className="card-actions">{actions}</div>}
         </header>
       )}
@@ -94,16 +133,20 @@ export function EmptyState({
   title,
   children,
   action,
+  page = false,
 }: {
   icon?: LucideIcon;
   title: string;
   children?: ReactNode;
   action?: ReactNode;
+  /** This is the whole page, so its title is the page's one h1. */
+  page?: boolean;
 }) {
+  const Heading = page ? 'h1' : 'h3';
   return (
     <div className="empty">
       {Icon && <Icon className="empty-icon" />}
-      <h3>{title}</h3>
+      <Heading>{title}</Heading>
       {children && <p>{children}</p>}
       {action}
     </div>

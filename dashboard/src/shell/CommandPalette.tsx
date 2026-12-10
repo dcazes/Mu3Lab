@@ -12,14 +12,15 @@ import {
   Share2,
   Users,
   Sun,
+  X,
 } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect, useState } from 'react';
 import { AppIcon } from '../components/AppIcon';
 import { navigate } from '../lib/router';
 import { isAsleep, isInstalled, isListed, launchTarget } from '../lib/services';
 import type { ThemePreference } from '../lib/theme';
 import { useDashboard, useIsAdmin, useMachine } from '../state/dashboard';
-import { MACHINE_ICONS } from '../features/machines/machineText';
+import { displayName, MACHINE_ICONS, STATE } from '../features/machines/machineText';
 import { useWakeApp } from '../features/machines/wake';
 import { settingsSectionsFor } from '../features/settings/sections';
 
@@ -36,6 +37,30 @@ export function CommandPalette({
   const { data } = useDashboard();
   const { machines, current, select, many } = useMachine();
   const wakeApp = useWakeApp();
+  const [search, setSearch] = useState('');
+  // Closing gives focus back to what opened search, unless the choice put it somewhere itself. A layout
+  // effect, so it reads the opener before the dialog takes focus.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const opener = document.activeElement as HTMLElement | null;
+    return () => {
+      setSearch('');
+      window.setTimeout(() => {
+        if (document.activeElement === document.body && opener?.isConnected) opener.focus();
+      });
+    };
+  }, [open]);
+  // An app on another machine says which, and whether that machine is there to open it.
+  const where = (machine?: string) => {
+    const found = many && machine !== current.id ? machines.find((item) => item.id === machine) : undefined;
+    if (!found) return null;
+    return (
+      <small className="command-machine">
+        {displayName(found.name)}
+        {found.state !== 'on' && ` · ${(STATE[found.state]?.label ?? found.state).toLowerCase()}`}
+      </small>
+    );
+  };
   useEffect(() => {
     const toggle = (event: KeyboardEvent) => {
       if (event.key.toLowerCase() === 'k' && (event.metaKey || event.ctrlKey)) {
@@ -71,7 +96,17 @@ export function CommandPalette({
       overlayClassName="command-overlay"
       contentClassName="command-content"
     >
-      <Command.Input placeholder="Search apps, pages, and actions…" />
+      <div className="command-head">
+        <Command.Input placeholder="Search apps, pages, and actions…" value={search} onValueChange={setSearch} />
+        <button
+          type="button"
+          className="btn btn-ghost btn-md btn-icon command-close"
+          aria-label="Close search"
+          onClick={() => setOpen(false)}
+        >
+          <X />
+        </button>
+      </div>
       <Command.List>
         <Command.Empty>No results.</Command.Empty>
         <Command.Group heading="Open app">
@@ -89,7 +124,7 @@ export function CommandPalette({
             >
               <AppIcon id={service.id} size="sm" />
               {service.name}
-              {many && service.machine_name && <small className="command-machine">{service.machine_name}</small>}
+              {where(service.machine ?? undefined)}
               <ArrowUpRight className="command-trailing" />
             </Command.Item>
           ))}
@@ -101,13 +136,13 @@ export function CommandPalette({
               return (
                 <Command.Item
                   key={machine.id}
-                  value={`switch to ${machine.name}`}
+                  value={`switch to ${displayName(machine.name)}`}
                   onSelect={() => {
                     setOpen(false);
                     void select(machine.id);
                   }}
                 >
-                  {Icon && <Icon />} Switch to {machine.name}
+                  {Icon && <Icon />} Switch to {displayName(machine.name)}
                   {index < 9 && <kbd className="command-trailing">Alt {index + 1}</kbd>}
                 </Command.Item>
               );
@@ -151,8 +186,9 @@ export function CommandPalette({
               </Command.Item>
             ))}
         </Command.Group>
+        {/* One per app would bury the pages above, so they appear once someone types. */}
         <Command.Group heading="Manage app">
-          {installed.map((service) => (
+          {(search ? installed : []).map((service) => (
             <Command.Item
               key={`manage-${service.id}`}
               value={`manage ${service.name}`}
@@ -160,6 +196,7 @@ export function CommandPalette({
             >
               <AppIcon id={service.id} size="sm" />
               {service.name} settings and status
+              {where(service.machine ?? undefined)}
             </Command.Item>
           ))}
         </Command.Group>

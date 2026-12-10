@@ -2,8 +2,9 @@ import { Check, Moon } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button, LinkButton } from '../../components/Button';
 import { EmptyState } from '../../components/Layout';
-import { isRunning, launchTarget } from '../../lib/services';
+import { isRunning, launchTarget, statusText } from '../../lib/services';
 import { useDashboard, useIsAdmin } from '../../state/dashboard';
+import { StartApp } from '../settings/StartApp';
 import { Spinner } from './MachineBanner';
 import { useWake } from './wake';
 
@@ -64,22 +65,45 @@ export function AsleepPage({ id }: { id: string }) {
   const { name, state } = machine;
   const what = app ? `${app.name} runs on ${name}` : name;
 
-  if (state === 'on')
+  if (state === 'on') {
+    if (ready)
+      return (
+        <EmptyState
+          icon={Check}
+          title={`${app?.name} is ready`}
+          action={destination && <Button onClick={() => leave.to(destination)}>Open {app?.name} now</Button>}
+        >
+          Opening it in {OPEN_AFTER_MS / 1000} seconds.
+        </EmptyState>
+      );
+    const home = <LinkButton to="/">Go home</LinkButton>;
+    if (!app) return <EmptyState title={`${name} is on`} action={home} />;
+    // Only these end by themselves; "asleep" is the report from before the machine woke.
+    if (['working', 'checking', 'asleep', 'running'].includes(app.display_state))
+      return (
+        <EmptyState icon={Spinner} title={`${name} is on`} action={home}>
+          Waiting for {app.name} to start.
+        </EmptyState>
+      );
+    const page = <LinkButton to={`/apps/${app.id}`}>Open its page</LinkButton>;
+    if (!app.installed)
+      return (
+        <EmptyState title={`${app.name} isn’t installed`} action={page}>
+          Install it from its page.
+        </EmptyState>
+      );
+    if (app.display_state === 'stopped')
+      return (
+        <EmptyState title={`${app.name} is stopped`} action={<StartApp id={app.id} label={`Start ${app.name}`} />}>
+          {name} is on, but {app.name} isn’t running.
+        </EmptyState>
+      );
     return (
-      <EmptyState
-        icon={ready ? Check : Spinner}
-        title={ready ? `${app?.name} is ready` : `${name} is on`}
-        action={
-          ready ? (
-            destination && <Button onClick={() => leave.to(destination)}>Open {app?.name} now</Button>
-          ) : (
-            <LinkButton to="/">Go home</LinkButton>
-          )
-        }
-      >
-        {ready ? `Opening it in ${OPEN_AFTER_MS / 1000} seconds.` : app ? `Waiting for ${app.name} to start.` : ''}
+      <EmptyState title={`${app.name}: ${statusText(app).toLowerCase()}`} action={page}>
+        Its page says what to do.
       </EmptyState>
     );
+  }
   if (state === 'waking')
     return (
       <EmptyState icon={Spinner} title={`${name} is waking up`}>

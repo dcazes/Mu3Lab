@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MachineView } from '../../api';
-import { drivesOf, lastSeenText, notAnswering } from './machineText';
+import { drivesOf, lastSeenText, notAnswering, whenText } from './machineText';
 
 describe('machineText', () => {
   it('counts only an offline machine as not answering', () => {
@@ -11,6 +11,11 @@ describe('machineText', () => {
   it('dates the last report, and says so when there is none', () => {
     expect(lastSeenText({ last_seen: '2020-01-02T03:04:00Z' })).toMatch(/^Last seen .*2020/);
     expect(lastSeenText({})).toBe('Last seen a while ago');
+  });
+
+  it('leaves the date out only for today', () => {
+    expect(whenText(new Date())).not.toContain(String(new Date().getFullYear()));
+    expect(whenText(new Date('2020-01-02T12:00:00Z'))).toContain('2020');
   });
 
   it('keeps a drive named like a Settings page distinct, and uses the measured free space', () => {

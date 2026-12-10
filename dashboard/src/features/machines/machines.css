@@ -483,9 +483,25 @@
   min-height: 44px;
   display: flex;
   align-items: center;
+  gap: 8px;
   color: var(--text-2);
   font-size: var(--text-sm);
   cursor: pointer;
+  list-style: none;
+}
+
+.machine-advanced > summary::-webkit-details-marker {
+  display: none;
+}
+
+.machine-advanced > summary svg {
+  width: 15px;
+  height: 15px;
+  transition: transform 0.15s;
+}
+
+.machine-advanced[open] > summary svg {
+  transform: rotate(90deg);
 }
 
 .btn.btn-danger-outline {

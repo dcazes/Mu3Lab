@@ -3,20 +3,45 @@ import { useState } from 'react';
 import { Dot } from '../../components/Status';
 import { bytes } from '../../lib/format';
 import type { Tone } from '../../lib/services';
-import { useDashboard } from '../../state/dashboard';
+import { useDashboard, useMachine } from '../../state/dashboard';
+import { displayName } from '../machines/machineText';
+import { useMachineSystem } from '../machines/useMachineSystem';
 import { ResourceCharts } from './ResourceCharts';
 
 /** Amber, then red, as a figure passes its warning and critical levels. */
 const toneFor = (percent: number, warn: number, critical: number): Tone =>
   percent >= critical ? 'red' : percent >= warn ? 'amber' : 'green';
 const RANK: Record<Tone, number> = { green: 0, gray: 0, blue: 1, amber: 2, red: 3 };
+/** Why a machine has no live figures; its last report would read as how it is now. */
+const AWAY: Partial<Record<string, string>> = {
+  asleep: 'asleep',
+  going_to_sleep: 'asleep',
+  waking: 'waking up',
+  offline: 'not answering',
+  joining: 'still joining',
+};
 
-/** One System chip with memory, disk, CPU and (with an NVIDIA GPU) graphics memory; it opens the donuts and every app's share. */
+/** One chip for the selected machine's memory, disk, CPU and (with an NVIDIA GPU) graphics memory; it opens the donuts and every app's share. */
 export function SystemStatus() {
   const { data } = useDashboard();
+  const { many } = useMachine();
+  const { machine, system, error } = useMachineSystem();
   const [open, setOpen] = useState(false);
-  const { system } = data;
-  if (!system.ok) return null;
+  if (!data.system.ok) return null;
+  const name = many ? displayName(machine.name) : 'System';
+  const missing = (!machine.is_home && AWAY[machine.state]) || (!system?.ok && (error ? 'not available' : 'reading…'));
+  if (missing || !system)
+    return (
+      <section className="status-strip" aria-label="System status">
+        <div className="status-chips">
+          <p className="status-chip">
+            <Dot tone="gray" />
+            <span className="status-chip-name">{name}</span>
+            <span className="status-chip-summary">No figures: {missing}</span>
+          </p>
+        </div>
+      </section>
+    );
   const ram = Math.round(system.memory.percent);
   const disk = Math.round(system.disk.percent);
   const cpu = Math.round(system.cpu_percent);
@@ -43,7 +68,7 @@ export function SystemStatus() {
           onClick={() => setOpen(!open)}
         >
           <Dot tone={tone} />
-          <span className="status-chip-name">System</span>
+          <span className="status-chip-name">{name}</span>
           <span className="status-chip-summary">
             RAM {ram}% · Disk {disk}% · CPU {cpu}%{gpu !== null && ` · GPU ${gpu}%`}
           </span>
@@ -52,7 +77,7 @@ export function SystemStatus() {
       </div>
       {open && (
         <div className="status-panel-system" id="status-panel-system">
-          <ResourceCharts />
+          <ResourceCharts system={system} />
         </div>
       )}
     </section>

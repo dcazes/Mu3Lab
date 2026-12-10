@@ -17,6 +17,7 @@ import { useApi } from '../../lib/useApi';
 import { useDashboard, useIsAdmin } from '../../state/dashboard';
 import { rememberAddresses } from '../../shell/StatusScreens';
 import { showMoving } from '../../shell/MakeHomeOverlay';
+import { displayName } from './machineText';
 
 // Home follows the power (docs/multi-machine-plan.md 16.10): which machine serves Mu3Lab, which one
 // stands in for it, how often the copy follows, and the wake switches.
@@ -73,16 +74,23 @@ export function HomeStandbyPanel({ machines }: { machines: MachineView[] }) {
   const settings = status.settings;
   const change = (changes: Record<string, unknown>) =>
     attempt('settings', () => patchJsonApi(`${HOME_PATH}-settings`, changes));
-  const serving = nameOf(machines, status.home);
+  const shown = (id: string) => displayName(nameOf(machines, id));
+  const away = status.preferred_home !== status.home ? status.preferred_home : '';
+  const summary = [
+    `Home: ${shown(status.home)}${away ? ` while ${shown(away)}, the usual home, is away` : ''}`,
+    settings && `copies ${COPY_EVERY.find(([value]) => value === settings.copy_every)?.[1].toLowerCase()}`,
+    settings && (settings.hand_back === 'auto' ? 'moves back by itself' : 'asks before moving back'),
+  ]
+    .filter(Boolean)
+    .join(' · ');
   const standIns = status.stand_ins;
   return (
     <Card
       title="Home and standby"
-      description={`${serving} serves sign-in, passwords and this dashboard${
-        status.preferred_home && status.preferred_home !== status.home
-          ? ` while ${nameOf(machines, status.preferred_home)}, the usual home, is away`
-          : ''
-      }.`}
+      description={summary}
+      collapsible
+      // Folded under the map; open when it has a warning to show.
+      defaultOpen={status.address_mode !== 'swap'}
     >
       <div className="form">
         <label className="field">

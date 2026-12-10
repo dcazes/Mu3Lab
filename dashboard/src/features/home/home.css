@@ -615,7 +615,7 @@
     background 0.12s;
 }
 
-.status-chip:hover {
+button.status-chip:hover {
   border-color: var(--border-strong);
   background: var(--surface-hover);
 }
@@ -971,6 +971,17 @@
   color: var(--text-2);
 }
 
+/* The names take the spare width; figures keep a gap so their headings never run together. */
+.resource-legend thead th:first-child {
+  width: 100%;
+}
+
+.resource-legend th + th,
+.resource-legend td {
+  padding-left: 16px;
+  white-space: nowrap;
+}
+
 .resource-legend thead th {
   color: var(--text-3);
   font-size: var(--text-xs);
@@ -993,7 +1004,6 @@
 }
 
 .resource-legend td {
-  width: 96px;
   vertical-align: top;
 }
 
@@ -1057,6 +1067,10 @@
   cursor: pointer;
 }
 
+.legend-toggle {
+  text-align: left;
+}
+
 .legend-sort:hover,
 .legend-sort.active,
 .legend-toggle:hover {
@@ -1076,6 +1090,12 @@
 
 .resources-free-wait {
   color: var(--text-3);
+}
+
+.legend-gpu {
+  display: none;
+  color: var(--text-3);
+  font-size: var(--text-2xs);
 }
 
 /* Little room (phones, narrow panes): the donuts side by side, smaller, above the list. */
@@ -1101,17 +1121,22 @@
     font-size: var(--text-sm);
   }
 
+  .resource-legend th + th,
   .resource-legend td {
-    width: 76px;
+    padding-left: 10px;
   }
 
-  /* Four columns with graphics memory: the data and program split stays in the hover title. */
-  .resource-legend:has(th:nth-child(4)) td {
-    width: 60px;
-    font-size: var(--text-xs);
+  /* No room for a Graphics column: its figure goes under the memory one. */
+  .resource-legend th:nth-child(4),
+  .resource-legend td:nth-child(4) {
+    display: none;
   }
 
-  .resource-legend:has(th:nth-child(4)) .legend-split {
+  .legend-gpu {
+    display: block;
+  }
+
+  .legend-split {
     display: none;
   }
 }

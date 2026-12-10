@@ -45,6 +45,7 @@ export class PageBoundary extends Component<{ path: string; children: ReactNode 
     const outdated = OUTDATED.test(error.message);
     return (
       <EmptyState
+        page
         icon={TriangleAlert}
         title={outdated ? 'Mu3Lab was updated' : 'This page hit a problem'}
         action={

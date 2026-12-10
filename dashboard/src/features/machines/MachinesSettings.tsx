@@ -131,7 +131,6 @@ export function MachinesSettings() {
       </PageHelp>
       {list.error && !list.data && <p className="error-text">{list.error}</p>}
       <HandBackBanner />
-      <HomeStandbyPanel machines={machines} />
       {machines.length > 0 && (
         <Summary tone={machines.every((m) => m.state === 'on') ? 'green' : 'amber'}>{summaryLine(machines)}</Summary>
       )}
@@ -153,6 +152,7 @@ export function MachinesSettings() {
           apps over two computers.
         </EmptyState>
       )}
+      <HomeStandbyPanel machines={machines} />
       <AddMachineDialog
         open={adding}
         home={machines.find((m) => m.is_home)}

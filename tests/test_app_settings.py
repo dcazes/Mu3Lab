@@ -98,6 +98,20 @@ class ImportAndRenderTests(_Grocy):
         self.assertEqual(self.env_path.read_text(), before)
 
 
+class ConfigurationReadTests(_Grocy):
+    def test_a_default_that_names_a_fact_is_shown_and_saved_as_its_value(self):
+        service = load().get("grocy")
+        with (
+            patch("ctl.catalog.service_config.RuntimePaths", return_value=self.paths),
+            patch("ctl.catalog.service_config.hostinfo.country_code", return_value="ca"),
+        ):
+            [field] = service_config.read(service)
+            self.assertEqual((field["value"], field["default"]), ("CAD", "CAD"))
+            # A placeholder an older form saved is repaired by what the field shows.
+            self.settings.set_config({"currency": "{{currency_code}}"})
+            self.assertEqual(service_config.read(service)[0]["value"], "CAD")
+
+
 class ConfigurationWriteTests(_Grocy):
     def setUp(self):
         super().setUp()

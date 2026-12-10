@@ -37,6 +37,7 @@ function useSilentSignIn() {
 
 const ADDRESSES_KEY = 'mu3lab.addresses';
 const ANSWER_MS = 4000;
+const SLOW_LOAD_MS = 8000;
 
 /**
  * Every address the dashboard may be at, the home's first (docs/multi-machine-plan.md 16.8): when the
@@ -101,9 +102,7 @@ export function OfflineScreen({ retry }: { retry: () => void }) {
           <WifiOff />
         </span>
         <h1>Can’t reach Mu3Lab</h1>
-        <p>
-          Your dashboard is private to your tailnet. Make sure Tailscale is connected on this device, then try again.
-        </p>
+        <p>Check that Tailscale is on for this device. If it is, the Mu3Lab computer may be off or restarting.</p>
         <Button variant="primary" icon={RefreshCw} loading={looking} onClick={() => void tryAgain()}>
           Try again
         </Button>
@@ -121,7 +120,7 @@ export function SignedOutScreen() {
           <LogIn />
         </span>
         <h1>Your session ended</h1>
-        <p>Sign in again with Authentik to keep managing Mu3Lab.</p>
+        <p>Sign in again to carry on.</p>
         <Button variant="primary" icon={LogIn} onClick={() => window.location.reload()}>
           Sign in again
         </Button>
@@ -138,10 +137,13 @@ export function ServerErrorScreen({ retry, status }: { retry: () => void; status
           <CircleAlert />
         </span>
         <h1>Mu3Lab could not load your dashboard</h1>
-        <p>
-          The dashboard data request failed{status ? ` (HTTP ${status})` : ''}. Try again. If this continues, the
-          administrator can check the Mu3Lab service logs.
-        </p>
+        <p>Try again. If it keeps happening, restart the Mu3Lab computer, or ask the person who looks after it.</p>
+        {status ? (
+          <details className="status-screen-details">
+            <summary>Technical details</summary>
+            The dashboard’s data request failed (HTTP {status}). The Mu3Lab service logs say why.
+          </details>
+        ) : null}
         <Button variant="primary" icon={RefreshCw} onClick={retry}>
           Try again
         </Button>
@@ -151,9 +153,17 @@ export function ServerErrorScreen({ retry, status }: { retry: () => void; status
 }
 
 export function LoadingScreen() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), SLOW_LOAD_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
   return (
-    <div className="status-screen" aria-busy="true">
-      <span className="brand-mark brand-mark-lg pulse">μ</span>
+    <div className="status-screen" role="status" aria-busy="true">
+      <span className="brand-mark brand-mark-lg pulse" aria-hidden="true">
+        μ
+      </span>
+      <p className={slow ? 'muted' : 'sr-only'}>{slow ? 'Still loading Mu3Lab…' : 'Loading Mu3Lab…'}</p>
     </div>
   );
 }

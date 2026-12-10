@@ -27,22 +27,29 @@ export function Dialog({
   size?: 'md' | 'lg' | 'drawer' | 'sheet';
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const focused = useRef<Element | null>(null);
   useEffect(() => {
     const dialog = ref.current;
-    if (!dialog) return;
-    if (open && !dialog.open) {
-      if (typeof dialog.showModal === 'function') dialog.showModal();
-      else dialog.setAttribute('open', '');
-      // React's autoFocus runs while the dialog is still closed, and showModal()
-      // then focuses the first button (Close). Focus the intended control instead,
-      // so typing and pressing Enter submits the form rather than closing it.
-      dialog.querySelector<HTMLElement>('[data-autofocus]')?.focus();
-    }
-    if (!open && dialog.open) {
+    if (!open || !dialog) return;
+    // The dialog leaves the page when it closes, so the browser cannot give focus back by itself.
+    const opener = document.activeElement as HTMLElement | null;
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute('open', '');
+    // React's autoFocus runs while the dialog is still closed, and showModal()
+    // then focuses the first button (Close). Focus the intended control instead,
+    // so typing and pressing Enter submits the form rather than closing it.
+    dialog.querySelector<HTMLElement>('[data-autofocus]')?.focus();
+    return () => {
       if (typeof dialog.close === 'function') dialog.close();
       else dialog.removeAttribute('open');
-    }
+      if (opener?.isConnected) opener.focus();
+    };
   }, [open]);
+  // A step that replaces the dialog's contents removes what had focus; move on to the new step's control.
+  useEffect(() => {
+    if (open && focused.current && !focused.current.isConnected)
+      ref.current?.querySelector<HTMLElement>('[data-autofocus], input, button')?.focus();
+  });
   if (!open) return null;
   return (
     <dialog
@@ -53,8 +60,13 @@ export function Dialog({
         event.preventDefault();
         onClose();
       }}
+      onFocus={(event) => {
+        focused.current = event.target;
+      }}
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        // A stray click beside a form must not throw away what was typed (Escape and Close still do).
+        if (event.target === event.currentTarget && !event.currentTarget.querySelector('form, input, textarea, select'))
+          onClose();
       }}
     >
       <div className="dialog-panel">
@@ -103,11 +115,14 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
         description={request?.description}
         footer={
           <>
-            <Button onClick={() => settle(false)}>Cancel</Button>
+            {/* A destructive confirmation starts on Cancel, so a stray Enter loses nothing. */}
+            <Button onClick={() => settle(false)} data-autofocus={request?.tone === 'danger' || undefined}>
+              Cancel
+            </Button>
             <Button
               variant={request?.tone === 'danger' ? 'danger' : 'primary'}
               onClick={() => settle(true)}
-              data-autofocus
+              data-autofocus={request?.tone !== 'danger' || undefined}
             >
               {request?.confirmLabel || 'Continue'}
             </Button>

@@ -17,7 +17,7 @@ import { Dot } from '../../components/Status';
 import { useAction } from '../../lib/useAction';
 import { isRunning } from '../../lib/services';
 import { useDashboard, useIsAdmin } from '../../state/dashboard';
-import { mcpSummary, nextMcpStep, openChatFor, queueMcp, setsUpAutomatically } from './mcp';
+import { mcpSummary, nextMcpStep, openChatFor, queueMcp, setsUpAutomatically, unreachableText, useReach } from './mcp';
 
 /** Apps with more than one reviewed connector: pick which one chat uses. Only one runs at a time. */
 function ConnectorPicker({
@@ -99,10 +99,13 @@ export function McpPanel({
   reload: () => void;
 }) {
   const isAdmin = useIsAdmin();
-  const summary = mcpSummary(server, appName);
+  const { gatewayDown, assistant, reach } = useReach(server);
+  // Connected, but chat can't get through: say so, and don't offer a chat that can't use the app.
+  const cut = server.state === 'live' && reach === 'unreachable';
+  const summary = mcpSummary(server, appName, !cut);
   const { pending, run } = useAction();
   const [values, setValues] = useState<Record<string, string>>({});
-  const step = nextMcpStep(server);
+  const step = cut ? null : nextMcpStep(server);
   const manual = !setsUpAutomatically(server);
   const help = server.auth.auto_provision_note || '';
 
@@ -130,7 +133,7 @@ export function McpPanel({
             <Dot tone={summary.tone} /> {summary.label}
           </>
         }
-        description={summary.detail}
+        description={cut ? unreachableText(appName, gatewayDown, assistant?.detail) : summary.detail}
         actions={
           step &&
           (step.action === 'chat' ? (

@@ -4,6 +4,7 @@ import type { MachineView } from '../../api';
 import { forgetApiAnswers } from '../../lib/useApi';
 import { dashboardData, renderWithDashboard, stubFetch } from '../../test/fixtures';
 import { AddMachineDialog } from './AddMachineDialog';
+import { MachinePage } from './MachinePage';
 import { MachinesSettings } from './MachinesSettings';
 
 afterEach(() => {
@@ -130,6 +131,16 @@ describe('Machines settings', () => {
     renderWithDashboard(<MachinesSettings />, dashboardData([]));
     expect(await screen.findByText('Setting up Power PC…')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+});
+
+describe('An offline machine’s page', () => {
+  it('gives one time, from its last answer, with the date', async () => {
+    const away = machine({ state: 'offline', state_since: '2020-01-02T14:00:00Z', last_seen: '2019-06-02T12:00:00Z' });
+    stubFetch((path) => (path === '/api/v1/machines/power-pc' ? away : undefined));
+    renderWithDashboard(<MachinePage id="power-pc" />, dashboardData([]));
+    expect(await screen.findByText(/^Not answering since .*2019.* · 4 apps$/)).toBeInTheDocument();
+    expect(screen.queryByText(/Last seen|2020/)).toBeNull();
   });
 });
 

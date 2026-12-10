@@ -15,7 +15,8 @@
     <script>
       // Apply the saved theme before first paint to avoid a flash of the wrong colors.
       try {
-        var pref = localStorage.getItem('mu3lab.theme');
+        var look = localStorage.getItem('mu3lab.appearance.device') || localStorage.getItem('mu3lab.appearance');
+        var pref = look ? JSON.parse(look).mode : localStorage.getItem('mu3lab.theme');
         var dark = pref === 'dark' || (pref !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.dataset.theme = dark ? 'dark' : 'light';
         document.documentElement.dataset.sections =

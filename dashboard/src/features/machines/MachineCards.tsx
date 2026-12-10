@@ -1,4 +1,4 @@
-import { MoreHorizontal } from 'lucide-react';
+import { ChevronRight, MoreHorizontal } from 'lucide-react';
 import { useState } from 'react';
 import { type JobResponse, type MachineDetail, type MachineView, postJsonApi, type SystemResponse } from '../../api';
 import { AppIcon } from '../../components/AppIcon';
@@ -144,7 +144,10 @@ export function NetworkCard({ machine }: { machine: MachineDetail }) {
       {items.length > 0 && <Facts items={items} />}
       {advanced.length > 0 && (
         <details className="machine-advanced">
-          <summary>Advanced</summary>
+          <summary>
+            <ChevronRight aria-hidden="true" />
+            Advanced
+          </summary>
           <Facts items={advanced} />
         </details>
       )}

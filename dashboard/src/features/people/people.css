@@ -21,10 +21,20 @@
   font-size: var(--text-sm);
 }
 
-/* A removed household member stays listed, quieter, so they can be brought back. */
-.row-faded .row-text,
+/* A removed household member stays listed, quieter by colour (never faded), so they can be brought back. */
 .row-faded .share-avatar {
-  opacity: 0.6;
+  background: var(--surface-2);
+  color: var(--text-3);
+}
+
+.row-faded .row-text b {
+  color: var(--text-2);
+}
+
+/* Outranks `.row-text small`, which would grey this warning and cut it short. */
+.row-text small.warning-text {
+  color: var(--amber-text);
+  white-space: normal;
 }
 
 .people-add-choice {
@@ -49,7 +59,11 @@
 
 .people-add-choice .choice:disabled {
   cursor: default;
-  opacity: 0.6;
+  color: var(--text-3);
+}
+
+.people-add-choice .choice:disabled > svg {
+  color: var(--text-3);
 }
 
 .people-add-choice .choice:disabled:hover {

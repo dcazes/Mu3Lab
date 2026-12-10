@@ -58,12 +58,17 @@ export interface MachineDrive {
 /** A machine that should be answering and isn't (asleep and joining are expected, so they don't count). */
 export const notAnswering = (machine: { state: string }) => machine.state === 'offline';
 
-/** "Last seen 14:05" (or with the date when it was not today): when a machine that isn't on last reported. */
+/** "14:05", or "9 Dec 2026, 14:05" when it was not today. */
+export function whenText(at: Date) {
+  const today = at.toDateString() === new Date().toDateString();
+  return `${today ? '' : `${at.toLocaleDateString([], { dateStyle: 'medium' })}, `}${at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+}
+
+/** "Last seen 14:05": when a machine that isn't on last reported. */
 export function lastSeenText(machine: { last_seen?: string | null; state_since?: string }) {
   const at = new Date(machine.last_seen || machine.state_since || '');
   if (Number.isNaN(at.getTime())) return 'Last seen a while ago';
-  const today = at.toDateString() === new Date().toDateString();
-  return `Last seen ${today ? '' : `${at.toLocaleDateString([], { dateStyle: 'medium' })}, `}${at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+  return `Last seen ${whenText(at)}`;
 }
 
 /** A drive the person named "Storage" is not the Storage page: any name that is a Settings section gets "drive" added. */

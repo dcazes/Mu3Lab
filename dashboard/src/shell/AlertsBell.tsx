@@ -1,9 +1,11 @@
 import { Bell, CircleCheck, Info, Settings, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
+import { ShowMore } from '../components/ShowMore';
 import type { AlertItem, AlertsResponse } from '../api';
 import { postJsonApi } from '../api/client';
 import { navigate } from '../lib/router';
 import { useApi } from '../lib/useApi';
+import { usePopover } from '../lib/usePopover';
 
 const REFRESH_MS = 60_000;
 
@@ -59,21 +61,22 @@ export function AlertsBell({ placement = 'up' }: { placement?: 'up' | 'down' }) 
   const root = useRef<HTMLDivElement>(null);
   const id = useId();
   const alerts = data?.alerts ?? [];
+  // What still needs someone stays in sight; of the rest, the newest three do.
+  const needsYou = alerts.filter((alert) => alert.severity === 'problem' && !alert.resolved_at);
+  const rest = alerts.filter((alert) => !needsYou.includes(alert));
+  const row = (alert: AlertItem) => (
+    <AlertRow
+      key={alert.key}
+      alert={alert}
+      onOpen={() => {
+        setShown(false);
+        root.current?.querySelector<HTMLElement>('[aria-expanded]')?.focus();
+      }}
+    />
+  );
   const unread = data?.unread ?? 0;
 
-  useEffect(() => {
-    if (!shown) return;
-    const close = (event: MouseEvent | KeyboardEvent) => {
-      if (event instanceof KeyboardEvent ? event.key === 'Escape' : !root.current?.contains(event.target as Node))
-        setShown(false);
-    };
-    document.addEventListener('mousedown', close);
-    document.addEventListener('keydown', close);
-    return () => {
-      document.removeEventListener('mousedown', close);
-      document.removeEventListener('keydown', close);
-    };
-  }, [shown]);
+  usePopover(shown, () => setShown(false), root);
 
   // Seen once the list is open: the count clears, each alert keeps its place.
   useEffect(() => {
@@ -103,7 +106,7 @@ export function AlertsBell({ placement = 'up' }: { placement?: 'up' | 'down' }) 
         )}
       </button>
       {shown && (
-        <section className="alerts-panel" id={id} role="dialog" aria-label="Alerts">
+        <section className="alerts-panel" id={id} role="dialog" aria-label="Alerts" tabIndex={-1} data-popover>
           <header>
             <h3>Alerts</h3>
             <button
@@ -120,11 +123,12 @@ export function AlertsBell({ placement = 'up' }: { placement?: 'up' | 'down' }) 
             </button>
           </header>
           {alerts.length ? (
-            <ul className="alerts-list">
-              {alerts.map((alert) => (
-                <AlertRow key={alert.key} alert={alert} onOpen={() => setShown(false)} />
-              ))}
-            </ul>
+            <div className="alerts-scroll">
+              <ul className="alerts-list">{[...needsYou, ...rest.slice(0, 3)].map(row)}</ul>
+              <ShowMore count={rest.length - 3} label={`${rest.length - 3} earlier`}>
+                <ul className="alerts-list">{rest.slice(3).map(row)}</ul>
+              </ShowMore>
+            </div>
           ) : (
             <p className="alerts-empty">Nothing needs you. Mu3Lab tells you here, and on your phone if you like.</p>
           )}

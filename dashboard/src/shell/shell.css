@@ -326,9 +326,15 @@ kbd {
 
 .mobile-top-actions {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 2px;
-  margin-left: 12px;
+  margin-left: 8px;
+}
+
+.user-menu-name {
+  padding: 6px 10px 8px;
+  font-weight: 600;
 }
 
 .main {
@@ -354,8 +360,22 @@ kbd {
 
 .main-full .main-inner {
   max-width: none;
+  display: flex;
+  flex-direction: column;
   padding: 0;
   height: 100vh;
+  height: 100dvh;
+}
+
+/* The chat takes what a note above it leaves. */
+.main-full .chat {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+.main-full .stale-note {
+  margin: 8px 12px;
 }
 
 .mobile-top,
@@ -444,6 +464,11 @@ kbd {
   flex-direction: column;
 }
 
+/* Stacked, "flex: 1" would shrink the health link to the height of its dot. */
+.sidebar.is-collapsed .sidebar-status .system-pill {
+  flex: none;
+}
+
 .alerts-bell {
   position: relative;
 }
@@ -506,8 +531,11 @@ kbd {
   font-weight: 600;
 }
 
-.alerts-list {
+.alerts-scroll {
   overflow-y: auto;
+}
+
+.alerts-list {
   padding: 4px;
   list-style: none;
 }
@@ -546,11 +574,12 @@ kbd {
 }
 
 .alerts-item.is-info .alerts-icon {
-  color: var(--accent);
+  color: var(--text-3);
 }
 
-.alerts-item.is-cleared {
-  opacity: 0.7;
+.alerts-item.is-cleared b,
+.alerts-item.is-cleared .alerts-text span {
+  color: var(--text-3);
 }
 
 .alerts-item.is-cleared .alerts-icon {
@@ -681,9 +710,9 @@ kbd {
 }
 
 .mobile-top .machine-switcher {
-  flex: 0 1 auto;
+  flex: 1;
   min-width: 0;
-  margin: 0 auto 0 8px;
+  margin: 0 0 0 8px;
 }
 
 .mobile-top .machine-switch {

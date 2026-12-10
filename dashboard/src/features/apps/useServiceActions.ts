@@ -74,5 +74,7 @@ export function useServiceActions(service: Service) {
     );
     void refresh();
   };
-  return { pending: pending || deciding, perform, actions: service.allowed_actions || [] };
+  // Whatever the server offers, an installed app never gets a second, empty install.
+  const actions = (service.allowed_actions || []).filter((action) => action !== 'install' || !service.installed);
+  return { pending: pending || deciding, perform, actions };
 }

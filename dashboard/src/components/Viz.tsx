@@ -13,7 +13,11 @@ import { Dot } from './Status';
 const clamp = (percent: number) => Math.min(100, Math.max(0, percent));
 export const meterTone = (percent: number): Tone => (percent >= 90 ? 'red' : percent >= 75 ? 'amber' : 'green');
 
-/** The sentence a page opens with, then its picture: what is true now, before any control. */
+/**
+ * The sentence a page opens with, then its picture: what is true now, before any control. ``tone``
+ * follows the Tone Rule: grey (the default) stopped or asleep on purpose, or information; amber
+ * someone should do something; red something failed or data is at risk; green working.
+ */
 export function Summary({
   tone = 'gray',
   children,
@@ -37,13 +41,24 @@ export function Summary({
 }
 
 /** How full something is: a label, the figure people read, and a bar that turns amber then red. */
-export function Meter({ label, percent, detail }: { label: ReactNode; percent: number; detail: ReactNode }) {
+export function Meter({
+  label,
+  percent,
+  detail,
+  tone = meterTone(percent),
+}: {
+  label: ReactNode;
+  percent: number;
+  detail: ReactNode;
+  /** For a meter that is not about fullness (keys added of keys needed): by the Tone Rule. */
+  tone?: Tone;
+}) {
   return (
     <div className="viz-meter">
       <span className="viz-meter-label">{label}</span>
       <span className="viz-meter-detail">{detail}</span>
       <span
-        className={`viz-meter-bar tone-${meterTone(percent)}`}
+        className={`viz-meter-bar tone-${tone}`}
         role="meter"
         aria-label={typeof label === 'string' ? label : undefined}
         aria-valuemin={0}
@@ -109,6 +124,10 @@ export function DriveBar({
   const used = Math.max(0, total - free);
   const named = segments.reduce((sum, segment) => sum + segment.bytes, 0);
   const other = Math.max(0, used - named);
+  const full = (used / size) * 100;
+  // Slivers share one legend entry, so the entries that matter can be read.
+  const slivers = segments.filter((segment) => segment.bytes < size / 100);
+  const listed = slivers.length > 1 ? segments.filter((segment) => !slivers.includes(segment)) : segments;
   return (
     <div className={`viz-drive${muted ? ' is-muted' : ''}`}>
       <div className="viz-drive-head">
@@ -116,11 +135,12 @@ export function DriveBar({
         <span className="viz-drive-figure">
           {bytes(free)} free of {bytes(total)}
         </span>
+        {full >= 75 && <span className={`viz-drive-full tone-${meterTone(full)}`}>{Math.round(full)}% full</span>}
         {action}
       </div>
       {detail && <p className="viz-drive-detail">{detail}</p>}
       <div
-        className={`viz-drive-bar tone-${meterTone((used / size) * 100)}`}
+        className={`viz-drive-bar tone-${meterTone(full)}`}
         role="img"
         aria-label={`${bytes(used)} used of ${bytes(total)}${segments.map((s) => `, ${s.label} ${bytes(s.bytes)}`).join('')}`}
       >
@@ -142,7 +162,7 @@ export function DriveBar({
       </div>
       {segments.length > 0 && (
         <ul className="viz-legend">
-          {segments.map((segment) => (
+          {listed.map((segment) => (
             <li key={segment.key}>
               {segment.onSelect ? (
                 <button type="button" onClick={segment.onSelect} title={segment.title}>
@@ -159,9 +179,16 @@ export function DriveBar({
               )}
             </li>
           ))}
+          {listed !== segments && (
+            <li>
+              <span title={slivers.map((segment) => `${segment.label}: ${bytes(segment.bytes)}`).join(', ')}>
+                Small ({slivers.length})<span>{bytes(slivers.reduce((sum, segment) => sum + segment.bytes, 0))}</span>
+              </span>
+            </li>
+          )}
           {other > 0 && (
             <li>
-              <span>
+              <span title="The system, apps and folders not measured yet">
                 <i className="is-other" aria-hidden="true" />
                 Other
                 <span>{bytes(other)}</span>

@@ -86,6 +86,15 @@
   font-weight: 600;
 }
 
+/* Days of the months either side: a lighter number, not FullCalendar's faded one (unreadable). */
+.calendar-card .fc .fc-daygrid-day.fc-day-other .fc-daygrid-day-top {
+  opacity: 1;
+}
+
+.calendar-card .fc .fc-day-other .fc-daygrid-day-number {
+  color: var(--text-3);
+}
+
 /* Weekends a shade quieter, so the working week reads first. */
 .calendar-card .fc .fc-daygrid-day.fc-day-sat,
 .calendar-card .fc .fc-daygrid-day.fc-day-sun {

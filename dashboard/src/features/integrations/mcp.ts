@@ -1,6 +1,6 @@
 import { type McpRegistryResponse, type McpServer, postApi } from '../../api';
 import type { ChatAssistant } from '../../api/models';
-import type { Tone } from '../../lib/services';
+import { isRunning, type Tone } from '../../lib/services';
 import { useApi } from '../../lib/useApi';
 import { navigate } from '../../lib/router';
 import { useDashboard } from '../../state/dashboard';
@@ -121,6 +121,15 @@ export function reach(
   if (server.state === 'live')
     return gatewayDown || ['connector_down', 'failed'].includes(assistant?.status ?? '') ? 'unreachable' : 'reachable';
   return ['degraded', 'failed', 'incompatible'].includes(server.state) ? 'unreachable' : 'off';
+}
+
+/** ``reach`` for one connector, from what the dashboard already knows about the gateway and chat's assistants. */
+export function useReach(server: McpServer | undefined) {
+  const { data } = useDashboard();
+  const gateway = data.services.services.find((service) => service.id === 'contextforge');
+  const gatewayDown = Boolean(gateway && !isRunning(gateway));
+  const assistant = data.chat.assistants?.find((item) => item.id === server?.service_id);
+  return { gatewayDown, assistant, reach: server ? reach(server, assistant, gatewayDown) : ('off' as const) };
 }
 
 /** Why chat can't reach an app, in one sentence that names the cause and leaves the fix to the page's one callout. */

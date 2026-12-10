@@ -1,5 +1,7 @@
 import { type LucideIcon, MoreHorizontal } from 'lucide-react';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useId, useRef, useState } from 'react';
+import { rovingKeys } from '../lib/roving';
+import { usePopover } from '../lib/usePopover';
 
 export interface MenuItem {
   label: string;
@@ -11,6 +13,8 @@ export interface MenuItem {
   detail?: string;
   /** A line above this item. */
   divider?: boolean;
+  /** For a choice among items: whether this one is in use. */
+  checked?: boolean;
 }
 
 export function Menu({
@@ -29,19 +33,7 @@ export function Menu({
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const id = useId();
-  useEffect(() => {
-    if (!open) return;
-    const close = (event: MouseEvent | KeyboardEvent) => {
-      if (event instanceof KeyboardEvent ? event.key === 'Escape' : !root.current?.contains(event.target as Node))
-        setOpen(false);
-    };
-    document.addEventListener('mousedown', close);
-    document.addEventListener('keydown', close);
-    return () => {
-      document.removeEventListener('mousedown', close);
-      document.removeEventListener('keydown', close);
-    };
-  }, [open]);
+  usePopover(open, () => setOpen(false), root);
   if (!items.length) return null;
   return (
     <div className="menu" ref={root}>
@@ -58,16 +50,20 @@ export function Menu({
         {trigger?.children ?? <MoreHorizontal />}
       </button>
       {open && (
-        <div className="menu-list" role="menu" id={id}>
-          {items.map(({ label: itemLabel, icon: Icon, onSelect, danger, disabled, detail, divider }) => (
+        <div className="menu-list" role="menu" id={id} data-popover onKeyDown={rovingKeys}>
+          {items.map(({ label: itemLabel, icon: Icon, onSelect, danger, disabled, detail, divider, checked }) => (
             <button
               key={itemLabel}
               type="button"
-              role="menuitem"
+              role={checked === undefined ? 'menuitem' : 'menuitemradio'}
+              aria-checked={checked}
+              tabIndex={-1}
               className={`${danger ? 'danger' : ''}${divider ? ' menu-divider' : ''}`.trim()}
               disabled={disabled}
               onClick={() => {
                 setOpen(false);
+                // Focus returns to the button first, so a dialog this opens can give it back.
+                root.current?.querySelector<HTMLElement>('[aria-expanded]')?.focus();
                 onSelect();
               }}
             >

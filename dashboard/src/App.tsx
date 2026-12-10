@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react';
 import { Toaster } from 'sonner';
 import { ConfirmProvider } from './components/Dialog';
 import { LifecycleProvider } from './features/apps/lifecycle';
@@ -17,7 +17,7 @@ import { CommandPalette } from './shell/CommandPalette';
 import { PageBoundary } from './shell/PageBoundary';
 import { MakeHomeOverlay, useMoveWatch, useMoving } from './shell/MakeHomeOverlay';
 import { PowerOverlay, useTurningOff } from './shell/PowerOverlay';
-import { MobileBar, Sidebar, useSidebarCollapsed } from './shell/Sidebar';
+import { MobileBar, NAV, Sidebar, useSidebarCollapsed } from './shell/Sidebar';
 import { LoadingScreen, OfflineScreen, ServerErrorScreen, SignedOutScreen } from './shell/StatusScreens';
 import { DashboardProvider, useDashboard, useDashboardLoader } from './state/dashboard';
 
@@ -74,7 +74,7 @@ export function Routes() {
   if (settings && (!settings[2] || settings[1] === 'machine'))
     return <SettingsPage section={settings[1]} id={settings[2]} />;
   return (
-    <EmptyState title="Page not found" action={<LinkButton to="/">Go home</LinkButton>}>
+    <EmptyState page title="Page not found" action={<LinkButton to="/">Go home</LinkButton>}>
       This page doesn’t exist in Mu3Lab.
     </EmptyState>
   );
@@ -94,6 +94,11 @@ function Shell() {
   const { preference, setPreference } = useTheme();
   const [searchOpen, setSearchOpen] = useState(false);
   const path = usePath();
+  // A name for every route; a page's own header makes it more precise (it runs after this).
+  useLayoutEffect(() => {
+    const page = NAV.find((item) => item.match(path));
+    document.title = page ? `${page.label} · Mu3Lab` : 'Mu3Lab';
+  }, [path]);
   const [collapsed, toggleSidebar] = useSidebarCollapsed(path);
   const turningOff = useTurningOff();
   const moving = useMoving();
@@ -113,6 +118,16 @@ function Shell() {
   if (connection === 'signed_out') return <SignedOutScreen />;
   return (
     <div className={`shell${collapsed ? ' sidebar-collapsed' : ''}`}>
+      <a
+        href="#main"
+        className="skip-link"
+        onClick={(event) => {
+          event.preventDefault();
+          document.getElementById('main')?.focus();
+        }}
+      >
+        Skip to content
+      </a>
       <Sidebar
         openSearch={() => setSearchOpen(true)}
         theme={preference}
@@ -122,7 +137,11 @@ function Shell() {
       />
       <MobileBar openSearch={() => setSearchOpen(true)} theme={preference} setTheme={setPreference} />
       {/* Chat fills the window edge to edge; Home's board fills its width. */}
-      <main className={path === '/chat' ? 'main main-full' : path === '/' ? 'main main-wide' : 'main'}>
+      <main
+        id="main"
+        tabIndex={-1}
+        className={path === '/chat' ? 'main main-full' : path === '/' ? 'main main-wide' : 'main'}
+      >
         <div className="main-inner">
           {(statusStale || Boolean(failedSources?.length)) && (
             <p className="stale-note" role="status">
@@ -143,7 +162,8 @@ function Shell() {
         </div>
       </main>
       <CommandPalette open={searchOpen} setOpen={setSearchOpen} setTheme={setPreference} />
-      <Toaster position="bottom-right" closeButton duration={4000} theme={preference} />
+      {/* On a phone, toasts sit above the tab bar. */}
+      <Toaster position="bottom-right" closeButton duration={4000} theme={preference} mobileOffset={{ bottom: 76 }} />
     </div>
   );
 }

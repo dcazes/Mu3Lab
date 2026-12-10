@@ -331,13 +331,14 @@
 }
 
 @media (max-width: 640px) {
-  .file-picker-tools,
-  .file-search {
+  .file-picker-tools {
     width: 100%;
   }
 
   .file-search {
     flex: 1;
+    min-width: 0;
+    width: auto;
   }
 
   .file-meta {

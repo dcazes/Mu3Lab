@@ -14,7 +14,8 @@ from typing import Any
 
 from ctl.catalog.app_settings import AppSettings, managed_names
 from ctl.catalog.registry import Service
-from ctl.host import resource_locks
+from ctl.engine import template
+from ctl.host import hostinfo, resource_locks
 from ctl.host.compute import gpu_build
 from ctl.host.runtime import RuntimePaths
 from ctl.store.control_state import ControlState, RevisionConflict
@@ -68,7 +69,21 @@ def _fields(service: Service, card: str | None = None) -> list[dict[str, Any]]:
                 field["default"] = field["gpu_default"]
     for field in fields:
         field.pop("gpu_default", None)
+        _fill_default(field)
     return fields
+
+
+def _fill_default(field: dict[str, Any]) -> None:
+    """A default naming a fact (``{{currency_code}}``) becomes its value; an unknown one is left unset."""
+    default = field.get("default")
+    if not isinstance(default, str) or not template.names(default):
+        return
+    country = hostinfo.country_code()
+    value = template.render(default, {"country_code": country, "currency_code": hostinfo.currency_code(country)}.get)
+    if value and (field["type"] != "enum" or value in field.get("options", [])):
+        field["default"] = value
+    else:
+        del field["default"]
 
 
 def read(service: Service, card: str | None = None) -> list[dict[str, Any]]:
@@ -79,7 +94,11 @@ def read(service: Service, card: str | None = None) -> list[dict[str, Any]]:
         secret = field["type"] == "secret"
         item = {name: value for name, value in field.items() if name != "env"}
         item["secret_present"] = bool(values.get(key)) if secret else False
-        item["value"] = None if secret else values.get(key, field.get("default"))
+        saved = values.get(key)
+        # A placeholder saved by an older form shows as the default, so saving again repairs it.
+        if saved is not None and template.names(saved):
+            saved = None
+        item["value"] = None if secret else (field.get("default") if saved is None else saved)
         result.append(item)
     return result
 

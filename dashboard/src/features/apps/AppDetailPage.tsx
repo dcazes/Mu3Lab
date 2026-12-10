@@ -15,7 +15,8 @@ import { isInstalled, isRunning, isWorking, launchTarget, statusText } from '../
 import { useApi } from '../../lib/useApi';
 import { useDashboard, useIsAdmin, useMachine } from '../../state/dashboard';
 import { McpPanel } from '../integrations/McpPanel';
-import { connectorsFor, useMcpRegistry } from '../integrations/mcp';
+import { connectorsFor, useMcpRegistry, useReach } from '../integrations/mcp';
+import { MachineBanner } from '../machines/MachineBanner';
 import { AdvancedTab } from './AdvancedTab';
 import { OldCopy, RunsOn } from './AppMachine';
 import { LostAppActions } from './LostApp';
@@ -355,6 +356,7 @@ export function AppDetailPage({ id, tab }: { id: string; tab: string }) {
   const registry = useMcpRegistry();
   const connectors = connectorsFor(registry.data?.servers || [], id);
   const mcp = connectors[0];
+  const chat = useReach(mcp);
   const installed = isInstalled(service);
   const address = service.ui?.state === 'ready' && service.ui.url ? service.ui.url : '';
   const hasDevices =
@@ -387,8 +389,8 @@ export function AppDetailPage({ id, tab }: { id: string; tab: string }) {
               <small>
                 <StatusBadge state={service.display_state} service={service} />
                 {mcp?.state === 'live' && (
-                  <Badge tone="gray">
-                    <Plug /> In chat
+                  <Badge tone={chat.reach === 'reachable' ? 'gray' : 'amber'}>
+                    <Plug /> {chat.reach === 'reachable' ? 'In chat' : 'Chat can’t reach it'}
                   </Badge>
                 )}
               </small>
@@ -397,6 +399,8 @@ export function AppDetailPage({ id, tab }: { id: string; tab: string }) {
         }
         actions={<HeaderActions service={service} />}
       />
+      {/* The banner speaks for the selected machine, so only while that is this app's. */}
+      {(!service.machine || service.machine === current.id) && <MachineBanner />}
       <JobProgress service={service} />
       {tabs.length > 1 && <Tabs label={`${service.name} sections`} items={tabs} />}
       {active === 'overview' && <Overview service={service} address={address} devices={hasDevices} />}

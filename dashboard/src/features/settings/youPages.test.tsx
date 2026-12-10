@@ -1,7 +1,7 @@
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { dashboardData, renderWithDashboard, stubFetch } from '../../test/fixtures';
-import { thermostatReading } from './HomeDevicesSettings';
+import { HomeDevicesSettings, thermostatReading } from './HomeDevicesSettings';
 import { deviceType } from './NotificationsSettings';
 import { SettingsPage } from './SettingsPage';
 import { signInSentence } from './SignInSettings';
@@ -23,6 +23,12 @@ describe('You pages', () => {
     expect(thermostatReading({ paired: true, current: 21, state: 'heating' })).toBe('21 °C, heating');
     expect(thermostatReading({ paired: true, current: 20, units: 'fahrenheit' })).toBe('68 °F, idle');
     expect(thermostatReading({ paired: true })).toBe('');
+  });
+
+  it('offers no pairing steps before the thermostat has answered', () => {
+    vi.stubGlobal('fetch', () => new Promise(() => {}));
+    renderWithDashboard(<HomeDevicesSettings />, dashboardData([]));
+    expect(screen.queryByRole('button', { name: 'Find thermostats' })).toBeNull();
   });
 
   it('tells phones from computers by the device name', () => {

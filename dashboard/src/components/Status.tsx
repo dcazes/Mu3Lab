@@ -43,6 +43,8 @@ const STATE_WORDS: Record<string, string> = {
   ready: 'Ready',
   connected: 'Connected',
   degraded: 'Couldn’t check',
+  healthy: 'Healthy',
+  unhealthy: 'Not healthy',
   verifying: 'Checking',
   starting: 'Starting',
   resetting: 'Resetting',
@@ -51,19 +53,18 @@ const STATE_WORDS: Record<string, string> = {
   unsupported_legacy: 'Too old',
   authentication_expired: 'Sign in again',
 };
+// The Tone Rule (DESIGN.md). Anything not listed is grey: off or asleep on purpose, or just information.
+const STATE_TONES: Partial<Record<Tone, string[]>> = {
+  green: ['succeeded', 'verified', 'live', 'ready', 'connected', 'healthy'],
+  amber: ['degraded', 'authentication_expired', 'unsupported_legacy'],
+  red: ['failed', 'unhealthy'],
+  blue: ['queued', 'running', 'verifying', 'starting', 'resetting', 'removing'],
+};
 const sentence = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** Badge for job, provider, and integration states that are plain strings. */
 export function StateBadge({ state, tone }: { state: string; tone?: Tone }) {
-  const resolved =
-    tone ||
-    (['succeeded', 'verified', 'live', 'ready', 'connected'].includes(state)
-      ? 'green'
-      : ['failed', 'degraded', 'incompatible', 'unsupported_legacy', 'authentication_expired'].includes(state)
-        ? 'red'
-        : ['queued', 'running', 'verifying', 'starting', 'resetting', 'removing'].includes(state)
-          ? 'blue'
-          : 'gray');
+  const resolved = tone || (Object.keys(STATE_TONES) as Tone[]).find((t) => STATE_TONES[t]?.includes(state)) || 'gray';
   return (
     <Badge tone={resolved}>
       <Dot tone={resolved} />

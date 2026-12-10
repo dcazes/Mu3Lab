@@ -52,7 +52,11 @@ describe('Home and standby', () => {
   it('changes a setting, and says the copy waits for a machine that is off', async () => {
     const fetchMock = stubFetch((path) => (path.startsWith('/api/v1/machines/home') ? status() : undefined));
     renderWithDashboard(<HomeStandbyPanel machines={[BIG, SMALL]} />, dashboardData([]));
-    expect(await screen.findByText(/changes wait for it to be on/)).toBeInTheDocument();
+    // Folded to one line until opened.
+    expect(await screen.findByText('Home: Big PC · copies once a day · asks before moving back')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Home and standby/ }));
+    expect(screen.getByText(/changes wait for it to be on/)).toBeInTheDocument();
     expect(screen.getByText(/this address follows it/)).toBeInTheDocument();
     fireEvent.change(screen.getByRole('combobox', { name: /Copy sign-in, passwords and settings/ }), {
       target: { value: 'hourly' },
