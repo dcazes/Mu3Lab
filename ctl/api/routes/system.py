@@ -310,7 +310,7 @@ def _turn_off_plan(payload: models.PowerChoices) -> models.PowerPlan:
 
 
 @router.post("/power/plan", response_model=models.PowerPlan, response_model_exclude_none=True)
-def power_plan(payload: models.PowerChoices, _operator: Operator) -> models.PowerPlan:
+def power_plan(payload: models.PowerChoices, _operator: OperatorMutation) -> models.PowerPlan:
     """What turning off these machines would do, with its warnings; nothing is done (plan 16.11)."""
     return _turn_off_plan(payload)
 

@@ -15,8 +15,9 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 from ctl.host.runtime import RuntimePaths
+from ctl.machines import agent as agent_module
 from ctl.machines import passphrase, power, registry, standby
-from ctl.machines.agent import Agent, BadRequest
+from ctl.machines.agent import Agent
 from ctl.store import records
 from ctl.store.control_state import ControlState
 
@@ -115,7 +116,7 @@ class AgentKeepsTheHash(Case):
         agent.set_stand_in(passphrase.hash_text("correct horse battery"))
         path = self.paths.state / passphrase.FILE
         self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
-        with self.assertRaises(BadRequest):
+        with self.assertRaises(agent_module.BadRequest):  # looked up now: another test reloads the module
             agent.set_stand_in("not a hash")
         agent.set_stand_in("")
         self.assertFalse(path.exists())

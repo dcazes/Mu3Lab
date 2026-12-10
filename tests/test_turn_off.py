@@ -18,7 +18,7 @@ from ctl.install import join as install_join
 from ctl.machines import agent as agent_module
 from ctl.machines import power as machine_power
 from ctl.machines import readdress, registry, turn_off
-from ctl.machines.agent import Agent, BadRequest
+from ctl.machines.agent import Agent
 from ctl.store import records
 from ctl.store.control_state import ControlState
 
@@ -235,12 +235,12 @@ class WakeSwitches(unittest.TestCase):
 
     def test_a_switch_refused_for_lack_of_permission_says_to_run_the_installer(self) -> None:
         agent = Agent(RuntimePaths(Path(tempfile.mkdtemp())))
-        with self.assertRaises(BadRequest):
+        with self.assertRaises(agent_module.BadRequest):  # looked up now: another test reloads the module
             agent.set_wake("bluetooth", True)
         refused = subprocess.CompletedProcess([], 1, "", "sudo: a password is required")
         with (
             patch.object(agent_module.subprocess, "run", return_value=refused),
-            self.assertRaisesRegex(BadRequest, "install.sh"),
+            self.assertRaisesRegex(agent_module.BadRequest, "install.sh"),
         ):
             agent.set_wake("wifi", True)
 
