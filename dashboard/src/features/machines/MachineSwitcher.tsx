@@ -1,4 +1,4 @@
-import { ChevronDown, Moon, Settings } from 'lucide-react';
+import { ChevronDown, Home, Moon, Settings } from 'lucide-react';
 import type { MachineSummary } from '../../api';
 import { Menu } from '../../components/Menu';
 import { Dot } from '../../components/Status';
@@ -19,7 +19,13 @@ export function MachineMark({ state }: { state: MachineSummary['state'] }) {
 }
 
 const kind = (machine: MachineSummary) =>
-  machine.is_home ? 'Home machine' : machine.power === 'sleeps' ? 'Sleeps when idle' : 'Always on';
+  machine.is_home
+    ? 'Home machine'
+    : machine.preferred_home
+      ? 'Usual home'
+      : machine.power === 'sleeps'
+        ? 'Sleeps when idle'
+        : 'Always on';
 
 /**
  * Which machine's apps, board and figures the pages show. Every machine can be picked, asleep ones
@@ -41,6 +47,7 @@ export function MachineSwitcher({ compact = false }: { compact?: boolean }) {
             <>
               <MachineGlyph icon={current.icon} />
               {!compact && <span className="machine-switch-name">{current.name}</span>}
+              {current.is_home && <Home className="machine-home-mark" size={12} aria-label="Home machine" />}
               <MachineMark state={current.state} />
               {!compact && <ChevronDown aria-hidden="true" />}
             </>

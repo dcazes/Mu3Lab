@@ -1,13 +1,6 @@
 import { AlertTriangle, Loader2 } from 'lucide-react';
 import { useState } from 'react';
-import {
-  type BackupStarted,
-  type MachineDetail,
-  type MakeHomePlanResponse,
-  type MakeHomeRenameResult,
-  postApi,
-  postJsonApi,
-} from '../../api';
+import { type BackupStarted, type MachineDetail, type MakeHomePlanResponse, postApi, postJsonApi } from '../../api';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { Callout, Card } from '../../components/Layout';
@@ -16,19 +9,18 @@ import { useApi } from '../../lib/useApi';
 import { useIsAdmin } from '../../state/dashboard';
 import { showMoving } from '../../shell/MakeHomeOverlay';
 
-const NAME = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/;
-const STEPS = ['What moves', 'Address', 'Checks', 'Confirm'];
+const STEPS = ['What moves', 'Checks', 'Confirm'];
 
-/** On an Always-on machine that isn't home: the way to make it home. Out of sight everywhere else. */
+/** On a machine that isn't home: the way to move home to it, for a while or for good (plan 16.6). */
 export function MakeHomeCard({ machine }: { machine: MachineDetail }) {
   const [open, setOpen] = useState(false);
-  if (!useIsAdmin() || machine.is_home || machine.power !== 'always_on' || machine.state === 'joining') return null;
+  if (!useIsAdmin() || machine.is_home || machine.state === 'joining') return null;
   return (
     <>
       <Card
         title="Home machine"
-        description={`Move Mu3Lab’s sign-in, vault, backups and settings to ${machine.name}. Your other apps keep running where they are.`}
-        actions={<Button onClick={() => setOpen(true)}>Make this the home machine</Button>}
+        description={`Move Mu3Lab’s sign-in, vault and settings to ${machine.name}. Your other apps keep running where they are, and the address stays the same when Mu3Lab may rename machines in Tailscale.`}
+        actions={<Button onClick={() => setOpen(true)}>Move home to {machine.name}</Button>}
       />
       {open && <MakeHomeDialog machine={machine} onClose={() => setOpen(false)} />}
     </>
@@ -41,21 +33,20 @@ const minutes = (seconds: number) => {
 };
 
 /**
- * Make a machine the home machine, in four steps: what moves and what stays, the address, the
- * checks, and typing the machine's name to confirm. Starting it hands the screen to the moving overlay.
+ * Move home to a machine, in three steps: what moves and what stays (and whether it becomes the usual
+ * home), the checks, and typing the machine's name to confirm. Starting it hands the screen to the
+ * moving overlay. The address follows by itself (renamed machines) or is the new home's own.
  */
 export function MakeHomeDialog({ machine, onClose }: { machine: MachineDetail; onClose: () => void }) {
   const [step, setStep] = useState(0);
   const [backup, setBackup] = useState('');
   const [drive, setDrive] = useState('');
-  const [address, setAddress] = useState('keep');
-  const [keepName, setKeepName] = useState<string | null>(null);
-  const [granted, setGranted] = useState<MakeHomeRenameResult | null>(null);
+  const [usual, setUsual] = useState(false);
   const [backingUp, setBackingUp] = useState('');
   const [typed, setTyped] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState('');
-  const query = new URLSearchParams({ address });
+  const query = new URLSearchParams({ usual: String(usual) });
   if (backup) query.set('backup', backup);
   if (backup === 'copy' && drive) query.set('backup_drive', drive);
   const found = useApi<MakeHomePlanResponse>(`/api/v1/machines/${encodeURIComponent(machine.id)}/make-home?${query}`, {
@@ -84,29 +75,22 @@ export function MakeHomeDialog({ machine, onClose }: { machine: MachineDetail; o
       setBackingUp(started.detail);
       await found.reload();
     });
-  const grant = () =>
-    attempt('grant', async () => {
-      setGranted(await postApi<MakeHomeRenameResult>('/api/v1/machines/make-home/allow-rename'));
-      await found.reload();
-    });
   const start = () =>
     attempt('start', async () => {
       await postJsonApi(`/api/v1/machines/${encodeURIComponent(machine.id)}/make-home`, {
-        address,
-        keep_name: address === 'keep' ? (keepName ?? plan?.keep_name_default ?? '') : '',
-        backup,
-        backup_drive: backup === 'copy' ? drive : '',
+        address: plan?.can_rename ? 'keep' : 'target',
+        backup: usual ? backup : '',
+        backup_drive: usual && backup === 'copy' ? drive : '',
+        usual,
       });
       showMoving();
       onClose();
     });
 
-  const separate = Boolean(plan?.backup.installed && plan.backup.separate);
-  const name = keepName ?? plan?.keep_name_default ?? '';
+  const separate = Boolean(usual && plan?.backup.installed && plan.backup.separate);
   const problems = [
     step === 0 && separate && !backup && 'Choose where the backups go.',
     step === 0 && separate && backup === 'copy' && !drive && 'Choose a drive for the backups.',
-    step === 1 && address === 'keep' && !NAME.test(name) && 'Use lowercase letters, numbers and dashes in the name.',
   ].filter(Boolean);
   const blockers = plan?.blockers ?? [];
   const confirmed = typed.trim().toLowerCase() === machine.name.toLowerCase();
@@ -117,7 +101,7 @@ export function MakeHomeDialog({ machine, onClose }: { machine: MachineDetail; o
       open
       onClose={onClose}
       size="lg"
-      title={`Make ${machine.name} the home machine`}
+      title={`Move home to ${machine.name}`}
       description={`Step ${step + 1} of ${STEPS.length}: ${STEPS[step]}`}
       footer={
         <>
@@ -129,7 +113,7 @@ export function MakeHomeDialog({ machine, onClose }: { machine: MachineDetail; o
               disabled={!plan || blockers.length > 0 || !confirmed || Boolean(busy)}
               onClick={() => void start()}
             >
-              Make {machine.name} the home machine
+              Move home to {machine.name}
             </Button>
           ) : (
             <Button variant="primary" disabled={!plan || problems.length > 0} onClick={() => setStep(step + 1)}>
@@ -171,6 +155,22 @@ export function MakeHomeDialog({ machine, onClose }: { machine: MachineDetail; o
           ) : (
             <p className="muted">No other apps are installed.</p>
           )}
+          <label className="radio-row">
+            <input type="checkbox" checked={usual} onChange={(event) => setUsual(event.target.checked)} />
+            <span>
+              Make {plan.target_name} the usual home
+              <small>
+                {usual
+                  ? `For good: home stays on ${plan.target_name}, and the backups can move with it.`
+                  : `For a while: when ${plan.old_name} is back, you’re asked to move home back. Backups wait until then: they stay with their drive.`}
+              </small>
+            </span>
+          </label>
+          <p className="muted">
+            {plan.can_rename
+              ? 'People keep opening Mu3Lab at the same address.'
+              : `Mu3Lab may not rename machines in Tailscale, so it will be at ${plan.target_name}’s own address. Settings › Machines says how to change that.`}
+          </p>
           {separate && (
             <fieldset className="field">
               <legend>
@@ -205,55 +205,6 @@ export function MakeHomeDialog({ machine, onClose }: { machine: MachineDetail; o
         </div>
       )}
       {plan && step === 1 && (
-        <fieldset className="field">
-          <legend>The address people open Mu3Lab at</legend>
-          {plan.addresses.map((choice) => (
-            <label className="radio-row" key={choice.id}>
-              <input
-                type="radio"
-                name="address"
-                checked={address === choice.id}
-                disabled={Boolean(choice.problem)}
-                onChange={() => setAddress(choice.id)}
-              />
-              <span>
-                {choice.id === 'keep' ? 'Keep the same address (recommended)' : `Use ${plan.target_name}’s address`}
-                <small>{choice.problem || choice.detail}</small>
-              </span>
-            </label>
-          ))}
-          {address === 'keep' && (
-            <>
-              <label className="field">
-                <span>Name for {plan.old_name} in Tailscale</span>
-                <input autoComplete="off" value={name} onChange={(event) => setKeepName(event.target.value)} />
-              </label>
-              {!plan.can_rename && granted?.allowed !== true && (
-                <Callout
-                  tone="info"
-                  title="Mu3Lab can’t rename machines in Tailscale yet"
-                  action={
-                    <Button loading={busy === 'grant'} onClick={() => void grant()}>
-                      Grant
-                    </Button>
-                  }
-                >
-                  Grant it permission, or rename them yourself: when the move reaches that point, Mu3Lab waits and shows
-                  the steps.
-                </Callout>
-              )}
-              {granted?.message && <p className={granted.allowed ? 'muted' : 'error-text'}>{granted.message}</p>}
-            </>
-          )}
-          {address === 'target' && (
-            <p className="muted">
-              Phone apps, Bitwarden’s server address and bookmarks must be changed by hand to {plan.target_name}’s
-              address.
-            </p>
-          )}
-        </fieldset>
-      )}
-      {plan && step === 2 && (
         <div className="move-plan">
           {blockers.length > 0 ? (
             <Callout

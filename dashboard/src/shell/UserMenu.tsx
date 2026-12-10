@@ -17,9 +17,8 @@ import {
 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { api, type Mu3LabUpdate, type OkResponse, postJsonApi } from '../api';
-import { Button } from '../components/Button';
-import { Dialog, useConfirm } from '../components/Dialog';
-import { useMachineJob } from '../features/machines/wake';
+import { useConfirm } from '../components/Dialog';
+import { TurnOffDialog } from '../features/machines/TurnOffDialog';
 import { RELEASES_URL } from '../features/settings/WhatsNew';
 import { navigate } from '../lib/router';
 import type { ThemePreference } from '../lib/theme';
@@ -32,7 +31,6 @@ const REPOSITORY_URL = 'https://github.com/dcazes/Mu3Lab';
 // Authentik's outpost ends the dashboard session and sends the person to its sign-out page.
 const SIGN_OUT_URL = '/outpost.goauthentik.io/sign_out';
 
-const ALL = 'all';
 const TURN_OFF_TEXT =
   'Every app, the chat assistants, sign-in and this dashboard stop, for everyone in the household. Only a small page stays on at this address, with a button to turn Mu3Lab back on. Turning off takes about a minute and turning on a few minutes. A backup that falls due while it is off runs once it is back on.';
 
@@ -92,14 +90,11 @@ export function UserMenu({
       (result) => result.message ?? '',
     );
   };
-  const machineJob = useMachineJob();
-  // The Turn off dialog's choice: a machine's id, or ALL; null while it is closed.
-  const [choice, setChoice] = useState<string | null>(null);
-  const others = (data.machines ?? []).filter((machine) => !machine.is_home);
-  const sleepers = others.filter((machine) => machine.power === 'sleeps' && machine.state === 'on');
-  const stayOn = others.filter((machine) => machine.power === 'always_on' && machine.state === 'on');
+  // With several machines, Turn off chooses machine by machine (TurnOffDialog, plan 16.11).
+  const [choosing, setChoosing] = useState(false);
+  const machines = data.machines ?? [];
   const turnOff = async () => {
-    if (sleepers.length) return setChoice(ALL);
+    if (machines.length > 1) return setChoosing(true);
     if (
       !(await confirm({
         title: 'Turn off Mu3Lab?',
@@ -114,14 +109,6 @@ export function UserMenu({
   const powerOff = async () => {
     const result = await run('power-off', () => postJsonApi<OkResponse>('/api/v1/power/off', {}));
     if (result?.ok) showTurningOff();
-  };
-  const names = stayOn.map((machine) => machine.name);
-  const stays = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
-  const decide = () => {
-    const machine = sleepers.find((item) => item.id === choice);
-    setChoice(null);
-    if (machine) void machineJob(machine, 'sleep');
-    else void powerOff();
   };
   useEffect(() => {
     if (!open) return;
@@ -185,48 +172,7 @@ export function UserMenu({
           </>
         )}
       </button>
-      <Dialog
-        open={choice !== null}
-        onClose={() => setChoice(null)}
-        title="Turn off Mu3Lab?"
-        footer={
-          <>
-            <Button onClick={() => setChoice(null)}>Cancel</Button>
-            <Button variant={choice === ALL ? 'danger' : 'primary'} onClick={decide} data-autofocus>
-              {choice === ALL ? 'Turn off' : 'Put to sleep'}
-            </Button>
-          </>
-        }
-      >
-        <fieldset className="field">
-          <legend>What to turn off</legend>
-          {sleepers.map((machine) => (
-            <label className="radio-row" key={machine.id}>
-              <input
-                type="radio"
-                name="turn-off"
-                checked={choice === machine.id}
-                onChange={() => setChoice(machine.id)}
-              />
-              <span>Put {machine.name} to sleep</span>
-            </label>
-          ))}
-          <label className="radio-row">
-            <input type="radio" name="turn-off" checked={choice === ALL} onChange={() => setChoice(ALL)} />
-            <span>
-              Turn off all of Mu3Lab
-              {choice === ALL && <small>{TURN_OFF_TEXT}</small>}
-              {choice === ALL && stays && (
-                <small>
-                  {names.length > 1
-                    ? `${stays} stay on, because they can’t be woken over the network.`
-                    : `${stays} stays on, because it can’t be woken over the network.`}
-                </small>
-              )}
-            </span>
-          </label>
-        </fieldset>
-      </Dialog>
+      {choosing && <TurnOffDialog machines={machines} onClose={() => setChoosing(false)} />}
       {open && (
         <div className="menu-list user-menu-list" role="menu" id={id} aria-label={`${user} menu`}>
           {groups.map((items, index) => (

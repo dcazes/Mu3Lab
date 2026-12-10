@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Button, LinkButton } from '../../components/Button';
 import { Callout } from '../../components/Layout';
 import { useIsAdmin, useMachine } from '../../state/dashboard';
+import { HandBackBanner } from './HomeStandby';
 import { useWake } from './wake';
 
 // Callout draws its icon without a class, so the spin is on this one.
@@ -10,8 +11,18 @@ export const Spinner = (({ className }: { className?: string }) => (
   <Loader2 className={`${className ?? ''} spin`} />
 )) as unknown as LucideIcon;
 
-/** On Home and Apps when the selected machine isn't on: why its apps can't be used, and what to do. */
+/** On Home and Apps: the usual home is back (administrators), and the selected machine's state. */
 export function MachineBanner() {
+  return (
+    <>
+      <HandBackBanner />
+      <MachineStateBanner />
+    </>
+  );
+}
+
+/** When the selected machine isn't on: why its apps can't be used, and what to do. */
+function MachineStateBanner() {
   const { current: machine, many } = useMachine();
   const isAdmin = useIsAdmin();
   const wake = useWake();

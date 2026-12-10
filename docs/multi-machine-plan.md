@@ -2670,6 +2670,15 @@ addresses (own mode); wake switches and Test wake.
   `wake_switch`; `POST /machines/{id}/wake-switch {kind, on}` (home runs the helper itself).
 - Not built: core images downloaded on the stand-in at every update (the stand-in pulls what it lacks
   when it starts the core); reading "a home still on the network" by ping (a TCP connect is used).
+- **B (2026-12-10). Dashboard.** New files `features/machines/HomeStandby.tsx` (Home and standby panel on
+  Settings › Machines, the "{usual home} is back" banner inside `MachineBanner` and on the Machines page,
+  the stand-in card with its passphrase dialog, the wake switches card, the "Mu3Lab is stopped here"
+  callout) and `TurnOffDialog.tsx` (one choice per machine that is on, quick choices, the plan and its
+  warnings from `/power/plan`; one machine keeps the plain confirm). Make home became **Move home** on
+  any machine that isn't home, with "Make {machine} the usual home" (backups offered only then) and no
+  address step. The switcher marks the home with a house. The offline screen remembers the addresses
+  from `GET /machines/home` (`localStorage` `mu3lab.addresses`) and Try again opens the first that
+  answers.
 
 ---
 

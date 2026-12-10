@@ -6,6 +6,7 @@ import { Callout, Card, EmptyState, PageHeader } from '../../components/Layout';
 import { errorText } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { useDashboard } from '../../state/dashboard';
+import { Mu3LabStopped, StandInCard, WakeCard } from './HomeStandby';
 import { LeaveMachineCard } from './LeaveMachine';
 import { MakeHomeCard } from './MakeHomeDialog';
 import { AppsCard, HardwareCard, NetworkCard, OldCopiesCard } from './MachineCards';
@@ -222,6 +223,7 @@ export function MachinePage({ id }: { id?: string }) {
         }
       />
       <MachineSetupStatus machine={detail} onChange={() => void machine.reload()} />
+      <Mu3LabStopped machine={detail} onChange={() => void machine.reload()} />
       {!detail.is_home && detail.state !== 'joining' && (
         <PowerCard machine={detail} home={home} failed={failed} onChange={() => void machine.reload()} />
       )}
@@ -231,6 +233,8 @@ export function MachinePage({ id }: { id?: string }) {
           <HardwareCard machine={detail} />
           <NetworkCard machine={detail} />
           <OldCopiesCard machine={detail} onChange={() => void machine.reload()} />
+          <StandInCard machine={detail} onChange={() => void machine.reload()} />
+          <WakeCard machine={detail} onChange={() => void machine.reload()} />
           <MakeHomeCard machine={detail} />
           <LeaveMachineCard machine={detail} />
         </>

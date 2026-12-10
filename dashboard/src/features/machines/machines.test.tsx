@@ -50,6 +50,7 @@ const home = machine({
   icon: 'server',
   role: 'home',
   is_home: true,
+  preferred_home: true,
   apps: 14,
   facts: facts({ gpu_kind: 'cpu', gpu_name: '' }),
 });
@@ -71,7 +72,7 @@ describe('Machines settings', () => {
       'Alpha',
       'Zed',
     ]);
-    expect(screen.getByText('Home machine · Always on')).toBeInTheDocument();
+    expect(screen.getByText('Home machine')).toBeInTheDocument();
     expect(screen.getByText('Asleep')).toBeInTheDocument();
     expect(screen.getAllByText('Ryzen 9 · 64.0 GB · RTX 4090 24.0 GB · 1.0 TB free').length).toBe(2);
     expect(screen.queryByText('Only this computer so far')).toBeNull();

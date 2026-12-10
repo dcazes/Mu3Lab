@@ -120,25 +120,46 @@ describe('the Turn off dialog', () => {
     fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Turn off Mu3Lab' }));
   };
 
-  it('offers to put one machine to sleep, and says which stay on for the whole thing', async () => {
-    const fetchMock = stubFetch((path) => (path === '/api/v1/machines/power-pc/sleep' ? JOB : undefined));
-    const always = summary('nas', 'NAS', { power: 'always_on', state: 'on' });
-    open([HOME, { ...POWER, state: 'on' }, always]);
-    const all = await screen.findByRole('radio', { name: /Turn off all of Mu3Lab/ });
-    expect(all).toBeChecked();
-    expect(screen.getByText('NAS stays on, because it can’t be woken over the network.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('radio', { name: 'Put Power PC to sleep' }));
-    expect(screen.queryByText(/stays on/)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Put to sleep' }));
-    await waitFor(() => expect(calls(fetchMock)).toContainEqual(['POST', '/api/v1/machines/power-pc/sleep']));
+  const PLAN = {
+    steps: ['Move home to Power PC first (about a minute)', 'Stop Mu3Lab on Home server (the computer stays on)'],
+    warnings: ['Once Power PC is off, only its power button turns it on.'],
+    choices: { home: 'stop', 'power-pc': 'keep' },
+    move_to: 'power-pc',
+    ask_move: '',
+  };
+
+  it('chooses machine by machine, shows the plan and its warnings, then turns off as chosen', async () => {
+    const fetchMock = stubFetch((path) =>
+      path === '/api/v1/power/plan' || path === '/api/v1/power/turn-off' ? PLAN : undefined,
+    );
+    open([HOME, { ...POWER, state: 'on' }]);
+    expect(await screen.findByText('Move home to Power PC first (about a minute)')).toBeInTheDocument();
+    expect(screen.getByText('Once Power PC is off, only its power button turns it on.')).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Power PC' }), { target: { value: 'sleep' } });
+    await waitFor(() => {
+      const plans = fetchMock.mock.calls.filter(([path]) => path === '/api/v1/power/plan');
+      const last = plans[plans.length - 1];
+      expect(JSON.parse(String((last?.[1] as RequestInit).body)).choices).toEqual({
+        home: 'stop',
+        'power-pc': 'sleep',
+      });
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Turn off' }));
+    await waitFor(() => expect(calls(fetchMock)).toContainEqual(['POST', '/api/v1/power/turn-off']));
     expect(calls(fetchMock)).not.toContainEqual(['POST', '/api/v1/power/off']);
   });
 
-  it('is the plain warning when no other machine is on to sleep', async () => {
+  it('offers to move home first when the setting says to ask', async () => {
+    stubFetch((path) => (path === '/api/v1/power/plan' ? { ...PLAN, move_to: '', ask_move: 'power-pc' } : undefined));
+    open([HOME, { ...POWER, state: 'on' }]);
+    expect(await screen.findByRole('checkbox', { name: /Move home to Power PC first/ })).not.toBeChecked();
+  });
+
+  it('is the plain warning with only one machine', async () => {
     stubFetch(() => undefined);
-    open([HOME, POWER]);
+    open([HOME]);
     expect(await screen.findByText(/for everyone in the household/)).toBeInTheDocument();
-    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.queryByRole('combobox')).toBeNull();
   });
 });
 

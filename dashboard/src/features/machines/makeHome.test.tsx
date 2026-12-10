@@ -78,31 +78,32 @@ const calls = (fetchMock: ReturnType<typeof stubFetch>) =>
   fetchMock.mock.calls.map(([path, init]) => [(init as RequestInit | undefined)?.method ?? 'GET', path]);
 const next = () => fireEvent.click(screen.getByRole('button', { name: 'Next' }));
 
-describe('the Make home card', () => {
+describe('the Move home card', () => {
   const show = (machine: MachineDetail, data = dashboardData([], { machines: [HOME, machine] })) => {
     stubFetch((path) => (path === `/api/v1/machines/${machine.id}` ? machine : undefined));
     renderWithDashboard(<MachinePage id={machine.id} />, data);
   };
-  it('shows for an administrator on an Always-on machine that is not home', async () => {
+  it('shows for an administrator on any machine that is not home, one that sleeps too', async () => {
     show(detail());
-    expect(await screen.findByRole('button', { name: 'Make this the home machine' })).toBeInTheDocument();
-  });
-  it('stays out of sight for a Sleeps machine, the home machine and members', async () => {
-    show(detail({ power: 'sleeps' }));
-    await screen.findByRole('heading', { name: 'Power' });
-    expect(screen.queryByRole('button', { name: 'Make this the home machine' })).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Move home to Mini PC' })).toBeInTheDocument();
     cleanup();
+    forgetApiAnswers();
+    show(detail({ power: 'sleeps' }));
+    expect(await screen.findByRole('button', { name: 'Move home to Mini PC' })).toBeInTheDocument();
+  });
+  it('stays out of sight on the home machine and for members', async () => {
     show(detail({ id: 'home', name: 'Big PC', is_home: true, role: 'home' }));
     await screen.findByRole('heading', { name: 'Apps on Big PC' });
-    expect(screen.queryByRole('button', { name: 'Make this the home machine' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Move home to/ })).toBeNull();
     cleanup();
+    forgetApiAnswers();
     show(detail(), member(dashboardData([], { machines: [HOME, detail()] })));
     await screen.findByRole('heading', { name: 'Power' });
-    expect(screen.queryByRole('button', { name: 'Make this the home machine' })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Move home to/ })).toBeNull();
   });
 });
 
-describe('the Make home dialog', () => {
+describe('the Move home dialog', () => {
   const open = (planFor: (path: string) => unknown, extra?: (path: string, init?: RequestInit) => unknown) => {
     const fetchMock = stubFetch((path, init) => {
       if (path.startsWith('/api/v1/machines/mini/make-home?')) return planFor(path);
@@ -111,67 +112,49 @@ describe('the Make home dialog', () => {
     renderWithDashboard(<MakeHomeDialog machine={detail()} onClose={vi.fn()} />, dashboardData([]));
     return fetchMock;
   };
+  const forGood = () => fireEvent.click(screen.getByRole('checkbox', { name: /Make Mini PC the usual home/ }));
 
-  it('lists what moves and what stays without checkboxes, and asks where the backups go', async () => {
+  it('is for a while unless it becomes the usual home: backups stay with their drive', async () => {
     open(() => plan());
     expect(await screen.findByText('Passwords (Vaultwarden) · 1.0 GB')).toBeInTheDocument();
     expect(screen.getByText('Immich, Jellyfin')).toBeInTheDocument();
-    expect(
-      screen.getByText(/Move them afterwards from each app’s page if you want them on Mini PC\./),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole('checkbox')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+    expect(screen.getByText(/Backups wait until then/)).toBeInTheDocument();
+    expect(screen.queryByRole('radio', { name: /Copy them to a drive/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
   });
 
-  it('asks again with the backup choice and the drive picked', async () => {
+  it('for good, asks where the backups go and asks again with the drive picked', async () => {
     const fetchMock = open((path) =>
       plan({ backup: { ...plan().backup, choice: path.includes('backup=copy') ? 'copy' : '' } }),
     );
+    await screen.findByText('Immich, Jellyfin');
+    forGood();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
     fireEvent.click(await screen.findByRole('radio', { name: /Copy them to a drive/ }));
     const drive = await screen.findByRole('combobox', { name: 'Drive for the backups' });
     fireEvent.change(drive, { target: { value: '/mnt/big' } });
     await waitFor(() =>
       expect(calls(fetchMock).map(([, path]) => path)).toContain(
-        '/api/v1/machines/mini/make-home?address=keep&backup=copy&backup_drive=%2Fmnt%2Fbig',
+        '/api/v1/machines/mini/make-home?usual=true&backup=copy&backup_drive=%2Fmnt%2Fbig',
       ),
     );
     expect(screen.getByRole('button', { name: 'Next' })).toBeEnabled();
   });
 
-  it('grants renaming and shows the answer', async () => {
-    const fetchMock = open(
-      () => plan({ backup: { ...plan().backup, separate: false } }),
-      (path) =>
-        path === '/api/v1/machines/make-home/allow-rename'
-          ? { allowed: false, message: 'Tailscale said no.' }
-          : undefined,
-    );
-    await screen.findByText('Immich, Jellyfin');
-    next();
-    expect(screen.getByRole('radio', { name: /Keep the same address/ })).toBeChecked();
-    expect(screen.getByLabelText('Name for Big PC in Tailscale')).toHaveValue('mini-pc');
-    fireEvent.click(screen.getByRole('button', { name: 'Grant' }));
-    expect(await screen.findByText('Tailscale said no.')).toBeInTheDocument();
-    expect(calls(fetchMock)).toContainEqual(['POST', '/api/v1/machines/make-home/allow-rename']);
+  it('says whether the address stays the same', async () => {
+    open(() => plan({ can_rename: true }));
+    expect(await screen.findByText('People keep opening Mu3Lab at the same address.')).toBeInTheDocument();
+    cleanup();
+    forgetApiAnswers();
+    open(() => plan());
+    expect(await screen.findByText(/it will be at Mini PC’s own address/)).toBeInTheDocument();
   });
 
-  it('lists the blockers and starts a backup', async () => {
-    const fetchMock = open(
-      () =>
-        plan({
-          backup: { ...plan().backup, separate: false },
-          blockers: ['Nothing was backed up today.'],
-          backup_stale: true,
-        }),
-      (path) => (path === '/api/v1/system/backups/platform' ? { ok: true, detail: 'Backing up.' } : undefined),
-    );
+  it('lists the blockers', async () => {
+    open(() => plan({ blockers: ['1 task is still running. Wait for them to finish first.'] }));
     await screen.findByText('Immich, Jellyfin');
     next();
-    next();
-    expect(screen.getByText('Nothing was backed up today.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Back up now' }));
-    expect(await screen.findByText('Backing up.')).toBeInTheDocument();
-    expect(calls(fetchMock)).toContainEqual(['POST', '/api/v1/system/backups/platform']);
+    expect(screen.getByText('1 task is still running. Wait for them to finish first.')).toBeInTheDocument();
   });
 
   it('needs the exact name, then posts the choices and shows an error as the API says it', async () => {
@@ -185,12 +168,12 @@ describe('the Make home dialog', () => {
           : { state: 'running' };
       },
     );
+    await screen.findByText('Immich, Jellyfin');
+    forGood();
     fireEvent.click(await screen.findByRole('radio', { name: /Start new backups/ }));
     next();
-    fireEvent.click(screen.getByRole('radio', { name: /Use Mini PC’s address/ }));
     next();
-    next();
-    const start = screen.getByRole('button', { name: 'Make Mini PC the home machine' });
+    const start = screen.getByRole('button', { name: 'Move home to Mini PC' });
     expect(start).toBeDisabled();
     fireEvent.change(screen.getByLabelText(/Type Mini PC to confirm/), { target: { value: 'Mini' } });
     expect(start).toBeDisabled();
@@ -198,15 +181,15 @@ describe('the Make home dialog', () => {
     fireEvent.click(start);
     expect(await screen.findByText('A task is running.')).toBeInTheDocument();
     refuse = false;
-    fireEvent.click(screen.getByRole('button', { name: 'Make Mini PC the home machine' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move home to Mini PC' }));
     await waitFor(() => {
       const posts = fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST');
       const post = posts[posts.length - 1];
       expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({
         address: 'target',
-        keep_name: '',
         backup: 'new',
         backup_drive: '',
+        usual: true,
       });
     });
   });

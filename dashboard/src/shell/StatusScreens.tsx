@@ -1,5 +1,5 @@
 import { CircleAlert, LogIn, RefreshCw, WifiOff } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Button } from '../components/Button';
 
 const RELOADED_KEY = 'mu3lab.signInReloadedAt';
@@ -35,7 +35,65 @@ function useSilentSignIn() {
   }, []);
 }
 
+const ADDRESSES_KEY = 'mu3lab.addresses';
+const ANSWER_MS = 4000;
+
+/**
+ * Every address the dashboard may be at, the home's first (docs/multi-machine-plan.md 16.8): when the
+ * home is off and another machine serves at its own address, Try again finds it.
+ */
+export function rememberAddresses(addresses: readonly string[]) {
+  try {
+    const text = JSON.stringify(addresses.filter((address) => /^https:\/\/[a-z0-9.-]+$/i.test(address)));
+    if (text !== '[]' && window.localStorage.getItem(ADDRESSES_KEY) !== text)
+      window.localStorage.setItem(ADDRESSES_KEY, text);
+  } catch {
+    // No storage: Try again only retries this address.
+  }
+}
+
+function rememberedAddresses(): string[] {
+  try {
+    const saved: unknown = JSON.parse(window.localStorage.getItem(ADDRESSES_KEY) || '[]');
+    return Array.isArray(saved) ? saved.filter((item): item is string => typeof item === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Whether something answers at ``address`` (an opaque answer counts: only a failure to connect doesn't). */
+async function answers(address: string): Promise<boolean> {
+  const stop = new AbortController();
+  const timer = window.setTimeout(() => stop.abort(), ANSWER_MS);
+  try {
+    await fetch(`${address}/manifest.webmanifest`, { mode: 'no-cors', cache: 'no-store', signal: stop.signal });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 export function OfflineScreen({ retry }: { retry: () => void }) {
+  const [looking, setLooking] = useState(false);
+  const tryAgain = async () => {
+    const others = rememberedAddresses().filter((address) => address !== window.location.origin);
+    if (!others.length) return retry();
+    setLooking(true);
+    if (await answers(window.location.origin)) {
+      setLooking(false);
+      return retry();
+    }
+    for (const address of others) {
+      if (await answers(address)) {
+        window.location.assign(address);
+        return;
+      }
+    }
+    setLooking(false);
+    retry();
+  };
   return (
     <div className="status-screen">
       <div className="status-screen-card">
@@ -46,7 +104,7 @@ export function OfflineScreen({ retry }: { retry: () => void }) {
         <p>
           Your dashboard is private to your tailnet. Make sure Tailscale is connected on this device, then try again.
         </p>
-        <Button variant="primary" icon={RefreshCw} onClick={retry}>
+        <Button variant="primary" icon={RefreshCw} loading={looking} onClick={() => void tryAgain()}>
           Try again
         </Button>
       </div>

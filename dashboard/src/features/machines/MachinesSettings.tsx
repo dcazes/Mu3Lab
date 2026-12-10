@@ -7,6 +7,7 @@ import { Badge, Dot } from '../../components/Status';
 import { jobActive, JOB_POLL_MS } from '../../lib/jobs';
 import { useApi } from '../../lib/useApi';
 import { AddMachineDialog } from './AddMachineDialog';
+import { HandBackBanner, HomeStandbyPanel } from './HomeStandby';
 import { MachineSetupStatus } from './MachineSetup';
 import { factsLine, MachineGlyph, STATE } from './machineText';
 
@@ -24,7 +25,13 @@ function MachineCard({ machine, onChange }: { machine: MachineView; onChange: ()
         </span>
         <div className="machine-title">
           <h2>{machine.name}</h2>
-          <p className="muted">{machine.is_home ? `Home machine · ${POWER[machine.power]}` : POWER[machine.power]}</p>
+          <p className="muted">
+            {machine.is_home
+              ? `Home machine${machine.preferred_home ? '' : ' for now'}`
+              : machine.preferred_home
+                ? `Usual home · ${POWER[machine.power]}`
+                : POWER[machine.power]}
+          </p>
         </div>
         <Badge tone={state.tone}>
           {machine.state === 'asleep' ? (
@@ -65,6 +72,8 @@ export function MachinesSettings() {
         actions={add}
       />
       {list.error && !list.data && <p className="error-text">{list.error}</p>}
+      <HandBackBanner />
+      <HomeStandbyPanel machines={machines} />
       <div className="stack">
         {machines.map((machine) => (
           <MachineCard key={machine.id} machine={machine} onChange={() => void list.reload()} />
