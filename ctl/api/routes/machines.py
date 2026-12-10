@@ -26,7 +26,19 @@ from ctl.engine.routes import RETURN_HEADER
 from ctl.engine.service_state import tailnet_dns_name, tailnet_node_id
 from ctl.lifecycle import restore_onto
 from ctl.lifecycle.restore import RestoreFailed
-from ctl.machines import asleep_page, home_address, join, leaving, link, make_home, moves, power, registry, standby
+from ctl.machines import (
+    asleep_page,
+    hand_back,
+    home_address,
+    join,
+    leaving,
+    link,
+    make_home,
+    moves,
+    power,
+    registry,
+    standby,
+)
 from ctl.sharing import tailscale_share
 from ctl.store import records
 from ctl.tasks.jobs import JobConflict
@@ -183,6 +195,8 @@ def _home_status(person: IdentityData) -> models.HomeStatus:
             "settings": {k: v for k, v in state.home_settings().items() if k != "hand_back_snoozed_until"}
             if is_admin
             else None,
+            "hand_back_offer": hand_back.offer() if is_admin else "",
+            "backups_on": str(records.get("machines", "backups-on").get("machine") or ""),
         }
     )
 
@@ -191,6 +205,13 @@ def _home_status(person: IdentityData) -> models.HomeStatus:
 def home_status(person: Member) -> models.HomeStatus:
     """Which machine serves Mu3Lab's core and every address the dashboard may be at (plan 16.12)."""
     return _home_status(person)
+
+
+@router.post("/hand-back/snooze", response_model=models.HomeStatus, response_model_exclude_none=True)
+def snooze_hand_back(admin: OperatorMutation) -> models.HomeStatus:
+    """Not now: the banner asking to move home back stays away for a day."""
+    hand_back.snooze(str(admin.get("username") or "admin"))
+    return _home_status(admin)
 
 
 @router.patch("/home-settings", response_model=models.HomeStatus, response_model_exclude_none=True)
@@ -248,13 +269,16 @@ def make_home_plan(
     backup: Literal["", "copy", "new"] = "",
     backup_drive: str = "",
     address: Literal["keep", "target"] = "keep",
+    usual: bool = False,
 ) -> models.MakeHomePlanResponse:
     """What making this machine the home machine would move, leave and need, and what stops it.
 
     Counts the data, so it can take a while.
     """
     machine = _machine(machine_id)
-    plan = make_home.plan(machine.id, backup=backup, backup_drive=backup_drive, address=address)
+    if address == "keep" and not tailscale_share.can_rename_devices():
+        address = "target"  # names swap only when Mu3Lab may rename machines itself (plan 16.8)
+    plan = make_home.plan(machine.id, backup=backup, backup_drive=backup_drive, address=address, usual=usual)
     return models.MakeHomePlanResponse.model_validate(dataclasses.asdict(plan))
 
 
@@ -265,7 +289,7 @@ def make_home_start(machine_id: str, payload: models.MakeHomeRequest, admin: Ope
     The dashboard asks the person to type the machine's name first; the plan is checked again here.
     """
     machine = _machine(machine_id)
-    choices = make_home.Choices(payload.address, payload.keep_name, payload.backup, payload.backup_drive)
+    choices = make_home.Choices(payload.address, payload.keep_name, payload.backup, payload.backup_drive, payload.usual)
     try:
         started = make_home.request(machine.id, choices, str(admin.get("username") or "admin"))
     except make_home.MakeHomeError as exc:

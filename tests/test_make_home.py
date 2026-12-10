@@ -56,11 +56,11 @@ class BlockerTests(unittest.TestCase):
     def test_a_machine_that_can_take_over_has_no_blockers(self) -> None:
         self.assertEqual(problems(), [])
 
-    def test_the_machine_must_be_on_always_on_and_the_same_version(self) -> None:
+    def test_the_machine_must_be_on_and_the_same_version_but_may_be_one_that_sleeps(self) -> None:
         asleep = machine("power-pc", "Power PC", state="asleep", agent_version="v1")
         self.assertEqual(problems(target=asleep), ["Power PC is asleep. Wake it first."])
         sleeper = machine("power-pc", "Power PC", power="sleeps")
-        self.assertIn("Always on", problems(target=sleeper)[0])
+        self.assertEqual(problems(target=sleeper), [])  # a home never sleeps, whatever its habit (plan 16.6)
         self.assertEqual(problems(target_version="v0"), ["Power PC needs updating first."])
 
     def test_the_home_machine_cannot_be_made_home(self) -> None:
@@ -70,11 +70,8 @@ class BlockerTests(unittest.TestCase):
         self.assertEqual(problems(jobs=1), ["1 task is still running. Wait for them to finish first."])
         self.assertIn("2 tasks are", problems(jobs=2)[0])
 
-    def test_a_backup_older_than_a_day_blocks_and_names_what_back_up_now_fixes(self) -> None:
-        self.assertEqual(
-            problems(stale=["mu3lab"]),
-            ["Mu3Lab hasn't been completely backed up in the last 24 hours. Back it up first."],
-        )
+    def test_an_old_backup_no_longer_blocks_the_old_home_keeps_its_core_aside(self) -> None:
+        self.assertEqual(problems(stale=["mu3lab"]), [])
 
     def test_not_enough_room_names_the_sizes(self) -> None:
         (line,) = problems(need_bytes=90 * GIB, free_bytes=50 * GIB)
@@ -238,10 +235,10 @@ class PlanTests(unittest.TestCase):
         (repository,) = [item for item in copied.moves if item.kind == "repository"]
         self.assertEqual(repository.bytes, 3 * GIB)
 
-    def test_blockers_come_with_the_plan_and_back_up_now_is_offered_for_an_old_backup(self) -> None:
+    def test_blockers_come_with_the_plan_and_an_old_backup_is_not_one(self) -> None:
         result = self.plan(backup_times=lambda: {"mu3lab": (NOW - timedelta(days=2)).isoformat()})
-        self.assertTrue(result.backup_stale)
-        self.assertEqual(len(result.blockers), 1)
+        self.assertFalse(result.backup_stale)
+        self.assertEqual(result.blockers, ())
         busy = self.plan(store=SimpleNamespace(active_jobs=lambda: [1, 2, 3]))
         self.assertIn("3 tasks are still running", busy.blockers[0])
         self.assertFalse(busy.backup_stale)

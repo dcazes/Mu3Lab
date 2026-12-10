@@ -2616,6 +2616,20 @@ addresses (own mode); wake switches and Test wake.
   every administrator's vault by vault sync ("Mu3Lab takeover passphrase"); only its scrypt hash goes
   to the stand-in (`PUT /v1/stand-in`).
 - Settings route is `PATCH /api/v1/machines/home-settings` (it also sets the usual home).
+- **A2 (2026-12-10). Kopia, refined.** Backups assume Kopia runs on home (its hooks call
+  `127.0.0.1:8787`, its sources are home's folders), so rather than rebuild them: a move **for a while**
+  (stand-in, or Move home without "Make it the usual home") leaves Kopia stopped with its repository and
+  backups wait (`records` `machines/backups-on` names where; Settings says so); a move **for good**
+  (the checkbox) offers Phase 8's choice to copy the repository or start new backups. When home comes
+  back to Kopia's machine, `become_home` starts Kopia there because its project is there.
+- Move home: no "Always on" or recent-backup blockers; the address is `keep` (names swap, the old home
+  takes the new home's old name) when Mu3Lab may rename, else `target`; the next generation and
+  `usual`/`old_stands_in` travel in `start`'s input. When the target stood in, the old home becomes the
+  stand-in: its passphrase hash goes into its new state and `state.previous-home/` becomes
+  `state.incoming/`, which is where the next copy lands.
+- Hand back (`ctl/machines/hand_back.py`) runs on the machine upkeep thread: the banner when the usual
+  home came back *after* the last move (its `state_since` is later than `home_epoch.since`); "auto" asks
+  `make_home.request` after five quiet minutes, at most once an hour. `POST /machines/hand-back/snooze`.
 
 ---
 

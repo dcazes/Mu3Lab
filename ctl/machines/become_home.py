@@ -32,7 +32,8 @@ from typing import Any
 
 from ctl import power
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import core_move, registry
+from ctl.machines import core_move, home_guard, registry
+from ctl.store import records
 from ctl.store.control_state import ControlState
 from ctl.store.secret_file import write_atomic
 from ctl.store.secrets import SecretStore
@@ -42,7 +43,11 @@ RECORD = "become-home.json"
 UNIT = "mu3lab-become-home"
 AGENT_UNIT = "mu3lab-agent.service"
 PREVIOUS = "state.joined-previous"  # this machine's own state while home's is in use
-KEEP = ("agent.json", "agent.token", RECORD)  # what the agent needs, carried into the state that replaces it
+KEEP = ("agent.json", "agent.token", RECORD)
+BACKUPS_ON = (
+    "machines",
+    "backups-on",
+)  # records: where Kopia is while it isn't on home (plan 16.6)  # what the agent needs, carried into the state that replaces it
 AGENT_STOP_DELAY = 15  # seconds: the answer to home goes out before the agent stops
 OLD_FIELDS = frozenset(
     [
@@ -199,8 +204,14 @@ def _start_apps(paths: RuntimePaths, log: Log) -> None:
     """Sign-in first, then the vault, backups and the rest of the core, each waiting for its health check."""
     from ctl.catalog.registry import load
     from ctl.lifecycle import app_control
+    from ctl.manifest.catalog import COMPOSE_FILE
 
-    core = core_move.core_services(load().services)
+    # An app that didn't come along (Kopia, on a move for a while) has no project here: it isn't started.
+    core = [
+        service
+        for service in core_move.core_services(load().services)
+        if service.manifest.tier == "foundation" or (paths.projects / service.id / COMPOSE_FILE).is_file()
+    ]
     # Caddy came up with its routes; sign-in is what the others need next.
     ordered = sorted(core, key=lambda s: "identity_provider" not in s.manifest.capabilities)
     for service in ordered:
@@ -349,6 +360,9 @@ def check_input(data: Any) -> dict[str, Any]:
             and all(isinstance(app, str) for app in stayed)
             and _valid_address(data.get("address", {}))
             and _valid_backup(data.get("backup", {}))
+            and isinstance(data.get("generation", 0), int)
+            and not isinstance(data.get("generation", 0), bool)
+            and all(isinstance(data.get(key, False), bool) for key in ("usual", "old_stands_in"))
         )
     except (KeyError, TypeError, ValueError):
         ok = False
@@ -410,8 +424,34 @@ def switch_roles(run: Run) -> None:
     for app_id in run.data["stayed"]:
         if app_id not in placed:
             state.place_app(app_id, old["id"], None)
-    # The old home keeps its own state as ``state.previous-home``: the machine's Old copies card lists it.
-    registry.note_previous_home(old["id"], paths)
+    # Home follows the power (plan 16.6): the generation, the usual home and who stands in for whom.
+    generation = int(run.data.get("generation") or 0)
+    if generation:
+        state.set_home_epoch(run.own_id, "move", generation)
+        home_guard.write(paths.state, generation)
+    if run.data.get("usual"):
+        state.set_preferred_home(run.own_id)
+    stands_in = bool(run.data.get("old_stands_in"))
+    state.set_machine(run.own_id, can_stand_in=0, standby_copy_at=None, standby_copy_fingerprint=None)
+    if stands_in:
+        # The old home's live core is its copy now: as fresh as the final copy of this move.
+        state.set_machine(
+            old["id"],
+            can_stand_in=1,
+            standby_copy_at=now,
+            standby_copy_fingerprint=None,
+            standby_copy_generation=generation,
+        )
+    else:
+        # The old home keeps its own state as ``state.previous-home``: the machine's Old copies card lists it.
+        registry.note_previous_home(old["id"], paths)
+    from ctl.backup import backup_service
+
+    if backup_service.installed(paths):
+        records.delete(*BACKUPS_ON, paths)
+    elif not records.get(*BACKUPS_ON, paths).get("machine"):
+        # Kopia stayed with its repository on the old home: backups wait until that machine is home again.
+        records.put(*BACKUPS_ON, {"machine": old["id"]}, paths)
     run.log("This machine is now the home machine.")
 
 

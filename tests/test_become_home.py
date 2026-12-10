@@ -318,3 +318,44 @@ class SwapHomeStateTests(BecomeHomeCase):
         with self.assertRaises(ValueError):
             state.swap_home_machine("big", "small", {"role": "home"}, now=NOW)  # not a column it may set
         self.assertEqual(state.home_machine()["id"], "big")  # nothing changed
+
+
+class HomeFollowsThePowerTests(BecomeHomeCase):
+    """Plan 16.6: the generation, the usual home, who stands in, and where backups wait."""
+
+    def start_with(self, **extra: object) -> ControlState:
+        data = json.loads(json.dumps(DATA)) | extra
+        become_home.start(self.paths, data, lambda _line: None, self.fx)
+        return ControlState(self.paths.state / "mu3lab.db")
+
+    def test_the_move_records_its_generation_in_the_database_and_the_file(self) -> None:
+        from ctl.machines import home_guard
+
+        state = self.start_with(generation=5)
+        self.assertEqual((state.home_epoch()["generation"], state.home_epoch()["machine_id"]), (5, "small"))
+        self.assertEqual(home_guard.read(self.paths.state), 5)
+
+    def test_for_good_this_machine_becomes_the_usual_home(self) -> None:
+        state = self.start_with(generation=2, usual=True)
+        self.assertTrue(registry.get("small", self.paths).preferred_home)
+        self.assertFalse(registry.get("big", self.paths).preferred_home)
+        self.assertTrue(state.home_epoch())
+
+    def test_for_a_while_the_usual_home_stays_and_the_old_home_stands_in(self) -> None:
+        self.start_with(generation=2, old_stands_in=True)
+        big, small = registry.get("big", self.paths), registry.get("small", self.paths)
+        self.assertTrue(big.preferred_home)
+        self.assertTrue(big.can_stand_in)
+        self.assertTrue(big.standby_copy_at)
+        self.assertFalse(small.can_stand_in)
+        self.assertNotIn("previous-home:big", str(records.get("machines", "previous-home:big", self.paths)))
+
+    def test_backups_wait_on_the_old_home_when_kopia_did_not_come_along(self) -> None:
+        self.start_with(generation=2)
+        self.assertEqual(records.get("machines", "backups-on", self.paths), {"machine": "big"})
+
+    def test_a_request_with_a_strange_generation_is_refused(self) -> None:
+        with self.assertRaises(become_home.BecomeHomeError):
+            become_home.check_input(json.loads(json.dumps(DATA)) | {"generation": "7"})
+        with self.assertRaises(become_home.BecomeHomeError):
+            become_home.check_input(json.loads(json.dumps(DATA)) | {"usual": "yes"})

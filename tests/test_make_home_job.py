@@ -78,7 +78,7 @@ class RequestTests(Case):
                 paths=self.paths,
                 launch=options.pop("launch", launch),
                 active=lambda: False,
-                can_rename=lambda: False,
+                can_rename=options.pop("can_rename", lambda: True),
                 **options,
             )
 
@@ -109,8 +109,17 @@ class RequestTests(Case):
         self.assertEqual(self.launched, [])
         self.assertEqual(make_home.read_record(self.paths), {})
 
+    def test_without_rename_permission_the_new_home_keeps_its_own_name(self) -> None:
+        shown = self.request(Choices("keep", "power-pc"), can_rename=lambda: False)
+        self.assertEqual(shown["address"], "https://small.t.ts.net")
+        self.assertEqual(make_home.read_record(self.paths)["choices"]["address"], "target")
+
+    def test_the_old_home_takes_the_new_homes_name_when_none_is_given(self) -> None:
+        self.request(Choices("keep", ""))
+        self.assertEqual(make_home.read_record(self.paths)["choices"]["keep_name"], "small")
+
     def test_a_name_that_cannot_be_used_for_the_old_machine_is_refused(self) -> None:
-        for name in ("", "Power PC", "dak-desktop"):
+        for name in ("Power PC", "dak-desktop"):
             with self.assertRaises(make_home.MakeHomeError, msg=name) as caught:
                 self.request(Choices("keep", name))
             self.assertEqual(caught.exception.code, "invalid_name")
@@ -189,6 +198,9 @@ class Fakes(Effects):
         }
         self.swap_state = lambda paths_: self.note("swap_state")
         self.finish_here = lambda paths_, log: self.note("finish_here")
+        self.next_generation = lambda paths_: 2
+        self.ready_stand_in = lambda paths_: self.note("ready_stand_in")
+        self.keep_copy = lambda paths_: self.note("keep_copy")
         self.sleep = lambda seconds: setattr(self, "now", self.now + seconds)
         self.clock = lambda: self.now
 
@@ -646,3 +658,37 @@ class BackupChoiceTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class OldHomeStandsInTests(RunCase):
+    """Plan 16.6: when the new home stood in for this one, this one stands in for it afterwards."""
+
+    def test_the_old_home_gets_its_page_and_keeps_its_core_as_the_copy(self) -> None:
+        self.state.set_machine("small", can_stand_in=1)
+        fx = self.go()
+        self.assertEqual(fx.calls[-4:], ["ready_stand_in", "swap_state", "finish_here", "keep_copy"])
+        self.assertEqual(fx.sent["start"]["old_stands_in"], True)
+        self.assertEqual(fx.sent["start"]["generation"], 2)
+
+    def test_a_plain_move_leaves_neither(self) -> None:
+        fx = self.go()
+        self.assertNotIn("ready_stand_in", fx.calls)
+        self.assertEqual(fx.sent["start"]["old_stands_in"], False)
+
+    def test_the_kept_core_waits_where_a_copy_would_land(self) -> None:
+        (self.paths.root / make_home.PREVIOUS).mkdir()
+        make_home._keep_copy(self.paths)
+        self.assertTrue((self.paths.root / "state.incoming").is_dir())
+        self.assertFalse((self.paths.root / make_home.PREVIOUS).exists())
+
+    def test_the_kept_core_never_replaces_a_copy_already_there(self) -> None:
+        (self.paths.root / make_home.PREVIOUS).mkdir()
+        (self.paths.root / "state.incoming").mkdir()
+        make_home._keep_copy(self.paths)
+        self.assertTrue((self.paths.root / make_home.PREVIOUS).is_dir())
+
+    def test_a_move_for_a_while_leaves_kopia_out(self) -> None:
+        services = [SimpleNamespace(id="kopia-ui"), SimpleNamespace(id="authentik")]
+        with patch.object(make_home.backup_service, "service_id", return_value="kopia-ui"):
+            self.assertEqual([s.id for s in make_home.moving_services(services, False)], ["authentik"])
+            self.assertEqual(len(make_home.moving_services(services, True)), 2)

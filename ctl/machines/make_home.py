@@ -46,6 +46,7 @@ from ctl.machines import (
     core_move,
     drive_list,
     home_address,
+    home_guard,
     placement,
     registry,
 )
@@ -234,14 +235,10 @@ def blockers(
     if target.is_home:
         return [f"{target.name} is the home machine already."]
     found += placement._not_on(target)
-    if target.power != "always_on":
-        found.append(f"{target.name} sleeps when idle. Set it to Always on first: the home machine can't sleep.")
     if target_version != old_version:
         found.append(f"{target.name} needs updating first.")
     if jobs:
         found.append(f"{jobs} task{'s are' if jobs != 1 else ' is'} still running. Wait for them to finish first.")
-    if stale:
-        found.append("Mu3Lab hasn't been completely backed up in the last 24 hours. Back it up first.")
     if asked:
         found.append(asked)
     elif free_bytes is not None and need_bytes + HEADROOM > free_bytes:
@@ -309,12 +306,21 @@ def _repository(paths: RuntimePaths, choice: str, drive: str, drives: list[Targe
     return None
 
 
+def moving_services(services: Iterable[Service], usual: bool) -> list[Service]:
+    """The catalogue a move takes its core apps from: all of them for good, without Kopia for a while."""
+    if usual:
+        return list(services)
+    kopia = backup_service.service_id()
+    return [service for service in services if service.id != kopia]
+
+
 def plan(
     target_id: str,
     *,
     backup: str = "",
     backup_drive: str = "",
     address: str = "keep",
+    usual: bool = True,
     paths: RuntimePaths | None = None,
     root: Path = ROOT,
     layout: placement.Layout | None = None,
@@ -343,13 +349,14 @@ def plan(
     except agent_client.MachineUnreachable as exc:
         asked = str(exc)
     separate = backup_location.drive(paths)
-    server = backup_service.installed(paths)
+    # A move for a while leaves Kopia and its repository where they are (plan 16.6).
+    server = backup_service.installed(paths) and usual
     repository = _repository(paths, backup, backup_drive, drives) if server else None
     chosen_items = [
         item
         for item in items(
             paths,
-            registry_.services,
+            moving_services(registry_.services, usual),
             layout.installed,
             root=root,
             log=log,
@@ -450,6 +457,9 @@ class Choices:
     keep_name: str = ""  # what the old home is called when the address is kept
     backup: str = ""
     backup_drive: str = ""
+    # For good: it becomes the usual home, and the backups may move with it. Otherwise the move is for a
+    # while: Kopia stays (stopped) with its repository and backups wait until home is back (plan 16.6).
+    usual: bool = False
 
 
 def read_record(paths: RuntimePaths) -> dict[str, Any]:
@@ -517,8 +527,24 @@ def request(
     if active():
         raise MakeHomeError("Mu3Lab is already moving its home.", "make_home_busy")
     try:
+        # Names swap only when Mu3Lab may rename machines itself; nobody is asked to rename by hand (plan 16.8).
+        if choices.address == "keep" and not can_rename():
+            choices = Choices("target", "", choices.backup, choices.backup_drive, choices.usual)
+        if choices.address == "keep" and not choices.keep_name:
+            choices = Choices(
+                "keep",
+                home_address.label_of(registry.get(target_id, paths).dns_name),
+                choices.backup,
+                choices.backup_drive,
+                choices.usual,
+            )
         found = plan(
-            target_id, backup=choices.backup, backup_drive=choices.backup_drive, address=choices.address, paths=paths
+            target_id,
+            backup=choices.backup,
+            backup_drive=choices.backup_drive,
+            address=choices.address,
+            usual=choices.usual,
+            paths=paths,
         )
     except LookupError:
         raise MakeHomeError("There is no such machine.", "machine_not_found") from None
@@ -546,6 +572,7 @@ def request(
         choices.keep_name if choices.address == "keep" else "",
         choices.backup if separate else "",
         choices.backup_drive if separate and choices.backup == "copy" else "",
+        choices.usual,
     )
     dns_name = (old if choices.address == "keep" else target).dns_name.strip(".")
     write_atomic(paths.state / RECORD, b"{}")  # a fresh record: nothing of an earlier move shows
@@ -698,6 +725,30 @@ def _finish_here(paths: RuntimePaths, log: Log) -> None:
     subprocess.run(["tailscale", "serve", "reset"], capture_output=True, timeout=60, check=False)
 
 
+def _next_generation(paths: RuntimePaths) -> int:
+    from ctl.store.control_state import ControlState
+
+    state = ControlState.runtime(paths)
+    return int(state.home_epoch()["generation"]) + 1 if state else 0
+
+
+def _ready_stand_in(paths: RuntimePaths) -> None:
+    """This machine is about to stand in for the new home: its page's passphrase hash goes with its agent's settings."""
+    from ctl.machines import passphrase, standby
+
+    secret = standby.saved_passphrase(paths)
+    if secret:
+        write_atomic(paths.root / HELPER / passphrase.FILE, (passphrase.hash_text(secret) + "\n").encode())
+
+
+def _keep_copy(paths: RuntimePaths) -> None:
+    """The core this machine served until now is its standby copy: ``state.previous-home`` waits as Move home's
+    ``state.incoming`` does, and the core apps' folders stay where they are (plan 16.6)."""
+    previous, incoming = paths.root / PREVIOUS, paths.root / core_move.INCOMING
+    if previous.is_dir() and not incoming.exists():
+        previous.rename(incoming)
+
+
 def _old_facts(paths: RuntimePaths) -> dict[str, Any]:
     """What this machine tells the new home about itself, as an agent would: its facts, node ID and version."""
     from ctl.machines import join as home_join
@@ -718,9 +769,18 @@ def _items(
     found = load()
     drives = _target_drives(target, paths, live=True)
     repository = (
-        _repository(paths, choices.backup, choices.backup_drive, drives) if backup_service.installed(paths) else None
+        _repository(paths, choices.backup, choices.backup_drive, drives)
+        if backup_service.installed(paths) and choices.usual
+        else None
     )
-    items = core_move.core_items(paths, found.services, layout.installed, root=ROOT, log=log, repository=repository)
+    items = core_move.core_items(
+        paths,
+        moving_services(found.services, choices.usual),
+        layout.installed,
+        root=ROOT,
+        log=log,
+        repository=repository,
+    )
     backup: dict[str, str] = {}
     if choices.backup == "new":
         backup = {"choice": "new"}
@@ -788,6 +848,9 @@ class Effects:
     old_facts: Callable[[RuntimePaths], dict[str, Any]] = _old_facts
     swap_state: Callable[[RuntimePaths], None] = _swap_state
     finish_here: Callable[[RuntimePaths, Log], None] = _finish_here
+    next_generation: Callable[[RuntimePaths], int] = _next_generation
+    ready_stand_in: Callable[[RuntimePaths], None] = _ready_stand_in
+    keep_copy: Callable[[RuntimePaths], None] = _keep_copy
     sleep: Callable[[float], None] = time.sleep
     clock: Callable[[], float] = time.monotonic
 
@@ -811,6 +874,7 @@ class Job:
     change: home_address.AddressChange | None = None
     did: set[str] = field(default_factory=set)  # what has been done, so a rollback undoes only that
     target_is_home: bool = False
+    generation: int = 0
 
     def say(self, step: str, detail: str) -> None:
         self.log(detail)
@@ -940,6 +1004,9 @@ def start_input(
     staying: list[str],
     change: home_address.AddressChange,
     backup: dict[str, str],
+    generation: int = 0,
+    usual: bool = False,
+    old_stands_in: bool = False,
 ) -> dict[str, Any]:
     """What only the old home knows, for the new home's ``start`` (it holds tokens: sent once, never logged)."""
     facts = report["facts"]
@@ -970,12 +1037,18 @@ def start_input(
         "stayed": staying,
         "address": {"choice": change.choice, "old_dns_name": change.old_dns_name, "new_dns_name": change.new_dns_name},
         "backup": backup,
+        # Home follows the power (plan 16.6): the next generation, whether the target becomes the usual
+        # home, and whether the old home now stands in for it.
+        "generation": generation,
+        "usual": usual,
+        "old_stands_in": old_stands_in,
     }
 
 
 def start(job: Job) -> None:
     if job.change is None:
         raise MakeHomeError("The address wasn't settled.")
+    job.generation = job.fx.next_generation(job.paths)
     body = start_input(
         job.old,
         job.fx.old_facts(job.paths),
@@ -984,6 +1057,9 @@ def start(job: Job) -> None:
         staying=job.staying,
         change=job.change,
         backup=job.backup,
+        generation=job.generation,
+        usual=job.choices.usual,
+        old_stands_in=job.target.can_stand_in,
     )
     job.did.add("target_started")  # even if the answer is lost, the request may have landed
     _follow(job, "start", body, START_WAIT, uncertain=True)
@@ -996,8 +1072,15 @@ def finish(job: Job) -> None:
     shutil.copy2(
         paths.state / RECORD, paths.root / HELPER / RECORD
     )  # the record goes on in the state that replaces this one
+    if job.target.can_stand_in:
+        # The two swap places: the new home stood in for this one, so this one stands in for it now.
+        fx.ready_stand_in(paths)
     fx.swap_state(paths)
+    if job.generation:
+        home_guard.write(paths.state, job.generation)
     fx.finish_here(paths, job.log)
+    if job.target.can_stand_in:
+        fx.keep_copy(paths)
 
 
 def _sentence(exc: Exception) -> str:

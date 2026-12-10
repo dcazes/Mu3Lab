@@ -2775,6 +2775,8 @@ class MakeHomeRequest(RequestModel):
     keep_name: str = Field(default="", max_length=63)
     backup: Literal["", "copy", "new"] = ""
     backup_drive: str = Field(default="", max_length=300)
+    # For good: the target becomes the usual home and the backups may come along (plan 16.6).
+    usual: bool = False
 
 
 class MakeHomeStatus(ApiModel):
@@ -2851,6 +2853,10 @@ class HomeStatus(ApiModel):
     stand_ins: list[StandInMachine]
     # Administrators only.
     settings: HomeSettings | None = None
+    # The usual home is back while another machine serves: the banner asks to move home back to it.
+    hand_back_offer: str = ""
+    # Kopia stayed with its repository on this machine while another serves: backups wait for it.
+    backups_on: str = ""
 
 
 class StandInRequest(RequestModel):

@@ -3992,10 +3992,20 @@
             "title": "Addresses",
             "type": "array"
           },
+          "backups_on": {
+            "default": "",
+            "title": "Backups On",
+            "type": "string"
+          },
           "generation": {
             "default": 0,
             "title": "Generation",
             "type": "integer"
+          },
+          "hand_back_offer": {
+            "default": "",
+            "title": "Hand Back Offer",
+            "type": "string"
           },
           "home": {
             "title": "Home",
@@ -7230,6 +7240,11 @@
             "maxLength": 63,
             "title": "Keep Name",
             "type": "string"
+          },
+          "usual": {
+            "default": false,
+            "title": "Usual",
+            "type": "boolean"
           }
         },
         "title": "MakeHomeRequest",
@@ -24304,6 +24319,98 @@
         ]
       }
     },
+    "/api/v1/machines/hand-back/snooze": {
+      "post": {
+        "description": "Not now: the banner asking to move home back stays away for a day.",
+        "operationId": "snooze_hand_back_api_v1_machines_hand_back_snooze_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Snooze Hand Back",
+        "tags": [
+          "machines"
+        ]
+      }
+    },
     "/api/v1/machines/home": {
       "get": {
         "description": "Which machine serves Mu3Lab's core and every address the dashboard may be at (plan 16.12).",
@@ -25889,6 +25996,16 @@
               ],
               "title": "Address",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "usual",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Usual",
+              "type": "boolean"
             }
           }
         ],

@@ -790,7 +790,9 @@ class MakeHomePlanRouteTests(MachineRoutesCase):
             body["moves"], [{"kind": "state", "label": "Mu3Lab's settings and accounts", "app_id": "", "bytes": 5}]
         )
         self.assertEqual(body["stays"], [{"id": "immich", "name": "Immich"}])
-        self.assertEqual(self.asked, [("box", {"backup": "new", "backup_drive": "", "address": "target"})])
+        self.assertEqual(
+            self.asked, [("box", {"backup": "new", "backup_drive": "", "address": "target", "usual": False})]
+        )
 
     def test_a_member_is_refused_and_so_is_a_choice_that_does_not_exist(self) -> None:
         self.assertEqual(self.client.get("/api/v1/machines/box/make-home", headers=HOUSEHOLD).status_code, 403)
