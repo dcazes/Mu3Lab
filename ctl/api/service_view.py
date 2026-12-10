@@ -194,6 +194,11 @@ def _service_snapshot(identity: IdentityData | None = None) -> object:
                 item["allowed_actions"] = []  # nothing runs until it is restored onto a machine
             item["old_copy"] = placements.old_copy_of(service.id)
         item.update(display_projection(item))
+        if item["display_state"] != "not_installed":
+            # An app that exists is never offered a second install, even while its machine is away.
+            item["allowed_actions"] = [action for action in item["allowed_actions"] if action != "install"]
+            if item["recommended_action"] == "install":
+                item["recommended_action"] = "none"
         for legacy in (
             "state",
             "installation_state",

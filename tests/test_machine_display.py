@@ -36,6 +36,12 @@ class MachineDisplayTests(unittest.TestCase):
                 self.assertEqual(self.on(machine_state, planned), projection(planned))
                 self.assertEqual(self.on(machine_state, planned)["display_state"], "not_installed")
 
+    def test_an_installed_app_an_unreachable_machine_cannot_see_is_not_shown_as_uninstalled(self):
+        # Docker on that machine can't be asked, so the app reads as absent while home still holds its project.
+        unseen = {"state": "planned", "installation_state": "partial", "detail": ""}
+        self.assertEqual(self.on("offline", unseen)["display_state"], "needs_attention")
+        self.assertEqual(self.on("asleep", unseen)["display_state"], "asleep")
+
     def test_an_app_a_job_is_working_on_shows_the_job(self):
         updating = {"state": "updating", "installation_state": "installed", "detail": "Updating."}
         self.assertEqual(self.on("asleep", updating), projection(updating))

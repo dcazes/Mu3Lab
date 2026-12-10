@@ -62,6 +62,13 @@ def gather(paths: RuntimePaths = RuntimePaths()) -> placement.Layout:
     )
 
 
+def _failed(app_id: str, paths: RuntimePaths) -> bool:
+    """Whether the app's last install failed, which may be retried on another machine."""
+    state = ControlState.runtime(paths)
+    record = state.installation(app_id) if state else None
+    return bool(record) and record.get("state") == "failed"
+
+
 def machine_choices(app_id: str, layout: placement.Layout) -> list[dict[str, object]]:
     """Every machine with whether a new install of the app may go there, and why not (the install dialog's list)."""
     choices = []
@@ -89,6 +96,10 @@ def chooser(paths: RuntimePaths = RuntimePaths()) -> Callable[[str, str], str]:
             target = layout.machine(picked or placement.suggest_machine(app_id, layout, selected=layout.home.id))
         except LookupError as exc:
             raise ValueError(str(exc)) from exc
+        current = layout.placements.get(app_id)
+        if current and current != target.id and app_id in layout.installed and not _failed(app_id, paths):
+            # Its data is on that machine: installing elsewhere would start a second, empty copy.
+            raise ValueError(f"This app is already installed on {layout.machine(current).name}. Move it instead.")
         if target.is_home:
             return target.id
         ok, reason = placement.allowed(app_id, target.id, layout)

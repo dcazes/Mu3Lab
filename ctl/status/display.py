@@ -44,7 +44,8 @@ def projection(item: dict) -> dict:
     elif state == "needs_setup" and not (item.get("blocking_check") and reason):
         reason = "Finish this app's setup or sign-in before using it."
     # An app that isn't there, or that a job is working on right now, says so whatever its machine does.
-    if display not in {"not_installed", "working"}:
+    # An installed one is only unseen when its machine is away, so it never reads as "not installed".
+    if display != "working" and (display != "not_installed" or installed):
         display, reason = _machine_away(item) or (display, reason)
     return {"display_state": display, "reason": reason, "installed": bool(installed)}
 

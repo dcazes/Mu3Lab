@@ -182,6 +182,18 @@ class Choosing(Household):
         with self.assertRaisesRegex(ValueError, "no machine 'nope'"):
             machine_layout.chooser(self.paths)("mealie", "nope")
 
+    def test_an_app_installed_on_another_machine_is_not_installed_again_elsewhere(self) -> None:
+        app = MagicMock()
+        app.id, app.manifest.tier = "mealie", "optional"
+        machine_layout.cached.return_value.apps = [app]
+        project = self.paths.projects / "mealie"
+        project.mkdir(parents=True)
+        (project / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
+        self.state.place_app("mealie", "power-pc", None)
+        with self.assertRaisesRegex(ValueError, "already installed on Power PC"):
+            machine_layout.chooser(self.paths)("mealie", "home")
+        self.assertEqual(machine_layout.chooser(self.paths)("mealie", ""), "power-pc")
+
     def test_before_a_home_machine_is_recorded_everything_is_home(self) -> None:
         with tempfile.TemporaryDirectory() as empty:
             fresh = RuntimePaths(Path(empty))
