@@ -301,7 +301,11 @@ def reset_streams() -> None:
 
 MAC = re.compile(r"^[0-9a-f]{2}(:[0-9a-f]{2}){5}$")
 SWEEP_LIMIT = 4096  # the biggest home network searched (a /20)
-SWEEP_WAIT = 2.0
+SWEEP_WAIT = 1.5  # after the last batch: a Wi-Fi camera asleep between frames can take ~0.6 s to answer
+# Wi-Fi mesh routers drop most of a burst of "who has" broadcasts (a /22 at once found 2 of 6 devices), so
+# the network is asked a few addresses at a time and the table read as it fills (~8 s for a /22).
+SWEEP_BATCH = 16
+SWEEP_GAP = 0.1
 
 
 def _answers_at(host: str, port: int, timeout: float = 4) -> bool:
@@ -353,21 +357,36 @@ def _home_network(host: str) -> ipaddress.IPv4Network | None:
     return None
 
 
-def _sweep(network: ipaddress.IPv4Network) -> dict[str, str]:
-    """Every device that answers on the home network: address → hardware address.
+def _sweep(network: ipaddress.IPv4Network, want: str = "") -> dict[str, str]:
+    """Every device that answers on the home network: address → hardware address. With ``want``, it
+    stops as soon as that hardware address answers.
 
     A tiny packet to every address makes this server ask the network who has it; the answers
-    fill the address table, which is then read again. Nothing is sent to the camera's login.
+    fill the address table, which is read as it fills. Nothing is sent to the camera's login.
     """
+    hosts = [str(neighbour) for neighbour in network.hosts()]
+    found: dict[str, str] = {}
+
+    def read() -> bool:
+        found.update(
+            (address, hardware)
+            for address, hardware in _neighbours().items()
+            if ipaddress.IPv4Address(address) in network
+        )
+        return bool(want) and want in found.values()
+
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
         probe.setblocking(False)
-        for neighbour in network.hosts():
-            with suppress(OSError):
-                probe.sendto(b"", (str(neighbour), 9))
+        for start in range(0, len(hosts), SWEEP_BATCH):
+            for neighbour in hosts[start : start + SWEEP_BATCH]:
+                with suppress(OSError):
+                    probe.sendto(b"", (neighbour, 9))
+            time.sleep(SWEEP_GAP)
+            if read():
+                return found
     time.sleep(SWEEP_WAIT)
-    return {
-        address: hardware for address, hardware in _neighbours().items() if ipaddress.IPv4Address(address) in network
-    }
+    read()
+    return found
 
 
 def _find(mac: str, last_host: str) -> str:
@@ -378,7 +397,7 @@ def _find(mac: str, last_host: str) -> str:
     network = _home_network(last_host)
     if network is None:
         return ""
-    for address, hardware in _sweep(network).items():
+    for address, hardware in _sweep(network, want=mac).items():
         if hardware == mac:
             return address
     return ""
