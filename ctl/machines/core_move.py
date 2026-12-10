@@ -28,6 +28,7 @@ from ctl import power
 from ctl.catalog.registry import ROOT, Service
 from ctl.drives import transfer
 from ctl.host.runtime import RuntimePaths
+from ctl.lifecycle import app_control
 from ctl.lifecycle.uninstall import data_directories
 from ctl.machines import moves
 from ctl.machines.registry import Machine
@@ -50,6 +51,8 @@ VOLATILE = (
     "become-home.json",
     "agent.json",
     "agent.token",
+    "helper-kit",  # this home's own way back to being an ordinary machine (standby.write_kit)
+    "takeover.hash",  # a stand-in's own passphrase hash
     STOPPED,
 )
 _SQLITE_HEADER = b"SQLite format 3\x00"
@@ -121,7 +124,8 @@ def core_items(
             continue
         for folder in data_directories(service, root, paths=paths):
             items.append(CoreItem("folder", service.id, f"{service.name}'s files", folder, folder))
-        for name in volumes(service, paths.projects / service.id, paths, log):
+        # Foundation apps run from the checkout's Compose file; their runtime folder holds only settings.
+        for name in volumes(service, app_control.project(service, root), paths, log):
             items.append(CoreItem("volume", service.id, f"{service.name}'s stored data", name, name))
         project = paths.projects / service.id
         if project.is_dir():

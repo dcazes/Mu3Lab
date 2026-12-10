@@ -104,6 +104,10 @@ class AgentClient:
         """Tell the machine where home is now: its new address, in the machine's settings and in its key line for home."""
         self._call("PUT", "/v1/home", json={"home_tailnet_ip": tailnet_ip})
 
+    def set_stand_in(self, hash_text: str) -> None:
+        """Give the machine the takeover passphrase's hash for its stand-in page ("" takes it away)."""
+        self._call("PUT", "/v1/stand-in", json={"hash": hash_text})
+
     def become_home(self, action: str, body: dict[str, Any] | None = None) -> None:
         """Start ``prepare``, ``start`` or ``abort`` of making this machine home; its progress is ``become_home_record``.
 

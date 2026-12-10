@@ -3835,6 +3835,214 @@
         "title": "HomeKitDevices",
         "type": "object"
       },
+      "HomeSettings": {
+        "description": "Settings > Machines > Home and standby (docs/multi-machine-plan.md, 16.4).",
+        "properties": {
+          "copy_every": {
+            "enum": [
+              "daily",
+              "move_only",
+              "weekly",
+              "6h",
+              "hourly",
+              "15m"
+            ],
+            "title": "Copy Every",
+            "type": "string"
+          },
+          "hand_back": {
+            "enum": [
+              "ask",
+              "auto"
+            ],
+            "title": "Hand Back",
+            "type": "string"
+          },
+          "move_before_turn_off": {
+            "enum": [
+              "always",
+              "ask",
+              "never"
+            ],
+            "title": "Move Before Turn Off",
+            "type": "string"
+          },
+          "stand_in_after_minutes": {
+            "enum": [
+              5,
+              15,
+              30,
+              60
+            ],
+            "title": "Stand In After Minutes",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "copy_every",
+          "hand_back",
+          "stand_in_after_minutes",
+          "move_before_turn_off"
+        ],
+        "title": "HomeSettings",
+        "type": "object"
+      },
+      "HomeSettingsPatch": {
+        "additionalProperties": false,
+        "properties": {
+          "copy_every": {
+            "anyOf": [
+              {
+                "enum": [
+                  "daily",
+                  "move_only",
+                  "weekly",
+                  "6h",
+                  "hourly",
+                  "15m"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Copy Every"
+          },
+          "hand_back": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ask",
+                  "auto"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hand Back"
+          },
+          "move_before_turn_off": {
+            "anyOf": [
+              {
+                "enum": [
+                  "always",
+                  "ask",
+                  "never"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Move Before Turn Off"
+          },
+          "preferred_home": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preferred Home"
+          },
+          "stand_in_after_minutes": {
+            "anyOf": [
+              {
+                "enum": [
+                  5,
+                  15,
+                  30,
+                  60
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stand In After Minutes"
+          }
+        },
+        "title": "HomeSettingsPatch",
+        "type": "object"
+      },
+      "HomeStatus": {
+        "description": "Which machine serves the core, which is the usual home, and how the address follows (plan 16.8).",
+        "properties": {
+          "address_mode": {
+            "enum": [
+              "swap",
+              "own"
+            ],
+            "title": "Address Mode",
+            "type": "string"
+          },
+          "addresses": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Addresses",
+            "type": "array"
+          },
+          "generation": {
+            "default": 0,
+            "title": "Generation",
+            "type": "integer"
+          },
+          "home": {
+            "title": "Home",
+            "type": "string"
+          },
+          "preferred_home": {
+            "default": "",
+            "title": "Preferred Home",
+            "type": "string"
+          },
+          "reason": {
+            "default": "",
+            "title": "Reason",
+            "type": "string"
+          },
+          "settings": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HomeSettings"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "since": {
+            "default": "",
+            "title": "Since",
+            "type": "string"
+          },
+          "stand_ins": {
+            "items": {
+              "$ref": "#/components/schemas/StandInMachine"
+            },
+            "title": "Stand Ins",
+            "type": "array"
+          }
+        },
+        "required": [
+          "home",
+          "address_mode",
+          "addresses",
+          "stand_ins"
+        ],
+        "title": "HomeStatus",
+        "type": "object"
+      },
       "HomeWidget": {
         "properties": {
           "children": {
@@ -5975,6 +6183,11 @@
             "title": "Apps",
             "type": "integer"
           },
+          "can_stand_in": {
+            "default": false,
+            "title": "Can Stand In",
+            "type": "boolean"
+          },
           "cannot_forget": {
             "default": "",
             "title": "Cannot Forget",
@@ -6071,6 +6284,11 @@
             "title": "Power",
             "type": "string"
           },
+          "preferred_home": {
+            "default": false,
+            "title": "Preferred Home",
+            "type": "boolean"
+          },
           "remove_deletes": {
             "default": [],
             "items": {
@@ -6096,6 +6314,17 @@
                 "type": "null"
               }
             ]
+          },
+          "standby_copy_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Standby Copy At"
           },
           "state": {
             "enum": [
@@ -6428,6 +6657,11 @@
             "title": "Power",
             "type": "string"
           },
+          "preferred_home": {
+            "default": false,
+            "title": "Preferred Home",
+            "type": "boolean"
+          },
           "role": {
             "enum": [
               "home",
@@ -6486,6 +6720,11 @@
           "apps": {
             "title": "Apps",
             "type": "integer"
+          },
+          "can_stand_in": {
+            "default": false,
+            "title": "Can Stand In",
+            "type": "boolean"
           },
           "facts": {
             "$ref": "#/components/schemas/MachineFacts"
@@ -6555,6 +6794,11 @@
             "title": "Power",
             "type": "string"
           },
+          "preferred_home": {
+            "default": false,
+            "title": "Preferred Home",
+            "type": "boolean"
+          },
           "role": {
             "enum": [
               "home",
@@ -6572,6 +6816,17 @@
                 "type": "null"
               }
             ]
+          },
+          "standby_copy_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Standby Copy At"
           },
           "state": {
             "enum": [
@@ -11917,6 +12172,56 @@
           "model"
         ],
         "title": "SpeechModelRemoveRequest",
+        "type": "object"
+      },
+      "StandInMachine": {
+        "properties": {
+          "copy_at": {
+            "default": "",
+            "title": "Copy At",
+            "type": "string"
+          },
+          "machine": {
+            "title": "Machine",
+            "type": "string"
+          },
+          "waiting": {
+            "default": false,
+            "title": "Waiting",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "machine"
+        ],
+        "title": "StandInMachine",
+        "type": "object"
+      },
+      "StandInRequest": {
+        "additionalProperties": false,
+        "description": "Switch standing in on (with the takeover passphrase) or off for a machine.",
+        "properties": {
+          "enabled": {
+            "title": "Enabled",
+            "type": "boolean"
+          },
+          "passphrase": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Passphrase"
+          }
+        },
+        "required": [
+          "enabled"
+        ],
+        "title": "StandInRequest",
         "type": "object"
       },
       "StockQuote": {
@@ -23999,6 +24304,200 @@
         ]
       }
     },
+    "/api/v1/machines/home": {
+      "get": {
+        "description": "Which machine serves Mu3Lab's core and every address the dashboard may be at (plan 16.12).",
+        "operationId": "home_status_api_v1_machines_home_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Home Status",
+        "tags": [
+          "machines"
+        ]
+      }
+    },
+    "/api/v1/machines/home-settings": {
+      "patch": {
+        "description": "Change Settings > Machines > Home and standby.",
+        "operationId": "change_home_settings_api_v1_machines_home_settings_patch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HomeSettingsPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Change Home Settings",
+        "tags": [
+          "machines"
+        ]
+      }
+    },
     "/api/v1/machines/joins": {
       "post": {
         "description": "A code, valid for 30 minutes and one computer, and the command to run on that computer.",
@@ -25896,6 +26395,222 @@
           }
         },
         "summary": "Sleep Machine",
+        "tags": [
+          "machines"
+        ]
+      }
+    },
+    "/api/v1/machines/{machine_id}/stand-in": {
+      "post": {
+        "description": "Set a machine up to stand in for the home machine (with the takeover passphrase), or switch that off.",
+        "operationId": "stand_in_api_v1_machines__machine_id__stand_in_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "machine_id",
+            "required": true,
+            "schema": {
+              "title": "Machine Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StandInRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Stand In",
+        "tags": [
+          "machines"
+        ]
+      }
+    },
+    "/api/v1/machines/{machine_id}/stand-in/refresh": {
+      "post": {
+        "description": "Copy the core to a machine that stands in, now (it must be on: nothing wakes it for this).",
+        "operationId": "refresh_stand_in_api_v1_machines__machine_id__stand_in_refresh_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "machine_id",
+            "required": true,
+            "schema": {
+              "title": "Machine Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Refresh Stand In",
         "tags": [
           "machines"
         ]

@@ -18,6 +18,14 @@ from ctl.host.runtime import RuntimePaths
 from ctl.store import db, owners
 
 COMPUTE_MODES = frozenset({"auto", "cpu", "nvidia", "amd"})
+# Home follows the power (docs/multi-machine-plan.md, 16.4): the settings and the values each may take.
+HOME_SETTINGS: dict[str, tuple[Any, ...]] = {
+    "copy_every": ("daily", "move_only", "weekly", "6h", "hourly", "15m"),
+    "hand_back": ("ask", "auto"),
+    "stand_in_after_minutes": (30, 5, 15, 60),
+    "move_before_turn_off": ("always", "ask", "never"),
+}
+HOME_REASONS = ("install", "move", "stand_in", "hand_back")
 INSTALL_STATES = frozenset(
     {
         "not_installed",
@@ -100,6 +108,10 @@ _MACHINE_FIELDS = frozenset(
         "agent_version",
         "last_seen",
         "last_wake_seconds",
+        "can_stand_in",
+        "standby_copy_at",
+        "standby_copy_fingerprint",
+        "standby_copy_generation",
     }
 )
 # The values set_machine accepts for columns with a fixed list.
@@ -170,6 +182,78 @@ class ControlState:
                 (json.dumps(mode), now, actor),
             )
         return {"compute_mode": mode, "updated_at": now, "updated_by": actor}
+
+    def home_settings(self) -> dict[str, Any]:
+        """The home and standby settings, each its first allowed value until changed (``HOME_SETTINGS``)."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT value_json FROM system_config WHERE key = 'home_standby'").fetchone()
+        try:
+            stored = json.loads(row["value_json"]) if row else {}
+        except (TypeError, ValueError):
+            stored = {}
+        stored = stored if isinstance(stored, dict) else {}
+        values: dict[str, Any] = {
+            key: stored[key] if stored.get(key) in allowed else allowed[0] for key, allowed in HOME_SETTINGS.items()
+        }
+        snoozed = stored.get("hand_back_snoozed_until")
+        values["hand_back_snoozed_until"] = snoozed if isinstance(snoozed, str) else ""
+        return values
+
+    def set_home_settings(self, actor: str, **changes: Any) -> dict[str, Any]:
+        """Change some home and standby settings; ValueError names a key or value that isn't allowed."""
+        if not actor:
+            raise ValueError("actor is required")
+        for key, value in changes.items():
+            if key == "hand_back_snoozed_until":
+                if not isinstance(value, str):
+                    raise ValueError("hand_back_snoozed_until must be a time")
+            elif key not in HOME_SETTINGS or value not in HOME_SETTINGS[key] or isinstance(value, bool):
+                raise ValueError(f"{key} can't be {value!r}")
+        values = self.home_settings() | changes
+        with self._connect() as conn:
+            conn.execute(
+                """
+                INSERT INTO system_config (key, value_json, updated_at, updated_by)
+                VALUES ('home_standby', ?, ?, ?)
+                ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json,
+                    updated_at = excluded.updated_at, updated_by = excluded.updated_by
+            """,
+                (json.dumps(values), _now(), actor),
+            )
+        return values
+
+    def home_epoch(self) -> dict[str, Any]:
+        """Which machine serves the core and its generation; generation 0 before any is recorded."""
+        with self._connect() as conn:
+            row = conn.execute("SELECT * FROM home_epoch WHERE id = 1").fetchone()
+        return dict(row) if row else {"generation": 0, "machine_id": "", "since": "", "reason": ""}
+
+    def set_home_epoch(self, machine_id: str, reason: str, generation: int | None = None) -> int:
+        """Record that ``machine_id`` serves the core now: the next generation, or ``generation`` when given
+        (a copied database is told the number the move chose). Returns the generation."""
+        if reason not in HOME_REASONS or not machine_id:
+            raise ValueError("a home generation needs a machine and a known reason")
+        with self._connect() as conn:
+            current = conn.execute("SELECT generation FROM home_epoch WHERE id = 1").fetchone()
+            number = generation if generation is not None else (current["generation"] if current else 0) + 1
+            conn.execute(
+                """
+                INSERT INTO home_epoch (id, generation, machine_id, since, reason) VALUES (1, ?, ?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET generation = excluded.generation, machine_id = excluded.machine_id,
+                    since = excluded.since, reason = excluded.reason
+            """,
+                (number, machine_id, _now(), reason),
+            )
+        return number
+
+    def set_preferred_home(self, machine_id: str) -> None:
+        """Make ``machine_id`` the usual home (the only one)."""
+        with self._connect() as conn:
+            if not conn.execute(
+                "SELECT 1 FROM machines WHERE id = ? AND forgotten_at IS NULL", (machine_id,)
+            ).fetchone():
+                raise LookupError(f"There is no machine {machine_id!r}.")
+            conn.execute("UPDATE machines SET preferred_home = (id = ?)", (machine_id,))
 
     def chat_app(self) -> str:
         """The household chat app the owner chose; empty means the default (ctl.chat.chat_ops)."""
@@ -708,11 +792,17 @@ class ControlState:
         with self._connect() as conn:
             conn.execute(
                 """
-                INSERT INTO machines (id, name, role, power, state, state_since, created_at, updated_at)
-                VALUES (?, ?, 'home', 'always_on', 'on', ?, ?, ?)
+                INSERT INTO machines (id, name, role, power, state, state_since, created_at, updated_at, preferred_home)
+                VALUES (?, ?, 'home', 'always_on', 'on', ?, ?, ?, 1)
                 ON CONFLICT DO NOTHING
             """,
                 (slug, name, now, now, now),
+            )
+            home = conn.execute("SELECT id FROM machines WHERE role = 'home'").fetchone()
+            conn.execute(
+                "INSERT INTO home_epoch (id, generation, machine_id, since, reason) VALUES (1, 1, ?, ?, 'install') "
+                "ON CONFLICT DO NOTHING",
+                (home["id"], now),
             )
         return self.home_machine()
 

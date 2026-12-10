@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import ipaddress
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from ctl.home import camera, thermostat
 from ctl.home.home_board import STARTER, BoardError, _upgrade, clean, look_of, placement_of
@@ -182,6 +184,39 @@ class CameraSettingsTests(unittest.TestCase):
         ):
             with self.subTest(values=values), self.assertRaises(camera.CameraError):
                 camera.save(values, self.store)
+
+
+class CameraSweepTests(unittest.TestCase):
+    """The network is asked a few addresses at a time, and the search stops once the camera answers."""
+
+    def test_the_sweep_goes_in_small_batches_and_stops_at_the_camera(self):
+        sent: list[str] = []
+        table: dict[str, str] = {}
+
+        class Probe:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def setblocking(self, _flag):
+                pass
+
+            def sendto(self, _data, address):
+                sent.append(address[0])
+                if address[0] == "10.0.0.40":
+                    table["10.0.0.40"] = "aa:bb:cc:dd:ee:ff"
+
+        with (
+            patch("ctl.home.camera.socket.socket", return_value=Probe()),
+            patch("ctl.home.camera._neighbours", side_effect=lambda: dict(table)),
+            patch("ctl.home.camera.time.sleep") as sleep,
+        ):
+            found = camera._sweep(ipaddress.IPv4Network("10.0.0.0/24"), want="aa:bb:cc:dd:ee:ff")
+        self.assertEqual(found, {"10.0.0.40": "aa:bb:cc:dd:ee:ff"})
+        self.assertEqual(len(sent), 3 * camera.SWEEP_BATCH)  # stopped after the batch holding .40
+        self.assertEqual(sleep.call_count, 3)
 
 
 class ThermostatCodeTests(unittest.TestCase):

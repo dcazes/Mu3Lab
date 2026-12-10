@@ -93,6 +93,17 @@ def _choice(data: dict[str, Any], key: str, allowed: tuple[str, ...], default: s
     return str(value) if value in allowed else default
 
 
+# Columns added after 0011 (an older row may lack them): read with their defaults.
+_LATER = (
+    "forgotten_at",
+    "preferred_home",
+    "can_stand_in",
+    "standby_copy_at",
+    "standby_copy_fingerprint",
+    "standby_copy_generation",
+)
+
+
 @dataclass(frozen=True)
 class Machine:
     """One row of ``machines``."""
@@ -123,13 +134,28 @@ class Machine:
     updated_at: str
     # When it was removed or forgotten; None for a machine that is part of Mu3Lab.
     forgotten_at: str | None = None
+    # Home follows the power (docs/multi-machine-plan.md, 16.4).
+    preferred_home: bool = False  # the usual home
+    can_stand_in: bool = False  # keeps a standby copy of the core
+    standby_copy_at: str | None = None
+    standby_copy_fingerprint: str | None = None
+    standby_copy_generation: int | None = None
 
     @classmethod
     def from_row(cls, row: dict[str, Any]) -> Machine:
         """Build from a ``machines`` row, ignoring columns a later migration may add."""
-        values = {field.name: row[field.name] for field in fields(cls) if field.name != "forgotten_at"}
+        values = {field.name: row[field.name] for field in fields(cls) if field.name not in _LATER}
+        later = {name: row.get(name) for name in _LATER if row.get(name) is not None}
         return cls(
-            **(values | {"wake_for_backups": bool(row["wake_for_backups"]), "forgotten_at": row.get("forgotten_at")})
+            **(
+                values
+                | later
+                | {
+                    "wake_for_backups": bool(row["wake_for_backups"]),
+                    "preferred_home": bool(row.get("preferred_home")),
+                    "can_stand_in": bool(row.get("can_stand_in")),
+                }
+            )
         )
 
     @property

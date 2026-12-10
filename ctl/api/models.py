@@ -2566,6 +2566,8 @@ class MachineSummary(ApiModel):
     is_home: bool
     # How long its last wake took ("wakes in ~12 s"); None until it has woken once.
     wake_seconds: float | None = None
+    # The usual home: home goes back to it after another machine stood in (plan 16.4).
+    preferred_home: bool = False
 
 
 class MachineFacts(ApiModel):
@@ -2611,6 +2613,9 @@ class MachineView(MachineSummary):
     # being brought up to date, and no work is sent to it until it matches).
     version: str = ""
     up_to_date: bool = True
+    # Set up to stand in for the home machine, and when its copy of the core is from (plan 16.5).
+    can_stand_in: bool = False
+    standby_copy_at: str | None = None
 
 
 class MachinesResponse(ApiModel):
@@ -2797,6 +2802,62 @@ class MakeHomeStatus(ApiModel):
 class MakeHomeRenameResult(ApiModel):
     allowed: bool
     message: str = ""
+
+
+HomeCopyEvery = Literal["daily", "move_only", "weekly", "6h", "hourly", "15m"]
+HandBack = Literal["ask", "auto"]
+StandInAfter = Literal[5, 15, 30, 60]
+MoveBeforeTurnOff = Literal["always", "ask", "never"]
+
+
+class HomeSettings(ApiModel):
+    """Settings > Machines > Home and standby (docs/multi-machine-plan.md, 16.4)."""
+
+    copy_every: HomeCopyEvery
+    hand_back: HandBack
+    stand_in_after_minutes: StandInAfter
+    move_before_turn_off: MoveBeforeTurnOff
+
+
+class HomeSettingsPatch(RequestModel):
+    copy_every: HomeCopyEvery | None = None
+    hand_back: HandBack | None = None
+    stand_in_after_minutes: StandInAfter | None = None
+    move_before_turn_off: MoveBeforeTurnOff | None = None
+    # Settings > Home and standby: which machine is the usual home.
+    preferred_home: str | None = Field(default=None, min_length=1, max_length=60)
+
+
+class StandInMachine(ApiModel):
+    machine: str
+    # When its copy of the core is from; "" before the first copy.
+    copy_at: str = ""
+    # Something changed since that copy (as of the last look); it is copied once the machine is on.
+    waiting: bool = False
+
+
+class HomeStatus(ApiModel):
+    """Which machine serves the core, which is the usual home, and how the address follows (plan 16.8)."""
+
+    home: str
+    preferred_home: str = ""
+    generation: int = 0
+    since: str = ""
+    reason: str = ""
+    # "swap": Tailscale names swap so one address follows the home; "own": the home serves at its own name.
+    address_mode: Literal["swap", "own"]
+    # Every address the dashboard may be at, the current home's first ("https://name.tailnet.ts.net").
+    addresses: list[str]
+    stand_ins: list[StandInMachine]
+    # Administrators only.
+    settings: HomeSettings | None = None
+
+
+class StandInRequest(RequestModel):
+    """Switch standing in on (with the takeover passphrase) or off for a machine."""
+
+    enabled: bool
+    passphrase: str | None = Field(default=None, max_length=200)
 
 
 class MachinePatch(RequestModel):

@@ -14,7 +14,7 @@ from typing import Any
 
 from ctl.alerts import checks as alert_checks
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import join, leaving, moves, power, registry, versions
+from ctl.machines import join, leaving, moves, power, registry, standby, versions
 from ctl.machines.agent_client import MachineUnreachable
 from ctl.tasks.jobs import JobStore, job_params, redact
 
@@ -31,10 +31,18 @@ ACTIONS = frozenset(
         "remove",
         "forget",
         "update-agent",
+        "stand-in-setup",
+        "stand-in-copy",
+        "stand-in-off",
     }
 )
 
 
+STANDBY_WORDS = {
+    "stand-in-setup": "Setting the computer up to stand in",
+    "stand-in-copy": "Copying the core",
+    "stand-in-off": "Switching standing in off",
+}
 POWER_WORDS = {
     "wake": "Waking the computer",
     "sleep": "Putting the computer to sleep",
@@ -68,6 +76,9 @@ def execute_claimed(store: JobStore, job: dict[str, Any], worker_id: str, root: 
         return
     if action in {"wake", "sleep", "test-wake"}:
         _power(store, job, action, actor)
+        return
+    if action in STANDBY_WORDS:
+        _standby(store, job, action, actor)
         return
     if action in {"forget", "update-agent"} or (action == "remove" and not _joining(job)):
         _leave_or_update(store, job, action, actor)
@@ -170,5 +181,30 @@ def _power(store: JobStore, job: dict[str, Any], action: str, actor: str) -> Non
     except (power.PowerError, LookupError, OSError, MachineUnreachable) as exc:
         code = exc.code if isinstance(exc, power.PowerError) else "power_failed"
         store.transition(job_id, "failed", actor=actor, detail=redact(str(exc)), error_code=code)
+        return
+    store.transition(job_id, "succeeded", actor=actor, detail=done, step_id="complete")
+
+
+def _standby(store: JobStore, job: dict[str, Any], action: str, actor: str) -> None:
+    """Run a ``stand-in-setup``, ``stand-in-copy`` or ``stand-in-off`` job (``ctl.machines.standby``)."""
+    job_id = str(job["id"])
+    store.transition(job_id, "running", actor=actor, detail=f"{STANDBY_WORDS[action]}.", step_id=action)
+
+    def log(line: str) -> None:
+        store.append_event(job_id, "log", redact(line))
+
+    try:
+        machine = registry.get(job_params(job).get("machine", ""))
+        if action == "stand-in-setup":
+            standby.setup(machine, log)
+            done = f"{machine.name} can stand in for the home machine."
+        elif action == "stand-in-copy":
+            standby.copy(machine, log)
+            done = f"{machine.name}'s copy of the core is up to date."
+        else:
+            standby.switch_off(machine, log)
+            done = f"{machine.name} no longer stands in."
+    except (standby.StandbyError, LookupError, OSError, MachineUnreachable) as exc:
+        store.transition(job_id, "failed", actor=actor, detail=redact(str(exc)), error_code="standby_failed")
         return
     store.transition(job_id, "succeeded", actor=actor, detail=done, step_id="complete")

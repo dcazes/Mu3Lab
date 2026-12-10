@@ -404,6 +404,18 @@ def _helper(folder: Path, script: str, *args: str, context: str | None = None) -
     ]
 
 
+def helper_answer(folder: Path, script: str, *args: str, log: Log, context: str | None = None) -> dict:
+    """Run a short Python ``script`` over ``folder`` (mounted at /folder, as root, no network); its last JSON line.
+
+    For reading an app's SQLite files that belong to its container user (``ctl.machines.standby``).
+    Raises DumpFailed when it fails.
+    """
+    rc, output = actions.docker_cmd(_helper(folder, script, *args, context=context), log, timeout=120)
+    if rc:
+        raise DumpFailed(f"Reading {folder.name} failed: {redact(output)[-300:]}")
+    return _result(output)
+
+
 def _quiet(_line: str) -> None:
     pass
 

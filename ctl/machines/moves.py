@@ -70,13 +70,20 @@ class MoveFailed(RuntimeError):
 # ---------------------------------------------------------------- what a move would do
 
 
+_OWN_SETTINGS = frozenset({"identity_provider", "password_store", "backup_service", "private_proxy"})
+
+
 def volumes(service: Service, project: Path, paths: RuntimePaths, log: Log) -> list[str]:
     """The named Docker volumes the app's project holds (not external ones), by the name Docker gives them."""
-    card = registry.card_of(service.id, paths)
-    compose = Compose(project, gpu_mode=compute.app_mode(project, service.manifest.service.uses_gpu, card))
-    rc, output = actions.docker_cmd(
-        actions.compose_argv(project, compose.overrides(), "config", "--format", "json"), log, timeout=60
-    )
+    if set(service.manifest.capabilities) & _OWN_SETTINGS:
+        # Sign-in, the vault, Kopia and Caddy can't even be read without their secrets; volume names
+        # need none of them, so they are read without filling the variables in.
+        argv = actions.compose_argv(project, [], "config", "--no-interpolate", "--format", "json")
+    else:
+        card = registry.card_of(service.id, paths)
+        compose = Compose(project, gpu_mode=compute.app_mode(project, service.manifest.service.uses_gpu, card))
+        argv = actions.compose_argv(project, compose.overrides(), "config", "--format", "json")
+    rc, output = actions.docker_cmd(argv, log, timeout=60)
     if rc:
         raise MoveFailed(f"{service.name}'s settings could not be read: {output.strip()[-300:]}")
     try:

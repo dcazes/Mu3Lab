@@ -1405,6 +1405,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/machines/home': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Home Status
+     * @description Which machine serves Mu3Lab's core and every address the dashboard may be at (plan 16.12).
+     */
+    get: operations['home_status_api_v1_machines_home_get'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/machines/home-settings': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /**
+     * Change Home Settings
+     * @description Change Settings > Machines > Home and standby.
+     */
+    patch: operations['change_home_settings_api_v1_machines_home_settings_patch'];
+    trace?: never;
+  };
   '/api/v1/machines/joins': {
     parameters: {
       query?: never;
@@ -1703,6 +1743,46 @@ export interface paths {
      * @description Put a computer to sleep now. Refused while a job runs there.
      */
     post: operations['sleep_machine_api_v1_machines__machine_id__sleep_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/machines/{machine_id}/stand-in': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Stand In
+     * @description Set a machine up to stand in for the home machine (with the takeover passphrase), or switch that off.
+     */
+    post: operations['stand_in_api_v1_machines__machine_id__stand_in_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/machines/{machine_id}/stand-in/refresh': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Refresh Stand In
+     * @description Copy the core to a machine that stands in, now (it must be on: nothing wakes it for this).
+     */
+    post: operations['refresh_stand_in_api_v1_machines__machine_id__stand_in_refresh_post'];
     delete?: never;
     options?: never;
     head?: never;
@@ -5123,6 +5203,83 @@ export interface components {
        */
       ok?: boolean;
     };
+    /**
+     * HomeSettings
+     * @description Settings > Machines > Home and standby (docs/multi-machine-plan.md, 16.4).
+     */
+    HomeSettings: {
+      /**
+       * Copy Every
+       * @enum {string}
+       */
+      copy_every: 'daily' | 'move_only' | 'weekly' | '6h' | 'hourly' | '15m';
+      /**
+       * Hand Back
+       * @enum {string}
+       */
+      hand_back: 'ask' | 'auto';
+      /**
+       * Move Before Turn Off
+       * @enum {string}
+       */
+      move_before_turn_off: 'always' | 'ask' | 'never';
+      /**
+       * Stand In After Minutes
+       * @enum {integer}
+       */
+      stand_in_after_minutes: 5 | 15 | 30 | 60;
+    };
+    /** HomeSettingsPatch */
+    HomeSettingsPatch: {
+      /** Copy Every */
+      copy_every?: ('daily' | 'move_only' | 'weekly' | '6h' | 'hourly' | '15m') | null;
+      /** Hand Back */
+      hand_back?: ('ask' | 'auto') | null;
+      /** Move Before Turn Off */
+      move_before_turn_off?: ('always' | 'ask' | 'never') | null;
+      /** Preferred Home */
+      preferred_home?: string | null;
+      /** Stand In After Minutes */
+      stand_in_after_minutes?: (5 | 15 | 30 | 60) | null;
+    };
+    /**
+     * HomeStatus
+     * @description Which machine serves the core, which is the usual home, and how the address follows (plan 16.8).
+     */
+    HomeStatus: {
+      /**
+       * Address Mode
+       * @enum {string}
+       */
+      address_mode: 'swap' | 'own';
+      /** Addresses */
+      addresses: string[];
+      /**
+       * Generation
+       * @default 0
+       */
+      generation?: number;
+      /** Home */
+      home: string;
+      /**
+       * Preferred Home
+       * @default
+       */
+      preferred_home?: string;
+      /**
+       * Reason
+       * @default
+       */
+      reason?: string;
+      settings?: components['schemas']['HomeSettings'] | null;
+      /**
+       * Since
+       * @default
+       */
+      since?: string;
+      /** Stand Ins */
+      stand_ins: components['schemas']['StandInMachine'][];
+    };
     /** HomeWidget */
     HomeWidget: {
       /**
@@ -5996,6 +6153,11 @@ export interface components {
       /** Apps */
       apps: number;
       /**
+       * Can Stand In
+       * @default false
+       */
+      can_stand_in?: boolean;
+      /**
        * Cannot Forget
        * @default
        */
@@ -6049,6 +6211,11 @@ export interface components {
        */
       power: 'always_on' | 'sleeps';
       /**
+       * Preferred Home
+       * @default false
+       */
+      preferred_home?: boolean;
+      /**
        * Remove Deletes
        * @default []
        */
@@ -6059,6 +6226,8 @@ export interface components {
        */
       role: 'home' | 'helper';
       setup?: components['schemas']['MachineSetup'] | null;
+      /** Standby Copy At */
+      standby_copy_at?: string | null;
       /**
        * State
        * @enum {string}
@@ -6232,6 +6401,11 @@ export interface components {
        */
       power: 'always_on' | 'sleeps';
       /**
+       * Preferred Home
+       * @default false
+       */
+      preferred_home?: boolean;
+      /**
        * Role
        * @enum {string}
        */
@@ -6253,6 +6427,11 @@ export interface components {
     MachineView: {
       /** Apps */
       apps: number;
+      /**
+       * Can Stand In
+       * @default false
+       */
+      can_stand_in?: boolean;
       facts: components['schemas']['MachineFacts'];
       /**
        * Icon
@@ -6282,11 +6461,18 @@ export interface components {
        */
       power: 'always_on' | 'sleeps';
       /**
+       * Preferred Home
+       * @default false
+       */
+      preferred_home?: boolean;
+      /**
        * Role
        * @enum {string}
        */
       role: 'home' | 'helper';
       setup?: components['schemas']['MachineSetup'] | null;
+      /** Standby Copy At */
+      standby_copy_at?: string | null;
       /**
        * State
        * @enum {string}
@@ -8249,6 +8435,31 @@ export interface components {
     SpeechModelRemoveRequest: {
       /** Model */
       model: string;
+    };
+    /** StandInMachine */
+    StandInMachine: {
+      /**
+       * Copy At
+       * @default
+       */
+      copy_at?: string;
+      /** Machine */
+      machine: string;
+      /**
+       * Waiting
+       * @default false
+       */
+      waiting?: boolean;
+    };
+    /**
+     * StandInRequest
+     * @description Switch standing in on (with the takeover passphrase) or off for a machine.
+     */
+    StandInRequest: {
+      /** Enabled */
+      enabled: boolean;
+      /** Passphrase */
+      passphrase?: string | null;
     };
     /** StockQuote */
     StockQuote: {
@@ -17272,6 +17483,176 @@ export interface operations {
       };
     };
   };
+  home_status_api_v1_machines_home_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HomeStatus'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  change_home_settings_api_v1_machines_home_settings_patch: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['HomeSettingsPatch'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HomeStatus'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
   create_join_api_v1_machines_joins_post: {
     parameters: {
       query?: never;
@@ -18736,6 +19117,180 @@ export interface operations {
     };
   };
   sleep_machine_api_v1_machines__machine_id__sleep_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        machine_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['JobResponse'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  stand_in_api_v1_machines__machine_id__stand_in_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        machine_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StandInRequest'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['JobResponse'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  refresh_stand_in_api_v1_machines__machine_id__stand_in_refresh_post: {
     parameters: {
       query?: never;
       header?: never;

@@ -18,7 +18,13 @@ HEADER = b"SQLite format 3\x00"
 
 
 def service(app_id: str, *, home_only: bool = True):
-    return SimpleNamespace(id=app_id, name=app_id.capitalize(), manifest=SimpleNamespace(home_only=home_only))
+    return SimpleNamespace(
+        id=app_id,
+        name=app_id.capitalize(),
+        stage="foundation",
+        manifest=SimpleNamespace(home_only=home_only),
+        compose_path=lambda root: root / "apps" / app_id,
+    )
 
 
 class StateCase(unittest.TestCase):

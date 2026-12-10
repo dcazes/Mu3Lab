@@ -27,7 +27,7 @@ from datetime import UTC, datetime, timedelta
 from ctl.alerts import checks as alert_checks
 from ctl.backup import backup_service
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import join, link, power, registry, versions
+from ctl.machines import join, link, power, registry, standby, versions
 from ctl.machines.agent_client import AgentClient, MachineUnreachable
 from ctl.status import signals
 from ctl.store import records
@@ -285,6 +285,8 @@ def start(stopping: threading.Event) -> threading.Thread:
                     keep_link_right()
                     wake_for_backups()
                     run_once(memory)
+                    # Cheap unless a copy may be due: settings and machine rows (plan 16.5).
+                    standby.tick(log=log.info)
                 except (OSError, sqlite3.Error, ValueError, RuntimeError) as exc:
                     log.warning("Machine check deferred: %s", redact(str(exc)))
             stopping.wait(signals.every(FAST, SLOW))

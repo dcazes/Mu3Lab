@@ -26,7 +26,7 @@ from ctl.engine.routes import RETURN_HEADER
 from ctl.engine.service_state import tailnet_dns_name, tailnet_node_id
 from ctl.lifecycle import restore_onto
 from ctl.lifecycle.restore import RestoreFailed
-from ctl.machines import asleep_page, home_address, join, leaving, link, make_home, moves, power, registry
+from ctl.machines import asleep_page, home_address, join, leaving, link, make_home, moves, power, registry, standby
 from ctl.sharing import tailscale_share
 from ctl.store import records
 from ctl.tasks.jobs import JobConflict
@@ -163,6 +163,52 @@ def allow_rename(_admin: OperatorMutation) -> models.MakeHomeRenameResult:
     return models.MakeHomeRenameResult(allowed=tailscale_share.can_rename_devices())
 
 
+def _home_status(person: IdentityData) -> models.HomeStatus:
+    state = runtime.control_state()
+    machines = registry.all_machines()
+    home = registry.home()
+    names = [home.dns_name] + [m.dns_name for m in machines if not m.is_home and (m.can_stand_in or m.preferred_home)]
+    epoch = state.home_epoch()
+    is_admin = person.get("role") == "admin"
+    return models.HomeStatus.model_validate(
+        {
+            "home": home.id,
+            "preferred_home": next((m.id for m in machines if m.preferred_home), ""),
+            "generation": epoch["generation"],
+            "since": epoch["since"],
+            "reason": epoch["reason"],
+            "address_mode": "swap" if tailscale_share.can_rename_devices() else "own",
+            "addresses": [f"https://{name.rstrip('.')}" for name in dict.fromkeys(names) if name],
+            "stand_ins": standby.status() if is_admin else [],
+            "settings": {k: v for k, v in state.home_settings().items() if k != "hand_back_snoozed_until"}
+            if is_admin
+            else None,
+        }
+    )
+
+
+@router.get("/home", response_model=models.HomeStatus, response_model_exclude_none=True)
+def home_status(person: Member) -> models.HomeStatus:
+    """Which machine serves Mu3Lab's core and every address the dashboard may be at (plan 16.12)."""
+    return _home_status(person)
+
+
+@router.patch("/home-settings", response_model=models.HomeStatus, response_model_exclude_none=True)
+def change_home_settings(payload: models.HomeSettingsPatch, admin: OperatorMutation) -> models.HomeStatus:
+    """Change Settings > Machines > Home and standby."""
+    state = runtime.control_state()
+    changes = payload.model_dump(exclude_none=True)
+    usual = changes.pop("preferred_home", None)
+    if usual is not None:
+        try:
+            state.set_preferred_home(_machine(usual).id)
+        except LookupError as exc:
+            raise ApiError(404, "There is no such machine.", code="machine_not_found") from exc
+    if changes:
+        state.set_home_settings(str(admin.get("username") or "admin"), **changes)
+    return _home_status(admin)
+
+
 @router.get("/{machine_id}", response_model=models.MachineDetail, response_model_exclude_none=True)
 def machine_detail(machine_id: str, admin: Operator) -> models.MachineDetail:
     """One computer: its settings, the apps on it and the old copies a move left on it.
@@ -278,6 +324,34 @@ def _queue(machine: registry.Machine, action: str, admin: IdentityData, detail: 
             409, "Mu3Lab is busy with another computer. Try again in a minute.", code="machine_busy"
         ) from exc
     return models.JobResponse.model_validate({"ok": True, "job": job})
+
+
+@router.post("/{machine_id}/stand-in", response_model=models.JobResponse, response_model_exclude_none=True)
+def stand_in(machine_id: str, payload: models.StandInRequest, admin: OperatorMutation) -> models.JobResponse:
+    """Set a machine up to stand in for the home machine (with the takeover passphrase), or switch that off."""
+    machine = _machine(machine_id)
+    if machine.is_home:
+        raise ApiError(409, f"{machine.name} is the home machine.", code="is_home")
+    if not payload.enabled:
+        return _queue(machine, "stand-in-off", admin, f"{machine.name} stops standing in.")
+    try:
+        standby.save_passphrase(payload.passphrase or "")
+    except ValueError as exc:
+        raise ApiError(422, str(exc), code="weak_passphrase") from exc
+    if machine.state != "on":
+        raise ApiError(409, f"{machine.name} isn't on. Wake it first.", code="machine_not_on")
+    return _queue(machine, "stand-in-setup", admin, f"Setting {machine.name} up to stand in.")
+
+
+@router.post("/{machine_id}/stand-in/refresh", response_model=models.JobResponse, response_model_exclude_none=True)
+def refresh_stand_in(machine_id: str, admin: OperatorMutation) -> models.JobResponse:
+    """Copy the core to a machine that stands in, now (it must be on: nothing wakes it for this)."""
+    machine = _machine(machine_id)
+    if not machine.can_stand_in:
+        raise ApiError(409, f"{machine.name} isn't set up to stand in.", code="not_stand_in")
+    if machine.state != "on":
+        raise ApiError(409, f"{machine.name} isn't on. Its copy is refreshed once it is.", code="machine_not_on")
+    return _queue(machine, "stand-in-copy", admin, f"Copying the core to {machine.name}.")
 
 
 @router.post("/{machine_id}/retry-setup", response_model=models.JobResponse, response_model_exclude_none=True)

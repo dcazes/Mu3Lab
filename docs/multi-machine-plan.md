@@ -2372,322 +2372,250 @@ later shows); every machine's link and backup client follow Mu3Lab's release aft
 home records its own hardware; a failed machine update says so instead of "try again"; other
 machines update from GitHub only, so an unpushed commit on home blocks moves until it is pushed.
 
-## 16. Phase 10: home follows the power (option B)
+## 16. Phase 10: home follows the power
 
-**Gate: do not start this phase until the owner says the live checks of Phases 1–9 are done.**
-The owner decided on 2026-12-02 that B comes only after A is built and tested by them.
+**Decided with the owner on 2026-12-09/10.** This replaces the first draft of this section (Tailscale
+Services, automatic hand-over choices); where the old 16.x text and this one disagree, this one wins.
 
-### 16.1 What it gives
+### 16.1 What it gives, in one paragraph
 
-The dashboard, sign-in and the vault work whenever **either** machine is on. The machine that's
-off appears greyed in the switcher, with its apps Off or Asleep. Apps themselves don't move: an app
-whose machine is off is unavailable, exactly as in A. Only Mu3Lab's core moves:
+The **usual home** (a setting) serves the dashboard, sign-in, the vault and the front door. Another
+machine can be set up to **stand in**: it keeps a copy of that core. When the usual home is off, an
+administrator presses a button on the other machine's own page and it **serves the core in the meantime**,
+together with the apps that live on it. When the usual home is back, what changed meanwhile is copied
+back and the usual home serves again (asked or automatic: a setting). Nothing ever takes over by
+itself. A planned **Move home** (the merged Phase 8 Make home) moves the core with a short pause and
+no loss. Apps never move with the home: an app whose machine is off is Off.
 
-- the dashboard and its state;
-- sign-in (Authentik);
-- the vault (Vaultwarden);
-- the front door (Caddy);
-- the core AI plumbing (LiteLLM, ContextForge, FreeLLMAPI).
+### 16.2 Words
 
-### 16.2 Rules for this phase (owner's energy requirement)
+| Word | Meaning |
+| --- | --- |
+| usual home | `machines.preferred_home`; the machine home goes back to. Set in Settings. |
+| home | the machine serving the core now (`machines.role = 'home'`), usual home or not |
+| stand-in machine | a machine with `can_stand_in = 1`: it holds the standby copy |
+| standby copy | on the stand-in machine, in Move home's places: home's `state/` as `state.incoming/`, the core apps' folders (with database dumps, without live database folders), volumes and projects |
+| standing in | the stand-in machine serves because an admin pressed the button while home was silent |
+| generation | `home_epoch.generation`, +1 at every move of the home; also `state/home-generation` |
 
-- **No background sync.** Nothing copies data every few seconds or minutes, and no replication
-  daemon runs. The core is copied:
-  1. at a **handover**;
-  2. when the standby machine is awake anyway for its weekly backup (Phase 9 wakes it): a refresh
-     of the standby copy is added to that wake. It never wakes a machine on its own.
-- **No tie-breaker device and no automatic takeover.** Takeover after an unplanned outage is a
-  button an administrator presses (option C, automatic takeover, stays out: see section 17).
-- **Tools:** use only maintained tools that Mu3Lab already ships or that come with the system:
-  - `rsync` in the file-mover image;
-  - SQLite's backup API, as in `ctl/backup/platform_backup.py` `_sqlite_copy`;
-  - PostgreSQL's own files, copied while Authentik is stopped. Same image digest on both machines,
-    so the copied data folder is compatible;
-  - Tailscale Services, for the address.
+### 16.3 Owner's rules
 
-  Litestream, Keepalived, Pacemaker/Corosync, DRBD and pg_auto_failover were considered and
-  rejected: they either poll every second, need a third machine, or are too heavy for a home.
-
-### 16.3 Before building: three checks (stop and report to the owner if one fails)
-
-1. **Tailscale Services on the owner's plan.**
-   - In the owner's Tailscale admin console (Services page), confirm that a service can be created
-     on their plan.
-   - The pricing page doesn't mention Services. The docs list no plan requirement. The free
-     Personal plan includes 50 tagged devices ($1/month each beyond that, not enforced as of late
-     2026).
-2. **Tagged machines and outside sharing.**
-   - Service hosts must be **tagged** devices, which no longer belong to a person.
-   - Check that the outside-sharing flow (`ctl/sharing/tailscale_share.py`, machine-share invites)
-     still works when the home machine is tagged, and when guests reach a service instead of a
-     machine. Do this on a test tailnet or with the owner.
-   - If machine shares can't reach a service address, design the fix first (for example keep
-     sharing the machine that holds the Nextcloud app) and ask the owner.
-3. **Same address as today.**
-   - Check whether a Service can take the name the home machine has now. The plan: rename the
-     device to `<name>-device`, then create `svc:<name>`, which should give
-     `https://<name>.<tailnet>.ts.net`.
-   - Confirm that service and device names share one namespace and that this works.
-   - If it doesn't, the move to Services changes the address once, and the one-time "new address"
-     screen from 14.3 is used.
+- **Energy:** nothing wakes a machine to copy; no replication daemon. Copies run only while the
+  stand-in machine is awake anyway.
+- **No automatic takeover.** Standing in is a button, on the stand-in machine's own page, shown only
+  after home has been silent for the chosen time (default 30 minutes), behind a passphrase.
+- **Settings for everything** (16.10): how often the copy runs, what happens when the usual home is
+  back, the silence time, moving home before a turn-off, the address, wake switches, wake for backups.
+- **The address** `https://<name>.<tailnet>.ts.net` follows the home by **swapping Tailscale names**
+  (Phase 8 `home_address` "keep"), only when the saved Tailscale key may rename machines (proved on
+  the owner's tailnet 2026-12-09). Mu3Lab never asks a person to rename by hand. Without the permission
+  the home serves at its **own address** (16.8) and Settings warns and suggests the permission.
+- **Kopia stays with its repository drive.** It is not part of the core any more (Make home included).
+- **No backup rule** for moving home: the old home keeps its core aside.
+- **Turn off** is redesigned (16.11): per machine Keep on / Stop Mu3Lab / Sleep / Shut down, admins
+  only; when the home goes off and another machine is on and ready, home moves there first (setting,
+  default Always); if that move fails the whole turn-off is cancelled.
 
 ### 16.4 Data model (`ctl/store/migrations/0014_home_handover.sql`)
 
 ```sql
-ALTER TABLE machines ADD COLUMN can_be_home INTEGER NOT NULL DEFAULT 0;   -- set for both machines in B
-ALTER TABLE machines ADD COLUMN standby_copy_at TEXT;                     -- when its copy of the core was last refreshed
-ALTER TABLE machines ADD COLUMN standby_copy_generation INTEGER;          -- the home generation that copy came from
-ALTER TABLE machines ADD COLUMN preferred_home INTEGER NOT NULL DEFAULT 0; -- the usual home (the small machine); one row only
+ALTER TABLE machines ADD COLUMN preferred_home INTEGER NOT NULL DEFAULT 0;  -- one row only
+ALTER TABLE machines ADD COLUMN can_stand_in INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE machines ADD COLUMN standby_copy_at TEXT;          -- last successful copy into its standby folder
+ALTER TABLE machines ADD COLUMN standby_copy_fingerprint TEXT; -- the fingerprint that copy had
+ALTER TABLE machines ADD COLUMN standby_copy_generation INTEGER;
 CREATE TABLE home_epoch (
-    id          INTEGER PRIMARY KEY CHECK (id = 1),
-    generation  INTEGER NOT NULL,          -- +1 at every handover or takeover
-    machine_id  TEXT NOT NULL,             -- who is home in this generation
-    since       TEXT NOT NULL,
-    reason      TEXT NOT NULL              -- "handover" | "takeover" | "install"
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    generation INTEGER NOT NULL,
+    machine_id TEXT NOT NULL,
+    since TEXT NOT NULL,
+    reason TEXT NOT NULL          -- 'install' | 'move' | 'stand_in' | 'hand_back'
 );
 ```
 
-- **`system_config` additions** (`ControlState`):
-  - `home_address_mode`: `"device"` (A) or `"service"` (B);
-  - `home_service_name`, for example `svc:mu3lab`;
-  - `hand_back`: `"ask"` (default) or `"auto"`. When the usual home returns after a handover, does
-    home go back to it by itself? See 16.8.
-- The same generation number is also written to `state/home-generation` (a plain file, 0600) on
-  every machine at every handover. The agent and the start-up guard (16.9) read it without the
-  database.
+The migration marks the current home `preferred_home = 1` and inserts generation 1 for it.
+`system_config` key `home_standby` (JSON, `ControlState.home_settings()` / `set_home_settings()`):
 
-### 16.5 The address moves with the home (Tailscale Services)
+| Key | Values | Default |
+| --- | --- | --- |
+| `copy_every` | `move_only`, `weekly`, `daily`, `6h`, `hourly`, `15m` | `daily` |
+| `hand_back` | `ask`, `auto` | `ask` |
+| `stand_in_after_minutes` | 5, 15, 30, 60 | 30 |
+| `move_before_turn_off` | `always`, `ask`, `never` | `always` |
+| `hand_back_snoozed_until` | ISO time or absent | |
 
-- **`ctl/host/actions.py`:** `tailscale_serve(port, loopback_port, log, *, service: str = "")` and
-  `tailscale_serve_off(port, log, *, service="")`. With a service, the argv becomes
-  `tailscale serve --bg --service=<svc> --https=<port> http://127.0.0.1:<loopback>`. Read the
-  `tailscale serve` CLI reference for the exact flags in the installed Tailscale version first: the
-  docs show `--service=svc:<name>`.
-- **`ctl/install/tailscale.py`:**
-  - every `fix_*_serve` uses the service when `home_address_mode == "service"`;
-  - new `advertise_home(log)` and `withdraw_home(log, drain=True)` set or clear all of Mu3Lab's
-    private ports on the service for this machine. Use Tailscale's drain first so open connections
-    finish.
-  - The port list is the one `ctl/status/ports.py` already knows, plus the generated app routes
-    from `ctl/engine/routes.py`. Write one function, `private_ports() -> list[tuple[int, int]]`,
-    that both use.
-- **`ctl/engine/service_state.py`:**
-  - `tailnet_dns_name()` returns the **service** name when in service mode; everything that builds
-    addresses (`Facts.dns_name`, OIDC redirect URIs, public URLs) follows automatically;
-  - `tailnet_serve_status()` reports the service's ports;
-  - keep a separate `device_dns_name()` for the places that really mean this machine: the link,
-    the agent and SSH use tailnet IPs anyway.
-- **Switching to service mode** (`ctl/machines/home_address.py`, new; a one-time job
-  `switch-address`, run from the 16.10 setup dialog):
-  1. Show the owner the access rule to add to their Tailscale policy, like outside sharing does
-     (`policy_check` reads only; Mu3Lab never writes the policy):
-     - `"tagOwners": {"tag:mu3lab": ["autogroup:admin"]}`;
-     - `"autoApprovers": {"services": {"svc:<name>": ["tag:mu3lab"]}}`;
-     - a grant from the household's users to `svc:<name>` on the private ports.
-  2. Ask the owner to tag both machines `tag:mu3lab` in the admin console (Machines → … → Edit ACL
-     tags), with a link, and poll `tailscale status --json` until both show the tag.
-  3. Rename the home device (16.3 check 3).
-  4. `advertise_home` on the current home.
-  5. Verify the dashboard answers at the service address. Every app route is checked the same way
-     as install's private-route check.
-  6. Re-render everything (the address is a fact), re-register OIDC redirect URIs.
-  7. Set `home_address_mode = "service"`.
+### 16.5 The standby copy (`ctl/machines/standby.py`)
 
-  Rollback: withdraw the service, restore device serve and `home_address_mode = "device"`.
+- **Setup** (job `standby-setup`, admin): passphrase (scrypt hash written to the stand-in's
+  `state/takeover.hash` through its agent, 0600; the passphrase is saved to the admin's vault as
+  "Mu3Lab takeover passphrase"); room check; Phase 8 `become_home prepare` on the stand-in (units
+  written but disabled, dashboard built, core images downloaded); **helper kit** on the home (below);
+  then the first copy. `can_stand_in = 1`; if no machine is `preferred_home`, the home becomes it.
+- **What is copied** (`core_move.core_items` minus Kopia): `state/` (databases through SQLite's backup
+  API, `copy_state`), and for Caddy, Authentik and Vaultwarden their data folders with the live
+  database folders left out (`database_dumps.kopia_rules`) after a fresh hot dump
+  (`database_dumps.write`), their projects and named volumes. Destination: `standby/` on the stand-in,
+  through `ctl/drives/transfer.py` (rsync in file-mover; only changes travel).
+- **Fingerprint** (`fingerprint(paths) -> str`): sha256 over what matters, never over noise:
+  Mu3Lab's tables except volatile ones (status, events, alerts, job history, caches); Vaultwarden
+  users' `revision_date` and `security_stamp`; Authentik's users (with password hash and active flag),
+  groups, memberships, applications, providers and authenticator devices (one `psql` query in the
+  Authentik database container).
+- **When** (`due(settings, machine, now)`, pure): the worker checks at the chosen interval and when the
+  stand-in machine wakes. A copy runs only when the stand-in is `on`, the fingerprint differs from
+  `standby_copy_fingerprint`, and the last copy is older than the interval. `move_only` never copies
+  outside Move home and setup. **Refresh now** (admin) copies at once if the machine is on.
+- **Helper kit:** the home writes `state/helper-kit/` (an `agent.json` naming the stand-in's tailnet
+  address as home, and an agent token) and records the token in its secrets as
+  `machine:<home id>` `agent_token`, and authorizes the stand-in's SSH key (Docker only, `from=` the
+  stand-in) as Phase 8 `authorize_key` does. The copy carries the secret, so a stand-in can reach the
+  usual home's agent once it steps down (16.7).
 
-### 16.6 What both home-capable machines hold
+### 16.6 Move home (merged Make home)
 
-- **Same checkout and venv:** every helper already has them (Phase 2). The core's images are
-  downloaded on both machines at every update and install of a core app: extend
-  `ctl/engine/update_downloads.py` so a `machine: home` app downloads to every `can_be_home`
-  machine.
-- **ctl and worker units installed but disabled** on the standby: `prepare_home()` from Phase 8,
-  14.2, step 1.3, run once when `can_be_home` is set.
-- **The standby copy** lives at `/srv/mu3lab/standby/` on the standby machine: `state/`, the data
-  folders of `machine: home` apps, and their named volumes. It is mode 0700 and owned by the
-  install user. It is **never** used in place. A handover copies from the live home into it, then
-  moves it into place (16.7).
-- **Backup repository:** Kopia's repository stays on the drive where it is.
-  - Kopia becomes `placement.machine: any` with a new flag `follows_repository: true`. It runs on
-    the machine that holds the repository drive, and it is **not** handed over.
-  - While that machine is off, backups wait. Kopia catches up when it's back, and the
-    `backup-late` alert covers long gaps.
-  - The backup hooks reach the current home's API through the link control port (8.5), whichever
-    machine is home.
+Phase 8's job, renamed in the interface only (`make_home` stays the module): Move home to {machine}.
+Changes:
 
-### 16.7 Handover (`ctl/machines/handover.py`, job action `handover`)
+- Kopia is no longer moved (no backup choice); the blocker on a recent backup is removed.
+- The blocker "target must be Always on" goes: **the home never sleeps** (`should_sleep` returns
+  "it's the home machine now"); the machine's own power habit applies again once it isn't home.
+- The address choice comes from the rename permission: names swap when allowed, else the target's
+  own address (16.8). No manual rename steps any more.
+- A checkbox "Make {target} the usual home" (off by default).
+- Generation +1 (`reason = 'move'`) written into the copied state and both machines'
+  `state/home-generation`.
+- After success the old home's live core becomes its standby copy when it `can_stand_in`.
 
-A planned move of the home role from machine **A** (home) to machine **B**. It shares most of its
-steps with make-home (Phase 8). First extract the common parts of `ctl/machines/make_home.py` into
-`ctl/machines/core_move.py`: copy core, stop core, start core, verify core and rollback. Both jobs
-call it. Like make-home, it runs as its own systemd unit (`mu3lab-handover`) because it stops the
-dashboard that asked for it. Progress goes to `state/handover.json`, read by the overlay.
+**Hand back** when the usual home returns while another machine is home: with `hand_back = ask` admins
+see "{usual} is back. Move home back to it?" (Move home back / Not now = 24 hours); with `auto` the
+worker queues the Move home when the usual home has been on for 5 minutes and no job runs. The banner
+appears only after the usual home was away (asleep, off, stopped or stepped down), never right after
+a deliberate Move home.
 
-1. **Checks:**
-   - B is `on` and `can_be_home`. If B is asleep, wake it first: an admin started this, so it's
-     allowed.
-   - Versions are equal.
-   - No job is running.
-   - B has room for the core (sizes as in Phase 8's plan).
-   - `home_address_mode == "service"`.
-2. **Warm copy** while everything runs: `rsync` A's core (state, data folders and volumes of
-   `machine: home` apps) into B's `/srv/mu3lab/standby/`. After the first time, this copies only
-   changes.
-3. **Pause:**
-   - A shows the wake page with the "moving" message (as make-home): "Mu3Lab is moving to {B} —
-     back in about a minute";
-   - stop core apps, Authentik, Vaultwarden, ctl and worker on A;
-   - SQLite files are copied with the backup API into the copy set, not raw.
-4. **Final copy** into standby (small: only what changed in the last minute or so), then
-   `transfer.compare`.
-5. **Swap on B:** move the standby copy into the live places (`state/`, data folders, volumes),
-   keeping B's previous live copies as `.before-handover` until success.
-6. **Generation:** `home_epoch.generation += 1`, `machine_id = B`, `reason = "handover"`. Write it
-   into the copied state DB on B and into `state/home-generation` on **both** machines (A through
-   the agent; A runs an agent after step 8).
-7. **Address:** `withdraw_home(drain=True)` on A, then `advertise_home` on B.
-8. **Roles:**
-   - in B's DB, `machines` B → `home`, A → `helper`;
-   - enable and start Caddy, Authentik, Vaultwarden, the core apps, ctl and worker on B;
-   - on A, disable ctl and worker and enable `mu3lab-agent`. A is now an ordinary other machine:
-     its own apps keep running, reached through the link.
-   - The Docker contexts, SSH keys and link tokens for "the other machine" exist on both sides
-     already (set up when `can_be_home` was turned on, 16.10).
-9. **Verify** on B: dashboard health, sign-in check, every route through the service address.
-10. **Done:** `standby_copy_at` and `standby_copy_generation` for A are set (A now holds the
-    previous live copy: move A's live core into A's `/srv/mu3lab/standby/` so A is a ready standby).
-    Alert admins: "{B} is home now".
+### 16.7 Standing in, and the guard against two homes
 
-**Rollback** before step 8 finishes:
+- **The page** (`ctl/machines/agent.py`, `GET/POST /stand-in` on the stand-in's tailnet IP, port
+  7734; plain HTML, no sign-in because Authentik is down): shown only when the home has not answered
+  the agent's own check for `stand_in_after_minutes`. It names what the copy lacks ("Changes after
+  {standby_copy_at} aren't in this copy: vault saves, new people, password changes, settings and board
+  changes. App data isn't affected."). Passphrase checked against `state/takeover.hash` (scrypt,
+  constant-time compare, 5 tries then 15 minutes). If the home still answers on the LAN (ping of its
+  `lan_ip` or its link port) the page says "{home} is on but not answering properly. Fix or restart it
+  instead." and continues only after a second confirmation.
+- **Steps** (`ctl/machines/stand_in.py`, run as unit `mu3lab-stand-in`): generation +1 locally
+  (`reason = 'stand_in'`); move `standby/` into the live places (state through `state.incoming`, then
+  `database_dumps.prepare` + `load`); address (rename the silent home aside and take the name, or own
+  address); Phase 8 `become_home start` with input built from the copy (the old home's row, its
+  helper-kit token); mark the old home `offline`; alert admins "{stand-in} is serving Mu3Lab while
+  {home} is off."
+- **Guard** (`ctl/machines/home_guard.py`), run before `mu3lab-ctl`, `mu3lab-worker` (ExecStartPre),
+  in `ctl/power.py` turn on and in `start.sh`: read `state/home-generation`; ask each other machine's
+  agent (`/v1/health` now returns `generation` and `is_home`). If one is home with a higher
+  generation, this machine **steps down**: `state/` → `state.diverged-<stamp>/`, `state/helper-kit/`
+  → a fresh `state/`, stop its core containers and Tailscale Serve, disable ctl and worker, enable the
+  agent. The serving home raises "{usual} came back after {stand-in} stood in. Its changes from
+  {copy time} to {time} were kept aside, not merged." Nothing answering: start normally.
 
-1. stop whatever started on B;
-2. put B's `.before-handover` copies back;
-3. generation back on both;
-4. withdraw on B, advertise on A;
-5. start everything on A;
-6. "Mu3Lab stayed on {A}: {reason}".
+### 16.8 The address without rename permission
 
-### 16.8 When the usual home comes back
+`home_address.address_mode()` is `swap` when `tailscale_share.can_rename_devices()`, else `own`. In
+`own` mode a new home serves at its own name; every app on that machine is rendered again for that
+address and its sign-in return address registered again (Phase 8 `target` choice); moving home back
+does the same the other way. Settings shows the mode, a **Check rename permission** button (Phase 8
+`allow_rename`), and what changes for people in `own` mode: other address, sign in once more there,
+Bitwarden and other phone apps keep the main address.
 
-The usual home is the machine marked `preferred_home` (add the column in 16.4's migration, set for
-the small machine).
+**Offline screen** (`dashboard/src/shell/StatusScreens.tsx`): every load stores the known addresses
+(`GET /api/v1/machines/home` → `addresses`, main first) in `localStorage`; **Try again** checks each
+(a `no-cors` fetch of `/manifest.webmanifest`, 4 s each) and opens the first that answers. The stand-in's
+address sends people back to the main one once home serves again.
 
-- **`hand_back = "ask"`** (default): when the preferred home is `on` again and isn't home, a banner
-  shows on the dashboard for admins: "{Small} is back. Move home back to it?" with **Move home
-  back** and **Not now**. Not now hides it for 24 hours.
-- **`hand_back = "auto"`:** upkeep queues a handover when the preferred home has been `on` for 5
-  minutes and no job runs.
-- **While the big machine is home, it doesn't sleep.** `should_sleep` returns False with the
-  reason "it's the home machine now", and the Power card says so.
+### 16.9 Wake switches
 
-### 16.9 Takeover after an unplanned outage, and the guard against two homes
+- Facts gain `wowlan` (`supported` / `enabled` / `none`, from `iw phy … info` and `iw phy … wowlan show`)
+  next to `wol`.
+- The installer adds a root helper `/usr/local/libexec/mu3lab-wake` with a sudoers line for the install
+  user allowing only `mu3lab-wake lan on|off` and `mu3lab-wake wifi on|off` (persisting through the
+  existing `mu3lab-wol@` unit and a matching `mu3lab-wowlan` unit). Older machines get it at their next
+  update.
+- Machine page: Wake-on-LAN and Wake-on-Wi-Fi switches, greyed with how to enable when the hardware
+  can't (BIOS names, "this Wi-Fi card can't wake the computer"), and **Test wake**.
+- **Wake for backups** is offered on every machine, the home included.
+- A machine that wakes only by Wi-Fi is never shut down by Mu3Lab: it sleeps.
 
-**Takeover** (job `takeover`, admin only). This is the case where the home machine vanished: it
-crashed, lost power or was unplugged, so there was no handover. Note that if the home machine is
-off, the dashboard is also off. So the button lives in a page served by the **standby's agent
-itself**, which is why the guard below matters.
+### 16.10 Settings → Machines → Home and standby (admins)
 
-- **`ctl/machines/agent.py`:** add `GET /takeover` (HTML) and `POST /takeover`, served on the
-  standby's tailnet IP at port 7734.
-  - Only active when the home machine has not answered the agent's own check (the home's link
-    control port 7732) for 10 minutes.
-  - Protected by a **takeover passphrase** chosen by the owner when B was set up, kept as a scrypt
-    hash in the standby's `state/takeover.hash`. Authentik is down, so there's no other sign-in.
-    The passphrase also goes into the owner's vault at setup.
-  - The page says what will be lost: "Changes made after {standby_copy_at} — the last copy — are
-    lost: new logins, settings and board changes. App data (photos, files) is not affected."
-  - It also offers the newer source when there is one: the latest Kopia snapshot of `mu3lab` state
-    and the foundation apps, if the repository is reachable and newer than the standby copy.
-- **Takeover steps:**
-  1. generation + 1, written to the local `state/home-generation`;
-  2. swap the standby copy into place;
-  3. advertise the service;
-  4. start the core, ctl and worker;
-  5. mark the old home `offline`;
-  6. alert admins: "{B} took over as home. {A} wasn't answering."
+Usual home · Copy to {stand-in} (interval) · When the usual home is back (Ask / Automatic) · Show the
+stand-in button after (minutes) · Before turning off the home (Always / Ask / Never move home first) ·
+Address (which machine holds the name, swap or own, Check rename permission, what changes) · per
+stand-in machine: copy from {time}, "changes waiting for {machine} to wake", Refresh now, Turn off
+standing in.
 
-**Guard against two homes** (`ctl/machines/home_guard.py`), run at the start of `mu3lab-ctl`,
-`mu3lab-worker`, Caddy's start in `ctl/power.py` turn-on, and the installer's start step:
+### 16.11 Turn off (`ctl/power.py`, `UserMenu.tsx`)
 
-1. Read the local `state/home-generation`.
-2. Ask every machine in the local `machines` table (agent `/v1/health` now includes `generation`
-   and `is_home`) and the Tailscale service status: is the service advertised by another host?
-3. If another machine reports a **higher** generation, or advertises the service, **this machine
-   must not start as home**:
-   - it moves its own `state/` to `state.diverged-<date>/` (kept until an admin deletes it);
-   - it disables ctl and worker, enables the agent, and becomes an ordinary other machine;
-   - it raises "{A} came back after {B} took over. Its changes from {time} to {time} were kept
-     aside, not merged." on the new home.
-   - No merge is attempted: two copies of sign-in and settings can't be merged safely.
-4. If nothing answers, which is the old home starting while the other machine is off, start
-   normally.
+`POST /api/v1/power/plan {choices: {machine_id: keep|stop|sleep|shutdown}}` returns what will happen
+(warnings: nothing left to wake Mu3Lab, no machine ready to stand in, a Wi-Fi-only machine sleeps
+instead of shutting down) and `POST /api/v1/power/turn-off` the same body runs it as the existing
+`mu3lab-power-off` unit:
 
-This is the honest limit of having no third machine: if both machines are on but can't see each
-other, an admin who presses Takeover on one creates two homes. The takeover page refuses while the
-other machine answers on the LAN (`ping` of its `lan_ip` and its agent port). It shows "{A} is on
-but not answering properly. Fix or restart it instead." and offers the takeover only with a second
-confirmation.
+1. if the home is not `keep` and `move_before_turn_off` allows and a ready stand-in machine is `keep`:
+   Move home there first; a failure cancels everything;
+2. other machines: `stop` stops Mu3Lab's containers there (recorded per machine, started again by
+   **Start Mu3Lab**), `sleep` as Phase 6, `shutdown` through the agent (`systemctl poweroff`, polkit rule
+   from the installer);
+3. the (old) home last: `stop` is today's Turn off (wake page), `sleep`/`shutdown` after it.
 
-### 16.10 Dashboard
+Quick choices: Only this machine · All machines · Stop Mu3Lab everywhere.
 
-- **Machines page** (`MachinesSettings.tsx`): above the cards, a "Home" panel:
-  "Home: {Small} · Sign-in, passwords and this dashboard run here." For admins, **Move home to
-  {Big}…** (handover dialog), shown only when another machine `can_be_home`.
-- **Machine page** (`MachineDetail.tsx`) has a new card, "Can take over as home". It is off by
-  default, with a switch. Turning it on opens a setup dialog (`HomeStandbyDialog.tsx`):
-  1. Needs: the address switch to a Tailscale service, done once. Show 16.5 steps with the policy
-     snippet to copy, the tag steps and live checks of each.
-  2. Room: "{Big} needs {n} GB for the copy of Mu3Lab's core."
-  3. Takeover passphrase: two fields, saved to the owner's vault as "Mu3Lab takeover passphrase".
-  4. First copy: a progress bar, then "Ready to take over: copy from {time}".
-
-  The card then shows "Copy from {standby_copy_at}" and **Refresh the copy now** (wakes the machine
-  if needed, admin only).
-- **Turn off dialog** (`UserMenu.tsx`, from 12.5): when the home machine is being turned off and
-  another machine can be home, the first choice is "Move home to {Big}, then turn off {Small}",
-  which hands over then turns off. Then "Turn off all of Mu3Lab". Then the per-machine sleep
-  choices.
-- **Overlay** (`PowerOverlay.tsx` pattern): "Moving home to {B}… about a minute". It polls the
-  service address and reloads when it answers again.
-- **Switcher:** the home machine has a small house badge next to its name, so everyone sees which
-  one is home now.
-- **Hand-back banner** (16.8).
-
-### 16.11 API
+### 16.12 API
 
 | Route | Who | Returns |
 | --- | --- | --- |
-| `GET /api/v1/machines/home` | member | `{home, preferred_home, generation, address_mode, standby: [{machine, copy_at}]}` |
-| `POST /api/v1/machines/{id}/standby` | admin mutation | `{enabled, passphrase?}` gives `JobResponse` (setup or removal) |
-| `POST /api/v1/machines/{id}/standby/refresh` | admin mutation | `JobResponse` |
-| `POST /api/v1/machines/{id}/handover` | admin mutation | `JobResponse` |
-| `PATCH /api/v1/machines/home-settings` | admin mutation | `{hand_back}` |
-| `POST /api/v1/machines/address/switch` | admin mutation | `JobResponse` (16.5) |
+| `GET /api/v1/machines/home` | member | home, usual home, generation, address mode, addresses, stand-ins with copy times |
+| `PUT /api/v1/machines/home-settings` | admin mutation | the settings of 16.4 |
+| `POST /api/v1/machines/{id}/stand-in` | admin mutation | `{enabled, passphrase?}` → job |
+| `POST /api/v1/machines/{id}/stand-in/refresh` | admin mutation | job |
+| `POST /api/v1/machines/{id}/wake-switch` | admin mutation | `{kind: lan|wifi, on}` |
+| `POST /api/v1/machines/{id}/mu3lab` | admin mutation | `{running}` start/stop Mu3Lab there |
+| `POST /api/v1/power/plan`, `POST /api/v1/power/turn-off` | admin | 16.11 |
+| `POST /api/v1/machines/hand-back/snooze` | admin mutation | |
 
-`make api-schema` afterwards.
+Move home keeps the Phase 8 routes (`/machines/make-home…`).
 
-### 16.12 Tests, commit, live checks
+### 16.13 Build order, tests, live checks
 
-- Tests:
-  - service-mode serve argv;
-  - `private_ports()` covers every route;
-  - handover step order and rollback with fakes;
-  - the generation guard: a lower generation steps down; an equal one with the service advertised
-    elsewhere steps down; nothing answering starts normally;
-  - takeover refused while the other machine answers on the LAN;
-  - passphrase check;
-  - the standby refresh piggybacks on the backup wake and never wakes by itself;
-  - `should_sleep` false while home.
-- Commits: one for the address switch, one for standby and handover, one for takeover and the
-  guard.
-- Live checks (owner):
-  1. switch to the service address and check every app opens at the same address;
-  2. turn on "can take over as home" for the big machine;
-  3. Turn off the small machine with "Move home first", and check the dashboard, sign-in and vault
-     work from the big machine, with the small machine greyed;
-  4. turn the small machine on and move home back;
-  5. unplug the small machine (with a fresh copy), use the takeover page with the passphrase, then
-     plug the small machine back in and check it steps down and keeps its changes aside.
+Built inline (owner, 2026-12-09), one commit per part: **A1** data, settings, standby setup and copy;
+**A2** Move home changes and hand back; **A3** stand-in page, standing in, guard; **A4** own-address
+mode, wake switches, Turn off back end; **B** dashboard and offline screen. Full suite at the end.
+
+Tests: `due()` rules; fingerprint ignores noise and sees vault/sign-in changes; setup and copy order with
+fakes; passphrase check and lockout; page refuses while home answers on the LAN; guard steps down on a
+higher generation and starts with nothing answering; `should_sleep` false while home; Turn off plan
+warnings and the move-first cancel; settings validation.
+
+Live checks (owner, at the end): set up standing in; change a vault item and watch the copy follow;
+Move home and back; Stop Mu3Lab on the Ryzen with home moving first; unplug the usual home, stand in
+from the page, plug it back and see it step down and home move back; offline screen with both
+addresses (own mode); wake switches and Test wake.
+
+### 16.14 Notes from building
+
+- **A1 (2026-12-10).** The standby copy is not a separate `standby/` folder: it lands where Move home's
+  first copy does (`core_move.core_items`), so a later Move home sends only the changes. Live database
+  folders stay behind (`database_dumps.ignored`); the hot dumps (`database_dumps.write`) travel instead.
+  `helper-kit/` and `takeover.hash` are never copied (`core_move.VOLATILE`).
+- The look runs on the machine upkeep thread (every 15-60 s, reads settings and machine rows only);
+  the fingerprint is computed only when the interval passed or the stand-in woke since the last look.
+  Vaultwarden is read in the dump helper container (its files belong to root); Authentik with one
+  `psql` query; Mu3Lab's tables with a deny-list of noisy tables, columns and record scopes.
+- **Phase 8 bug found and fixed:** `core_items` read foundation apps' volumes from `projects/<app>`,
+  which holds only their settings (they run from the checkout's Compose file), so Make home would have
+  failed at its first step. `moves.volumes` now reads sign-in, the vault, Kopia and Caddy with
+  `docker compose config --no-interpolate` (names need none of their secrets).
+- The takeover passphrase is kept encrypted on home (`machines`/`takeover_passphrase`) and saved to
+  every administrator's vault by vault sync ("Mu3Lab takeover passphrase"); only its scrypt hash goes
+  to the stand-in (`PUT /v1/stand-in`).
+- Settings route is `PATCH /api/v1/machines/home-settings` (it also sets the usual home).
 
 ---
 

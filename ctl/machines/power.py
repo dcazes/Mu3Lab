@@ -111,6 +111,8 @@ def _until(machine: registry.Machine) -> datetime | None:
 
 def should_sleep(machine: registry.Machine, idle: Idle, now: datetime) -> tuple[bool, str]:
     """Whether to put the machine to sleep now, and the reason: why not, or "Nobody used it for N minutes."."""
+    if machine.is_home:
+        return False, f"{machine.name} is the home machine now."
     if machine.power != "sleeps" or machine.state != "on":
         return False, f"{machine.name} stays on."
     if machine.keep_awake_until == ALWAYS or ((until := _until(machine)) and until > now):

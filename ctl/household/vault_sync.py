@@ -189,6 +189,20 @@ def items_for(person: dict[str, Any], host: str, paths: RuntimePaths) -> list[It
                         "Created by Mu3Lab. Authentik guards this page and signs you in; this login is a fallback.",
                     )
                 )
+        from ctl.machines import standby
+
+        if takeover := standby.saved_passphrase(paths):
+            items.append(
+                Item(
+                    "platform:takeover-passphrase",
+                    "Mu3Lab takeover passphrase",
+                    "mu3lab-stand-in",
+                    takeover,
+                    "",
+                    "Opens the page on the machine that stands in for the home machine while it is off "
+                    "(Settings > Machines > Home and standby). Your phone keeps this even while the vault is down.",
+                )
+            )
         backup_password = _backup_password(paths)
         if backup_password:
             items.append(

@@ -333,6 +333,24 @@ class Agent:
             raise BadRequest(f"This machine couldn't start that: {said[-200:]}")
         return {"ok": True}
 
+    def set_stand_in(self, hash_text: str) -> dict[str, Any]:
+        """Keep (or, given "", delete) the takeover passphrase's hash that guards this machine's stand-in page.
+
+        Only the hash comes here; the passphrase itself never leaves home (docs/multi-machine-plan.md, 16.5).
+        """
+        from ctl.machines import passphrase
+
+        path = self.paths.state / passphrase.FILE
+        if not hash_text:
+            path.unlink(missing_ok=True)
+            return {"ok": True, "stand_in": False}
+        if not passphrase.valid_hash(hash_text):
+            raise BadRequest("That isn't a passphrase hash.")
+        from ctl.store.secret_file import write_atomic
+
+        write_atomic(path, (hash_text.strip() + "\n").encode())
+        return {"ok": True, "stand_in": True}
+
     def become_home_record(self) -> dict[str, Any]:
         from ctl.machines import become_home
 
@@ -585,6 +603,8 @@ def handler(agent: Agent) -> type[BaseHTTPRequestHandler]:
                 if path == "/v1/home":
                     agent.set_home(str(self._body(4096).get("home_tailnet_ip") or ""))
                     return {"ok": True}
+                if path == "/v1/stand-in":
+                    return agent.set_stand_in(str(self._body(4096).get("hash") or ""))
                 app_id = _project_of(path)
                 length = int(raw) if (raw := self.headers.get("Content-Length", "")).isdigit() else 0
                 if not 0 < length <= MAX_UPLOAD:

@@ -110,6 +110,7 @@ def _summary(machine: Machine, apps: int) -> models.MachineSummary:
             "apps": apps,
             "is_home": machine.is_home,
             "wake_seconds": machine.last_wake_seconds,
+            "preferred_home": machine.preferred_home,
         }
     )
 
@@ -158,5 +159,7 @@ def view(machine: Machine, apps: int) -> models.MachineView:
             "setup": _setup_job(machine),
             "version": versions.home_version() if machine.is_home else machine.agent_version,
             "up_to_date": not versions.behind(machine),
+            "can_stand_in": machine.can_stand_in,
+            "standby_copy_at": machine.standby_copy_at,
         }
     )
