@@ -27,7 +27,7 @@ from datetime import UTC, datetime, timedelta
 from ctl.alerts import checks as alert_checks
 from ctl.backup import backup_service
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import hand_back, join, link, power, registry, standby, versions
+from ctl.machines import hand_back, join, link, power, readdress, registry, standby, turn_off, versions
 from ctl.machines.agent_client import AgentClient, MachineUnreachable
 from ctl.status import signals
 from ctl.store import records
@@ -265,6 +265,19 @@ def keep_link_right(paths: RuntimePaths = RuntimePaths()) -> str:
         return "unchanged"
 
 
+def queue_readdress(paths: RuntimePaths = RuntimePaths()) -> None:
+    """The home serves at another address than the apps were set up for: set them up again (plan 16.8)."""
+    store = JobStore.runtime(paths)
+    if store is None or join.machine_job_active():
+        return
+    try:
+        join.queue(
+            store, "readdress", registry.home(paths).id, "machine-upkeep", "Setting the apps up for the new address."
+        )
+    except Exception as exc:  # one already queued or running: the next look sees whether it is still needed
+        logging.getLogger(__name__).info("The apps' new address waits: %s", redact(str(exc)))
+
+
 def start(stopping: threading.Event) -> threading.Thread:
     """Watch the other machines on a thread of their own, paced like the status checks."""
 
@@ -291,6 +304,9 @@ def start(stopping: threading.Event) -> threading.Thread:
                     # Cheap unless a copy may be due: settings and machine rows (plan 16.5).
                     standby.tick(log=log.info)
                     hand_back.tick()
+                    turn_off.carry_out_pending(log=log.info)
+                    if readdress.due():
+                        queue_readdress()
                 except (OSError, sqlite3.Error, ValueError, RuntimeError) as exc:
                     log.warning("Machine check deferred: %s", redact(str(exc)))
             stopping.wait(signals.every(FAST, SLOW))

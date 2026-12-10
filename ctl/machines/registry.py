@@ -45,6 +45,8 @@ class MachineFacts:
     drives: tuple[dict[str, Any], ...] = ()
     timezone: str = ""
     wol: str = "none"  # Wake-on-LAN, one of WAKE_ON_LAN
+    wowlan: str = "none"  # Wake-on-Wi-Fi, one of WAKE_ON_LAN (plan 16.9)
+    wake_switch: bool = False  # the wake switches may be used (the installer's helper is there)
     os: str = ""
     kernel: str = ""
 
@@ -73,6 +75,8 @@ class MachineFacts:
             drives=tuple(drive for drive in drives if isinstance(drive, dict)) if isinstance(drives, list) else (),
             timezone=_text(data, "timezone"),
             wol=_choice(data, "wol", WAKE_ON_LAN, "none"),
+            wowlan=_choice(data, "wowlan", WAKE_ON_LAN, "none"),
+            wake_switch=data.get("wake_switch") is True,
             os=_text(data, "os"),
             kernel=_text(data, "kernel"),
         )

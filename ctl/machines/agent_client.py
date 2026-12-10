@@ -73,6 +73,14 @@ class AgentClient:
         """Ask the machine to suspend in a moment; it answers first."""
         self._call("POST", "/v1/power/sleep")
 
+    def set_wake(self, kind: str, on: bool) -> dict[str, Any]:
+        """Switch waking by cable (``lan``) or Wi-Fi (``wifi``) on or off; returns its new wake state."""
+        return self._call("POST", "/v1/wake", json={"kind": kind, "on": on})
+
+    def power_off(self) -> None:
+        """Ask the machine to shut down in a moment; it answers first, or refuses when it may not."""
+        self._call("POST", "/v1/power/off")
+
     def update(self, ref: str) -> None:
         """Ask the machine to install Mu3Lab ``ref`` (a release tag or commit) and restart; it answers first."""
         self._call("POST", "/v1/update", json={"ref": ref}, timeout=UPDATE_TIMEOUT)

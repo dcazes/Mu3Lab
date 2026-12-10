@@ -268,10 +268,12 @@ def fix_wake_on_lan(check: dict, ctx: dict) -> dict:
 
 def polkit_rule(user: str) -> str:
     return (
-        "// Written by Mu3Lab (ctl/install/join.py): lets Mu3Lab's program on this computer put it to sleep.\n"
+        "// Written by Mu3Lab (ctl/install/join.py): lets Mu3Lab's program on this computer put it to sleep or shut it down.\n"
         "polkit.addRule(function(action, subject) {\n"
         '    if ((action.id == "org.freedesktop.login1.suspend" ||\n'
-        '         action.id == "org.freedesktop.login1.suspend-multiple-sessions") &&\n'
+        '         action.id == "org.freedesktop.login1.suspend-multiple-sessions" ||\n'
+        '         action.id == "org.freedesktop.login1.power-off" ||\n'
+        '         action.id == "org.freedesktop.login1.power-off-multiple-sessions") &&\n'
         f'        subject.user == "{user}") {{\n'
         "        return polkit.Result.YES;\n"
         "    }\n"
@@ -294,11 +296,11 @@ def _polkit_rule_on_disk() -> bool:
         return False
 
 
-def _may_suspend() -> bool:
-    """Ask polkit whether this user may suspend. Nothing is asked of the person and nothing sleeps."""
+def _may_suspend(action: str = "org.freedesktop.login1.suspend") -> bool:
+    """Ask polkit whether this user may suspend (or ``action``). Nothing is asked of the person and nothing sleeps."""
     try:
         result = subprocess.run(
-            ["pkcheck", "--action-id", "org.freedesktop.login1.suspend", "--process", str(os.getpid())],
+            ["pkcheck", "--action-id", action, "--process", str(os.getpid())],
             capture_output=True,
             timeout=10,
             check=False,
@@ -309,7 +311,8 @@ def _may_suspend() -> bool:
 
 
 def check_suspend_permission(ctx: dict) -> dict:
-    ready = _polkit_rule_on_disk() or _may_suspend()
+    # Turn off may also shut a machine down (plan 16.11): both must be allowed.
+    ready = _polkit_rule_on_disk() or (_may_suspend() and _may_suspend("org.freedesktop.login1.power-off"))
     return _row(
         "suspend_permission", ready, "Permission to sleep is set." if ready else "Permission to sleep is missing."
     )
@@ -324,6 +327,59 @@ def fix_suspend_permission(check: dict, ctx: dict) -> dict:
     dry_run, output = privilege._exec(["systemctl", "suspend", "--dry-run"])
     log(f"systemctl suspend --dry-run: {output.strip() or dry_run}")
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- wake switches (plan 16.9)
+
+WAKE_HELPER = Path("/usr/local/libexec/mu3lab-wake")
+WAKE_SUDOERS = Path("/etc/sudoers.d/mu3lab-wake")
+WAKE_ARGUMENTS = ("status", "lan on", "lan off", "wifi on", "wifi off")
+
+
+def wake_helper_text() -> str:
+    return (Path(__file__).resolve().parents[2] / "deploy" / "mu3lab-wake").read_text(encoding="utf-8")
+
+
+def wake_sudoers(user: str) -> str:
+    """Only the helper, only with these arguments, without a password."""
+    commands = ", ".join(f"{WAKE_HELPER} {arguments}" for arguments in WAKE_ARGUMENTS)
+    return f"# Written by Mu3Lab (ctl/install/join.py): the wake switches in Settings > Machines.\n{user} ALL=(root) NOPASSWD: {commands}\n"
+
+
+def _may_switch_wake() -> bool:
+    try:
+        result = subprocess.run(
+            ["sudo", "-n", str(WAKE_HELPER), "status"], capture_output=True, timeout=20, check=False
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return result.returncode == 0
+
+
+def check_wake_switch(ctx: dict) -> dict:
+    try:
+        current = WAKE_HELPER.read_text(encoding="utf-8") == wake_helper_text()
+    except OSError:
+        current = False
+    ready = current and _may_switch_wake()
+    return _row("wake_switch", ready, "The wake switches can be used." if ready else "The wake switches aren't set up.")
+
+
+def fix_wake_switch(check: dict, ctx: dict) -> dict:
+    log = ctx["log_fn"]("wake_switch")
+    wrote = actions.write_root_file(str(WAKE_HELPER), wake_helper_text(), log, mode="755")
+    if not wrote["ok"]:
+        return common._propagate(wrote)
+    staged = str(WAKE_SUDOERS) + ".new"
+    wrote = actions.write_root_file(staged, wake_sudoers(_user()), log, mode="440")
+    if not wrote["ok"]:
+        return common._propagate(wrote)
+    checked = privilege.run_privileged(["visudo", "-cf", staged], log)
+    if not checked.get("ok"):
+        privilege.run_privileged(["rm", "-f", staged], log)
+        return {"ok": False, "error": "The permission for the wake switches couldn't be checked, so it wasn't added."}
+    moved = privilege.run_privileged(["mv", staged, str(WAKE_SUDOERS)], log)
+    return {"ok": True} if moved.get("ok") else common._propagate(moved)
 
 
 # ---------------------------------------------------------------- the program home talks to

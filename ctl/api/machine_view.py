@@ -10,7 +10,7 @@ from typing import Any
 from ctl.api import models, runtime
 from ctl.api.errors import ApiError
 from ctl.api.security import IdentityData
-from ctl.machines import SERVICE_ID, registry, versions
+from ctl.machines import SERVICE_ID, registry, turn_off, versions
 from ctl.machines.registry import Machine
 from ctl.store.control_state import ControlState
 from ctl.tasks.jobs import job_params
@@ -161,5 +161,6 @@ def view(machine: Machine, apps: int) -> models.MachineView:
             "up_to_date": not versions.behind(machine),
             "can_stand_in": machine.can_stand_in,
             "standby_copy_at": machine.standby_copy_at,
+            "mu3lab_stopped": turn_off.stopped_on(machine.id),
         }
     )

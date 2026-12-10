@@ -202,6 +202,35 @@ def sleep(
     log(f"{machine.name} is asleep.")
 
 
+def shut_down(
+    machine: registry.Machine,
+    log: Log,
+    paths: RuntimePaths = RuntimePaths(),
+    *,
+    client: Callable[[registry.Machine], AgentClient] = AgentClient,
+    pause: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+    seconds: float = SLEEP_SECONDS,
+) -> None:
+    """Shut a machine down (Turn off, plan 16.11). It is recorded as asleep: a wake (or its power button) brings it back."""
+    state = ControlState.runtime(paths)
+    if state is None or machine.is_home or machine.state != "on":
+        raise PowerError(f"{machine.name} isn't on, so it can't be shut down.")
+    agent = client(machine)
+    log(f"Shutting {machine.name} down.")
+    try:
+        agent.power_off()
+    except MachineUnreachable as exc:
+        raise PowerError(str(exc)) from exc
+    state.set_machine_state(machine.id, "going_to_sleep", now=registry.now())
+    if not _wait_until_silent(agent, seconds, pause, clock):
+        state.set_machine_state(machine.id, "on", now=registry.now())
+        raise PowerError(f"{machine.name} didn't shut down.")
+    state.set_machine_state(machine.id, "asleep", now=registry.now())
+    refresh_chat(machine, state, log)
+    log(f"{machine.name} is off.")
+
+
 # ---------------------------------------------------------------- wake
 
 

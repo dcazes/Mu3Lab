@@ -14,7 +14,7 @@ from typing import Any
 
 from ctl.alerts import checks as alert_checks
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import join, leaving, moves, power, registry, standby, versions
+from ctl.machines import join, leaving, moves, power, readdress, registry, standby, turn_off, versions
 from ctl.machines.agent_client import MachineUnreachable
 from ctl.tasks.jobs import JobStore, job_params, redact
 
@@ -34,11 +34,17 @@ ACTIONS = frozenset(
         "stand-in-setup",
         "stand-in-copy",
         "stand-in-off",
+        "readdress",
+        "start-mu3lab",
+        "stop-mu3lab",
     }
 )
 
 
 STANDBY_WORDS = {
+    "start-mu3lab": "Starting Mu3Lab on the computer",
+    "stop-mu3lab": "Stopping Mu3Lab on the computer",
+    "readdress": "Setting the apps up for the home's address",
     "stand-in-setup": "Setting the computer up to stand in",
     "stand-in-copy": "Copying the core",
     "stand-in-off": "Switching standing in off",
@@ -195,7 +201,13 @@ def _standby(store: JobStore, job: dict[str, Any], action: str, actor: str) -> N
 
     try:
         machine = registry.get(job_params(job).get("machine", ""))
-        if action == "stand-in-setup":
+        if action in {"start-mu3lab", "stop-mu3lab"}:
+            counted = (turn_off.start_mu3lab if action == "start-mu3lab" else turn_off.stop_mu3lab)(machine, log)
+            done = f"{'Started' if action == 'start-mu3lab' else 'Stopped'} {counted} part{'s' if counted != 1 else ''} of Mu3Lab on {machine.name}."
+        elif action == "readdress":
+            restarted = readdress.run(log)
+            done = f"{len(restarted)} app{'s' if len(restarted) != 1 else ''} set up for the new address."
+        elif action == "stand-in-setup":
             standby.setup(machine, log)
             done = f"{machine.name} can stand in for the home machine."
         elif action == "stand-in-copy":

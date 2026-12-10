@@ -151,6 +151,19 @@ STEPS: list[Step] = [
     },
     # The worker service needs this root for its durable SQLite queue.  It is
     # deliberately created before the service is started, not after Docker.
+    # Plan 16.11: the home may be put to sleep or shut down from Turn off, and sleeps when it isn't home.
+    {
+        "id": "suspend_permission",
+        "label": "Allow Mu3Lab to put this computer to sleep or shut it down",
+        "check": join_steps.check_suspend_permission,
+        "fix": join_steps.fix_suspend_permission,
+    },
+    {
+        "id": "wake_switch",
+        "label": "Allow the wake switches in Settings",
+        "check": join_steps.check_wake_switch,
+        "fix": join_steps.fix_wake_switch,
+    },
     {
         "id": "service",
         "label": "Start the dashboard",
@@ -248,7 +261,16 @@ PHASES = (
     ("Install Docker", ("docker", "docker_address_pools", "docker_networks", "nvidia_toolkit")),
     (
         "Set up Mu3Lab",
-        ("dashboard_src", "dashboard_build", "runtime_layout", "restore_backup", "root_env", "service"),
+        (
+            "dashboard_src",
+            "dashboard_build",
+            "runtime_layout",
+            "restore_backup",
+            "root_env",
+            "suspend_permission",
+            "wake_switch",
+            "service",
+        ),
     ),
     (
         "Start your password vault",
@@ -302,12 +324,8 @@ JOIN_STEPS: list[Step] = [
         "check": join_steps.check_wake_on_lan,
         "fix": join_steps.fix_wake_on_lan,
     },
-    {
-        "id": "suspend_permission",
-        "label": "Allow Mu3Lab to put this computer to sleep",
-        "check": join_steps.check_suspend_permission,
-        "fix": join_steps.fix_suspend_permission,
-    },
+    _BY_ID["suspend_permission"],
+    _BY_ID["wake_switch"],
     {
         "id": "agent_service",
         "label": "Start Mu3Lab on this computer",
@@ -326,7 +344,10 @@ JOIN_PHASES = (
     ("Install system software", ("host_base",)),
     ("Connect your private network", ("tailscale_pkg", "tailscale_operator", "tailscale_join")),
     ("Install Docker", ("docker", "docker_address_pools", "docker_networks", "nvidia_toolkit")),
-    ("Set up this computer", ("runtime_layout", "ssh_server", "wake_on_lan", "suspend_permission", "agent_service")),
+    (
+        "Set up this computer",
+        ("runtime_layout", "ssh_server", "wake_on_lan", "suspend_permission", "wake_switch", "agent_service"),
+    ),
     ("Join your Mu3Lab", ("join_home",)),
 )
 JOIN_PHASE_OF = {step_id: title for title, ids in JOIN_PHASES for step_id in ids}

@@ -63,6 +63,7 @@ class StepSelectionTests(unittest.TestCase):
                 "ssh_server",
                 "wake_on_lan",
                 "suspend_permission",
+                "wake_switch",
                 "agent_service",
                 "join_home",
             ],

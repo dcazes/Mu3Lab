@@ -2648,6 +2648,28 @@ addresses (own mode); wake switches and Test wake.
   (`./install.sh`). The serving home raises "came back after … stood in" when the agent reports `diverged`.
 - `swap_home_machine` no longer sets the new home to Always on: a home never sleeps anyway, and its own
   habit applies again once it isn't home.
+- **A4 (2026-12-10). Own address.** Phase 8's `target` choice rendered only the core for the new name.
+  `ctl/machines/readdress.py` records the address apps were rendered for (`machines/rendered-address`);
+  the machine upkeep queues a `readdress` job when the home serves at another one, which renders every
+  installed app on a machine that is on and restarts only those whose files changed. Sign-in follows by
+  the dashboard's start-up sync (its blueprints name the address).
+- **Turn off** (`ctl/machines/turn_off.py`): `POST /api/v1/power/plan` and `/power/turn-off`
+  `{choices, move_home}`. With a move first, the choices go into `records` `power/pending` (copied with
+  the state); the new home's upkeep carries out the other machines' choices; any other home drops them
+  with the alert "Turn off was cancelled". Without a move, `state/power-choices.json` tells the
+  turn-off unit (`ctl.power run-off`) to do the other machines first, then the home: Keep ends there,
+  Stop is today's turn-off with the wake page, Sleep and Shut down suspend or power off afterwards
+  (the wake page answers again on waking). Stop Mu3Lab on another machine stops its containers through
+  its Docker context and records them (`power/stopped:<id>`); `POST /machines/{id}/mu3lab {running}`
+  (jobs `stop-mu3lab`, `start-mu3lab`). Shut down asks the agent (`POST /v1/power/off`, polkit
+  `power-off`) and records the machine asleep.
+- **Wake switches**: `deploy/mu3lab-wake` (root, only `status`, `lan on|off`, `wifi on|off`, allowed by
+  `/etc/sudoers.d/mu3lab-wake`, checked with `visudo`) persists through `mu3lab-wol@` and NetworkManager's
+  `wake-on-wlan`. The installer step `wake_switch` (home and joins) and the extended polkit rule
+  (`suspend_permission`, now also on home) need `./install.sh` on each machine. Facts gain `wowlan` and
+  `wake_switch`; `POST /machines/{id}/wake-switch {kind, on}` (home runs the helper itself).
+- Not built: core images downloaded on the stand-in at every update (the stand-in pulls what it lacks
+  when it starts the core); reading "a home still on the network" by ping (a TCP connect is used).
 
 ---
 

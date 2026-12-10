@@ -167,7 +167,7 @@ class Agent:
             "drives": _drives(self.paths),
             "media": _media(self.paths),
             "timezone": hostinfo.timezone(),
-            "wol": self.settings().get("wol", "none"),
+            **wake_state(self.settings()),
             "os": _os_name(),
             "kernel": platform.release(),
             "lan": _lan(),
@@ -218,6 +218,33 @@ class Agent:
     def sleep(self) -> dict[str, Any]:
         """Suspend this computer in a moment, so the answer to home goes out first."""
         timer = threading.Timer(SLEEP_DELAY, _suspend)
+        timer.daemon = True
+        timer.start()
+        return {"ok": True}
+
+    def set_wake(self, kind: str, on: bool) -> dict[str, Any]:
+        """Switch waking by cable (``lan``) or Wi-Fi (``wifi``) on or off through the root helper (plan 16.9)."""
+        if kind not in {"lan", "wifi"}:
+            raise BadRequest("That isn't a way to wake a computer.")
+        try:
+            result = subprocess.run(
+                ["sudo", "-n", WAKE_HELPER, kind, "on" if on else "off"], capture_output=True, text=True, timeout=60
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            raise BadRequest(f"The wake switch couldn't be changed: {exc}") from exc
+        if result.returncode:
+            said = (result.stderr or result.stdout).strip().splitlines()
+            reason = said[-1] if said else "the computer refused"
+            if "password" in reason.lower() or "sudo" in reason.lower():
+                reason = "this computer doesn't allow it yet. Run ./install.sh on it once"
+            raise BadRequest(f"The wake switch couldn't be changed: {reason}.")
+        return wake_state(self.settings())
+
+    def power_off(self) -> dict[str, Any]:
+        """Shut this computer down in a moment (Turn off, plan 16.11); refused when it may not."""
+        if not _may("org.freedesktop.login1.power-off"):
+            raise BadRequest("This computer doesn't let Mu3Lab shut it down yet. Run ./install.sh on it once.")
+        timer = threading.Timer(SLEEP_DELAY, _power_off)
         timer.daemon = True
         timer.start()
         return {"ok": True}
@@ -506,6 +533,52 @@ def _suspend() -> None:
         subprocess.run(["systemctl", "suspend"], check=False, timeout=30)
 
 
+WAKE_HELPER = "/usr/local/libexec/mu3lab-wake"
+
+
+def wake_state(settings: dict[str, Any]) -> dict[str, Any]:
+    """``wol`` and ``wowlan`` (supported, enabled or none) and whether the switches may be used (``wake_switch``).
+
+    The helper answers fully as root; without that permission it still sees the Wi-Fi card, and the cable's
+    state is what joining recorded.
+    """
+    recorded = settings.get("wol", "none")
+    for argv in (["sudo", "-n", WAKE_HELPER, "status"], [WAKE_HELPER, "status"]):
+        try:
+            result = subprocess.run(argv, capture_output=True, text=True, timeout=20)
+            answer = json.loads(result.stdout.strip().splitlines()[-1]) if result.returncode == 0 else None
+        except (OSError, subprocess.SubprocessError, ValueError, IndexError):
+            answer = None
+        if isinstance(answer, dict):
+            allowed = argv[0] == "sudo"
+            lan = answer.get("lan") if allowed else (recorded if answer.get("lan_iface") else "none")
+            return {
+                "wol": lan if lan in {"supported", "enabled", "none"} else "none",
+                "wowlan": answer.get("wifi") if answer.get("wifi") in {"supported", "enabled", "none"} else "none",
+                "wake_switch": allowed,
+            }
+    return {"wol": recorded, "wowlan": "none", "wake_switch": False}
+
+
+def _power_off() -> None:
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        subprocess.run(["systemctl", "poweroff"], check=False, timeout=30)
+
+
+def _may(action: str) -> bool:
+    """Ask polkit, without doing it, whether this program may do ``action``."""
+    try:
+        result = subprocess.run(
+            ["pkcheck", "--action-id", action, "--process", str(os.getpid())],
+            capture_output=True,
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return result.returncode == 0
+
+
 def _media(paths: RuntimePaths) -> list[str]:
     """The names of the library folders under this machine's media folder."""
     try:
@@ -774,6 +847,11 @@ def handler(agent: Agent) -> type[BaseHTTPRequestHandler]:
             def route(path: str) -> dict[str, Any]:
                 if path == "/v1/power/sleep":
                     return agent.sleep()
+                if path == "/v1/power/off":
+                    return agent.power_off()
+                if path == "/v1/wake":
+                    body = self._body(4096)
+                    return agent.set_wake(str(body.get("kind") or ""), body.get("on") is True)
                 if path == "/v1/update":
                     return agent.update(str(self._body(4096).get("ref") or ""))
                 action = path.removeprefix("/v1/become-home/")

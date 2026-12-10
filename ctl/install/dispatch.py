@@ -96,6 +96,8 @@ DISPATCH = {
     ("wake_on_lan", "ready"): "skip",
     ("suspend_permission", "missing"): "allow_suspend",
     ("suspend_permission", "ready"): "skip",
+    ("wake_switch", "missing"): "allow_wake_switch",
+    ("wake_switch", "ready"): "skip",
     ("agent_service", "missing"): "start_agent",
     ("agent_service", "ready"): "skip",
     ("join_home", "missing"): "join_home",

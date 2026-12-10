@@ -1709,6 +1709,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/machines/{machine_id}/mu3lab': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Run Mu3Lab
+     * @description Start Mu3Lab again on a machine Turn off stopped it on, or stop it there (the computer stays on).
+     */
+    post: operations['run_mu3lab_api_v1_machines__machine_id__mu3lab_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/machines/{machine_id}/previous-home/delete': {
     parameters: {
       query?: never;
@@ -1883,6 +1903,26 @@ export interface paths {
      * @description A member asks the administrators to wake a computer (for an app, when that is why).
      */
     post: operations['ask_to_wake_api_v1_machines__machine_id__wake_requests_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/machines/{machine_id}/wake-switch': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Wake Switch
+     * @description Switch waking by cable or Wi-Fi on or off on a machine (plan 16.9); greyed in the dashboard when it can't.
+     */
+    post: operations['wake_switch_api_v1_machines__machine_id__wake_switch_post'];
     delete?: never;
     options?: never;
     head?: never;
@@ -2166,6 +2206,46 @@ export interface paths {
      *     It runs as its own systemd unit, because it stops the dashboard answering this request.
      */
     post: operations['power_off_api_v1_power_off_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/power/plan': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Power Plan
+     * @description What turning off these machines would do, with its warnings; nothing is done (plan 16.11).
+     */
+    post: operations['power_plan_api_v1_power_plan_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/power/turn-off': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Power Turn Off
+     * @description Turn off machine by machine: home moves first when it is going off and another can stand in.
+     */
+    post: operations['power_turn_off_api_v1_power_turn_off_post'];
     delete?: never;
     options?: never;
     head?: never;
@@ -6228,6 +6308,11 @@ export interface components {
       lan_ip?: string;
       /** Last Seen */
       last_seen?: string | null;
+      /**
+       * Mu3Lab Stopped
+       * @default false
+       */
+      mu3lab_stopped?: boolean;
       /** Name */
       name: string;
       /**
@@ -6344,11 +6429,22 @@ export interface components {
        */
       timezone?: string;
       /**
+       * Wake Switch
+       * @default false
+       */
+      wake_switch?: boolean;
+      /**
        * Wol
        * @default none
        * @enum {string}
        */
       wol?: 'supported' | 'enabled' | 'none';
+      /**
+       * Wowlan
+       * @default none
+       * @enum {string}
+       */
+      wowlan?: 'supported' | 'enabled' | 'none';
     };
     /**
      * MachineOldCopy
@@ -6483,6 +6579,11 @@ export interface components {
       lan_cidr?: string;
       /** Last Seen */
       last_seen?: string | null;
+      /**
+       * Mu3Lab Stopped
+       * @default false
+       */
+      mu3lab_stopped?: boolean;
       /** Name */
       name: string;
       /**
@@ -7150,6 +7251,11 @@ export interface components {
       /** Version */
       version: string;
     };
+    /** Mu3LabRunning */
+    Mu3LabRunning: {
+      /** Running */
+      running: boolean;
+    };
     /** Mu3LabUpdate */
     Mu3LabUpdate: {
       /** Available */
@@ -7397,6 +7503,42 @@ export interface components {
       ok: boolean;
       /** Tailnet Dns Name */
       tailnet_dns_name: string;
+    };
+    /**
+     * PowerChoices
+     * @description Turn off, machine by machine (plan 16.11): what to do with each machine that is on.
+     */
+    PowerChoices: {
+      /** Choices */
+      choices: {
+        [key: string]: 'keep' | 'stop' | 'sleep' | 'shutdown';
+      };
+      /**
+       * Move Home
+       * @default false
+       */
+      move_home?: boolean;
+    };
+    /** PowerPlan */
+    PowerPlan: {
+      /**
+       * Ask Move
+       * @default
+       */
+      ask_move?: string;
+      /** Choices */
+      choices: {
+        [key: string]: 'keep' | 'stop' | 'sleep' | 'shutdown';
+      };
+      /**
+       * Move To
+       * @default
+       */
+      move_to?: string;
+      /** Steps */
+      steps: string[];
+      /** Warnings */
+      warnings: string[];
     };
     /**
      * PowerStatus
@@ -9448,6 +9590,19 @@ export interface components {
        * @default true
        */
       ok?: boolean;
+    };
+    /**
+     * WakeSwitch
+     * @description Wake the computer by cable (``lan``) or Wi-Fi (``wifi``): on or off.
+     */
+    WakeSwitch: {
+      /**
+       * Kind
+       * @enum {string}
+       */
+      kind: 'lan' | 'wifi';
+      /** On */
+      on: boolean;
     };
     /** WeatherDay */
     WeatherDay: {
@@ -19065,6 +19220,95 @@ export interface operations {
       };
     };
   };
+  run_mu3lab_api_v1_machines__machine_id__mu3lab_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        machine_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['Mu3LabRunning'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['JobResponse'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
   delete_previous_home_api_v1_machines__machine_id__previous_home_delete_post: {
     parameters: {
       query?: never;
@@ -19771,6 +20015,95 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['WakeRequestResult'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  wake_switch_api_v1_machines__machine_id__wake_switch_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        machine_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['WakeSwitch'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MachineView'];
         };
       };
       /** @description Bad Request */
@@ -21398,6 +21731,180 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['OkResponse'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  power_plan_api_v1_power_plan_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PowerChoices'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PowerPlan'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  power_turn_off_api_v1_power_turn_off_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PowerChoices'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PowerPlan'];
         };
       };
       /** @description Bad Request */

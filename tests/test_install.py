@@ -791,6 +791,8 @@ class DockerSessionTests(unittest.TestCase):
             "lobehub_serve": ["unshared", "ready"],
             "authentik_setup": ["needs_user", "ready"],
             "dashboard_protection": ["needs_apply", "needs_attention", "ready"],
+            "suspend_permission": ["missing", "ready"],
+            "wake_switch": ["missing", "ready"],
         }
         step_ids = {m["id"] for m in install_steps.STEPS}
         self.assertEqual(set(states), step_ids)

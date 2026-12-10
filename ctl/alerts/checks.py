@@ -337,6 +337,22 @@ def machine_joined(machine_id: str, name: str, paths: RuntimePaths | None = None
     store.resolve([alert.key], paths)  # a one-off message: listed as done straight away
 
 
+def turn_off_cancelled(home_name: str, paths: RuntimePaths | None = None) -> None:
+    """A turn-off waited for home to move first, and the move didn't happen: nothing was turned off (plan 16.11)."""
+    paths = paths or RuntimePaths()
+    alert = Alert(
+        "machines:turn-off-cancelled",
+        "machines",
+        "problem",
+        "Turn off was cancelled",
+        f"Mu3Lab's home couldn't move first, so nothing was turned off. {home_name} is still the home machine.",
+        "/settings/machines",
+    )
+    fresh = [alert] if store.raise_alert(alert, paths) else []
+    push.deliver(fresh, paths)
+    store.resolve([alert.key], paths)
+
+
 def standing_in(machine_id: str, name: str, home_name: str, paths: RuntimePaths | None = None) -> None:
     """Tell the administrators once that another machine serves Mu3Lab while the home machine is off (plan 16.7)."""
     paths = paths or RuntimePaths()

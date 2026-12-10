@@ -6274,6 +6274,11 @@
             ],
             "title": "Last Seen"
           },
+          "mu3lab_stopped": {
+            "default": false,
+            "title": "Mu3Lab Stopped",
+            "type": "boolean"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -6466,6 +6471,11 @@
             "title": "Timezone",
             "type": "string"
           },
+          "wake_switch": {
+            "default": false,
+            "title": "Wake Switch",
+            "type": "boolean"
+          },
           "wol": {
             "default": "none",
             "enum": [
@@ -6474,6 +6484,16 @@
               "none"
             ],
             "title": "Wol",
+            "type": "string"
+          },
+          "wowlan": {
+            "default": "none",
+            "enum": [
+              "supported",
+              "enabled",
+              "none"
+            ],
+            "title": "Wowlan",
             "type": "string"
           }
         },
@@ -6791,6 +6811,11 @@
               }
             ],
             "title": "Last Seen"
+          },
+          "mu3lab_stopped": {
+            "default": false,
+            "title": "Mu3Lab Stopped",
+            "type": "boolean"
           },
           "name": {
             "title": "Name",
@@ -8437,6 +8462,20 @@
         "title": "Mu3LabRelease",
         "type": "object"
       },
+      "Mu3LabRunning": {
+        "additionalProperties": false,
+        "properties": {
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "running"
+        ],
+        "title": "Mu3LabRunning",
+        "type": "object"
+      },
       "Mu3LabUpdate": {
         "properties": {
           "available": {
@@ -9076,6 +9115,83 @@
           "apps"
         ],
         "title": "PortsResponse",
+        "type": "object"
+      },
+      "PowerChoices": {
+        "additionalProperties": false,
+        "description": "Turn off, machine by machine (plan 16.11): what to do with each machine that is on.",
+        "properties": {
+          "choices": {
+            "additionalProperties": {
+              "enum": [
+                "keep",
+                "stop",
+                "sleep",
+                "shutdown"
+              ],
+              "type": "string"
+            },
+            "title": "Choices",
+            "type": "object"
+          },
+          "move_home": {
+            "default": false,
+            "title": "Move Home",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "choices"
+        ],
+        "title": "PowerChoices",
+        "type": "object"
+      },
+      "PowerPlan": {
+        "properties": {
+          "ask_move": {
+            "default": "",
+            "title": "Ask Move",
+            "type": "string"
+          },
+          "choices": {
+            "additionalProperties": {
+              "enum": [
+                "keep",
+                "stop",
+                "sleep",
+                "shutdown"
+              ],
+              "type": "string"
+            },
+            "title": "Choices",
+            "type": "object"
+          },
+          "move_to": {
+            "default": "",
+            "title": "Move To",
+            "type": "string"
+          },
+          "steps": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "steps",
+          "warnings",
+          "choices"
+        ],
+        "title": "PowerPlan",
         "type": "object"
       },
       "PowerStatus": {
@@ -14767,6 +14883,30 @@
           "already"
         ],
         "title": "WakeRequestResult",
+        "type": "object"
+      },
+      "WakeSwitch": {
+        "additionalProperties": false,
+        "description": "Wake the computer by cable (``lan``) or Wi-Fi (``wifi``): on or off.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "lan",
+              "wifi"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "on": {
+            "title": "On",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "on"
+        ],
+        "title": "WakeSwitch",
         "type": "object"
       },
       "WeatherDay": {
@@ -26208,6 +26348,119 @@
         ]
       }
     },
+    "/api/v1/machines/{machine_id}/mu3lab": {
+      "post": {
+        "description": "Start Mu3Lab again on a machine Turn off stopped it on, or stop it there (the computer stays on).",
+        "operationId": "run_mu3lab_api_v1_machines__machine_id__mu3lab_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "machine_id",
+            "required": true,
+            "schema": {
+              "title": "Machine Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Mu3LabRunning"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Run Mu3Lab",
+        "tags": [
+          "machines"
+        ]
+      }
+    },
     "/api/v1/machines/{machine_id}/previous-home/delete": {
       "post": {
         "description": "Delete the old settings Make home kept on this machine (it was the home machine before).",
@@ -27150,6 +27403,119 @@
           }
         },
         "summary": "Ask To Wake",
+        "tags": [
+          "machines"
+        ]
+      }
+    },
+    "/api/v1/machines/{machine_id}/wake-switch": {
+      "post": {
+        "description": "Switch waking by cable or Wi-Fi on or off on a machine (plan 16.9); greyed in the dashboard when it can't.",
+        "operationId": "wake_switch_api_v1_machines__machine_id__wake_switch_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "machine_id",
+            "required": true,
+            "schema": {
+              "title": "Machine Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WakeSwitch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MachineView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Wake Switch",
         "tags": [
           "machines"
         ]
@@ -29087,6 +29453,210 @@
           }
         },
         "summary": "Power Off",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/v1/power/plan": {
+      "post": {
+        "description": "What turning off these machines would do, with its warnings; nothing is done (plan 16.11).",
+        "operationId": "power_plan_api_v1_power_plan_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PowerChoices"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PowerPlan"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Power Plan",
+        "tags": [
+          "system"
+        ]
+      }
+    },
+    "/api/v1/power/turn-off": {
+      "post": {
+        "description": "Turn off machine by machine: home moves first when it is going off and another can stand in.",
+        "operationId": "power_turn_off_api_v1_power_turn_off_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PowerChoices"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PowerPlan"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Power Turn Off",
         "tags": [
           "system"
         ]

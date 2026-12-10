@@ -2582,6 +2582,9 @@ class MachineFacts(ApiModel):
     drives: list[dict[str, JsonValue]] = []
     timezone: str = ""
     wol: Literal["supported", "enabled", "none"] = "none"
+    # Wake-on-Wi-Fi, and whether the wake switches may be used on it (plan 16.9).
+    wowlan: Literal["supported", "enabled", "none"] = "none"
+    wake_switch: bool = False
     os: str = ""
     kernel: str = ""
 
@@ -2616,6 +2619,8 @@ class MachineView(MachineSummary):
     # Set up to stand in for the home machine, and when its copy of the core is from (plan 16.5).
     can_stand_in: bool = False
     standby_copy_at: str | None = None
+    # Turn off stopped Mu3Lab on it (the computer stays on): Start Mu3Lab starts it again.
+    mu3lab_stopped: bool = False
 
 
 class MachinesResponse(ApiModel):
@@ -2864,6 +2869,39 @@ class HomeGeneration(ApiModel):
 
     generation: int
     machine_id: str
+
+
+PowerChoice = Literal["keep", "stop", "sleep", "shutdown"]
+
+
+class PowerChoices(RequestModel):
+    """Turn off, machine by machine (plan 16.11): what to do with each machine that is on."""
+
+    choices: dict[str, PowerChoice]
+    # With "Before turning off the home: Ask": the person said yes to moving home first.
+    move_home: bool = False
+
+
+class PowerPlan(ApiModel):
+    steps: list[str]
+    warnings: list[str]
+    # As they will be carried out (a machine that wakes only by Wi-Fi sleeps instead of shutting down).
+    choices: dict[str, PowerChoice]
+    # Home moves to this machine first; "" when it doesn't.
+    move_to: str = ""
+    # With "Ask": the machine home could move to first, if the person says so.
+    ask_move: str = ""
+
+
+class WakeSwitch(RequestModel):
+    """Wake the computer by cable (``lan``) or Wi-Fi (``wifi``): on or off."""
+
+    kind: Literal["lan", "wifi"]
+    on: bool
+
+
+class Mu3LabRunning(RequestModel):
+    running: bool
 
 
 class StandInRequest(RequestModel):

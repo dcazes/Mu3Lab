@@ -24,9 +24,11 @@ from ctl.api.service_view import service_snapshot
 from ctl.catalog import registry as catalog
 from ctl.engine.routes import RETURN_HEADER
 from ctl.engine.service_state import tailnet_dns_name, tailnet_node_id
+from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import restore_onto
 from ctl.lifecycle.restore import RestoreFailed
 from ctl.machines import (
+    agent_client,
     asleep_page,
     hand_back,
     home_address,
@@ -384,6 +386,46 @@ def refresh_stand_in(machine_id: str, admin: OperatorMutation) -> models.JobResp
     if machine.state != "on":
         raise ApiError(409, f"{machine.name} isn't on. Its copy is refreshed once it is.", code="machine_not_on")
     return _queue(machine, "stand-in-copy", admin, f"Copying the core to {machine.name}.")
+
+
+@router.post("/{machine_id}/wake-switch", response_model=models.MachineView, response_model_exclude_none=True)
+def wake_switch(machine_id: str, payload: models.WakeSwitch, admin: OperatorMutation) -> models.MachineView:
+    """Switch waking by cable or Wi-Fi on or off on a machine (plan 16.9); greyed in the dashboard when it can't."""
+    import json as _json
+
+    from ctl.machines.agent import Agent, BadRequest
+
+    machine = _machine(machine_id)
+    try:
+        if machine.is_home:
+            state = Agent(RuntimePaths()).set_wake(payload.kind, payload.on)
+        else:
+            if machine.state != "on":
+                raise ApiError(409, f"{machine.name} isn't on.", code="machine_not_on")
+            state = agent_client.AgentClient(machine).set_wake(payload.kind, payload.on)
+    except BadRequest as exc:
+        raise ApiError(409, str(exc), code="wake_switch_refused") from exc
+    except agent_client.MachineUnreachable as exc:
+        raise ApiError(409, str(exc), code="machine_unreachable") from exc
+    facts = _json.loads(machine.facts_json or "{}") if machine.facts_json else {}
+    known = {key: state[key] for key in ("wol", "wowlan", "wake_switch") if key in state}
+    runtime.control_state().set_machine(
+        machine.id, facts_json=_json.dumps((facts if isinstance(facts, dict) else {}) | known, sort_keys=True)
+    )
+    updated = registry.get(machine.id)
+    return machine_view.view(updated, len(_installed_on(updated.id, admin)))
+
+
+@router.post("/{machine_id}/mu3lab", response_model=models.JobResponse, response_model_exclude_none=True)
+def run_mu3lab(machine_id: str, payload: models.Mu3LabRunning, admin: OperatorMutation) -> models.JobResponse:
+    """Start Mu3Lab again on a machine Turn off stopped it on, or stop it there (the computer stays on)."""
+    machine = _machine(machine_id)
+    if machine.is_home:
+        raise ApiError(409, "Use Turn off for the home machine.", code="is_home")
+    if machine.state != "on":
+        raise ApiError(409, f"{machine.name} isn't on.", code="machine_not_on")
+    action, words = ("start-mu3lab", "Starting") if payload.running else ("stop-mu3lab", "Stopping")
+    return _queue(machine, action, admin, f"{words} Mu3Lab on {machine.name}.")
 
 
 @router.post("/{machine_id}/retry-setup", response_model=models.JobResponse, response_model_exclude_none=True)

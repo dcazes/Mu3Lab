@@ -294,6 +294,44 @@ def power_off(operator: OperatorMutation) -> models.OkResponse:
     return models.OkResponse(ok=True, message="Mu3Lab is turning off.")
 
 
+def _turn_off_plan(payload: models.PowerChoices) -> models.PowerPlan:
+    from ctl.machines import registry, turn_off
+
+    try:
+        found = turn_off.plan(
+            payload.choices,
+            registry.all_machines(),
+            runtime.control_state().home_settings(),
+            move_home=payload.move_home,
+        )
+    except turn_off.TurnOffError as exc:
+        raise ApiError(422, str(exc), code="turn_off_refused") from exc
+    return models.PowerPlan.model_validate(found.__dict__)
+
+
+@router.post("/power/plan", response_model=models.PowerPlan, response_model_exclude_none=True)
+def power_plan(payload: models.PowerChoices, _operator: Operator) -> models.PowerPlan:
+    """What turning off these machines would do, with its warnings; nothing is done (plan 16.11)."""
+    return _turn_off_plan(payload)
+
+
+@router.post("/power/turn-off", response_model=models.PowerPlan, response_model_exclude_none=True)
+def power_turn_off(payload: models.PowerChoices, operator: OperatorMutation) -> models.PowerPlan:
+    """Turn off machine by machine: home moves first when it is going off and another can stand in."""
+    from ctl.machines import turn_off
+
+    if power.read() is not None:
+        raise ApiError(409, "Mu3Lab is already turning off.")
+    try:
+        found = turn_off.request(payload.choices, operator["username"], move_home=payload.move_home)
+    except (turn_off.TurnOffError, power.PowerError) as exc:
+        raise ApiError(409, str(exc), code="turn_off_refused") from exc
+    runtime.job_store().record_audit(
+        actor=operator["username"], event="system.turned_off", detail="; ".join(found.steps)
+    )
+    return models.PowerPlan.model_validate(found.__dict__)
+
+
 @router.post("/system/cleanup", response_model=models.JobResponse, response_model_exclude_none=True)
 def free_up_space(payload: models.CleanupRequest, request: Request, operator: OperatorMutation) -> models.JobResponse:
     """Remove removed apps' leftovers and old app versions; their data only when asked."""
