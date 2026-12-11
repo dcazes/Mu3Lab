@@ -21,7 +21,7 @@ services:
   # Leaving for good (ctl/household/departures.py): one person's whole library, with each photo's
   # date, place and albums, written to their export (as the desktop login, who owns the exports)…
   archiver:
-    build: .
+    # The importer's image: built once, used by all three.
     image: ghcr.io/dcazes/mu3lab-photo-import:development
     networks: [mu3lab_backend]
     user: "${MU3LAB_UID:-1000}:${MU3LAB_GID:-1000}"
@@ -37,7 +37,7 @@ services:
 
   # …and put back into their new account when they come back, read-only.
   restorer:
-    build: .
+    # The importer's image: built once, used by all three.
     image: ghcr.io/dcazes/mu3lab-photo-import:development
     networks: [mu3lab_backend]
     user: "${MU3LAB_UID:-1000}:${MU3LAB_GID:-1000}"
