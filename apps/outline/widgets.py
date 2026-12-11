@@ -147,7 +147,10 @@ def _private_collection(ctx: WidgetContext, name: str, description: str) -> dict
             found = {}
         if found.get("id"):
             return found
-    made = _call(
+    # One already there by that name (brought back from an export, say) is theirs to keep using.
+    listed = _call(ctx, "collections.list", {"limit": 100}) or []
+    made = next((item for item in listed if item.get("name") == name and item.get("permission") is None), None)
+    made = made or _call(
         ctx,
         "collections.create",
         # No permission: only the person (its creator) can open it. No public share links.
