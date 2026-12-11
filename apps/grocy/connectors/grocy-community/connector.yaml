@@ -24,7 +24,7 @@ provision:
   - php
   - --
   owner_username: true
-provision_note: Creates (or reuses) a dedicated Mu3Lab MCP API key for the owner's Grocy administrator account.
+provision_note: Creates (or reuses) its own key for chat to use with the owner's Grocy administrator account.
 review_note: MIT-licensed mcp-grocy 2.8.0 uses the Grocy 4.7.1 API. Raw API tools, user listing, and printer actions
   are blocked.
 reviewed: true

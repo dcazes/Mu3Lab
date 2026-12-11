@@ -42,7 +42,7 @@ def chat_status(operator: Member) -> models.ChatStatus:
         "authentication": mode_for(service),
         "detail": f"{service.name} is ready."
         if ready
-        else f"{service.name} is not ready; check its page in Apps and its private route.",
+        else f"{service.name} isn't ready yet. Open it in Apps to see why.",
     }
     mcp = mcp_snapshot(registry, service_states(operator))
     uid = str(operator.get("subject_id") or "")

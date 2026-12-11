@@ -140,7 +140,8 @@ def summary(entry: dict[str, Any] | None) -> dict[str, Any] | None:
     pending = [task for task in entry.get("tasks", []) if task["state"] == "pending"]
     action = "Sign-in disabled" if entry["kind"] == "deactivated" else "Administrator access removed"
     if pending:
-        detail = f"{action}; {len(pending)} access revocation{'s' if len(pending) != 1 else ''} pending."
+        apps = f"{len(pending)} app{'s' if len(pending) != 1 else ''}"
+        detail = f"{action}. Still removing their access to {apps}."
         errors = [task["last_error"] for task in pending if task["last_error"]]
         if errors:
             detail += f" Last problem: {errors[0]}"
