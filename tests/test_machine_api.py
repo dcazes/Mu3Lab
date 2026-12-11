@@ -394,7 +394,7 @@ class ReadTests(MachineRoutesCase):
             "observed_at": "2026-12-02T10:00:00+00:00",
         }
         records.put("status", "system:box", report, self.paths)
-        with patch("ctl.api.routes.machines.records.get", lambda scope, name: RECORD(scope, name, self.paths)):
+        with patch("ctl.api.routes.machines.records.get", lambda scope, name, *_: RECORD(scope, name, self.paths)):
             body = self.client.get("/api/v1/machines/box/system", headers=OPERATOR).json()
         self.assertEqual((body["cpu_percent"], body["observed_at"]), (3.0, report["observed_at"]))
 
