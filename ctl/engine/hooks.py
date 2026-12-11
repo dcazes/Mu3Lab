@@ -121,8 +121,22 @@ class HookContext:
         )
 
 
+class NotYet(RuntimeError):
+    """A step that must wait: the person has no account in the app yet (they haven't opened it)."""
+
+
 class AppHooks:
     """Steps only one app needs. Every method is optional and does nothing by default."""
+
+    # What one person keeps in this app, in a few plain words ("Photos and videos, with their albums"):
+    # an app that sets it exports, deletes and restores it (export_person and the rest). Empty: nothing
+    # of anyone's own. ``shared_data``: what the household keeps here together, which stays when
+    # someone leaves ("The household's inventory").
+    person_data = ""
+    shared_data = ""
+    # What one person keeps here that no server can read, because only their own password unlocks it
+    # (a password vault): the export says so, so they can save it themselves first.
+    locked_data = ""
 
     def bootstrap_account(self, ctx: HookContext) -> str:
         """Create the owner's account through the app's own API; return a sentence for the job log."""
@@ -179,6 +193,25 @@ class AppHooks:
         ``email``, ``username`` (their files app username) and ``name``. Returns what arrived, in a
         sentence; raise ``RuntimeError`` with a safe sentence when it cannot be done."""
         raise RuntimeError(f"{ctx.app.manifest.name} has no importer called {import_id}.")
+
+
+    # Leaving for good (ctl/household/departures.py). ``person`` has ``email``, ``username`` (Mu3Lab's),
+    # ``name`` and ``uid``; ``folder`` is this app's own folder in the export, on the host, written
+    # and read as the desktop login. Each returns what was done, in a sentence, and raises
+    # ``RuntimeError`` with a safe sentence when it cannot be done.
+
+    def export_person(self, ctx: HookContext, person: dict[str, str], folder: Path) -> str:
+        """Copy everything ``person`` keeps here into ``folder``, in a form ``restore_person`` reads back."""
+        raise RuntimeError(f"{ctx.app.manifest.name} can't export a person's data yet.")
+
+    def delete_person(self, ctx: HookContext, person: dict[str, str]) -> str:
+        """Delete ``person``'s account here and everything in it. Nothing there is fine: say so."""
+        raise RuntimeError(f"{ctx.app.manifest.name} can't delete a person's data yet.")
+
+    def restore_person(self, ctx: HookContext, person: dict[str, str], folder: Path) -> str:
+        """Put back what ``export_person`` wrote, into ``person``'s account here (a new one, with a new id).
+        Raise ``NotYet`` while they have no account here yet; it is tried again later."""
+        raise RuntimeError(f"{ctx.app.manifest.name} can't restore a person's data yet.")
 
 
 def load_app_hooks(app: App) -> AppHooks:

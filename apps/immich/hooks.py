@@ -8,10 +8,17 @@ leaving Authentik as the only way in.
 
 from __future__ import annotations
 
+import json
+import os
 import re
+import urllib.error
+import urllib.request
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
-from ctl.engine.hooks import AppHooks, HookContext
+from ctl.engine.hooks import AppHooks, HookContext, NotYet
 from ctl.engine.loopback import LoopbackError, request
 from ctl.host import actions
 from ctl.store import onboarding as onboarding_state
@@ -23,7 +30,113 @@ IMPORTER = ROOT / "platform" / "photo-import" / "docker-compose.yml"
 IMPORT_TIMEOUT = 24 * 3600
 
 
+NOT_OPENED = "sign in once first"
+
+
+@contextmanager
+def _key(ctx: HookContext, email: str) -> Iterator[str]:
+    """A short-lived Immich key for ``email`` ("--admin": Immich's first administrator), removed after."""
+    script = KEY_SCRIPT.read_text()
+    made = ctx.compose.run_script("database", ["sh", "-s", "--"], script, ctx.log, args=["create", email])
+    key = made.outputs.get("api_key", "")
+    if not made.ok or not key:
+        if NOT_OPENED in (made.error or ""):
+            raise NotYet(made.error)
+        raise RuntimeError(made.error or "Immich could not make a key.")
+    try:
+        yield key
+    finally:
+        removed = ctx.compose.run_script("database", ["sh", "-s", "--"], script, ctx.log, args=["remove", email])
+        if not removed.ok:
+            ctx.log("Mu3Lab's short-lived Immich key could not be removed; it is named Mu3Lab import in Immich.")
+
+
+def _go(ctx: HookContext, service: str, folder: Path, key: str, args: list[str]) -> list[str]:
+    """Run immich-go (platform/photo-import) as ``service`` on ``folder``; returns its log lines."""
+    lines: list[str] = []
+
+    def log(line: str) -> None:
+        # Never let the key reach the job log, whatever the tool prints.
+        clean = line.replace(key, "[key]")
+        lines.append(clean)
+        ctx.log(clean)
+
+    rc, _output = actions.docker_cmd_stream(
+        ["docker", "compose", "-f", str(IMPORTER), "run", "--rm", "--no-deps", service, *args],
+        log,
+        timeout=IMPORT_TIMEOUT,
+        env={
+            "IMMICH_KEY": key,
+            "MU3LAB_IMPORT_FOLDER": str(folder),
+            "MU3LAB_UID": str(os.getuid()),
+            "MU3LAB_GID": str(os.getgid()),
+        },
+        context=actions.project_context(ctx.project),
+    )
+    if rc:
+        raise RuntimeError("immich-go stopped: " + (lines[-1] if lines else "it did not finish."))
+    return lines
+
+
+def _count(lines: list[str], word: str) -> int | None:
+    return next(
+        (
+            int(found.group(1))
+            for line in reversed(lines)
+            if (found := re.search(rf"{word}\D{{0,20}}(\d+)", line, re.IGNORECASE))
+        ),
+        None,
+    )
+
+
+def _admin(port: int, key: str, path: str, method: str = "GET", data: object = None) -> Any:
+    request_ = urllib.request.Request(
+        f"http://127.0.0.1:{port}{path}",
+        data=json.dumps(data).encode() if data is not None else None,
+        headers={"x-api-key": key, "Accept": "application/json", "Content-Type": "application/json"},
+        method=method,
+    )
+    try:
+        with urllib.request.urlopen(request_, timeout=60) as response:
+            raw = response.read()
+    except (urllib.error.URLError, OSError) as exc:
+        raise RuntimeError(f"Immich didn't answer: {exc}") from exc
+    return json.loads(raw) if raw else None
+
+
 class Hooks(AppHooks):
+    person_data = "Photos and videos, with their dates, places and albums"
+
+    def export_person(self, ctx: HookContext, person: dict[str, str], folder: Path) -> str:
+        folder.mkdir(parents=True, exist_ok=True)
+        try:
+            with _key(ctx, person["email"]) as key:
+                lines = _go(ctx, "archiver", folder, key, [])
+        except NotYet:
+            return "They never opened Immich, so there were no photos."
+        count = _count(lines, "written|archived|downloaded")
+        return f"{count} photos and videos." if count is not None else "Their photos and videos."
+
+    def delete_person(self, ctx: HookContext, person: dict[str, str]) -> str:
+        port = ctx.app.manifest.service.local_port
+        with _key(ctx, "--admin") as key:
+            users = _admin(port, key, "/api/admin/users?withDeleted=true") or []
+            found = next(
+                (user for user in users if str(user.get("email", "")).lower() == person["email"].lower()),
+                None,
+            )
+            if not found:
+                return "They had no Immich account."
+            # force: their photos and videos go too, not only the account.
+            _admin(port, key, f"/api/admin/users/{found['id']}", method="DELETE", data={"force": True})
+        return "Their Immich account, photos and videos are deleted."
+
+    def restore_person(self, ctx: HookContext, person: dict[str, str], folder: Path) -> str:
+        with _key(ctx, person["email"]) as key:
+            lines = _go(ctx, "restorer", folder, key, [])
+        count = _count(lines, "uploaded")
+        return f"{count} photos and videos are back." if count is not None else "Their photos and videos are back."
+
     def bootstrap_account(self, ctx: HookContext) -> str:
         assert ctx.owner is not None and ctx.facts is not None
         port = ctx.app.manifest.service.local_port
@@ -63,54 +176,12 @@ class Hooks(AppHooks):
         date, place and albums, using a key made for this import and removed after it."""
         if import_id != "google-photos":
             return super().run_import(ctx, import_id, files, names, person)
-        script = KEY_SCRIPT.read_text()
-        made = ctx.compose.run_script("database", ["sh", "-s", "--"], script, ctx.log, args=["create", person["email"]])
-        key = made.outputs.get("api_key", "")
-        if not made.ok or not key:
-            raise RuntimeError(made.error or "Immich could not make a key for the import.")
-        lines: list[str] = []
-
-        def log(line: str) -> None:
-            # Never let the key reach the job log, whatever the tool prints.
-            clean = line.replace(key, "[key]")
-            lines.append(clean)
-            ctx.log(clean)
-
         try:
-            rc, _output = actions.docker_cmd_stream(
-                [
-                    "docker",
-                    "compose",
-                    "-f",
-                    str(IMPORTER),
-                    "run",
-                    "--rm",
-                    "--no-deps",
-                    "importer",
-                    *[f"/takeout/{name}" for name in names],
-                ],
-                log,
-                timeout=IMPORT_TIMEOUT,
-                env={"IMMICH_KEY": key, "MU3LAB_IMPORT_FOLDER": str(files)},
-                # The export is on the machine that runs Nextcloud, which is this app's machine too (ctl/imports).
-                context=actions.project_context(ctx.project),
-            )
-        finally:
-            removed = ctx.compose.run_script(
-                "database", ["sh", "-s", "--"], script, ctx.log, args=["remove", person["email"]]
-            )
-            if not removed.ok:
-                ctx.log("The import's Immich key could not be removed; it is named Mu3Lab import in Immich.")
-        if rc:
-            raise RuntimeError("The photo import stopped: " + (lines[-1] if lines else "immich-go did not finish."))
-        uploaded = next(
-            (
-                int(found.group(1))
-                for line in reversed(lines)
-                if (found := re.search(r"[Uu]ploaded\D{0,20}(\d+)", line))
-            ),
-            None,
-        )
+            with _key(ctx, person["email"]) as key:
+                lines = _go(ctx, "importer", files, key, [f"/takeout/{name}" for name in names])
+        except NotYet as exc:
+            raise RuntimeError(str(exc)) from exc
+        uploaded = _count(lines, "uploaded")
         return (
             f"{uploaded} photos and videos are in your Immich, with their albums."
             if uploaded is not None

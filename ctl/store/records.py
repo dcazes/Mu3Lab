@@ -43,3 +43,15 @@ def delete(scope: str, name: str, paths: RuntimePaths = RuntimePaths()) -> None:
         return
     with db.connect(path) as connection:
         connection.execute("DELETE FROM records WHERE scope=? AND name=?", (scope, name))
+
+
+def of(name: str, paths: RuntimePaths = RuntimePaths()) -> list[tuple[str, dict[str, Any]]]:
+    """Every record kept under ``name`` (such as a person's id), in any scope, as (scope, value)."""
+    path = db.database(paths)
+    if not path.is_file():
+        return []
+    with db.connect(path, readonly=True) as connection:
+        rows = connection.execute(
+            "SELECT scope, value_json FROM records WHERE name=? ORDER BY scope", (name,)
+        ).fetchall()
+    return [(str(row[0]), json.loads(row[1])) for row in rows]

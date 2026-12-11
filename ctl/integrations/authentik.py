@@ -216,6 +216,9 @@ class Authentik:
     def update_user(self, pk: int, **fields: Any) -> dict[str, Any]:
         return self.request("PATCH", f"/core/users/{pk}/", json=fields)
 
+    def delete_user(self, pk: int) -> None:
+        self.request("DELETE", f"/core/users/{pk}/")
+
     def set_password(self, pk: int, password: str) -> None:
         self.request("POST", f"/core/users/{pk}/set_password/", json={"password": password})
 

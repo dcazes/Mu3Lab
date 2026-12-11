@@ -253,6 +253,28 @@ def change(username: str, action: str, authentik_origin: str, role: str = "", ac
         signals.household_changed()  # once Authentik has the change, as in ``add_person``
 
 
+def delete_person(username: str) -> None:
+    """Delete someone's sign-in for good: only someone already removed, never the installation
+    administrator. Their data in the apps is deleted beforehand (ctl/household/departures.py)."""
+    try:
+        with locked(RuntimePaths().runtime / "people.lock"):
+            client = Authentik.runtime()
+            user = next((item for item in _people(client.users()) if item["username"] == username), None)
+            if user is None:
+                return
+            if username == "akadmin":
+                raise PeopleError("The installation administrator can't be deleted.")
+            removed = (access.holds().get(str(user["uid"])) or {}).get("kind") == "deactivated"
+            if user["is_active"] and not removed:
+                raise PeopleError("Remove them from the household first.")
+            client.delete_user(user["pk"])
+            access.release(str(user["uid"]), ("deactivated", "demoted"))
+    except AuthentikError as exc:
+        raise PeopleError(str(exc)) from exc
+    finally:
+        signals.household_changed()
+
+
 def operator_subjects() -> set[str]:
     """Only current active Authentik operators may receive shared connector credentials."""
     try:

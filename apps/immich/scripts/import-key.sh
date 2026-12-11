@@ -1,10 +1,15 @@
-# One person's short-lived Immich key for an import (apps/immich/hooks.py), made and removed in the
-# database container: sh -s on stdin, then "create <email>" or "remove <email>".
+# One person's short-lived Immich key for an import or an export (apps/immich/hooks.py), made and
+# removed in the database container: sh -s on stdin, then "create <email>" or "remove <email>".
+# "--admin" in place of the email is Immich's first administrator (deleting someone needs one).
 set -eu
 q() { psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -At "$@"; }
 [ -n "${2:-}" ] || { echo "MU3LAB_ERROR the person's email is missing"; exit 3; }
-user=$(printf '%s\n' "select id from \"user\" where lower(email) = lower(:'email') and \"deletedAt\" is null and status='active';" \
-  | q -v email="$2")
+if [ "$2" = "--admin" ]; then
+  user=$(q -c "select id from \"user\" where \"isAdmin\" and \"deletedAt\" is null and status='active' order by \"createdAt\" limit 1;")
+else
+  user=$(printf '%s\n' "select id from \"user\" where lower(email) = lower(:'email') and \"deletedAt\" is null and status='active';" \
+    | q -v email="$2")
+fi
 if [ -z "$user" ]; then
   echo "MU3LAB_ERROR Open Immich and sign in once first, so your Immich account exists"
   exit 3

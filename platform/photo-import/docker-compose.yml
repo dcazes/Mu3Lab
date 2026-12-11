@@ -18,5 +18,38 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
 
+  # Leaving for good (ctl/household/departures.py): one person's whole library, with each photo's
+  # date, place and albums, written to their export (as the desktop login, who owns the exports)…
+  archiver:
+    build: .
+    image: ghcr.io/dcazes/mu3lab-photo-import:development
+    networks: [mu3lab_backend]
+    user: "${MU3LAB_UID:-1000}:${MU3LAB_GID:-1000}"
+    environment:
+      IMMICH_KEY: ${IMMICH_KEY:?IMMICH_KEY is required}
+    entrypoint: ["sh", "-c", 'exec /usr/local/bin/immich-go archive from-immich --from-server=http://immich-server:2283 --from-api-key="$$IMMICH_KEY" --from-pause-immich-jobs=false --on-errors=continue --log-level=INFO --write-to-folder=/archive', "immich-go"]
+    volumes:
+      - ${MU3LAB_IMPORT_FOLDER:?MU3LAB_IMPORT_FOLDER is required}:/archive
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+  # …and put back into their new account when they come back, read-only.
+  restorer:
+    build: .
+    image: ghcr.io/dcazes/mu3lab-photo-import:development
+    networks: [mu3lab_backend]
+    user: "${MU3LAB_UID:-1000}:${MU3LAB_GID:-1000}"
+    environment:
+      IMMICH_KEY: ${IMMICH_KEY:?IMMICH_KEY is required}
+    entrypoint: ["sh", "-c", 'exec /usr/local/bin/immich-go upload from-folder --server=http://immich-server:2283 --api-key="$$IMMICH_KEY" --pause-immich-jobs=false --no-ui --on-errors=continue --log-level=INFO /archive', "immich-go"]
+    volumes:
+      - ${MU3LAB_IMPORT_FOLDER:?MU3LAB_IMPORT_FOLDER is required}:/archive:ro
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
 networks:
   mu3lab_backend: {external: true}
