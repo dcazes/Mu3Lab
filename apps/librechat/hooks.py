@@ -1,10 +1,9 @@
 """Add everyone's app assistants once LibreChat answers."""
 
-import os
 from pathlib import Path
 
 from ctl.chat.librechat_ops import sync_agents
-from ctl.drives import libraries, transfer
+from ctl.drives import carry
 from ctl.engine.hooks import AppHooks, HookContext, NotYet
 from ctl.host.runtime import RuntimePaths
 
@@ -16,7 +15,7 @@ TIMEOUT = 1800
 
 def _uploads(ctx: HookContext) -> Path:
     paths = RuntimePaths()
-    return libraries.real(paths.data / (ctx.app.manifest.data_dir or ctx.app.id) / "uploads", paths)
+    return carry.place(ctx.app.id, paths.data / (ctx.app.manifest.data_dir or ctx.app.id) / "uploads")
 
 
 def _step(ctx: HookContext, *args: str) -> dict[str, str]:
@@ -37,12 +36,8 @@ class Hooks(AppHooks):
             return "They had no LibreChat account."
         folder.mkdir(parents=True, exist_ok=True)
         try:
-            transfer.mover(
-                [f'cp -- "/from/{made["file"]}" /to/{EXPORT} && chown {os.getuid()}:{os.getgid()} /to/{EXPORT}'],
-                [(_uploads(ctx) / PASSING, "/from", True), (folder, "/to", False)],
-                ctx.log,
-                shell=True,
-                timeout=TIMEOUT,
+            carry.carry_out(
+                ctx.app.id, _uploads(ctx) / PASSING, made["file"], folder / EXPORT, ctx.log, timeout=TIMEOUT
             )
         finally:
             _step(ctx, "clean", made["file"])
@@ -60,13 +55,7 @@ class Hooks(AppHooks):
         if _step(ctx, "exists", person["email"]).get("exists") != "yes":
             raise NotYet("They haven't opened LibreChat yet.")
         name = f"restore-{person['uid'] or 'person'}.json".replace("/", "_")
-        transfer.mover(
-            [f"mkdir -p /to && cp -- /from/{EXPORT} '/to/{name}'"],
-            [(folder, "/from", True), (_uploads(ctx) / PASSING, "/to", False)],
-            ctx.log,
-            shell=True,
-            timeout=TIMEOUT,
-        )
+        carry.carry_in(ctx.app.id, folder / EXPORT, _uploads(ctx) / PASSING / name, ctx.log, timeout=TIMEOUT)
         done = _step(ctx, "import", person["email"], name)
         return f"{done['count']} conversations are back, with their presets, tags and memories."
 

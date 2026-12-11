@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import base64
 import json
-import os
 import re
 import urllib.error
 import urllib.request
@@ -15,7 +14,7 @@ from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 from urllib.parse import quote, unquote
 
-from ctl.drives import libraries, transfer
+from ctl.drives import carry, libraries
 from ctl.engine.hooks import AppHooks, HookContext, NotYet
 from ctl.host.runtime import RuntimePaths
 from ctl.manifest.catalog import App
@@ -38,6 +37,11 @@ UNPACK_TIMEOUT = 6 * 3600
 def _data(app: App, paths: RuntimePaths) -> Path:
     # Nextcloud's data folder, wherever Settings > Storage put it (ctl/drives/libraries.py).
     return libraries.real(paths.data / (app.manifest.data_dir or app.id) / "html" / "data", paths)
+
+
+def _app_data(ctx: HookContext) -> Path:
+    """Nextcloud's data folder on the machine it runs on."""
+    return carry.place(ctx.app.id, RuntimePaths().data / (ctx.app.manifest.data_dir or ctx.app.id) / "html" / "data")
 
 
 def _step(ctx: HookContext, *args: str) -> dict[str, str]:
@@ -102,14 +106,10 @@ def _cards(text: str) -> list[str]:
 
 def _export(ctx: HookContext, username: str, folder: Path) -> tuple[int, int, int]:
     """Their files (by the file mover, as Nextcloud's files are its own user's), calendars and contacts."""
-    (folder / FILES).mkdir(parents=True, exist_ok=True)
-    transfer.mover(
-        [f"cp -a /from/. /to/ && chown -R {os.getuid()}:{os.getgid()} /to"],
-        [(_data(ctx.app, RuntimePaths()) / username / "files", "/from", True), (folder / FILES, "/to", False)],
-        ctx.log,
-        shell=True,
-        timeout=PERSON_TIMEOUT,
+    carry.carry_out(
+        ctx.app.id, _app_data(ctx) / username / "files", "", folder / FILES, ctx.log, timeout=PERSON_TIMEOUT
     )
+    (folder / FILES).mkdir(parents=True, exist_ok=True)
     files = sum(1 for item in (folder / FILES).rglob("*") if item.is_file())
     names: dict[str, dict[str, str]] = {CALENDARS: {}, CONTACTS: {}}
     events = cards = 0
@@ -134,12 +134,13 @@ def _export(ctx: HookContext, username: str, folder: Path) -> tuple[int, int, in
 def _restore(ctx: HookContext, username: str, folder: Path) -> tuple[int, int, int]:
     files = sum(1 for item in (folder / FILES).rglob("*") if item.is_file())
     if files:
-        transfer.mover(
-            ["mkdir -p /to && cp -a /from/. /to/ && chown -R 33:33 /to"],
-            [(folder / FILES, "/from", True), (_data(ctx.app, RuntimePaths()) / username / "files", "/to", False)],
+        carry.carry_in(
+            ctx.app.id,
+            folder / FILES,
+            _app_data(ctx) / username / "files",
             ctx.log,
-            shell=True,
             timeout=PERSON_TIMEOUT,
+            owner="33:33",
         )
         _step(ctx, "scan", username)
     names = json.loads((folder / NAMES).read_text()) if (folder / NAMES).is_file() else {}

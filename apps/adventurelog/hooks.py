@@ -8,10 +8,9 @@ folder, which belongs to the container's user, so the file mover carries it.
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
-from ctl.drives import libraries, transfer
+from ctl.drives import carry
 from ctl.engine.hooks import AppHooks, HookContext, NotYet
 from ctl.host.runtime import RuntimePaths
 
@@ -23,7 +22,7 @@ TIMEOUT = 3 * 3600
 
 def _media(ctx: HookContext) -> Path:
     paths = RuntimePaths()
-    return libraries.real(paths.data / (ctx.app.manifest.data_dir or ctx.app.id) / "media", paths)
+    return carry.place(ctx.app.id, paths.data / (ctx.app.manifest.data_dir or ctx.app.id) / "media")
 
 
 def _step(ctx: HookContext, *args: str) -> dict[str, str]:
@@ -46,13 +45,7 @@ class Hooks(AppHooks):
             return "They had no AdventureLog account."
         folder.mkdir(parents=True, exist_ok=True)
         try:
-            transfer.mover(
-                [f'cp -- "/from/{made["zip"]}" /to/{ZIP} && chown {os.getuid()}:{os.getgid()} /to/{ZIP}'],
-                [(_media(ctx) / PASSING, "/from", True), (folder, "/to", False)],
-                ctx.log,
-                shell=True,
-                timeout=TIMEOUT,
-            )
+            carry.carry_out(ctx.app.id, _media(ctx) / PASSING, made["zip"], folder / ZIP, ctx.log, timeout=TIMEOUT)
         finally:
             _step(ctx, "clean", made["zip"])
         return "Their trips, places, collections and notes, with their photos."
@@ -73,13 +66,7 @@ class Hooks(AppHooks):
         name = f"restore-{person['uid'] or 'person'}.zip".replace("/", "_")
         passing = _media(ctx) / PASSING
         # Owned like the media folder itself, so AdventureLog can read and remove it.
-        transfer.mover(
-            [f"mkdir -p /to && cp -- /from/{ZIP} '/to/{name}' && chown \"$(stat -c %u:%g /media)\" /to '/to/{name}'"],
-            [(folder, "/from", True), (passing, "/to", False), (_media(ctx), "/media", True)],
-            ctx.log,
-            shell=True,
-            timeout=TIMEOUT,
-        )
+        carry.carry_in(ctx.app.id, folder / ZIP, passing / name, ctx.log, timeout=TIMEOUT, owner_of=_media(ctx))
         try:
             done = _step(ctx, "import", person["email"], name)
         except NotYet:

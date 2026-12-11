@@ -54,6 +54,7 @@ MANIFEST = "export.json"
 OWN = "mu3lab"  # Mu3Lab's own settings for the person: one more folder in the export
 SCOPE = "departures"
 PENDING = "pending"  # people brought back whose apps still wait for them (records)
+DELETING = "deleting"  # people deleted while an app's machine was off: that part waits for it
 EXPORT_ID = re.compile(r"^[0-9]{8}-[0-9]{6}-[a-z0-9._-]{1,150}$")
 # Records that are about the household or the machine, never one person's, even under their id.
 NOT_PERSONAL = frozenset({SCOPE})
@@ -187,9 +188,11 @@ def _context(app: App, log, paths: RuntimePaths) -> HookContext:
         machine = machine_registry.machine_of(app.id, paths)
     except LookupError:  # no machines recorded yet: everything runs here
         machine = None
-    if machine is not None and not machine.is_home:
-        # shortcut: exports are kept on the home machine; an app elsewhere would need its part copied over (ctl/drives/transfer).
-        raise RuntimeError(f"{app.manifest.name} runs on {machine.name}; move it to the home machine to include it.")
+    # An app on another machine is reached there (its scripts run on it, its address is linked here,
+    # its files are carried by ctl/drives/carry), so long as that machine is on.
+    if machine is not None and not machine.is_home and machine.state != "on":
+        state = machine.state.replace("_", " ")
+        raise RuntimeError(f"{app.manifest.name} runs on {machine.name}, which is {state}. Turn it on, then try again.")
     project = paths.projects / app.id
     compose = Compose(
         project, gpu_mode=app_mode(project, app.manifest.service.uses_gpu, machine_registry.card_of(app.id, paths))
@@ -334,9 +337,14 @@ def delete(username: str, export_id: str, log, paths: RuntimePaths | None = None
     manifest = _read(folder)
     person = _person(username)
     who = _hook_person(person)
-    failed = []
+    failed, later = [], []
     for app, hooks in _apps(paths):
         if not hooks.person_data:
+            continue
+        if _away(app, paths):
+            # Its machine is off: this part is finished by the upkeep once it is back (``upkeep``).
+            later.append(app)
+            log(f"{app.manifest.name}: its machine is off; deleted once it is back.")
             continue
         log(f"{app.manifest.name}: deleting.")
         try:
@@ -347,6 +355,10 @@ def delete(username: str, export_id: str, log, paths: RuntimePaths | None = None
     if failed:
         # Their sign-in stays (still removed) so the next try can find their accounts again.
         raise DepartureError(f"{', '.join(failed)} couldn't delete their data yet. Nothing else waits; try again.")
+    if later:
+        waiting = records.get(SCOPE, DELETING)
+        waiting[who["uid"]] = {"person": who, "apps": sorted(app.id for app in later), "since": _now()}
+        records.put(SCOPE, DELETING, waiting)
     _delete_own(who["uid"])
     try:
         people.delete_person(username)
@@ -354,7 +366,48 @@ def delete(username: str, export_id: str, log, paths: RuntimePaths | None = None
         raise DepartureError(str(exc)) from exc
     manifest["deleted_at"] = _now()
     _write(folder, manifest)
+    if later:
+        names = ", ".join(app.manifest.name for app in later)
+        return f"{who['name']} is deleted; what they kept in {names} goes once that machine is back on."
     return f"{who['name']} and everything they kept are deleted. Their export can bring them back."
+
+
+def _away(app: App, paths: RuntimePaths) -> bool:
+    """Whether the app runs on another machine that isn't on right now."""
+    try:
+        machine = machine_registry.machine_of(app.id, paths)
+    except LookupError:
+        return False
+    return not machine.is_home and machine.state != "on"
+
+
+def finish_deleting(log, paths: RuntimePaths | None = None) -> None:
+    """Delete what someone kept in apps whose machine was off when they were deleted, once it is on."""
+    paths = paths or RuntimePaths()
+    waiting = records.get(SCOPE, DELETING)
+    if not waiting:
+        return
+    apps = {app.id: (app, hooks) for app, hooks in _apps(paths)}
+    for uid, entry in list(waiting.items()):
+        left = []
+        for app_id in entry.get("apps") or []:
+            found = apps.get(app_id)
+            if found is None:
+                continue  # uninstalled meanwhile: nothing of theirs is left there
+            app, hooks = found
+            if _away(app, paths):
+                left.append(app_id)
+                continue
+            try:
+                log(f"{app.manifest.name}: {hooks.delete_person(_context(app, log, paths), entry['person'])}")
+            except (RuntimeError, OSError) as exc:
+                left.append(app_id)
+                log(f"{app.manifest.name}: {redact(str(exc))}")
+        if left:
+            entry["apps"] = left
+        else:
+            waiting.pop(uid)
+    records.put(SCOPE, DELETING, waiting)
 
 
 def bring_back(export_id: str, authentik_origin: str, paths: RuntimePaths | None = None) -> dict[str, Any]:
@@ -377,6 +430,13 @@ def bring_back(export_id: str, authentik_origin: str, paths: RuntimePaths | None
     except people.PeopleError as exc:
         raise DepartureError(str(exc)) from exc
     person = added["person"]
+    # A delete still waiting for another machine would now remove their new account there; what is
+    # left there is theirs anyway, so it stays.
+    deleting = records.get(SCOPE, DELETING)
+    for key, entry in list(deleting.items()):
+        if str((entry.get("person") or {}).get("email") or "").lower() == str(person.get("email") or "").lower():
+            deleting.pop(key)
+    records.put(SCOPE, DELETING, deleting)
     _restore_own(str(person["uid"]), folder / OWN)
     waiting = records.get(SCOPE, PENDING)
     waiting[export_id] = {"uid": person["uid"], "username": person["username"], "done": [OWN], "since": _now()}
@@ -390,6 +450,7 @@ def bring_back(export_id: str, authentik_origin: str, paths: RuntimePaths | None
 def upkeep(log, paths: RuntimePaths | None = None) -> None:
     """Put each brought-back person's apps back as their accounts appear; tell an app's failure once."""
     paths = paths or RuntimePaths()
+    finish_deleting(log, paths)
     waiting = records.get(SCOPE, PENDING)
     if not waiting:
         return

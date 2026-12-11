@@ -8,10 +8,9 @@ assets folder, so the file mover carries it.
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
-from ctl.drives import libraries, transfer
+from ctl.drives import carry
 from ctl.engine.hooks import AppHooks, HookContext, NotYet
 from ctl.host.runtime import RuntimePaths
 
@@ -24,7 +23,7 @@ SERVICE = "romm"
 
 def _assets(ctx: HookContext) -> Path:
     paths = RuntimePaths()
-    return libraries.real(paths.data / (ctx.app.manifest.data_dir or ctx.app.id) / "assets", paths)
+    return carry.place(ctx.app.id, paths.data / (ctx.app.manifest.data_dir or ctx.app.id) / "assets")
 
 
 def _step(ctx: HookContext, *args: str) -> dict[str, str]:
@@ -48,13 +47,7 @@ class Hooks(AppHooks):
             return "They had no RomM account."
         folder.mkdir(parents=True, exist_ok=True)
         try:
-            transfer.mover(
-                [f'cp -- "/from/{made["tar"]}" /to/{ZIP} && chown {os.getuid()}:{os.getgid()} /to/{ZIP}'],
-                [(_assets(ctx) / PASSING, "/from", True), (folder, "/to", False)],
-                ctx.log,
-                shell=True,
-                timeout=TIMEOUT,
-            )
+            carry.carry_out(ctx.app.id, _assets(ctx) / PASSING, made["tar"], folder / ZIP, ctx.log, timeout=TIMEOUT)
         finally:
             _step(ctx, "clean", made["tar"])
         return f"{made.get('count', 'Their')} saves, save states and screenshots, with notes, ratings and collections."
@@ -71,13 +64,7 @@ class Hooks(AppHooks):
         name = f"restore-{person['uid'] or 'person'}.tar".replace("/", "_")
         passing = _assets(ctx) / PASSING
         # Owned like the assets folder itself, so RomM can read and remove it.
-        transfer.mover(
-            [f"mkdir -p /to && cp -- /from/{ZIP} '/to/{name}' && chown \"$(stat -c %u:%g /media)\" /to '/to/{name}'"],
-            [(folder, "/from", True), (passing, "/to", False), (_assets(ctx), "/media", True)],
-            ctx.log,
-            shell=True,
-            timeout=TIMEOUT,
-        )
+        carry.carry_in(ctx.app.id, folder / ZIP, passing / name, ctx.log, timeout=TIMEOUT, owner_of=_assets(ctx))
         try:
             done = _step(ctx, "import", person["email"], name)
         except NotYet:

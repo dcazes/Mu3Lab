@@ -71,6 +71,7 @@ class DepartureTests(unittest.TestCase):
         }
         self.back = {**self.someone, "uid": "new-uid"}
         records.put(departures.SCOPE, departures.PENDING, {})
+        records.put(departures.SCOPE, departures.DELETING, {})
         for patcher in (
             patch.object(departures, "_apps", lambda paths: self.apps),
             patch.object(departures, "_context", lambda app, log, paths: None),
@@ -116,6 +117,27 @@ class DepartureTests(unittest.TestCase):
         self.assertEqual(said, "Sam's export is missing Notes.")
         listed = departures.exports(self.paths)[0]
         self.assertEqual((listed["id"], listed["state"]), (export_id, "partial"))
+
+    def test_an_app_on_a_machine_that_is_off_is_deleted_once_it_is_back(self) -> None:
+        export_id, _said = departures.export("sam", print, self.paths)
+        with patch.object(departures, "_away", lambda app, paths: True):
+            said = departures.delete("sam", export_id, print, self.paths)
+        self.assertEqual(said, "Sam is deleted; what they kept in Photos goes once that machine is back on.")
+        self.assertEqual(self.photos.deleted, [])
+        with patch.object(departures, "_away", lambda app, paths: True):
+            departures.finish_deleting(print, self.paths)
+        self.assertEqual(self.photos.deleted, [])  # still off
+        with patch.object(departures, "_away", lambda app, paths: False):
+            departures.finish_deleting(print, self.paths)
+        self.assertEqual(self.photos.deleted, ["sam@example.com"])
+        self.assertEqual(records.get(departures.SCOPE, departures.DELETING), {})
+
+    def test_bringing_someone_back_cancels_a_delete_still_waiting(self) -> None:
+        export_id, _said = departures.export("sam", print, self.paths)
+        with patch.object(departures, "_away", lambda app, paths: True):
+            departures.delete("sam", export_id, print, self.paths)
+        departures.bring_back(export_id, "https://sign-in", self.paths)
+        self.assertEqual(records.get(departures.SCOPE, departures.DELETING), {})
 
     def test_an_export_downloads_as_one_zip(self) -> None:
         export_id, _said = departures.export("sam", print, self.paths)
