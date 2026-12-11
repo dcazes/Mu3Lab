@@ -1,5 +1,6 @@
 import {
   Bell,
+  Workflow,
   Bot,
   Cloud,
   HardDrive,
@@ -43,6 +44,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
   { id: 'appearance', label: 'Appearance', icon: Palette, group: 'You' },
   { id: 'sign-in', label: 'Sign-in & passwords', icon: KeyRound, group: 'You' },
   { id: 'notifications', label: 'Notifications', icon: Bell, group: 'You' },
+  { id: 'automations', label: 'Automations', icon: Workflow, group: 'You' },
   { id: 'move-in', label: 'Move in', icon: PackageOpen, group: 'You' },
   { id: 'home-devices', label: 'Home devices', icon: House, adminOnly: true, group: 'Household' },
   { id: 'ai', label: 'Chat and models', icon: Bot, group: 'AI' },

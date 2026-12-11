@@ -27,6 +27,7 @@ from ctl.api.errors import (
 from ctl.api.routes import (
     ai_models,
     alerts,
+    automations,
     backup_hooks,
     calendar,
     camera,
@@ -128,6 +129,7 @@ def create_app(dist: Path = DIST) -> FastAPI:
     app.include_router(system.health_router)
     for module in (
         alerts,
+        automations,
         backup_hooks,
         system,
         identity,

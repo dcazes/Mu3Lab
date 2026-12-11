@@ -3396,3 +3396,74 @@ class TailscaleConnectRequest(RequestModel):
 class SharingTailscaleResponse(ApiModel):
     ok: bool
     tailscale: SharingTailscale
+
+
+class AutomationCard(ApiModel):
+    id: str
+    title: str
+    sentence: str
+    household: bool = False
+    # Its proposals can wait for an OK (a brief is simply sent).
+    asks: bool = True
+    # Apps it needs that are not installed, by name.
+    missing: list[str] = []
+    fields: list[HomeWidgetField] = []
+    # on, ask and its own settings.
+    settings: dict[str, JsonValue] = {}
+
+
+class AutomationPending(ApiModel):
+    id: str
+    automation: str
+    title: str
+    detail: str = ""
+    at: str
+
+
+class AutomationRun(ApiModel):
+    automation: str
+    at: str
+    ok: bool
+    message: str
+    done: int = 0
+
+
+class N8nFlow(ApiModel):
+    id: str
+    name: str
+    active: bool
+    url: str = ""
+
+
+class N8nFlows(ApiModel):
+    # False: n8n is not installed, or its key was not pasted yet (``note`` says which).
+    ready: bool = False
+    note: str = ""
+    flows: list[N8nFlow] = []
+    # n8n's own editor and its gallery of ready-made workflows.
+    editor_url: str = ""
+    templates_url: str = ""
+
+
+class AutomationsResponse(ApiModel):
+    ok: bool = True
+    automations: list[AutomationCard]
+    pending: list[AutomationPending] = []
+    runs: list[AutomationRun] = []
+
+
+class AutomationSettingsRequest(RequestModel):
+    settings: dict[str, JsonValue]
+
+
+class AutomationDecision(RequestModel):
+    add: bool
+
+
+class AutomationResult(ApiModel):
+    ok: bool = True
+    message: str
+
+
+class N8nSwitchRequest(RequestModel):
+    active: bool

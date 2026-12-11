@@ -32,6 +32,7 @@ from ctl import imports, machines, self_update
 from ctl.ai import local_models
 from ctl.ai.provider_ops import execute_claimed as execute_provider_claimed
 from ctl.alerts import checks as alert_checks
+from ctl.automations import engine as automation_engine
 from ctl.backup import backup_location, backup_service, rebuild, second_copy
 from ctl.catalog.registry import Registry, Service
 from ctl.chat import chat_ops
@@ -573,6 +574,13 @@ def run() -> int:
                 alert_checks.server()
             except Exception as exc:
                 log.warning(f"Mu3Lab alerts upkeep deferred: {exc}")
+        # Automations (ctl/automations/engine.py): what is new in people's apps, after app events or
+        # hourly; a time-of-day one (the morning brief) is looked for once a minute.
+        if upkeep and (event_due("automations") or automation_engine.daily_due()):
+            try:
+                automation_engine.run_due(log.info)
+            except Exception as exc:
+                log.warning(f"Mu3Lab automations deferred: {exc}")
         if upkeep and event_due("mcp"):
             try:
                 from ctl.chat.mcp_ops import reconcile_lifecycle

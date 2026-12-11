@@ -15,6 +15,7 @@ import { MachinesSettings } from '../machines/MachinesSettings';
 import { HomeDevicesSettings } from './HomeDevicesSettings';
 import { MoveInSettings } from './MoveInSettings';
 import { NotificationsSettings } from './NotificationsSettings';
+import { AutomationsSettings } from './AutomationsSettings';
 import { PortsSettings } from './PortsSettings';
 import { menuState, settingsSectionsFor } from './sections';
 import { BackupsSettings } from './BackupsSettings';
@@ -49,6 +50,7 @@ const PAGES: Record<string, (props: { id?: string }) => JSX.Element> = {
   integrations: IntegrationsSettings,
   'sign-in': SignInSettings,
   notifications: NotificationsSettings,
+  automations: AutomationsSettings,
   'move-in': MoveInSettings,
   voice: VoiceSettings,
   storage: StorageSettings,
