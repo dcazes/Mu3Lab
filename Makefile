@@ -64,9 +64,12 @@ verify: lint typecheck test contract
 
 # verify-security: checks that ask the network: dependency advisories (Python, dashboard,
 # connectors), committed secrets, and that every pinned image exists for x86-64.
+# shortcut: orjson 3.13.0 (via aiohomekit, aiomealie, python-overseerr) has four advisories and no fixed
+# release yet (2026-12-11); drop these --ignore-vuln flags once pip-audit shows a fix version.
+PIP_AUDIT_WAIVED := PYSEC-2026-4403 PYSEC-2026-4404 PYSEC-2026-4405 PYSEC-2026-4406
 verify-security:
 	$(UV) export --frozen --no-dev --no-hashes --format requirements.txt --output-file .tools/requirements.lock.txt
-	$(UV) tool run --from pip-audit==2.9.0 pip-audit --disable-pip --no-deps -r .tools/requirements.lock.txt
+	$(UV) tool run --from pip-audit==2.9.0 pip-audit --disable-pip --no-deps -r .tools/requirements.lock.txt $(foreach id,$(PIP_AUDIT_WAIVED),--ignore-vuln $(id))
 	$(RUN) python -m tools.audit
 	$(RUN) python -m tools.check_images
 
