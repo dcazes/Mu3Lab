@@ -112,13 +112,24 @@ class Hooks(AppHooks):
         return f"{count} notes and documents."
 
     def delete_person(self, ctx: HookContext, person: dict[str, str]) -> str:
-        done = _step(ctx, "delete", person["email"])
-        if done.get("none"):
+        found = _step(ctx, "private", person["email"])
+        if found.get("none"):
             return "They had no Outline account."
-        return "Their Outline account, private collections and the notes in them are deleted."
+        private = [item for item in found.get("collections", "").split(",") if item]
+        if private:
+            with _key(ctx, person["email"]) as key:
+                for collection in private:
+                    _call(ctx, key, "collections.delete", {"id": collection})
+        with _key(ctx, "--admin") as key:
+            _call(ctx, key, "users.delete", {"id": found["user"]})
+        count = f"{len(private)} private collection{'' if len(private) == 1 else 's'}"
+        return f"Their Outline account and {count} are deleted; what they wrote in shared collections stays."
 
     def restore_person(self, ctx: HookContext, person: dict[str, str], folder: Path) -> str:
         index = json.loads((folder / INDEX).read_text()) if (folder / INDEX).is_file() else []
+        # What they wrote in shared collections stayed with the household when they were deleted;
+        # their export keeps a copy of it, and only their private collections go back.
+        index = [item for item in index if item["private"]]
         if not index:
             return "There were no notes of theirs."
         with _key(ctx, person["email"]) as key:
@@ -140,9 +151,14 @@ class Hooks(AppHooks):
                             {"name": name, "permission": None if item["private"] else "read_write", "sharing": False},
                         )
                         collections[name] = created["id"]
+                    text = (folder / item["file"]).read_text()
+                    # Outline's export starts with the title as a heading; the title is set on its own.
+                    heading = f"# {item['title']}"
+                    if text.startswith(heading):
+                        text = text[len(heading) :].lstrip("\n")
                     body: dict[str, Any] = {
                         "title": item["title"],
-                        "text": (folder / item["file"]).read_text(),
+                        "text": text,
                         "collectionId": collections[name],
                         "publish": True,
                     }
