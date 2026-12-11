@@ -249,6 +249,186 @@ def _send_brief(run: Run, _data: dict[str, Any]) -> str:
     return "Sent"
 
 
+# --- Meals: what this week's meals need, on the Grocy shopping list -----------------------
+
+
+def _meals(run: Run) -> list[Proposal]:
+    planned = run.step("recipes", "ingredients")(_ahead(run, "days", 7))
+    names = [item["name"] for item in planned]
+    wanted = run.step("inventory", "missing")(names) if names else []
+    if not wanted:
+        return []
+    week = date.today().isocalendar()
+    shown = ", ".join(wanted[:4]) + ("…" if len(wanted) > 4 else "")
+    return [
+        Proposal(
+            key=f"meals:{week.year}-{week.week}:{'|'.join(sorted(name.casefold() for name in wanted))}",
+            title=f"Add {len(wanted)} to the shopping list for your planned meals: {shown}",
+            detail="Not in stock in Grocy.",
+            data={"names": wanted},
+        )
+    ]
+
+
+def _add_meals(run: Run, data: dict[str, Any]) -> str:
+    return run.step("inventory", "add_to_shopping_list")(list(data.get("names") or []))
+
+
+# --- Downloads: what you asked for in Seerr is ready -------------------------------------
+
+
+def _downloads(run: Run) -> list[Proposal]:
+    mine = [
+        item for item in run.step("media_requests", "ready")() if item["email"] and item["email"] == run.email.lower()
+    ]
+    return [Proposal(key=item["id"], title=f"{item['title']} is ready to watch", data=item) for item in mine]
+
+
+def _tell_ready(run: Run, data: dict[str, Any]) -> str:
+    from ctl.alerts.checks import tell
+
+    tell(
+        run.uid,
+        f"ready:{data.get('id')}",
+        f"{data.get('title')} is ready to watch",
+        "It's in Jellyfin now.",
+        "/",
+        run.paths,
+    )
+    return f"Told you {data.get('title')} is ready"
+
+
+# --- Away mode: the thermostat follows the calendar --------------------------------------
+
+
+def _words(run: Run) -> list[str]:
+    return [
+        word.strip().casefold()
+        for word in str(run.settings.get("words") or "away, vacation, holiday").split(",")
+        if word.strip()
+    ]
+
+
+def _away_today(run: Run, day: date) -> bool:
+    from ctl.api.routes.calendar import events_for
+
+    start = datetime.combine(day, datetime.min.time()).astimezone()
+    try:
+        found = events_for(run.uid, start.isoformat(), (start + timedelta(days=1)).isoformat(), "20").events
+    except Exception:
+        return False
+    return any(any(word in (event.title or "").casefold() for word in _words(run)) for event in found)
+
+
+def _away(run: Run) -> list[Proposal]:
+    import asyncio
+
+    from ctl.home import thermostat
+
+    reading = asyncio.run(thermostat.status())
+    if not reading.get("paired") or not reading.get("can_choose_comfort"):
+        return []
+    today = date.today()
+    now = reading.get("comfort")
+    if _away_today(run, today) and now != "away":
+        return [
+            Proposal(
+                key=f"away:{today}",
+                title="Set the thermostat to Away",
+                detail="Your calendar says you're away today.",
+                data={"comfort": "away"},
+            )
+        ]
+    if not _away_today(run, today) and _away_today(run, today - timedelta(days=1)) and now == "away":
+        return [
+            Proposal(
+                key=f"home:{today}",
+                title="Set the thermostat back to Home",
+                detail="You're back today.",
+                data={"comfort": "home"},
+            )
+        ]
+    return []
+
+
+def _set_comfort(run: Run, data: dict[str, Any]) -> str:
+    import asyncio
+
+    from ctl.home import thermostat
+
+    comfort = str(data.get("comfort") or "home")
+    asyncio.run(thermostat.change(comfort=comfort))
+    return f"The thermostat is on {comfort.capitalize()}"
+
+
+# --- Journal review: the week in a few lines, in your Journal -----------------------------
+
+REVIEW_SYSTEM = (
+    "You read someone's journal entries from the past week and write them a short, kind review: what the "
+    "week held, what seemed to matter, and one gentle question to think about. Plain words, a few short "
+    "paragraphs, no headings. Write to them as 'you'."
+)
+DAYS = (("6", "Sunday"), ("0", "Monday"), ("4", "Friday"), ("5", "Saturday"))
+
+
+def _review(run: Run) -> list[Proposal]:
+    from ctl.home.home_widgets import complete
+
+    today = date.today()
+    if str(today.weekday()) != str(run.settings.get("day") or "6"):
+        return []
+    week = today.isocalendar()
+    key = f"review:{week.year}-{week.week}"
+    if key in run.done:
+        return []
+    entries = run.step("wiki", "week_entries")(7)
+    if not entries:
+        return []
+    text = "\n\n".join(f"{item['day']}:\n{item['text']}" for item in reversed(entries))
+    review = complete(REVIEW_SYSTEM, text[:12000], uid=run.uid, paths=run.paths, max_tokens=700)
+    title = f"Week of {_nice(today - timedelta(days=6))}: a look back"
+    return [Proposal(key=key, title=title, data={"title": title, "text": review})]
+
+
+def _add_review(run: Run, data: dict[str, Any]) -> str:
+    return run.step("wiki", "add_review")(str(data.get("title")), str(data.get("text")))
+
+
+# --- Photo trips: photos taken far from home start a trip --------------------------------
+
+
+def _trips(run: Run) -> list[Proposal]:
+    from ctl.home.app_widgets import NeedsSetup
+
+    home = run.settings.get("place")
+    if not isinstance(home, dict):
+        raise NeedsSetup("Choose where home is in Photo trips' settings.")
+    places = run.step("photos", "far_away")(
+        (float(home["latitude"]), float(home["longitude"])), float(run.settings.get("distance") or 100)
+    )
+    return [
+        Proposal(
+            key=f"{place['city']}:{place['first']}",
+            title=f"Start a trip in AdventureLog: {place['city']}",
+            detail=f"{place['count']} photos from {place['first']} to {place['last']}.",
+            data=place,
+        )
+        for place in places
+    ]
+
+
+def _start_trip(run: Run, data: dict[str, Any]) -> str:
+    name = f"{data.get('city')}" + (f", {data['country']}" if data.get("country") else "")
+    return run.step("travel", "start_trip")(name, str(data.get("first")), str(data.get("last")))
+
+
+# --- Focus log: each finished Pomodoro ticks a habit -------------------------------------
+
+
+def _tick_focus(run: Run, _data: dict[str, Any]) -> str:
+    return run.step("habits", "tick")(str(run.settings.get("habit") or "Focus"))
+
+
 TIMES = tuple((f"{hour:02d}:{minute:02d}", f"{hour}:{minute:02d}") for hour in range(5, 11) for minute in (0, 30))
 
 AUTOMATIONS = (
@@ -312,5 +492,90 @@ AUTOMATIONS = (
         ),
         daily=True,
         asks=False,
+    ),
+    Automation(
+        id="meals",
+        title="Meals",
+        sentence="What your planned meals in Mealie need and Grocy doesn't have goes on the Grocy shopping list.",
+        needs=("recipes", "inventory"),
+        find=_meals,
+        apply=_add_meals,
+        fields=(
+            Field(
+                "days",
+                "choice",
+                "Meals planned in the next",
+                options=(("7", "Week"), ("3", "3 days"), ("14", "2 weeks")),
+            ),
+        ),
+    ),
+    Automation(
+        id="downloads",
+        title="Ready to watch",
+        sentence="When a film or show you asked for in Seerr is ready in Jellyfin, you get a notification.",
+        needs=("media_requests",),
+        find=_downloads,
+        apply=_tell_ready,
+        asks=False,
+    ),
+    Automation(
+        id="away-mode",
+        title="Away mode",
+        sentence="When your calendar says you're away, the thermostat goes to Away, and back to Home when you return.",
+        needs=(),
+        find=_away,
+        apply=_set_comfort,
+        household=True,
+        fields=(
+            Field(
+                "words",
+                "text",
+                "Calendar words that mean away",
+                hint="Separate them with commas. An event today with one of them in its title counts.",
+                default="away, vacation, holiday",
+                max_length=120,
+            ),
+        ),
+    ),
+    Automation(
+        id="journal-review",
+        title="Journal review",
+        sentence="Once a week, your local AI writes a short look back at your journal into your private Journal.",
+        needs=("wiki",),
+        find=_review,
+        apply=_add_review,
+        daily=True,
+        asks=False,
+        fields=(
+            Field("day", "choice", "On", options=DAYS),
+            Field("time", "choice", "At", options=TIMES, default="09:00"),
+        ),
+    ),
+    Automation(
+        id="photo-trips",
+        title="Photo trips",
+        sentence="Photos taken far from home start a trip in AdventureLog.",
+        needs=("photos", "travel"),
+        find=_trips,
+        apply=_start_trip,
+        fields=(
+            Field("place", "place", "Home is"),
+            Field(
+                "distance",
+                "choice",
+                "Far means more than",
+                options=(("100", "100 km"), ("50", "50 km"), ("300", "300 km")),
+            ),
+        ),
+    ),
+    Automation(
+        id="focus-log",
+        title="Focus log",
+        sentence="Each Pomodoro you finish ticks a habit in Beaver Habits.",
+        needs=("habits",),
+        find=lambda run: [],
+        apply=_tick_focus,
+        asks=False,
+        fields=(Field("habit", "text", "Habit to tick", default="Focus", placeholder="Focus"),),
     ),
 )

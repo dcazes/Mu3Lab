@@ -100,6 +100,27 @@ async def send_photo(request: Request, person: OwnerMutation) -> models.PhotoRes
     return models.PhotoResult.model_validate(found)
 
 
+@router.post("/focus-log", response_model=models.AutomationResult)
+async def focus_finished(person: OwnerMutation) -> models.AutomationResult:
+    """A Pomodoro focus round ended (the Pomodoro widget says so): Focus log ticks its habit, when on."""
+    import time
+
+    uid, is_admin = _who(person)
+    item = engine._all().get("focus-log")
+    saved = engine._record(uid, RuntimePaths())
+    if item is None or not engine._settings(item, saved)["on"]:
+        return models.AutomationResult(message="Focus log is off")
+    who = {
+        "uid": uid,
+        "email": person.get("email") or "",
+        "name": person.get("display_name") or "",
+        "is_admin": is_admin,
+    }
+    proposal = engine.Proposal(key=f"focus:{int(time.time())}", title="A Pomodoro finished")
+    message = await run_in_threadpool(lambda: engine.offer(who, item, [proposal], paths=RuntimePaths()))
+    return models.AutomationResult(message=message)
+
+
 def _n8n() -> WidgetContext | None:
     try:
         app = by_capability("automation")

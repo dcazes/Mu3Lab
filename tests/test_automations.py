@@ -134,9 +134,44 @@ class BuiltinTests(unittest.TestCase):
         self.assertEqual(calendar.call_args.args[1], "Pay Hydro One · 84.20")
         self.assertEqual(added[0][:2], (84.2, "Hydro One"))
 
+    def test_meals_list_only_what_is_missing(self) -> None:
+        run = self.run_with(
+            {
+                ("recipes", "ingredients"): lambda days: [{"name": "Rice"}, {"name": "Eggs"}],
+                ("inventory", "missing"): lambda names: [name for name in names if name != "Rice"],
+            }
+        )
+        found = builtin._meals(run)
+        self.assertEqual(found[0].data, {"names": ["Eggs"]})
+        self.assertIn("Add 1 to the shopping list", found[0].title)
 
-if __name__ == "__main__":
-    unittest.main()
+    def test_ready_to_watch_is_only_for_who_asked(self) -> None:
+        ready = [
+            {"id": "1", "title": "Film", "email": "sam@example.com"},
+            {"id": "2", "title": "Other", "email": "ann@example.com"},
+        ]
+        run = self.run_with({("media_requests", "ready"): lambda: ready})
+        run.email = "Sam@Example.com"
+        self.assertEqual([item.key for item in builtin._downloads(run)], ["1"])
+
+    def test_away_mode_follows_the_calendar(self) -> None:
+        run = self.run_with({})
+        reading = {"paired": True, "can_choose_comfort": True, "comfort": "home"}
+        with (
+            mock.patch("ctl.home.thermostat.status", mock.AsyncMock(return_value=reading)),
+            mock.patch.object(builtin, "_away_today", side_effect=lambda _run, day: day == date.today()),
+        ):
+            found = builtin._away(run)
+        self.assertEqual(found[0].data, {"comfort": "away"})
+
+    def test_the_journal_review_waits_for_its_day(self) -> None:
+        run = self.run_with({("wiki", "week_entries"): lambda days: [{"day": "Mon", "text": "Good day"}]})
+        run.settings = {"day": str((date.today().weekday() + 1) % 7)}
+        self.assertEqual(builtin._review(run), [])
+
+    def test_photo_trips_need_a_home(self) -> None:
+        with self.assertRaises(NeedsSetup):
+            builtin._trips(self.run_with({}))
 
 
 class PhotoTests(unittest.TestCase):
@@ -176,3 +211,7 @@ class PhotoTests(unittest.TestCase):
         quiet = mock.patch("ctl.ai.local_models.vision", return_value={"source": "", "model": ""})
         with quiet, self.assertRaises(engine.AutomationError):
             photos.send({"uid": "u1"}, b"x", "image/jpeg", RuntimePaths(Path(tempfile.mkdtemp())))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,5 +1,6 @@
 import { Minus, Pause, Play, Plus, RotateCcw, SkipForward } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { postJsonApi } from '../../../api';
 import { useBox } from './size';
 import type { WidgetProps } from './widgets';
 
@@ -88,6 +89,8 @@ export function PomodoroWidget({ widget, onSetting }: WidgetProps) {
       const done = timer.phase === 'focus' ? timer.done + 1 : timer.phase === 'long' ? 0 : timer.done;
       const phase: Phase = timer.phase !== 'focus' ? 'focus' : done >= rounds ? 'long' : 'short';
       save({ phase, done, endsAt: null, left: null });
+      // A focus round finished: Focus log (Settings > Automations) ticks its habit, when it is on.
+      if (timer.phase === 'focus') void postJsonApi('/api/v1/automations/focus-log', {}).catch(() => undefined);
       if (settings.sound !== false) chime();
       if ('Notification' in window && Notification.permission === 'granted')
         new Notification(phase === 'focus' ? 'Break over' : 'Time for a break', {

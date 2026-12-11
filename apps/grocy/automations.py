@@ -40,3 +40,28 @@ def add_items(ctx: WidgetContext, items: list[dict[str, Any]]) -> str:
         added.append(str(product.get("name")))
     said = f"Added {len(added)} to Grocy" if added else "Nothing added to Grocy"
     return said + (f"; not in Grocy yet: {', '.join(unknown[:6])}" if unknown else "")
+
+
+def missing(ctx: WidgetContext, names: list[str]) -> list[str]:
+    """Of ``names``, those Grocy has none of in stock (by product name, any case)."""
+    headers = _headers(ctx)
+    stocked = {
+        str((entry.get("product") or {}).get("name") or "").casefold()
+        for entry in ctx.get("/api/stock", headers=headers) or []
+        if float(entry.get("amount") or 0) > 0
+    }
+    return [name for name in names if name.casefold() not in stocked]
+
+
+def add_to_shopping_list(ctx: WidgetContext, names: list[str]) -> str:
+    """Items on the shopping list: the product when Grocy knows it, else as a note."""
+    headers = _headers(ctx)
+    known = {
+        str(product.get("name") or "").casefold(): product
+        for product in ctx.get("/api/objects/products", headers=headers) or []
+    }
+    for name in names:
+        product = known.get(name.casefold())
+        entry = {"product_id": product["id"], "amount": 1} if product else {"note": name, "amount": 1}
+        ctx.request("POST", "/api/objects/shopping_list", headers=headers, json=entry)
+    return f"Added {len(names)} to the Grocy shopping list"
