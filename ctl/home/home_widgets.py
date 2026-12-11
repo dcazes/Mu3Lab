@@ -234,13 +234,8 @@ def _system(name: str) -> str:
     )
 
 
-def ask(question: str, *, person: str, uid: str, paths: RuntimePaths | None = None) -> str:
-    """A short answer from the household's chat model."""
-    text = question.strip()
-    if not text:
-        raise WidgetError("Type a question first.")
-    if len(text) > MAX_QUESTION:
-        raise WidgetError(f"Questions here can be up to {MAX_QUESTION} characters; use Chat for longer ones.")
+def complete(system: str, text: str, *, uid: str, paths: RuntimePaths | None = None, max_tokens: int = 600) -> str:
+    """One short answer from the household's chat model (through LiteLLM, as ``uid``)."""
     try:
         proxy = by_capability("model_proxy")
     except (KeyError, ValueError):
@@ -255,8 +250,8 @@ def ask(question: str, *, person: str, uid: str, paths: RuntimePaths | None = No
             json={
                 "model": ASK_MODEL,
                 "user": uid,
-                "max_tokens": 600,
-                "messages": [{"role": "system", "content": _system(person)}, {"role": "user", "content": text}],
+                "max_tokens": max_tokens,
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": text}],
             },
             timeout=ASK_SECONDS,
         )
@@ -276,6 +271,16 @@ def ask(question: str, *, person: str, uid: str, paths: RuntimePaths | None = No
     if not answer:
         raise WidgetError("The chat model gave an empty answer. Try asking another way.")
     return answer
+
+
+def ask(question: str, *, person: str, uid: str, paths: RuntimePaths | None = None) -> str:
+    """A short answer from the household's chat model."""
+    text = question.strip()
+    if not text:
+        raise WidgetError("Type a question first.")
+    if len(text) > MAX_QUESTION:
+        raise WidgetError(f"Questions here can be up to {MAX_QUESTION} characters; use Chat for longer ones.")
+    return complete(_system(person), text, uid=uid, paths=paths)
 
 
 # ---------- The day's top movers ----------

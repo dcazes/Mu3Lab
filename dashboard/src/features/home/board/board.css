@@ -4072,3 +4072,152 @@ a.appw-item:hover {
     transition: none;
   }
 }
+
+/* ---------- Daily quote & journal, dream journal ---------- */
+.journal,
+.dreams {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+}
+
+.quote {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+}
+
+.quote blockquote {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: 500;
+  line-height: 1.35;
+  text-wrap: balance;
+}
+
+.quote figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.quote-tag {
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--text-xs);
+}
+
+.quote-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.quote-bar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--text-xs);
+  cursor: pointer;
+}
+
+.quote-bar button:hover:not(:disabled),
+.quote-bar button.is-on {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.quote-bar button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.quote-bar svg {
+  width: 14px;
+  height: 14px;
+}
+
+.quote-bar button.is-loved svg {
+  fill: var(--red);
+  color: var(--red);
+}
+
+.quote-pages {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.quote-spacer {
+  flex: 1;
+}
+
+.journal .notes-text,
+.dreams .notes-text {
+  min-height: 3em;
+  resize: none;
+}
+
+.journal.is-tiny .quote blockquote {
+  font-size: var(--text-md);
+}
+
+.dreams-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: var(--text-xs);
+}
+
+.dreams-bar a {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: inherit;
+}
+
+.dreams-bar a svg {
+  width: 12px;
+  height: 12px;
+}
+
+.dreams-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+.dreams-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dreams-list a {
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

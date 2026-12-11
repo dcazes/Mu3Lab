@@ -434,7 +434,7 @@ class HomeWidgetSpec(Model):
     start: tuple[int, int] = (4, 3)
     # How the dashboard draws it: figures and a list (the usual), or a view of its own, whose data
     # the reader returns under ``view`` (ctl/home/app_widgets.py).
-    view: Literal["figures", "notes", "slideshow"] = "figures"
+    view: Literal["figures", "notes", "slideshow", "journal", "dreams"] = "figures"
 
 
 class Chat(Model):

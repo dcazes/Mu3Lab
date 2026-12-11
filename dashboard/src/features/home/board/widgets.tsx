@@ -38,6 +38,8 @@ import { MachineWidget } from './MachineWidget';
 import { ResourcesWidget } from './ResourcesWidget';
 import { MoversWidget } from './MoversWidget';
 import { NotesSettings, NotesWidget } from './NotesWidget';
+import { JournalWidget } from './JournalWidget';
+import { DreamsWidget } from './DreamsWidget';
 import { PomodoroWidget } from './PomodoroWidget';
 import { SlideshowSettings, SlideshowWidget } from './SlideshowWidget';
 
@@ -187,6 +189,14 @@ export const WIDGETS: Record<string, WidgetInfo> = {
 
 const fromApps = new Map<string, WidgetInfo>();
 
+// App widgets drawn their own way (manifest ``view``); the rest show figures and a list.
+const VIEWS: Partial<Record<string, ComponentType<WidgetProps & { kind?: HomeWidgetKind }>>> = {
+  notes: NotesWidget,
+  slideshow: SlideshowWidget,
+  journal: JournalWidget,
+  dreams: DreamsWidget,
+};
+
 /**
  * What the board needs to draw any widget: Mu3Lab's own from ``WIDGETS``, an app's from what the
  * server says about it (``kinds``). Kept per kind, so each keeps one component and one icon.
@@ -209,19 +219,16 @@ export function widgetInfo(kind: string, kinds: readonly HomeWidgetKind[]): Widg
         </span>
       );
     },
-    // Most app widgets show figures and a list; a few are drawn their own way (manifest ``view``).
-    Component:
-      entry?.view === 'notes'
+    Component: (() => {
+      const View = entry?.view ? VIEWS[entry.view] : undefined;
+      return View
         ? function Widget(props: WidgetProps) {
-            return <NotesWidget {...props} kind={entry} />;
+            return <View {...props} kind={entry} />;
           }
-        : entry?.view === 'slideshow'
-          ? function Widget(props: WidgetProps) {
-              return <SlideshowWidget {...props} kind={entry} />;
-            }
-          : function Widget(props: WidgetProps) {
-              return <AppWidget {...props} kind={entry} />;
-            },
+        : function Widget(props: WidgetProps) {
+            return <AppWidget {...props} kind={entry} />;
+          };
+    })(),
     Settings:
       entry?.view === 'notes'
         ? NotesSettings

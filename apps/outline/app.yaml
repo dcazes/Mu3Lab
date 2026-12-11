@@ -24,6 +24,24 @@ widgets:
   refresh_seconds: 300
   largest: [12, 14]
   start: [4, 4]
+- id: journal
+  title: Daily quote & journal
+  description: A quote for the day, and a few lines about it. Each day's page goes in your own private Journal in Outline.
+  personal: true
+  view: journal
+  refresh_seconds: 900
+  smallest: [3, 3]
+  largest: [12, 12]
+  start: [4, 5]
+- id: dreams
+  title: Dream journal
+  description: Write a dream down as soon as you wake. Each one becomes a page in your own private Dreams in Outline.
+  personal: true
+  view: dreams
+  refresh_seconds: 900
+  smallest: [3, 3]
+  largest: [12, 12]
+  start: [4, 4]
 version: "v1.13.0"
 upstream: outline/outline
 service:
