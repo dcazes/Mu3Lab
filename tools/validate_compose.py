@@ -57,6 +57,8 @@ def main() -> int:
             "MU3LAB_IMPORT_FOLDER": str(Path(folder) / "import"),
             "MU3LAB_UID": str(os.getuid()),
             "MU3LAB_GID": str(os.getgid()),
+            # The media share gets its one login line when it starts (ctl/machines/media_share.py).
+            "MU3LAB_SHARE_USER": "mu3lab:test-only:e:33:33",
         }
         # Explicit manifest defaults for first-start rules and required settings.
         projects = []
