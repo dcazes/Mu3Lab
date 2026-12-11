@@ -1,6 +1,7 @@
 import type { DatesSetArg, EventClickArg, EventInput } from '@fullcalendar/core';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import interactionPlugin, { type DateClickArg } from '@fullcalendar/interaction';
+import listPlugin from '@fullcalendar/list';
 import FullCalendar from '@fullcalendar/react';
 import { CalendarDays, ChevronLeft, ChevronRight, Trash2 } from 'lucide-react';
 import { type FormEvent, type KeyboardEvent, type ReactNode, useRef, useState } from 'react';
@@ -9,6 +10,7 @@ import { type CalendarEvent, type CalendarEvents, deleteApi, postJsonApi, putJso
 import { Button } from '../../components/Button';
 import { Dialog, useConfirm } from '../../components/Dialog';
 import { Callout, EmptyState } from '../../components/Layout';
+import { Segmented } from '../../components/Segmented';
 import { errorText } from '../../lib/format';
 import { Link } from '../../lib/router';
 import { StartApp } from '../settings/StartApp';
@@ -85,6 +87,8 @@ function dayLabel(date: Date) {
 }
 
 const UPCOMING = 8;
+const VIEW_KEY = 'mu3lab.calendar.view';
+type CalendarLayout = 'month' | 'list';
 
 /** The next few events from now, by day: what most people open a calendar to see. */
 function ComingUp({
@@ -173,6 +177,15 @@ export function CalendarView({
   const calendar = useRef<FullCalendar>(null);
   // The month shown, from the calendar itself ("October 2026").
   const [title, setTitle] = useState('');
+  // Month, or the month as a list by day (easier on a phone); each device keeps its own.
+  const [view, setView] = useState<CalendarLayout>(() =>
+    localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'month',
+  );
+  const showView = (next: CalendarLayout) => {
+    setView(next);
+    localStorage.setItem(VIEW_KEY, next);
+    api()?.changeView(next === 'list' ? 'listMonth' : 'dayGridMonth');
+  };
   const confirm = useConfirm();
   const local = state === 'local';
   const stale = state === 'stale';
@@ -342,6 +355,15 @@ export function CalendarView({
             <div className="calendar-toolbar">
               <h2>{title}</h2>
               <div className="button-row">
+                <Segmented
+                  label="Show as"
+                  value={view}
+                  options={[
+                    { value: 'month', label: 'Month' },
+                    { value: 'list', label: 'List' },
+                  ]}
+                  onChange={showView}
+                />
                 <Button size="sm" onClick={() => api()?.today()}>
                   Today
                 </Button>
@@ -371,8 +393,9 @@ export function CalendarView({
             )}
             <FullCalendar
               ref={calendar}
-              plugins={[dayGridPlugin, interactionPlugin]}
-              initialView="dayGridMonth"
+              plugins={[dayGridPlugin, listPlugin, interactionPlugin]}
+              initialView={view === 'list' ? 'listMonth' : 'dayGridMonth'}
+              noEventsContent="Nothing this month."
               headerToolbar={false}
               height="auto"
               fixedWeekCount={false}

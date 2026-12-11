@@ -38,9 +38,10 @@
 
 .calendar-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
   margin-bottom: 12px;
 }
 
@@ -54,7 +55,8 @@
   gap: 2px;
 }
 
-.calendar-card .fc-theme-standard .fc-scrollgrid {
+.calendar-card .fc-theme-standard .fc-scrollgrid,
+.calendar-card .fc-theme-standard .fc-list {
   border-radius: var(--radius);
   overflow: hidden;
 }
@@ -269,4 +271,34 @@
 .calendar-settings-head h3 {
   font-size: var(--text-md);
   font-weight: 600;
+}
+
+/* The month as a list: a heading per day with something on, then its events. */
+.calendar-card .fc .fc-list-day-cushion {
+  padding: 8px 12px;
+  background: var(--surface-2);
+}
+
+.calendar-card .fc .fc-list-day-text,
+.calendar-card .fc .fc-list-day-side-text {
+  color: var(--text-2);
+  font-weight: 600;
+}
+
+.calendar-card .fc .fc-day-today .fc-list-day-text {
+  color: var(--accent-text);
+}
+
+.calendar-card .fc .fc-list-event td {
+  padding: 10px 12px;
+}
+
+.calendar-card .fc .fc-list-event-time {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.calendar-card .fc .fc-list-empty {
+  background: none;
+  color: var(--text-3);
 }
