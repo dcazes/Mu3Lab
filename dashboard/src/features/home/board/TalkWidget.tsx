@@ -139,7 +139,13 @@ export function TalkWidget(_props: WidgetProps) {
             >
               {muted ? <MicOff /> : <Mic />}
             </button>
-            <button type="button" className="talk-round is-end" aria-label="End the call" title="End the call" onClick={end}>
+            <button
+              type="button"
+              className="talk-round is-end"
+              aria-label="End the call"
+              title="End the call"
+              onClick={end}
+            >
               <PhoneOff />
             </button>
           </>

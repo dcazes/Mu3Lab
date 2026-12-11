@@ -114,7 +114,12 @@ export function PomodoroWidget({ widget, onSetting }: WidgetProps) {
   const pause = () => save({ ...timer, endsAt: null, left: Math.max(0, left) });
   const skip = () => {
     const done = timer.phase === 'focus' ? timer.done + 1 : timer.phase === 'long' ? 0 : timer.done;
-    save({ phase: timer.phase !== 'focus' ? 'focus' : done >= rounds ? 'long' : 'short', done, endsAt: null, left: null });
+    save({
+      phase: timer.phase !== 'focus' ? 'focus' : done >= rounds ? 'long' : 'short',
+      done,
+      endsAt: null,
+      left: null,
+    });
   };
   const reset = () => save(fresh);
   // A minute more or less for this phase: saved as its length, and the time left moves with it.

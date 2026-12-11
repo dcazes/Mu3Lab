@@ -88,7 +88,9 @@ function QuoteCard({
           </figcaption>
         </>
       ) : (
-        <p className="muted">{loved ? 'No favourites yet. Tap the heart on a quote to keep it.' : 'No quote left today.'}</p>
+        <p className="muted">
+          {loved ? 'No favourites yet. Tap the heart on a quote to keep it.' : 'No quote left today.'}
+        </p>
       )}
       <div className="quote-bar">
         {list.length > 1 && (

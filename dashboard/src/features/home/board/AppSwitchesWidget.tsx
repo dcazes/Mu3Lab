@@ -15,7 +15,8 @@ function switchable(services: Service[]) {
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-const chosenOf = (widget: WidgetProps['widget']) => ((widget.settings as { apps?: string[] }).apps ?? []).filter(Boolean);
+const chosenOf = (widget: WidgetProps['widget']) =>
+  ((widget.settings as { apps?: string[] }).apps ?? []).filter(Boolean);
 
 /**
  * A switch per app, to start or stop it from Home (administrators): the apps chosen in its settings,

@@ -1,4 +1,15 @@
-import { CalendarClock, Droplets, Fan, Flame, type LucideIcon, Minus, Plus, Power, Snowflake, SunSnow } from 'lucide-react';
+import {
+  CalendarClock,
+  Droplets,
+  Fan,
+  Flame,
+  type LucideIcon,
+  Minus,
+  Plus,
+  Power,
+  Snowflake,
+  SunSnow,
+} from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { postJsonApi, type ThermostatChange, type ThermostatStatus } from '../../../api';
@@ -108,7 +119,9 @@ export function ThermostatWidget(_props: WidgetProps) {
   const change = async (body: ThermostatChange) => {
     const { comfort_temps: temps, resume: _resume, ...given } = body;
     // Only what was chosen, as the thermostat will report it.
-    const plain = Object.fromEntries(Object.entries(given).filter(([, value]) => value != null)) as Partial<ThermostatStatus>;
+    const plain = Object.fromEntries(
+      Object.entries(given).filter(([, value]) => value != null),
+    ) as Partial<ThermostatStatus>;
     setOptimistic((current) => ({
       ...current,
       ...plain,
@@ -259,7 +272,12 @@ export function ThermostatWidget(_props: WidgetProps) {
         </ul>
       )}
       {roomy && isAdmin && view.can_resume && (
-        <button type="button" className="thermostat-resume" disabled={pending} onClick={() => void change({ resume: true })}>
+        <button
+          type="button"
+          className="thermostat-resume"
+          disabled={pending}
+          onClick={() => void change({ resume: true })}
+        >
           <CalendarClock aria-hidden />
           Resume schedule
         </button>

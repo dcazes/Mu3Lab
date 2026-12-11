@@ -25,7 +25,8 @@ interface Player {
 const time = (seconds: number) => {
   const whole = Math.max(0, Math.floor(seconds));
   const hours = Math.floor(whole / 3600);
-  const rest = `${Math.floor((whole % 3600) / 60)}`.padStart(hours ? 2 : 1, '0') + `:${String(whole % 60).padStart(2, '0')}`;
+  const rest =
+    `${Math.floor((whole % 3600) / 60)}`.padStart(hours ? 2 : 1, '0') + `:${String(whole % 60).padStart(2, '0')}`;
   return hours ? `${hours}:${rest}` : rest;
 };
 
@@ -73,9 +74,7 @@ function PlayerCard({ widget, player, onSent }: { widget: WidgetProps['widget'];
       )}
       <div className="player-main">
         <p className="player-title">{player.title}</p>
-        <p className="player-sub muted">
-          {[player.subtitle, player.device].filter(Boolean).join(' · ')}
-        </p>
+        <p className="player-sub muted">{[player.subtitle, player.device].filter(Boolean).join(' · ')}</p>
         {player.length > 0 && (
           <div className="player-progress">
             <span className="player-bar" aria-hidden>
@@ -132,9 +131,9 @@ export function PlayerWidget({ widget, kind, onConfigure }: WidgetProps & { kind
     <div className="players">
       {stale && <SavedBanner data={data} onRetry={retry} tiny={tiny} />}
       {players.length ? (
-        players.slice(0, 3).map((player) => (
-          <PlayerCard key={player.session} widget={widget} player={player} onSent={retry} />
-        ))
+        players
+          .slice(0, 3)
+          .map((player) => <PlayerCard key={player.session} widget={widget} player={player} onSent={retry} />)
       ) : (
         <p className="muted player-empty">Nothing playing. Start something in Jellyfin and control it here.</p>
       )}

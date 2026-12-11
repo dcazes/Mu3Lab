@@ -42,7 +42,15 @@ function Ring({ share, over }: { share: number; over: boolean }) {
   );
 }
 
-function AddPurchase({ widget, view, onDone }: { widget: WidgetProps['widget']; view: BudgetView; onDone: () => void }) {
+function AddPurchase({
+  widget,
+  view,
+  onDone,
+}: {
+  widget: WidgetProps['widget'];
+  view: BudgetView;
+  onDone: () => void;
+}) {
   const accounts = view.accounts ?? [];
   const [amount, setAmount] = useState('');
   const [payee, setPayee] = useState('');

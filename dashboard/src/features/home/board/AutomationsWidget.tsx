@@ -80,10 +80,20 @@ export function AutomationsWidget(_props: WidgetProps) {
                 <strong>{item.title}</strong>
                 <small className="muted">{titleOf(item.automation)}</small>
               </span>
-              <button type="button" aria-label={`Add: ${item.title}`} title="Add" onClick={() => void decide(item.id, true)}>
+              <button
+                type="button"
+                aria-label={`Add: ${item.title}`}
+                title="Add"
+                onClick={() => void decide(item.id, true)}
+              >
                 <Check />
               </button>
-              <button type="button" aria-label={`Skip: ${item.title}`} title="Skip" onClick={() => void decide(item.id, false)}>
+              <button
+                type="button"
+                aria-label={`Skip: ${item.title}`}
+                title="Skip"
+                onClick={() => void decide(item.id, false)}
+              >
                 <X />
               </button>
             </li>

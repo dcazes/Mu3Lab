@@ -199,7 +199,8 @@ function Upcoming({ short }: { short: boolean }) {
   // Each event under the day it starts on (or today, for one that began before and is still on).
   const days = new Map<string, { day: Date; items: typeof events }>();
   for (const item of events) {
-    const day = item.start < first ? first : new Date(item.start.getFullYear(), item.start.getMonth(), item.start.getDate());
+    const day =
+      item.start < first ? first : new Date(item.start.getFullYear(), item.start.getMonth(), item.start.getDate());
     const entry = days.get(dayKey(day)) ?? { day, items: [] };
     entry.items.push(item);
     days.set(dayKey(day), entry);
@@ -290,7 +291,9 @@ export function CalendarWidget({ widget, onSetting }: WidgetProps) {
         <Upcoming short={measured && (height < 160 || width < 220)} />
       </div>
     );
-  return <FullCalendarWidget key={view} widget={widget} view={view} width={width} height={height} switcher={switcher} />;
+  return (
+    <FullCalendarWidget key={view} widget={widget} view={view} width={width} height={height} switcher={switcher} />
+  );
 }
 
 function FullCalendarWidget({

@@ -28,7 +28,11 @@ function AutomationRow({ item, onSaved }: { item: AutomationCard; onSaved: (next
   const on = settings.on === true;
   const save = async (patch: Record<string, unknown>) => {
     try {
-      onSaved(await putJsonApi<AutomationsResponse>(`/api/v1/automations/${item.id}`, { settings: { ...settings, ...patch } }));
+      onSaved(
+        await putJsonApi<AutomationsResponse>(`/api/v1/automations/${item.id}`, {
+          settings: { ...settings, ...patch },
+        }),
+      );
     } catch (cause) {
       toast.error(`Not changed: ${errorText(cause)}`);
     }
@@ -190,8 +194,8 @@ export function AutomationsSettings() {
         help={
           <>
             <p>
-              Each automation runs as you, with your own app sign-ins, so it can only do what you could do yourself.
-              It looks for new things after apps change and every hour.
+              Each automation runs as you, with your own app sign-ins, so it can only do what you could do yourself. It
+              looks for new things after apps change and every hour.
             </p>
             <p>“Ask me first” keeps what it finds waiting here until you add or skip it.</p>
           </>

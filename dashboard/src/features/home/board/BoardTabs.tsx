@@ -143,4 +143,3 @@ export function BoardTabs({ board }: { board: Board }) {
     </nav>
   );
 }
-
