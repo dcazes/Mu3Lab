@@ -792,14 +792,17 @@ class Preset:
     categories: tuple[str, ...]
     own: tuple[str, ...] = ()
     admin_only: bool = False
+    # Shown even before any app has widgets for it (its own widgets are enough).
+    always: bool = False
 
 
 PRESETS = (
     Preset("media", "Media", ("media",)),
     Preset("money", "Money", ("finance",), ("stocks",)),
-    Preset("focus", "Focus & journal", ("documents",), ("pomodoro", "dictate", "automations")),
+    Preset("focus", "Focus & journal", ("documents",), ("pomodoro", "dictate")),
     Preset("household", "Household", ("home", "places")),
-    Preset("system", "System", ("system", "ai", "automation"), ("resources", "app-switches"), admin_only=True),
+    Preset("automations", "Automations", ("automation",), ("automations",), always=True),
+    Preset("system", "System", ("system", "ai"), ("resources", "app-switches"), admin_only=True),
 )
 PRESET_BY_ID = {preset.id: preset for preset in PRESETS}
 # The first few widgets of each app (its most useful, in manifest order), so a board stays easy to read.
@@ -818,7 +821,7 @@ def preset_widgets(preset: Preset, *, is_admin: bool) -> list[dict[str, Any]]:
         if widget.app.manifest.category in preset.categories and taken.get(widget.app.id, 0) < PER_APP:
             taken[widget.app.id] = taken.get(widget.app.id, 0) + 1
             found.append(widget.kind)
-    if not found:
+    if not found and not preset.always:
         return []
     own = [kind for kind in preset.own if kind in KINDS and (is_admin or not KINDS[kind].admin_only)]
     return clean([{"id": _auto_id(kind), "kind": kind, "settings": {}} for kind in own + found], is_admin=is_admin)

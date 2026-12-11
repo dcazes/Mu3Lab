@@ -49,7 +49,7 @@ class PresetTests(unittest.TestCase):
         return [tab["name"] for tab in home_board.load("u", is_admin=is_admin).tabs]
 
     def test_ready_made_boards_appear_once_they_have_widgets(self) -> None:
-        self.assertEqual(self.names(), ["Home", "Media", "Money"])
+        self.assertEqual(self.names(), ["Home", "Media", "Money", "Automations"])
         media = home_board.load("u", is_admin=False, tab="preset-media")
         # Two widgets per app at most, so a board stays easy to read.
         self.assertEqual([w["kind"] for w in media.widgets], ["clock", "weather"])
@@ -58,7 +58,7 @@ class PresetTests(unittest.TestCase):
             [w["kind"] for w in home_board.load("u", is_admin=False, tab="preset-money").widgets], ["stocks", "convert"]
         )
         self.offered = []
-        self.assertEqual(self.names(), ["Home"])
+        self.assertEqual(self.names(), ["Home", "Automations"])
 
     def test_a_ready_made_board_fills_itself_until_changed(self) -> None:
         home_board.show("u", "preset-media")
@@ -79,13 +79,13 @@ class PresetTests(unittest.TestCase):
             "u", [{"id": "home", "name": "Home"}, {"id": "preset-money", "name": "Bills"}]
         )
         self.assertEqual([tab["name"] for tab in tabs], ["Home", "Bills"])
-        self.assertEqual([item["id"] for item in addable], ["media"])
+        self.assertEqual([item["id"] for item in addable], ["media", "automations"])
         self.assertEqual(self.names(), ["Home", "Bills"])
         tabs, addable = home_board.save_tabs(
             "u", [{"id": "home", "name": "Home"}, {"id": "", "name": "Media", "preset": "media"}]
         )
         self.assertEqual([tab["preset"] for tab in tabs], ["", "media"])
-        self.assertEqual([item["id"] for item in addable], ["money"])
+        self.assertEqual([item["id"] for item in addable], ["money", "automations"])
 
     def test_the_system_board_is_for_administrators(self) -> None:
         self.offered += _offered("system", "keys", "clock")
