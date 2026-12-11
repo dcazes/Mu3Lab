@@ -13,8 +13,8 @@ from unittest.mock import patch
 
 import yaml
 
-from ctl import dashboard_build, platform_releases
 from ctl.bootstrap import stamps
+from ctl.updates import dashboard_build, platform_releases
 from tools.release_artifacts import inventory
 
 
@@ -93,5 +93,7 @@ class ReleaseAssetsTests(unittest.TestCase):
 
     def test_every_local_image_is_in_the_release_inventory(self):
         entries = inventory()
-        self.assertEqual(len(entries), 16)
-        self.assertEqual(len({item["name"] for item in entries}), 16)
+        self.assertEqual(len(entries), 18)
+        self.assertEqual(len({item["name"] for item in entries}), 18)
+        # The library mover and the Google Photos importer are Mu3Lab's own small tool images.
+        self.assertTrue({"file-mover", "photo-import"} <= {item["name"] for item in entries})

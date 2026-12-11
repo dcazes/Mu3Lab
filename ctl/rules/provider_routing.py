@@ -1,6 +1,6 @@
 """Prepare an app's private provider configuration before Compose reads it."""
 
-from ctl.core_wiring import RoutingParams, write_routing
+from ctl.engine.core_wiring import RoutingParams, write_routing
 from ctl.engine.hooks import HookContext
 from ctl.rules import Rule, register
 

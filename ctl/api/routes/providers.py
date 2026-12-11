@@ -5,17 +5,17 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 from starlette.concurrency import run_in_threadpool
 
+from ctl.ai.provider_catalog import RECOMMENDED_MINIMUM, key_problem, prefix_warning, setup_progress
+from ctl.ai.provider_catalog import catalog as provider_catalog
+from ctl.ai.provider_catalog import detect as detect_provider
+from ctl.ai.provider_catalog import get as get_provider
+from ctl.ai.provider_ops import migrate_legacy
+from ctl.ai.providers import save
 from ctl.api import models, runtime
 from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
 from ctl.api.security import IdentityData, Member, OperatorMutation
-from ctl.control_state import ControlState
-from ctl.provider_catalog import RECOMMENDED_MINIMUM, key_problem, prefix_warning, setup_progress
-from ctl.provider_catalog import catalog as provider_catalog
-from ctl.provider_catalog import detect as detect_provider
-from ctl.provider_catalog import get as get_provider
-from ctl.provider_ops import migrate_legacy
-from ctl.store.providers import save
+from ctl.store.control_state import ControlState
 
 router = APIRouter(prefix="/api/v1/providers", tags=["providers"], route_class=ContractRoute)
 

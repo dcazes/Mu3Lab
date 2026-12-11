@@ -8,13 +8,13 @@ from fastapi import Request
 
 from ctl.api.errors import ApiError
 from ctl.api.security import IdentityData, job_identity
-from ctl.control_state import ControlState
-from ctl.jobs import JobStore
-from ctl.mcp_catalog import McpServer
-from ctl.mcp_catalog import load as load_mcp_catalog
-from ctl.registry import Registry, RegistryError, Service
-from ctl.registry import load as load_registry
+from ctl.catalog.registry import Registry, RegistryError, Service
+from ctl.catalog.registry import load as load_registry
+from ctl.chat.mcp_catalog import McpServer
+from ctl.chat.mcp_catalog import load as load_mcp_catalog
 from ctl.store import workflows as workflow_secrets
+from ctl.store.control_state import ControlState
+from ctl.tasks.jobs import JobStore
 
 
 def job_store() -> JobStore:

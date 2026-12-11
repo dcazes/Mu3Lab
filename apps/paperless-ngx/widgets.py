@@ -1,4 +1,4 @@
-"""Home widgets for Paperless-ngx (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for Paperless-ngx (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 Documents: the viewer's own documents: how many, how many still wait in the inbox, and the newest,
 with their own Paperless key (``pypaperless``, the client Home Assistant uses).
@@ -11,7 +11,7 @@ from typing import Any
 from pypaperless import Paperless
 from pypaperless.exceptions import PaperlessError
 
-from ctl.app_widgets import WidgetContext, WidgetError, ago, run
+from ctl.home.app_widgets import WidgetContext, WidgetError, ago, run
 
 CONNECTOR = "paperless-community"
 KEY_ENV = "PAPERLESS_API_KEY"

@@ -1,0 +1,28 @@
+# Media share: lets Nextcloud on the home machine show the media libraries kept on this machine
+# (ctl/machines/media_share.py). An SFTP server, which Nextcloud's External storage speaks without
+# extra software; it listens on this machine's tailnet address only and lets in one user, whose
+# password home keeps (SecretStore machine:<id> / media_share_password) and gives only as a hash.
+# The user is www-data's id (33), the owner Nextcloud gives the media libraries. The libraries are
+# mounted by docker-compose.share.yml, which Mu3Lab writes; the host keys stay in a volume, because
+# Nextcloud refuses a server whose key changed.
+name: mu3lab-media-share
+
+services:
+  sftp:
+    image: docker.io/atmoz/sftp:alpine@sha256:c5fb9e4beb8b7054a4c0b65c5e11df47cc20da95ad6002e88aecff62bab06372
+    restart: unless-stopped
+    ports: ["${MU3LAB_TAILNET_IP:?MU3LAB_TAILNET_IP is required}:7736:22"]
+    environment:
+      # user:hashed password:e:uid:gid (atmoz/sftp); the hash only, never the password.
+      SFTP_USERS: ${MU3LAB_SHARE_USER:?MU3LAB_SHARE_USER is required}
+    volumes:
+      - host-keys:/etc/ssh
+    networks: [share]
+    security_opt: [no-new-privileges:true]
+
+volumes:
+  host-keys: {}
+
+networks:
+  # Its own network, so it reaches nothing else of Mu3Lab's.
+  share: {}

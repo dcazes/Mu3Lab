@@ -1,11 +1,13 @@
-import { AlertTriangle, DatabaseBackup, HardDrive, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, DatabaseBackup, HardDrive, type LucideIcon, Server } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import type { DismissedResponse, Metric } from '../../api';
 import { postJsonApi } from '../../api/client';
 import { needsAttention, stateLabel } from '../../lib/services';
+import { driveFree, driveTone } from '../../components/Viz';
 import { bytes } from '../../lib/format';
-import { useDashboard, useIsAdmin } from '../../state/dashboard';
+import { useDashboard, useIsAdmin, useMachine } from '../../state/dashboard';
+import { displayName, notAnswering } from '../machines/machineText';
 import { useCoreSetupActive } from './CoreSetupProgress';
 
 export interface HomeNotice {
@@ -41,20 +43,22 @@ function useDismissed() {
   return [dismissed, dismiss] as const;
 }
 
-const GB = 1000 ** 3;
-
-/** Under 10% free, or 20 GB on a small drive: time to make room before installs and backups fail. */
-export function lowOnSpace(drive: Pick<Metric, 'total' | 'used'>) {
-  const free = drive.total - drive.used;
-  return drive.total > 0 && free < Math.max(drive.total * 0.1, 20 * GB);
+/** Amber or red on the same figure and levels as the System chip and every drive bar (the server's percent, driveTone). */
+export function lowOnSpace(drive: Pick<Metric, 'total' | 'percent'>) {
+  return drive.total > 0 && driveTone(drive.percent) !== 'green';
 }
 
 /** Home's warnings and the apps at work; the sidebar's status counts the same warnings. */
 export function useHomeNotices() {
   const { data } = useDashboard();
   const isAdmin = useIsAdmin();
+  const { current } = useMachine();
   const [dismissed, dismiss] = useDismissed();
+  // Machines that stopped answering: their apps fold into the machine's one notice (or the
+  // selected machine's banner), instead of a row each that says the same thing.
+  const down = new Set((data.machines ?? []).filter(notAnswering).map((machine) => machine.id));
   const failing = data.services.services.filter(needsAttention);
+  const onDown = (service: (typeof failing)[number]) => Boolean(service.machine && down.has(service.machine));
   // The core apps' own progress card covers them while their setup runs.
   const coreActive = useCoreSetupActive();
   const coreApps = new Set(coreActive ? (data.core.apps || []).map((app) => app.service_id) : []);
@@ -106,16 +110,15 @@ export function useHomeNotices() {
           ),
         ]
       : []),
-    // Administrators can make room; each drive on its own. A dismissal lasts until another percent fills up.
+    // Administrators can make room; each drive on its own. A dismissal lasts until it turns from amber to red.
     ...(isAdmin && data.system.ok
       ? [{ mount: 'main', name: 'The main drive', role: '', ...data.system.disk }, ...(data.system.drives || [])]
           .filter(lowOnSpace)
           .map((drive) => {
-            const free = bytes(Math.max(0, drive.total - drive.used));
-            const percent = Math.floor(((drive.total - drive.used) / drive.total) * 100);
+            const free = bytes(driveFree(drive));
             return warning(
               `disk-${drive.mount}`,
-              `disk|${drive.mount}|${percent}`,
+              `disk|${drive.mount}|${driveTone(drive.percent)}`,
               drive.role === 'backups'
                 ? `${drive.name}, the backup drive, has ${free} left. Backups stop once it is full.`
                 : `${drive.name} has ${free} left. Installs and updates fail once it is full; Settings, System shows what uses it.`,
@@ -124,17 +127,33 @@ export function useHomeNotices() {
             );
           })
       : []),
-    ...failing.map((service) =>
-      warning(
-        service.id,
-        // An app that recovered in between has a newer last success, so a new failure shows again.
-        `app|${service.id}|${service.display_state}|${service.reason}|${service.checks?.process?.last_success_at || ''}`,
-        service.reason
-          ? `${service.name} needs attention: ${service.reason}`
-          : `${service.name}: ${stateLabel[service.display_state].toLowerCase()}`,
-        `/apps/${service.id}`,
+    // Another machine that stopped answering (the selected one has its own banner above).
+    ...(data.machines ?? [])
+      .filter((machine) => notAnswering(machine) && machine.id !== current.id)
+      .map((machine) => {
+        const apps = failing.filter((service) => service.machine === machine.id);
+        const which = apps.length === 1 ? apps[0].name : apps.length ? `its ${apps.length} apps` : 'its apps';
+        return warning(
+          `machine-${machine.id}`,
+          `machine|${machine.id}|${machine.state_since}`,
+          `${displayName(machine.name)} isn’t answering, so ${which} can’t be opened.`,
+          `/settings/machine/${encodeURIComponent(machine.id)}`,
+          Server,
+        );
+      }),
+    ...failing
+      .filter((service) => !onDown(service))
+      .map((service) =>
+        warning(
+          service.id,
+          // An app that recovered in between has a newer last success, so a new failure shows again.
+          `app|${service.id}|${service.display_state}|${service.reason}|${service.checks?.process?.last_success_at || ''}`,
+          service.reason
+            ? `${service.name} needs attention: ${service.reason}`
+            : `${service.name}: ${stateLabel[service.display_state].toLowerCase()}`,
+          `/apps/${service.id}`,
+        ),
       ),
-    ),
   ].filter((item) => !dismissed.includes(item.warnings[0]));
   // Sent to administrators only, and only while backups fall behind the schedule. They share one
   // page, so they share one row: the first (most basic) problem leads and the rest are counted.
@@ -149,7 +168,21 @@ export function useHomeNotices() {
       tone: 'warning',
       text: backups[0].message,
       more: backups.length - 1,
-      to: '/settings/security',
+      to: '/settings/backups',
+    });
+  // Administrators only: a new drive to set up, or a drive with shared folders that is missing.
+  const storage = (setupIncomplete ? [] : data.storage_attention || [])
+    .map((item) => ({ ...item, warning: `storage|${item.key}|${item.message}` }))
+    .filter((item) => !dismissed.includes(item.warning));
+  if (storage.length)
+    notices.push({
+      key: 'storage',
+      warnings: storage.map((item) => item.warning),
+      icon: HardDrive,
+      tone: 'warning',
+      text: storage[0].message,
+      more: storage.length - 1,
+      to: '/settings/storage',
     });
   const count = notices.reduce((total, item) => total + 1 + item.more, 0);
   return { notices, working, count, dismiss };

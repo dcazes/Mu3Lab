@@ -1,5 +1,5 @@
-import { Camera, Search, Thermometer, Trash2 } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
+import { Camera, Pencil, Search, Thermometer, Trash2 } from 'lucide-react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import {
   api,
@@ -11,14 +11,30 @@ import {
 } from '../../api';
 import { Button } from '../../components/Button';
 import { Callout, Card, PageHeader } from '../../components/Layout';
+import { Picker } from '../../components/Picker';
 import { Badge } from '../../components/Status';
+import { Summary } from '../../components/Viz';
 import { errorText } from '../../lib/format';
 import { isInstalled } from '../../lib/services';
-import { useApi } from '../../lib/useApi';
+import { type ApiState, useApi } from '../../lib/useApi';
 import { CameraForm, helperBusy, useStreamHelper } from './CameraForm';
 
-function ThermostatCard() {
-  const status = useApi<ThermostatStatus>('/api/v1/home/thermostat');
+/** "21 °C, heating": the thermostat's reading in the unit it shows itself. */
+export function thermostatReading(status: ThermostatStatus) {
+  if (status.current == null) return '';
+  const fahrenheit = status.units === 'fahrenheit';
+  const degrees = Math.round(fahrenheit ? status.current * 1.8 + 32 : status.current);
+  const doing = status.state === 'heating' ? 'heating' : status.state === 'cooling' ? 'cooling' : 'idle';
+  return `${degrees} °${fahrenheit ? 'F' : 'C'}, ${doing}`;
+}
+
+/** "just now", "5 min ago", "2 h ago". */
+export function ago(then: number, now = Date.now()) {
+  const minutes = Math.floor((now - then) / 60_000);
+  return minutes < 1 ? 'just now' : minutes < 60 ? `${minutes} min ago` : `${Math.floor(minutes / 60)} h ago`;
+}
+
+function ThermostatCard({ status }: { status: ApiState<ThermostatStatus> }) {
   const [found, setFound] = useState<HomeKitDevices['devices'] | null>(null);
   const [searching, setSearching] = useState(false);
   const [picked, setPicked] = useState('');
@@ -83,7 +99,9 @@ function ThermostatCard() {
         ) : undefined
       }
     >
-      {paired ? (
+      {!status.data && !status.error ? (
+        <p className="muted card-loading">Loading…</p>
+      ) : paired ? (
         <p>
           <Badge tone="green">Paired</Badge> {status.data?.name}
         </p>
@@ -113,18 +131,19 @@ function ThermostatCard() {
           )}
           {found && found.length > 0 && (
             <form className="device-form" onSubmit={(event) => void pair(event)}>
-              <label className="field">
-                <span>Thermostat</span>
-                <select value={picked} onChange={(event) => setPicked(event.target.value)} required>
-                  {found.map((device) => (
-                    <option key={device.id} value={device.id} disabled={device.paired}>
-                      {device.name}
-                      {device.model ? ` (${device.model})` : ''}
-                      {device.paired ? ' — paired elsewhere' : ''}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div className="field">
+                <Picker
+                  label="Thermostat"
+                  value={picked}
+                  options={found.map((device) => ({
+                    value: device.id,
+                    label: device.name,
+                    detail: [device.model, device.paired ? 'paired elsewhere' : ''].filter(Boolean).join(' · '),
+                    disabled: device.paired,
+                  }))}
+                  onChange={setPicked}
+                />
+              </div>
               <label className="field">
                 <span>HomeKit code</span>
                 <input
@@ -149,11 +168,21 @@ function ThermostatCard() {
   );
 }
 
-function CameraCard() {
-  const settings = useApi<CameraSettings>('/api/v1/home/devices/camera');
+interface Shot {
+  url: string;
+  at: number;
+}
+
+function CameraCard({
+  settings,
+  setShot,
+}: {
+  settings: ApiState<CameraSettings>;
+  setShot: (shot: Shot | null) => void;
+}) {
   const helper = useStreamHelper();
-  const [picture, setPicture] = useState('');
   const [testing, setTesting] = useState(false);
+  const [editing, setEditing] = useState(false);
 
   const test = async () => {
     setTesting(true);
@@ -164,7 +193,7 @@ function CameraCard() {
         const body = (await response.json().catch(() => ({}))) as { error?: string };
         throw new Error(body.error || 'The camera did not send a picture.');
       }
-      setPicture(URL.createObjectURL(await response.blob()));
+      setShot({ url: URL.createObjectURL(await response.blob()), at: Date.now() });
     } catch (cause) {
       toast.error(errorText(cause));
     } finally {
@@ -175,13 +204,15 @@ function CameraCard() {
     try {
       await deleteApi('/api/v1/home/devices/camera');
       toast.success('The camera was removed from Mu3Lab.');
-      setPicture('');
+      setShot(null);
+      setEditing(false);
       await settings.reload();
     } catch (cause) {
       toast.error(errorText(cause));
     }
   };
   const ready = Boolean(helper && isInstalled(helper));
+  const configured = Boolean(settings.data?.configured);
 
   return (
     <Card
@@ -190,9 +221,9 @@ function CameraCard() {
           <Camera aria-hidden /> Front-door camera
         </span>
       }
-      description="A live view on Home for administrators, at home or away. Nothing is recorded; the camera is used only while someone watches."
+      description="A live view on Home for administrators, at home or away. Nothing is recorded; the camera is used only while someone watches. Mu3Lab finds it again if its address changes."
       actions={
-        settings.data?.configured ? (
+        configured ? (
           <Button variant="ghost" size="sm" icon={Trash2} onClick={() => void remove()}>
             Remove
           </Button>
@@ -204,28 +235,141 @@ function CameraCard() {
           Mu3Lab is installing the small program that plays the camera in a browser. It runs only while someone watches.
         </Callout>
       )}
-      <CameraForm onSaved={() => setPicture('')}>
-        {settings.data?.configured && (
+      {!settings.data && !settings.error ? (
+        <p className="muted card-loading">Loading…</p>
+      ) : configured && !editing ? (
+        <div className="device-actions">
           <Button variant="secondary" loading={testing} disabled={!ready} onClick={() => void test()}>
             Test picture
           </Button>
-        )}
-      </CameraForm>
-      {picture && <img className="device-picture" src={picture} alt="A picture from the camera" />}
+          <Button variant="secondary" icon={Pencil} onClick={() => setEditing(true)}>
+            Edit
+          </Button>
+        </div>
+      ) : (
+        <CameraForm
+          onSaved={() => {
+            setShot(null);
+            setEditing(false);
+            void settings.reload();
+          }}
+        >
+          {configured && (
+            <Button variant="ghost" onClick={() => setEditing(false)}>
+              Cancel
+            </Button>
+          )}
+        </CameraForm>
+      )}
     </Card>
+  );
+}
+
+/** One device's status: icon, name, what it is doing now, and a picture when there is one. */
+function DeviceStatus({
+  icon: Icon,
+  name,
+  detail,
+  picture,
+}: {
+  icon: typeof Camera;
+  name: string;
+  detail: string;
+  picture?: string;
+}) {
+  return (
+    <li className="you-device">
+      {picture ? <img src={picture} alt={`Latest picture from ${name}`} /> : <Icon aria-hidden="true" />}
+      <span>
+        <b>{name}</b>
+        <small>{detail}</small>
+      </span>
+    </li>
   );
 }
 
 /** Settings > Home devices: the thermostat and the front-door camera Home can show. */
 export function HomeDevicesSettings() {
+  const thermostat = useApi<ThermostatStatus>('/api/v1/home/thermostat');
+  const camera = useApi<CameraSettings>('/api/v1/home/devices/camera');
+  const helper = useStreamHelper();
+  const [shot, setShot] = useState<Shot | null>(null);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => tick((n) => n + 1), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const therm = thermostat.data;
+  const reading = therm?.paired ? thermostatReading(therm) : '';
+  const configured = Boolean(camera.data?.configured);
+  const thermostatLine = therm?.paired
+    ? reading
+      ? `The thermostat reads ${reading.replace(', ', ' and is ')}`
+      : 'The thermostat is paired but has no reading yet'
+    : thermostat.error
+      ? 'The thermostat did not answer'
+      : 'No thermostat is paired yet';
+  const cameraLine = configured
+    ? helperBusy(helper)
+      ? 'the camera’s live view is getting ready'
+      : 'the front-door camera is set up'
+    : 'no camera is set up';
+  const tone =
+    thermostat.error || therm?.ok === false || helperBusy(helper)
+      ? 'amber'
+      : therm?.paired || configured
+        ? 'green'
+        : 'gray';
   return (
     <>
       <PageHeader
         title="Home devices"
         description="Devices in your home that Mu3Lab can show on the Home page. They stay on your home network."
+        help={
+          <>
+            <p>
+              The thermostat is paired straight over your home network. Everyone sees it on Home; administrators change
+              it.
+            </p>
+            <p>
+              The camera gives administrators a live view on Home. Nothing is recorded: the camera is used only while
+              someone watches.
+            </p>
+            <p>Editing the camera's address or login changes what Home's live view connects to.</p>
+          </>
+        }
       />
-      <ThermostatCard />
-      <CameraCard />
+      {(therm || thermostat.error) && camera.data && (
+        <Summary
+          tone={tone}
+          picture={
+            <ul className="you-devices">
+              <DeviceStatus
+                icon={Thermometer}
+                name="Thermostat"
+                detail={therm?.paired ? reading || 'Paired, no reading yet' : 'Not paired'}
+              />
+              <DeviceStatus
+                icon={Camera}
+                name="Front-door camera"
+                detail={
+                  !configured
+                    ? 'Not set up'
+                    : shot
+                      ? `Last picture ${ago(shot.at)}`
+                      : 'Set up. A picture is taken only when someone watches or you test it.'
+                }
+                picture={shot?.url}
+              />
+            </ul>
+          }
+        >
+          {thermostatLine}; {cameraLine}.
+        </Summary>
+      )}
+      <ThermostatCard status={thermostat} />
+      <CameraCard settings={camera} setShot={setShot} />
     </>
   );
 }

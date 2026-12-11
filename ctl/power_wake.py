@@ -9,6 +9,10 @@ needs no sign-in (sign-in is off too). Only the household's own Tailscale device
 The button starts ``python -m ctl.power run-on`` as its own systemd unit, which stops this page
 last and hands its addresses back to Caddy.
 
+The same page also answers while Mu3Lab moves its home to another machine
+(``ctl/machines/make_home.py``): "Mu3Lab is moving to {machine}", its progress, and no button, since
+nothing here can be turned on until the move has ended one way or the other.
+
 Standard library only, run with ``python -I``: it stays a few megabytes and never loads the
 dashboard's code.
 """
@@ -29,6 +33,8 @@ from typing import Any
 
 RECORD = "power.json"  # ctl.power.RECORD
 PUBLIC_KEYS = ("state", "step", "done", "total", "since", "error")  # ctl.power.public
+MOVE_RECORD = "make-home.json"  # ctl.machines.make_home.RECORD
+MOVE_KEYS = ("step", "detail", "target_name", "minutes", "address", "error", "steps")  # what the page may show of it
 DASHBOARD_PORT = 19460  # ctl.power.DASHBOARD_CADDY_PORT
 RUN_UNIT = "mu3lab-power-on"  # ctl.power.RUN_UNITS["on"]
 POWER_PATH = "/api/v1/power"
@@ -48,7 +54,21 @@ class Wake:
             return None
         return value if isinstance(value, dict) else None
 
+    def moving(self) -> dict[str, Any] | None:
+        """The record of a move of Mu3Lab's home while it has the page's addresses (``paused``), else None."""
+        try:
+            value = json.loads((self.state / MOVE_RECORD).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return value if isinstance(value, dict) and value.get("paused") else None
+
     def status(self) -> dict[str, Any]:
+        if (move := self.moving()) is not None:
+            return (
+                {"state": "moving"}
+                | {key: move[key] for key in MOVE_KEYS if move.get(key) not in (None, "")}
+                | {"wake": True}
+            )
         record = self.record()
         if record is None:  # turning on just finished: Caddy takes these addresses back now
             return {"state": "on", "wake": True}
@@ -56,6 +76,8 @@ class Wake:
 
     def turn_on(self) -> tuple[bool, str]:
         with self.starting:
+            if self.status().get("state") == "moving":
+                return False, "Mu3Lab is moving to another machine. Wait for it to finish."
             if self.status().get("state") in {"turning_on", "on"}:
                 return True, "Mu3Lab is already turning on."
             argv = [
@@ -169,7 +191,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--state", type=Path, required=True, help="Mu3Lab's state folder")
     args = parser.parse_args(argv)
     wake = Wake(args.root, args.state)
-    record = wake.record()
+    record = wake.record() or wake.moving()
     if record is None:
         print("Mu3Lab is on, so the wake page is not needed.", flush=True)
         return 0
@@ -197,14 +219,16 @@ PAGE = """<!doctype html>
 <style nonce="{nonce}">
 :root {
   --bg: #fbfbfc; --surface: #ffffff; --border: #e7e7ec; --text: #1b1c20; --text-2: #5d616a;
-  --accent: #5e6ad2; --accent-hover: #4e5ac4; --on-accent: #ffffff; --track: #f1f1f4;
+  --accent: #5e6ad2; --track: #f1f1f4;
+  /* The button keeps this fill in both themes: white text on it stays above 4.5:1. */
+  --fill: #5e6ad2; --fill-hover: #4e5ac4; --on-fill: #ffffff;
   --red-text: #b8321f; --red-soft: rgba(211, 63, 44, 0.09);
   --shadow: 0 4px 16px rgba(18, 19, 24, 0.06), 0 1px 3px rgba(18, 19, 24, 0.05);
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #0e0f12; --surface: #141519; --border: rgba(255, 255, 255, 0.07); --text: #eeeff2;
-    --text-2: #a0a4ad; --accent: #6c77d8; --accent-hover: #7b86e2; --track: #222328;
+    --text-2: #a0a4ad; --accent: #6c77d8; --track: #222328;
     --red-text: #f37a6a; --red-soft: rgba(240, 100, 82, 0.13); --shadow: none;
   }
 }
@@ -225,11 +249,12 @@ h1 { margin: 16px 0 6px; font-size: 20px; font-weight: 600; letter-spacing: -0.0
 p { margin: 0; color: var(--text-2); }
 button {
   margin-top: 22px; width: 100%; height: 40px; border: 0; border-radius: 8px; cursor: pointer;
-  background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 500;
+  background: var(--fill); color: var(--on-fill); font: inherit; font-weight: 500;
 }
-button:hover { background: var(--accent-hover); }
+button:hover { background: var(--fill-hover); }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-button[hidden], .progress[hidden], .error[hidden] { display: none; }
+button[hidden], .progress[hidden], .error[hidden], .note[hidden] { display: none; }
+.note { margin-top: 16px; font-size: 13px; }
 .progress { margin-top: 22px; height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
 .bar { height: 100%; width: 4%; background: var(--accent); transition: width 0.4s ease; }
 .error { margin-top: 16px; padding: 10px 12px; border-radius: 8px; background: var(--red-soft); color: var(--red-text); }
@@ -241,8 +266,9 @@ button[hidden], .progress[hidden], .error[hidden] { display: none; }
 <main>
   <div class="mark"><span class="dot" id="dot"></span>Mu3Lab</div>
   <h1 id="title">Mu3Lab is off</h1>
-  <p id="detail">Your apps, chat assistants and sign-in are turned off. Turning on takes a few minutes.</p>
-  <div class="progress" id="progress" hidden><div class="bar" id="bar"></div></div>
+  <p id="detail" aria-live="polite">Your apps, chat assistants and sign-in are turned off. Turning on takes a few minutes.</p>
+  <div class="progress" id="progress" role="progressbar" aria-labelledby="title" aria-valuemin="0" aria-valuemax="100" hidden><div class="bar" id="bar"></div></div>
+  <p class="note" id="slow" hidden>This is taking longer than it should. If nothing changes, restart the Mu3Lab computer, or run ./start.sh in its Mu3Lab folder.</p>
   <p class="error" id="error" role="alert" hidden></p>
   <button type="button" id="on">Turn on Mu3Lab</button>
 </main>
@@ -251,6 +277,8 @@ const $ = (id) => document.getElementById(id);
 let busy = false;
 let opening = 0;
 let pressed = 0;  // when Turn on was pressed, until turning on reports that it started
+let busySince = 0;  // when the progress began, for the "taking longer" note
+const SLOW = 10 * 60 * 1000;
 function show(status) {
   const state = status.state;
   const turning = state === 'turning_on' || state === 'turning_off';
@@ -260,7 +288,15 @@ function show(status) {
   $('progress').hidden = !busy;
   $('error').hidden = !status.error;
   $('error').textContent = status.error || '';
-  if (state === 'turning_off') {
+  if (state === 'moving') {
+    busy = true;
+    $('dot').className = 'dot is-busy';
+    $('on').hidden = true;
+    $('progress').hidden = false;
+    $('title').textContent = 'Mu3Lab is moving to ' + (status.target_name || 'another machine');
+    $('detail').textContent = (status.error ? '' : 'Back in about ' + (status.minutes || 5) + ' minutes. ')
+      + (status.detail || 'Moving') + (status.error ? '' : '…');
+  } else if (state === 'turning_off') {
     $('title').textContent = 'Mu3Lab is turning off';
     $('detail').textContent = (status.step || 'Stopping') + '…';
   } else if (busy) {
@@ -273,8 +309,12 @@ function show(status) {
       : 'Your apps, chat assistants and sign-in are turned off. Turning on takes a few minutes.';
     $('on').textContent = status.error ? 'Try again' : 'Turn on Mu3Lab';
   }
+  document.title = $('title').textContent;  // the tab says it too ("Mu3Lab is moving to …")
   const share = status.total ? Math.max(4, Math.round((100 * (status.done || 0)) / status.total)) : 4;
   $('bar').style.width = (state === 'on' ? 100 : share) + '%';
+  $('progress').setAttribute('aria-valuenow', String(state === 'on' ? 100 : share));
+  busySince = busy ? busySince || Date.now() : 0;
+  $('slow').hidden = !busy || Date.now() - busySince < SLOW;
 }
 async function poll() {
   let response;

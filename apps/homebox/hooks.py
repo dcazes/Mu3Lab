@@ -50,6 +50,8 @@ def _members(port: int, key: str) -> set[str]:
 
 
 class Hooks(AppHooks):
+    shared_data = "The household's inventory"
+
     def bootstrap_account(self, ctx: HookContext) -> str:
         assert ctx.owner is not None and ctx.facts is not None
         port = ctx.app.manifest.service.local_port

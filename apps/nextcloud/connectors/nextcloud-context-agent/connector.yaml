@@ -2,7 +2,7 @@
 id: nextcloud-context-agent
 name: Nextcloud Files MCP
 preferred: true
-# The app keeps each person's data private: everyone gets their own copy (ctl/person_connectors.py).
+# The app keeps each person's data private: everyone gets their own copy (ctl/chat/person_connectors.py).
 per_person: true
 provenance: mu3lab-adapter
 repository: https://docs.nextcloud.com/server/stable/user_manual/en/files/access_webdav.html

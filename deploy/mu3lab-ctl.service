@@ -14,6 +14,8 @@ After=network.target
 [Service]
 Type=exec
 WorkingDirectory=@MU3LAB_ROOT@
+# Never two homes: step down when another machine serves a newer home generation (plan 16.7).
+ExecStartPre=@MU3LAB_ROOT@/.venv/bin/python -m ctl.machines.home_guard check
 ExecStart=@MU3LAB_ROOT@/.venv/bin/uvicorn ctl.app:app --host 127.0.0.1 --port 8787
 Restart=on-failure
 RestartSec=5

@@ -158,7 +158,7 @@ of the unresolved findings below.
 
 ### P1 — AI switching can claim local privacy after failed rollback
 
-`ctl/local_models.py:410–421` restores the earlier record before verifying rollback.
+`ctl/ai/local_models.py:410–421` restores the earlier record before verifying rollback.
 If a switch from local-only to outside providers partially succeeds and rollback
 fails, settings again claim local-only while the running routing may still be
 external. It reports that earlier settings were kept despite the failed undo.
@@ -190,8 +190,8 @@ path; no crash drill was run in this review pass.
 
 ### P1 — Chat synchronization can grant access again after completed revocation
 
-`ctl/lobehub_ops.py:118–121` reads the operator set, then separately grants each
-subject. `access._gateway` (`ctl/access.py:185–190`) revokes gateway authority
+`ctl/chat/lobehub_ops.py:118–121` reads the operator set, then separately grants each
+subject. `access._gateway` (`ctl/household/access.py:185–190`) revokes gateway authority
 without taking the chat synchronization lock; only the later chat-detachment
 handler takes that lock.
 
@@ -212,7 +212,7 @@ that a live demotion was exercised.
 
 ### P1 — Calendar retry treats resource existence as proof of matching content
 
-`ctl/local_calendar.py:398–410` accepts HTTP 412 as a completed upload for every
+`ctl/calendars/local_calendar.py:398–410` accepts HTTP 412 as a completed upload for every
 locally created event, then deletes its local record. However, `update_event`
 (lines 274–287) preserves that event's href and `from_nextcloud=False` when it is
 edited.
@@ -228,10 +228,10 @@ no DAV requests were sent.
 
 ### P1 — Process cleanup forgets surviving descendants after the leader exits
 
-`ctl/process.py:160–173` returns immediately when the subprocess leader has
+`ctl/host/process.py:160–173` returns immediately when the subprocess leader has
 exited, and also returns as soon as that leader exits after SIGTERM. A descendant
 can still belong to the same process group in either case. `run` then removes
-the tracking row based only on `proc.poll()` (`ctl/process.py:298–300`);
+the tracking row based only on `proc.poll()` (`ctl/host/process.py:298–300`);
 `JobProcesses.settle` also checks only the recorded leader PID.
 
 For a command that forks, an exited leader with a descendant holding the output
@@ -252,7 +252,7 @@ was launched in this source-review pass.
   the scheduled protection did not run. Project a recorded run even when its
   job list is empty.
 - **P2 — Rebuild resume permanently forgets apps that were busy.**
-  `ctl/rebuild.py:393–395` catches enqueue conflicts, then unconditionally writes
+  `ctl/backup/rebuild.py:393–395` catches enqueue conflicts, then unconditionally writes
   `apps_started=True`. Every later `resume` returns immediately, so an app that
   had a conflicting queued job never receives its promised start after that
   conflict clears. Record per-app completion or retain a pending resume until

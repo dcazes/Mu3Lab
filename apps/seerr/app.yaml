@@ -9,6 +9,7 @@ name: Seerr
 tier: optional
 group: apps
 category: media
+capabilities: [media_requests]
 stack: streaming
 tagline: Ask for the films and shows you want to watch
 summary: Browse what's popular or search for a film or show, tap Request, and it is downloaded and appears in
@@ -29,6 +30,8 @@ backup:
   ignore:
   - seerr/config/logs
   - seerr/config/cache
+placement:
+  with_apps: [jellyfin, sonarr, radarr]
 service:
   local_port: 5055
   # People reach Seerr here at home (the compose file binds ${MU3LAB_HOME_IP}), and through the

@@ -38,14 +38,15 @@
 
 .calendar-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
   margin-bottom: 12px;
 }
 
 .calendar-toolbar h2 {
-  font-size: 17px;
+  font-size: var(--text-xl);
   font-weight: 600;
   letter-spacing: -0.01em;
 }
@@ -54,7 +55,8 @@
   gap: 2px;
 }
 
-.calendar-card .fc-theme-standard .fc-scrollgrid {
+.calendar-card .fc-theme-standard .fc-scrollgrid,
+.calendar-card .fc-theme-standard .fc-list {
   border-radius: var(--radius);
   overflow: hidden;
 }
@@ -62,14 +64,14 @@
 .calendar-card .fc .fc-col-header-cell-cushion {
   padding: 8px 4px;
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 
 .calendar-card .fc .fc-daygrid-day-number {
   padding: 6px 8px;
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .calendar-card .fc .fc-day-today .fc-daygrid-day-number {
@@ -86,6 +88,15 @@
   font-weight: 600;
 }
 
+/* Days of the months either side: a lighter number, not FullCalendar's faded one (unreadable). */
+.calendar-card .fc .fc-daygrid-day.fc-day-other .fc-daygrid-day-top {
+  opacity: 1;
+}
+
+.calendar-card .fc .fc-day-other .fc-daygrid-day-number {
+  color: var(--text-3);
+}
+
 /* Weekends a shade quieter, so the working week reads first. */
 .calendar-card .fc .fc-daygrid-day.fc-day-sat,
 .calendar-card .fc .fc-daygrid-day.fc-day-sun {
@@ -96,6 +107,11 @@
   background: var(--surface-hover);
 }
 
+.calendar-card .fc .fc-daygrid-day:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .calendar-card .fc .fc-daygrid-day-frame {
   min-height: 92px;
   cursor: pointer;
@@ -104,7 +120,7 @@
 .calendar-card .fc .fc-daygrid-event {
   border-radius: 4px;
   padding: 1px 4px;
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .calendar-card .fc .fc-daygrid-dot-event {
@@ -137,14 +153,14 @@
 }
 
 .coming-up > h2 {
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 
 .coming-up-day h3 {
   margin: 0 0 4px;
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--text-xs);
   font-weight: 500;
 }
 
@@ -165,7 +181,7 @@
   background: none;
   color: var(--text);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-align: left;
   cursor: pointer;
   box-sizing: content-box;
@@ -205,13 +221,18 @@
 
   .calendar-card .fc .fc-daygrid-day-number {
     padding: 4px;
-    font-size: 11.5px;
+    font-size: var(--text-xs);
   }
 
   /* Too narrow for titles: each event is a dot (an all-day one a thin bar), and Coming up,
      shown first, names them. */
   .calendar-layout > .coming-up {
     order: -1;
+  }
+
+  /* Nothing coming: the month alone, so it fits one screen. */
+  .calendar-layout > .coming-up.is-empty {
+    display: none;
   }
 
   .calendar-card .fc .fc-daygrid-event-harness {
@@ -248,6 +269,36 @@
 }
 
 .calendar-settings-head h3 {
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 600;
+}
+
+/* The month as a list: a heading per day with something on, then its events. */
+.calendar-card .fc .fc-list-day-cushion {
+  padding: 8px 12px;
+  background: var(--surface-2);
+}
+
+.calendar-card .fc .fc-list-day-text,
+.calendar-card .fc .fc-list-day-side-text {
+  color: var(--text-2);
+  font-weight: 600;
+}
+
+.calendar-card .fc .fc-day-today .fc-list-day-text {
+  color: var(--accent-text);
+}
+
+.calendar-card .fc .fc-list-event td {
+  padding: 10px 12px;
+}
+
+.calendar-card .fc .fc-list-event-time {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.calendar-card .fc .fc-list-empty {
+  background: none;
+  color: var(--text-3);
 }

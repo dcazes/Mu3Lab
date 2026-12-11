@@ -42,8 +42,8 @@ route:
     header_prefix: 'Bearer '
 sign_in:
   method: gate
-  note: Authentik protects the private dashboard route. LiteLLM Community does not receive a native per-user OIDC
-    session.
+  # Authentik protects the dashboard route; LiteLLM Community has no per-user OIDC session.
+  note: Administrators open its dashboard through Mu3Lab's sign-in.
 ui:
   path: /ui/
 resource_guidance: Low host overhead; provider and model choice determines usage.
@@ -61,6 +61,9 @@ integrates_with:
     MU3LAB_SPEECH_URL: '{{provider:MU3LAB_SPEECH_URL}}'
     MU3LAB_STT_MODEL: '{{provider:MU3LAB_STT_MODEL}}'
     MU3LAB_TTS_MODEL: '{{provider:MU3LAB_TTS_MODEL}}'
+# No settings of its own: a model runner installed, removed or moved to another machine re-renders the routes,
+# which rest a runner on another machine after one failure (ctl.ai.local_models.AWAY).
+- capability: model_runner
 rules:
 - rule: provider_routing
   with:

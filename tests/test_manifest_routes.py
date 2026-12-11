@@ -14,9 +14,9 @@ import dataclasses
 import unittest
 from pathlib import Path
 
+from ctl.catalog.registry import load
+from ctl.engine.routes import _block
 from ctl.manifest.models import BlockedPath
-from ctl.registry import load
-from ctl.routes import _block
 from tools.check_no_app_ids import violations
 
 FIXTURES = Path(__file__).parent / "fixtures/routes"

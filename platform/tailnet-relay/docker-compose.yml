@@ -5,7 +5,7 @@
 # Apps map the private name to Docker's host address (`host-gateway`); this
 # relay listens only there and passes each encrypted connection on to
 # Tailscale unchanged, so it can neither read nor alter it.
-# The installer writes the configuration (ctl/tailnet_relay.py).
+# The installer writes the configuration (ctl/sharing/tailnet_relay.py).
 name: mu3lab-tailnet-relay
 
 services:

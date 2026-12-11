@@ -42,12 +42,13 @@ from typing import TYPE_CHECKING, Any
 
 import httpx
 
-from ctl import job_guard, platform_releases, process, toolchain
-from ctl.jobs import JobStore
-from ctl.runtime import RuntimePaths
+from ctl.host import job_guard, privilege, process, toolchain
+from ctl.host.runtime import RuntimePaths
+from ctl.tasks.jobs import JobStore
+from ctl.updates import platform_releases
 
 if TYPE_CHECKING:
-    from ctl.install import Step
+    from ctl.install.steps import Step
 
 SERVICE_ID = "mu3lab"
 ACTION = "self_update"
@@ -302,22 +303,22 @@ def _context(root: Path, log: Log) -> dict[str, Any]:
 
 
 def _settled(meta: Step, check: dict) -> bool:
-    from ctl import install
+    from ctl.install import dispatch as install_dispatch
 
     return (
         check.get("status") == "ok"
-        or install.fix_for_state(meta["id"], str(check.get("state", ""))) == "skip"
+        or install_dispatch.fix_for_state(meta["id"], str(check.get("state", ""))) == "skip"
         or check.get("state") in meta.get("verify_ok_states", ())
     )
 
 
 def plan(root: Path, log: Log) -> dict[str, Any]:
     """Installer steps this update needs, and those only ./install.sh can do."""
-    from ctl import install
+    from ctl.install import steps as install_steps
 
     ctx = _context(root, log)
     unattended, terminal = [], []
-    for meta in install.STEPS:
+    for meta in install_steps.STEPS:
         try:
             check = meta["check"](ctx)
         except Exception as exc:  # a check that cannot run here needs a person at the terminal
@@ -333,11 +334,12 @@ def plan(root: Path, log: Log) -> dict[str, Any]:
 
 def finish(root: Path, log: Log) -> dict[str, Any]:
     """Run the password-free installer steps, then prepare the restart."""
-    from ctl import install
     from ctl.bootstrap import stamps
+    from ctl.install import services as install_services
+    from ctl.install import steps as install_steps
 
     ctx = _context(root, log)
-    for meta in install.STEPS:
+    for meta in install_steps.STEPS:
         if meta["id"] not in UNATTENDED:
             continue
         check = meta["check"](ctx)
@@ -347,13 +349,13 @@ def finish(root: Path, log: Log) -> dict[str, Any]:
         result = meta["fix"](check, ctx)
         if not result.get("ok") or not _settled(meta, meta["check"](ctx)):
             return {"ok": False, "error": f"{meta['label']}: {result.get('error') or 'still not ready'}"}
-    error = install.write_service_units(root, log)
+    error = install_services.write_service_units(root, log)
     if error:
         return {"ok": False, "error": error}
-    rc, out = install.actions.privilege._exec(["systemctl", "--user", "daemon-reload"])
+    rc, out = privilege._exec(["systemctl", "--user", "daemon-reload"])
     if rc:
         return {"ok": False, "error": f"systemd could not reload Mu3Lab's services: {out}"}
-    stamps.write(install._services_stamp(), stamps.control_plane_digest(root))
+    stamps.write(install_services._services_stamp(), stamps.control_plane_digest(root))
     return {"ok": True}
 
 
@@ -445,7 +447,7 @@ def _restore(root: Path, before: str, packages_changed: bool, log: Log) -> str:
 
 def _copy_database(paths: RuntimePaths) -> Path:
     """A consistent copy of the control database while it is in use, to put back if the update fails."""
-    from ctl.platform_backup import _sqlite_copy
+    from ctl.backup.platform_backup import _sqlite_copy
 
     target = paths.state / DATABASE_COPY
     target.unlink(missing_ok=True)
@@ -458,7 +460,7 @@ def _start_guard(root: Path, mode: str, plan: dict[str, Any], log: Log, paths: R
     guard = paths.state / GUARD_COPY
     shutil.copy2(Path(__file__).with_name("update_guard.py"), guard)
     plan_file = paths.state / GUARD_PLAN
-    from ctl.secret_file import write_atomic
+    from ctl.store.secret_file import write_atomic
 
     write_atomic(plan_file, json.dumps(plan, indent=2).encode())
     interpreter = "/usr/bin/python3" if Path("/usr/bin/python3").is_file() else sys.executable
@@ -598,7 +600,7 @@ def rebuild_and_restart(root: Path, log: Log, failed: Callable[[str], None]) -> 
 
     A failed build still restarts, on the page built before; ``failed`` hears why.
     """
-    from ctl import dashboard_build
+    from ctl.updates import dashboard_build
 
     dist = root / "dashboard" / "dist"
     kept = root / "dashboard" / ".dist-before-restart"

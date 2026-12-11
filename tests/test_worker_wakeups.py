@@ -9,9 +9,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from ctl import people, vault_sync
-from ctl.contextforge import ContextForge, ContextForgeError
-from ctl.runtime import RuntimePaths
+from ctl.chat.contextforge import ContextForge, ContextForgeError
+from ctl.host.runtime import RuntimePaths
+from ctl.household import people, vault_sync
 from ctl.status import reconciler, signals
 from ctl.store import records
 
@@ -36,8 +36,8 @@ class NudgeTests(unittest.TestCase):
         signals.nudge(self.paths)  # no socket: nothing raised, nothing waits
 
     def test_queueing_a_job_nudges_the_worker(self):
-        from ctl.jobs import JobStore
         from ctl.store import db
+        from ctl.tasks.jobs import JobStore
 
         store = JobStore(db.database(self.paths))
         with patch.object(signals, "nudge") as nudge:

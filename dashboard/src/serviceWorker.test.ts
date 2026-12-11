@@ -56,3 +56,58 @@ describe('service worker (review R24)', () => {
     expect([...stores.get('mu3lab-shell-index-NEW.js')!.keys()]).toEqual(['/assets/calendar-1a2b.js']);
   });
 });
+
+/** public/sw.js with a fake registration and window list, for its notification handlers. */
+function loadPush(windows: { url: string; focus: () => Promise<unknown>; navigate: (url: string) => unknown }[]) {
+  const listeners: Record<string, (event: unknown) => void> = {};
+  const shown: { title: string; options: NotificationOptions }[] = [];
+  const opened: string[] = [];
+  const scope = {
+    location: new URL('https://host.ts.net/sw.js?release=x'),
+    addEventListener: (type: string, listener: (event: unknown) => void) => (listeners[type] = listener),
+    registration: {
+      showNotification: async (title: string, options: NotificationOptions) => void shown.push({ title, options }),
+    },
+    clients: {
+      matchAll: async () => windows,
+      openWindow: async (url: string) => void opened.push(url),
+    },
+  };
+  new Function('self', 'caches', 'fetch', readFileSync('public/sw.js', 'utf8'))(scope, {}, vi.fn());
+  return { listeners, shown, opened };
+}
+
+describe('service worker notifications', () => {
+  it('shows an alert with its tag, so a newer one replaces it', async () => {
+    const { listeners, shown } = loadPush([]);
+    const pending: Promise<unknown>[] = [];
+    const payload = { title: 'Storage is almost full', body: '5 GB left.', url: '/settings/storage', tag: 'storage:x' };
+    listeners.push({ data: { json: () => payload }, waitUntil: (work: Promise<unknown>) => pending.push(work) });
+    await Promise.all(pending);
+    expect(shown).toEqual([
+      {
+        title: 'Storage is almost full',
+        options: expect.objectContaining({ body: '5 GB left.', tag: 'storage:x', data: { url: '/settings/storage' } }),
+      },
+    ]);
+  });
+
+  it('opens the alert’s page in the Mu3Lab window already open, else a new one', async () => {
+    const navigate = vi.fn();
+    const focus = vi.fn(async () => undefined);
+    const click = (url: string) => ({
+      notification: { close: vi.fn(), data: { url } },
+      waitUntil: (work: Promise<unknown>) => pending.push(work),
+    });
+    const pending: Promise<unknown>[] = [];
+    const withWindow = loadPush([{ url: 'https://host.ts.net/apps', focus, navigate }]);
+    withWindow.listeners.notificationclick(click('/settings/backups'));
+    await Promise.all(pending);
+    expect(focus).toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith('https://host.ts.net/settings/backups');
+    const outside = loadPush([]);
+    outside.listeners.notificationclick(click('https://login.tailscale.com/admin/machines'));
+    await Promise.all(pending);
+    expect(outside.opened).toEqual(['https://login.tailscale.com/admin/machines']);
+  });
+});

@@ -1,6 +1,6 @@
 """Mu3Lab :: tests/test_secrets.py
 
-WHAT: Tests for ctl/secrets.py using temp dirs — no real .env is touched.
+WHAT: Tests for ctl/store/env_secrets.py using temp dirs — no real .env is touched.
       Pinned: preserve-existing (never overwrite live tokens), 0600 mode,
       append-only (comments + unrelated keys survive byte-for-byte).
 WHY:  Rotating a live token orphans running services; leaking file contents
@@ -18,8 +18,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ctl import secrets
-from ctl.runtime import RuntimePaths
+from ctl.host.runtime import RuntimePaths
+from ctl.store import env_secrets as secrets
 from ctl.store.secrets import SecretStore
 
 
@@ -85,8 +85,8 @@ class RootEnvTests(unittest.TestCase):
         "cryptography is installed by the control-plane requirements",
     )
     def test_provider_credentials_are_encrypted_and_write_only(self):
-        from ctl.runtime import RuntimePaths
-        from ctl.store.providers import metadata, save
+        from ctl.ai.providers import metadata, save
+        from ctl.host.runtime import RuntimePaths
 
         with tempfile.TemporaryDirectory() as tmp:
             paths = RuntimePaths(Path(tmp))

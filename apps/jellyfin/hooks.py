@@ -22,17 +22,19 @@ library access and parental limits apply; no administrator key is shared.
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from ctl.docker_config import POOL
-from ctl.engine.hooks import AppHooks, HookContext
+from ctl.engine.hooks import AppHooks, HookContext, NotYet
 from ctl.engine.loopback import LoopbackError
-from ctl.runtime import RuntimePaths
+from ctl.host.docker_config import POOL
+from ctl.host.runtime import RuntimePaths
 from ctl.store import onboarding as onboarding_state
 from ctl.store import person_logins
 
@@ -50,8 +52,22 @@ LIBRARIES = (
     ("Shows", "tvshows", "/media/shows"),
 )
 MUSIC = ("Music", "music", "/media/music")
-# What the RTX-class cards decode; Jellyfin skips any the card lacks.
-NVDEC_CODECS = ["h264", "hevc", "mpeg2video", "vc1", "vp8", "vp9", "av1"]
+# What every card Jellyfin's NVIDIA build supports decodes (Maxwell 2nd gen and later). Jellyfin hands
+# each ticked codec to the card and does not check that the card can decode it; its NVIDIA guide says
+# to tick only what the card decodes, so an AV1 film fails to convert on a card without AV1.
+NVDEC_CODECS = ["h264", "hevc", "mpeg2video", "vc1", "vp8", "vp9"]
+# AV1 decoding came with Ampere: GeForce RTX 30, 40 and 50, RTX A-series, Ada and Blackwell workstation
+# cards. Not GTX 10/16 or RTX 20 (Quadro RTX 4000 is Turing too). Anything else stays on the processor.
+AV1_DECODING = re.compile(r"GeForce RTX [345]0\d\d|\bRTX A\d{3,4}\b|\bAda Generation\b|\bBlackwell\b", re.IGNORECASE)
+
+
+def nvdec_codecs(card: str) -> list[str]:
+    """The codecs Jellyfin hands to this NVIDIA card (its name as ``nvidia-smi`` gives it, or "none")."""
+    return [*NVDEC_CODECS, "av1"] if AV1_DECODING.search(card) else list(NVDEC_CODECS)
+
+
+# Quick Sync since 7th-gen Core (Kaby Lake); AV1 only from 11th-gen, so left to the processor.
+QSV_CODECS = ["h264", "hevc", "mpeg2video", "vc1", "vp8", "vp9"]
 
 
 def _client(device: str, token: str = "") -> str:
@@ -143,10 +159,22 @@ def _configure(port: int, token: str, env: dict[str, str]) -> None:
         encoding |= {
             "HardwareAccelerationType": "nvenc",
             "EnableHardwareEncoding": True,
-            "HardwareDecodingCodecs": NVDEC_CODECS,
+            "HardwareDecodingCodecs": nvdec_codecs(env.get("JELLYFIN_VIDEO_CARD", "")),
             "EnableDecodingColorDepth10Hevc": True,
             "EnableDecodingColorDepth10Vp9": True,
             "EnableTonemapping": True,
+        }
+    elif env.get("JELLYFIN_VIDEO_ACCEL") == "intel":
+        # Quick Sync through the render node docker-compose.yml maps (jellyfin.org/docs/general/post-install/
+        # transcoding/hardware-acceleration/intel). Codecs every Quick Sync since 7th-gen Core decodes.
+        encoding |= {
+            "HardwareAccelerationType": "qsv",
+            "QsvDevice": "/dev/dri/renderD128",
+            "EnableHardwareEncoding": True,
+            "HardwareDecodingCodecs": QSV_CODECS,
+            "EnableDecodingColorDepth10Hevc": True,
+            "EnableDecodingColorDepth10Vp9": True,
+            "EnableTonemapping": False,
         }
     else:
         encoding |= {"HardwareAccelerationType": "none", "EnableTonemapping": False}
@@ -212,7 +240,141 @@ def _chat_token(port: int, app: App, username: str, paths: RuntimePaths) -> dict
     return {"token": str(body["AccessToken"])}
 
 
+WATCHED = "watched.json"  # what they watched or listened to, how far, their favourites and playlists
+TICKS = 10_000_000  # Jellyfin counts time in 100 ns ticks
+
+
+def _user(port: int, token: str, username: str) -> dict[str, Any] | None:
+    users = _call(port, "/Users", token=token) or []
+    return next((user for user in users if str(user["Name"]).casefold() == username.casefold()), None)
+
+
+def _items(port: int, token: str, query: str) -> list[dict[str, Any]]:
+    reply = _call(port, f"/Items?Recursive=true&Fields=ProviderIds,Path,OwnerId&{query}", token=token) or {}
+    return reply.get("Items") or []
+
+
+def _key(item: dict[str, Any]) -> list[str]:
+    """How an item is found again: its file, then each online id (a library moved to another drive keeps those)."""
+    keys = [f"path:{item['Path']}"] if item.get("Path") else []
+    return keys + [
+        f"{name}:{value}".lower() for name, value in sorted((item.get("ProviderIds") or {}).items()) if value
+    ]
+
+
+def _export(port: int, token: str, user_id: str) -> dict[str, Any]:
+    found: dict[str, dict[str, Any]] = {}
+    for kind in ("IsPlayed", "IsFavorite", "IsResumable"):
+        for item in _items(port, token, f"userId={user_id}&Filters={kind}"):
+            if str(item.get("Type") or "").endswith("Folder") or item.get("Type") in ("UserView", "Playlist"):
+                continue  # Jellyfin's own folders; playlists are kept on their own below
+            data = item.get("UserData") or {}
+            found[item["Id"]] = {
+                "name": item.get("Name") or "",
+                "type": item.get("Type") or "",
+                "keys": _key(item),
+                "played": bool(data.get("Played")),
+                "plays": int(data.get("PlayCount") or 0),
+                "position": int(data.get("PlaybackPositionTicks") or 0),
+                "favourite": bool(data.get("IsFavorite")),
+                "last_played": data.get("LastPlayedDate") or "",
+            }
+    playlists = []
+    for playlist in _items(port, token, f"userId={user_id}&IncludeItemTypes=Playlist"):
+        inside = (
+            _call(port, f"/Playlists/{playlist['Id']}/Items?userId={user_id}&Fields=ProviderIds,Path", token=token)
+            or {}
+        )
+        playlists.append(
+            {
+                "name": playlist.get("Name") or "",
+                "media": playlist.get("MediaType") or "",
+                "items": [_key(item) for item in inside.get("Items") or []],
+            }
+        )
+    return {"items": list(found.values()), "playlists": playlists}
+
+
+def _restore(port: int, token: str, user_id: str, saved: dict[str, Any]) -> tuple[int, int, int]:
+    library: dict[str, str] = {}
+    for item in _items(
+        port, token, "IncludeItemTypes=Movie,Episode,Series,Season,Audio,MusicAlbum,MusicVideo,Video,AudioBook,Book"
+    ):
+        for key in _key(item):
+            library.setdefault(key, item["Id"])
+
+    def match(keys: list[str]) -> str | None:
+        return next((library[key] for key in keys if key in library), None)
+
+    marked = missing = 0
+    for item in saved.get("items") or []:
+        found = match(item["keys"])
+        if not found:
+            missing += 1
+            continue
+        data: dict[str, Any] = {
+            "Played": item["played"],
+            "PlayCount": item["plays"],
+            "PlaybackPositionTicks": item["position"],
+            "IsFavorite": item["favourite"],
+        }
+        if item["last_played"]:
+            data["LastPlayedDate"] = item["last_played"]
+        _call(port, f"/UserItems/{found}/UserData?userId={user_id}", method="POST", data=data, token=token)
+        marked += 1
+    have = {playlist.get("Name") for playlist in _items(port, token, f"userId={user_id}&IncludeItemTypes=Playlist")}
+    made = 0
+    for playlist in saved.get("playlists") or []:
+        if playlist["name"] in have:  # made by an earlier try
+            continue
+        ids = [found for keys in playlist["items"] if (found := match(keys))]
+        body = {"Name": playlist["name"], "Ids": ids, "UserId": user_id}
+        if playlist["media"]:
+            body["MediaType"] = playlist["media"]
+        _call(port, "/Playlists", method="POST", data=body, token=token)
+        made += 1
+    return marked, missing, made
+
+
 class Hooks(AppHooks):
+    person_data = "What they watched and listened to, how far they got, their favourites and playlists"
+
+    def export_person(self, ctx: HookContext, person: dict[str, str], folder: Path) -> str:
+        port = ctx.app.manifest.service.local_port
+        token = _admin(port, ctx.env())
+        user = _user(port, token, person["username"])
+        if user is None:
+            return "They had no Jellyfin account."
+        saved = _export(port, token, str(user["Id"]))
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / WATCHED).write_text(json.dumps(saved, indent=2))
+        return f"{len(saved['items'])} watched or favourite items and {len(saved['playlists'])} playlists."
+
+    def delete_person(self, ctx: HookContext, person: dict[str, str]) -> str:
+        port = ctx.app.manifest.service.local_port
+        token = _admin(port, ctx.env())
+        user = _user(port, token, person["username"])
+        if user is None:
+            return "They had no Jellyfin account."
+        # Playlists are library items of their own and outlive their owner; theirs go first.
+        for playlist in _items(port, token, f"userId={user['Id']}&IncludeItemTypes=Playlist"):
+            if str(playlist.get("OwnerId") or user["Id"]).replace("-", "") == str(user["Id"]).replace("-", ""):
+                _call(port, f"/Items/{playlist['Id']}", method="DELETE", token=token)
+        _call(port, f"/Users/{user['Id']}", method="DELETE", token=token)
+        return "Their Jellyfin account, history and playlists are deleted."
+
+    def restore_person(self, ctx: HookContext, person: dict[str, str], folder: Path) -> str:
+        if not (folder / WATCHED).is_file():
+            return "There was nothing of theirs in Jellyfin."
+        port = ctx.app.manifest.service.local_port
+        token = _admin(port, ctx.env())
+        user = _user(port, token, person["username"])
+        if user is None:
+            raise NotYet("Mu3Lab hasn't made their Jellyfin account yet.")
+        marked, missing, made = _restore(port, token, str(user["Id"]), json.loads((folder / WATCHED).read_text()))
+        gone = f"; {missing} {'is' if missing == 1 else 'are'} no longer in the library" if missing else ""
+        return f"{marked} watched or favourite items and {made} playlists are back{gone}."
+
     def bootstrap_account(self, ctx: HookContext) -> str:
         port = ctx.app.manifest.service.local_port
         env = ctx.env()

@@ -1,0 +1,175 @@
+/* People: the Household and File sharing sections, and the Add person choice. */
+
+.people-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 32px;
+}
+
+.people-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.people-section > .section-title {
+  margin-bottom: 0;
+}
+
+.people-section-note {
+  margin: -4px 0 0;
+  font-size: var(--text-sm);
+}
+
+/* A removed household member stays listed, quieter by colour (never faded), so they can be brought back. */
+.row-faded .share-avatar {
+  background: var(--surface-2);
+  color: var(--text-3);
+}
+
+.row-faded .row-text b {
+  color: var(--text-2);
+}
+
+/* Outranks `.row-text small`, which would grey this warning and cut it short. */
+.row-text small.warning-text {
+  color: var(--amber-text);
+  white-space: normal;
+}
+
+.people-add-choice {
+  margin: 0;
+}
+
+.people-add-choice .choice {
+  width: 100%;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+}
+
+.people-add-choice .choice > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  color: var(--accent);
+}
+
+.people-add-choice .choice:disabled {
+  cursor: default;
+  color: var(--text-3);
+}
+
+.people-add-choice .choice:disabled > svg {
+  color: var(--text-3);
+}
+
+.people-add-choice .choice:disabled:hover {
+  background: transparent;
+}
+
+/* The page's picture: a circle per person and what they can use. */
+.people-picture {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.people-picture li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--text-sm);
+}
+
+.people-picture li > span:last-child {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.people-picture small {
+  color: var(--text-2);
+  font-size: var(--text-xs);
+}
+
+/* Adding someone: the steps in order, each with what to do and who does it. */
+.welcome-kit {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding-left: 20px;
+}
+
+.welcome-kit > li > b {
+  display: block;
+  margin-bottom: 4px;
+}
+
+.welcome-kit > li > p {
+  margin-bottom: 8px;
+  color: var(--text-2);
+}
+
+/* ---------- Leaving for good (Departures.tsx) ---------- */
+.departure {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.departure h4 {
+  margin-top: 4px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.departure-parts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.departure-part {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.departure-part b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.departure-part svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  color: var(--green);
+}
+
+.departure-part.is-missing svg {
+  color: var(--red);
+}
+
+.departure-note {
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--amber-soft);
+  color: var(--text);
+  font-size: var(--text-sm);
+}

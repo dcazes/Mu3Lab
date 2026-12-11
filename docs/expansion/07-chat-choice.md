@@ -16,11 +16,11 @@ LobeChat is wired in as the only chat app:
 |---|---|
 | `apps/lobehub/` | Manifest (`tier: core`, `capabilities: [chat]`), compose, Caddy template, `hooks.py` (syncs assistants after healthy) |
 | `ctl/integrations/lobehub.py` | `LobeHub` client: device-code login, per-person API key, agents and MCP servers |
-| `ctl/lobehub_ops.py` | `origin()`, `desired_assistants()`, `assistant_report(uid)`, `sync_agents(log)`, `sync_gateway(...)`, `set_tool_permission(...)` |
-| `ctl/chat_connections.py` | Encrypted per-person chat approvals and keys |
+| `ctl/chat/lobehub_ops.py` | `origin()`, `desired_assistants()`, `assistant_report(uid)`, `sync_agents(log)`, `sync_gateway(...)`, `set_tool_permission(...)` |
+| `ctl/chat/chat_connections.py` | Encrypted per-person chat approvals and keys |
 | `ctl/api/routes/chat.py` | `/status`, `/connect`, `/connect/poll` |
-| `ctl/mcp_ops.py`, `ctl/service_ops.py`, `ctl/engine/install.py`, `ctl/worker.py` | Call `sync_agents` / `sync_gateway` |
-| `ctl/core_setup.py`, `ctl/install.py` | Health and route checks (`LOBEHUB_*` constants, port 8457 reservation) |
+| `ctl/chat/mcp_ops.py`, `ctl/engine/service_ops.py`, `ctl/engine/install.py`, `ctl/worker.py` | Call `sync_agents` / `sync_gateway` |
+| `ctl/engine/core_setup.py`, `ctl/install.py` | Health and route checks (`LOBEHUB_*` constants, port 8457 reservation) |
 | `dashboard/src/features/chat/ChatPage.tsx` and others | Chat page, Get started, AI settings |
 | `platform/tool-gateway/gateway.py` | Per-app MCP endpoint; `find_tools`, `use_tool`, `change_with_tool` |
 
@@ -65,10 +65,10 @@ After this task LobeChat works exactly as before. All existing tests pass.
      substring `lobehub`). If it does not, use `"lobe-api-v1"` and
      `"owui-api-v1"`.
    - `lobe.py`: wraps the existing `LobeHub` client and
-     `ctl/chat_connections.py` (move code; do not rewrite logic).
+     `ctl/chat/chat_connections.py` (move code; do not rewrite logic).
 2. Manifest: add `chat_provider: {interface: str}` to `AppManifest` (optional).
    `apps/lobehub/app.yaml` sets it.
-3. `ctl/chat_ops.py` replaces `ctl/lobehub_ops.py`. `current_provider()`
+3. `ctl/chat/chat_ops.py` replaces `ctl/chat/lobehub_ops.py`. `current_provider()`
    resolves the **selected** chat app (§6.1) and builds its provider. Every
    caller in the table in §2 switches to `chat_ops`. Rename user-facing text
    "LobeChat" to "chat" where it refers to the role rather than the product.
@@ -77,7 +77,7 @@ After this task LobeChat works exactly as before. All existing tests pass.
    `asks_before_changes`. Run `make api-schema`.
 5. Dashboard: `ChatPage.tsx` and others read these fields; nothing in the UI
    decides behaviour from an app ID (rebuild-plan E2).
-6. `ctl/install.py`/`ctl/core_setup.py` constants named `LOBEHUB_*` become
+6. `ctl/install.py`/`ctl/engine/core_setup.py` constants named `LOBEHUB_*` become
    capability-driven: read the selected chat app's route ports from its
    manifest.
 
@@ -126,7 +126,7 @@ Design:
    time left, **Approve** / **Decline**. Phone-friendly. Mobile push is
    future work; note it in `notes/future.md`.
 5. Audit: every decision recorded (who, when, what), with arguments redacted
-   by `ctl.jobs.redact`.
+   by `ctl.tasks.jobs.redact`.
 6. Tests: gateway unit tests for approve, deny, timeout, wrong person,
    expired, replay (an approval id is used once); API tests; dashboard tests.
 
@@ -292,7 +292,7 @@ selected** (§6). VERIFY how core apps are chosen by core setup and add a
 - **Owner only.** Route `access: gate` with a new audience value **`owner`**
   (Authentik policy binding to the installing owner's user, the way
   `initial_owner` works for OIDC apps; read `_absent_owner_policy` in
-  `ctl/authentik_blueprints.py`). If Hermes's own dashboard OIDC is verified,
+  `ctl/household/authentik_blueprints.py`). If Hermes's own dashboard OIDC is verified,
   also enable it with a provider restricted to the owner. Defence in depth.
 - **Isolation:** no Docker socket, no host mounts except its data folder,
   `cap_drop: ALL`, `no-new-privileges`, its own network with internet egress

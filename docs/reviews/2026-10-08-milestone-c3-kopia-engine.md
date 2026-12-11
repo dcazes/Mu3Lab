@@ -27,7 +27,7 @@ Image: `docker.io/kopia/kopia:0.23.1@sha256:89fd95ee2942880ca00eae964266958a3944
 
 ## What changed
 
-Only the engine section of [`ctl/backups.py`](../../ctl/backups.py) and its tests changed. Every public function keeps its name, arguments and return shape, so the journal, locks, release IDs, settings store, deployment bundles, staged restore and per-app status from Milestone B are untouched.
+Only the engine section of [`ctl/backup/backups.py`](../../ctl/backup/backups.py) and its tests changed. Every public function keeps its name, arguments and return shape, so the journal, locks, release IDs, settings store, deployment bundles, staged restore and per-app status from Milestone B are untouched.
 
 - **Commands.** `_kopia` replaces `_restic`. It uses the same networkless, named, labelled container (`mu3lab.role=backup`), the same repository lock, the same wait for surviving containers, and the same stop on timeout.
 - **Locations.**
@@ -86,7 +86,7 @@ Only the engine section of [`ctl/backups.py`](../../ctl/backups.py) and its test
 ## Step 1b: backing up Mu3Lab itself (2026-10-08)
 
 - **What app backups hold.** Each app's data only. Its code comes from the git checkout and its images from their registries; media is excluded unless opted in. Confirmed with the owner.
-- **What git deliberately does not hold.** Each installation's own state, without which restored data cannot be opened. [`ctl/platform_backup.py`](../../ctl/platform_backup.py) backs it up as the Kopia source `mu3lab`:
+- **What git deliberately does not hold.** Each installation's own state, without which restored data cannot be opened. [`ctl/backup/platform_backup.py`](../../ctl/backup/platform_backup.py) backs it up as the Kopia source `mu3lab`:
   - the control database, copied with SQLite's backup API, so the copy is consistent while the dashboard keeps running;
   - the encryption key;
   - the deployment copies (R12);
@@ -197,7 +197,7 @@ The owner chose a guided terminal command and declined a VM rehearsal for now. T
   - Before any step runs, the terminal asks for the copied backups folder (it accepts the `kopia` folder or its parent, with no Docker needed) and the password. It shows the recovery sheet's check code to compare.
   - No new account is created: the old vault and sign-in come back.
   - The installer step `restore_backup` runs after `runtime_layout` and before `root_env`, `service` and every app. It is skipped and hidden on an ordinary install.
-- **[`ctl/rebuild.py`](../../ctl/rebuild.py), in order:**
+- **[`ctl/backup/rebuild.py`](../../ctl/backup/rebuild.py), in order:**
   1. Refuses if this computer has Mu3Lab data (its database or key, app data, projects, or a backups folder other than the source).
   2. Writes a "started" marker, then copies the backups into place as root, unless they are already there.
   3. Opens them with the typed password. The Kopia runner takes it directly, so no encrypted store is created before the real one is restored.

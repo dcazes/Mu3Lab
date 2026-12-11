@@ -6,9 +6,9 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ctl.jobs import JobStore
-from ctl.runtime import RuntimePaths
+from ctl.host.runtime import RuntimePaths
 from ctl.status import reconciler, signals
+from ctl.tasks.jobs import JobStore
 
 
 class PacingTests(unittest.TestCase):

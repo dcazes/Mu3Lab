@@ -1,6 +1,7 @@
 import { Loader2, Play, Settings2, Square } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { CameraSettings } from '../../../api';
+import { Segmented } from '../../../components/Segmented';
 import { Button } from '../../../components/Button';
 import { isInstalled } from '../../../lib/services';
 import { useApi } from '../../../lib/useApi';
@@ -49,7 +50,13 @@ function useLive(quality: Quality, playing: boolean) {
     let closed = false;
     const setState = (value: { status: 'starting' | 'live' | 'error'; error: string }) =>
       setReported({ session, ...value });
-    const fail = (error: string) => !closed && setState({ status: 'error', error });
+    // The first reason given is the one shown: the hang-up that follows a reason never replaces it.
+    let failed = false;
+    const fail = (error: string) => {
+      if (closed || failed) return;
+      failed = true;
+      setState({ status: 'error', error });
+    };
     const Source = mediaSource();
     if (!Source) {
       // Older iPhones: the browser plays HLS itself.
@@ -177,19 +184,15 @@ export function CameraWidget({ onConfigure }: WidgetProps) {
     );
   const controls = playing && (
     <div className={`camera-bar${overlay ? ' is-overlay' : ''}`}>
-      <div className="segmented" role="radiogroup" aria-label="Picture quality">
-        {(['sd', 'hd'] as const).map((value) => (
-          <button
-            key={value}
-            type="button"
-            role="radio"
-            aria-checked={quality === value}
-            onClick={() => setQuality(value)}
-          >
-            {value === 'sd' ? 'Clear' : 'HD'}
-          </button>
-        ))}
-      </div>
+      <Segmented
+        label="Picture quality"
+        value={quality}
+        options={[
+          { value: 'sd', label: 'Clear' },
+          { value: 'hd', label: 'HD' },
+        ]}
+        onChange={setQuality}
+      />
       <button type="button" className="widget-link" onClick={() => setPlaying(false)}>
         <Square aria-hidden />
         Stop

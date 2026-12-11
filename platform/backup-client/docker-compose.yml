@@ -1,0 +1,62 @@
+# Backup client: Kopia on another machine, backing up the apps that run there (ctl/backup/remote.py,
+# docs/multi-machine-plan.md 15.1). It signs in to the repository server on the home machine as this
+# machine's own user, pinning the server's certificate, and makes the same backups as the Kopia
+# service at home: the same before- and after-actions (they call home through the link), schedule and
+# retention (policies live in the repository, set from home). Its own server only listens inside the
+# container: Mu3Lab reaches it with `docker exec`. docker-compose.client.yml, written by Mu3Lab, mounts
+# each app's data folders read-only and gives the server's address, certificate fingerprint and name;
+# the two passwords below come from the start command's environment and are never written to a file.
+# The image is the Kopia app's, and a test keeps the two the same.
+name: mu3lab-backup-client
+
+services:
+  kopia:
+    image: docker.io/kopia/kopia:0.23.1@sha256:89fd95ee2942880ca00eae964266958a394421ddbdf69bca62e38afc55f5900e
+    restart: unless-stopped
+    # backend reaches the backup hooks (alias mu3lab-hooks, through the link); backend is internal, so
+    # frontend is the way out to the repository server on home's tailnet address.
+    networks: [mu3lab_backend, mu3lab_frontend]
+    environment:
+      # This machine's password for the repository server (SecretStore machine:<id> / kopia_password).
+      KOPIA_PASSWORD: ${KOPIA_PASSWORD:?KOPIA_PASSWORD is required}
+      # What the backup hooks on home accept (the same one Kopia at home uses).
+      MU3LAB_BACKUP_HOOK_TOKEN: ${MU3LAB_BACKUP_HOOK_TOKEN:?MU3LAB_BACKUP_HOOK_TOKEN is required}
+      KOPIA_CHECK_FOR_UPDATES: "false"
+      KOPIA_CACHE_DIRECTORY: /cache
+      # The server inside this container is private to it; Mu3Lab signs in with the same password.
+      KOPIA_SERVER_USERNAME: mu3lab-local
+      KOPIA_SERVER_PASSWORD: ${KOPIA_PASSWORD}
+      KOPIA_SERVER_CONTROL_USER: mu3lab-control
+      KOPIA_SERVER_CONTROL_PASSWORD: ${KOPIA_PASSWORD}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        kopia repository connect server --url="$$MU3LAB_BACKUP_SERVER"
+        --server-cert-fingerprint="$$MU3LAB_BACKUP_FINGERPRINT"
+        --override-username=mu3lab --override-hostname="$$MU3LAB_BACKUP_HOST" --enable-actions
+        --content-cache-size-mb=500 --metadata-cache-size-mb=500
+        && exec kopia server start --insecure --enable-actions --address=127.0.0.1:51515
+        --refresh-interval=10m --disable-file-logging --disable-content-log
+    volumes:
+      - cache:/cache
+      - ./backup-hook.sh:/hooks/backup-hook.sh:ro
+      # Schedules run in this computer's time zone.
+      - /etc/localtime:/etc/localtime:ro
+    read_only: true
+    tmpfs: [/app/config, /tmp]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      # Up and refusing anyone without the password; the check never sends it.
+      test: ["CMD-SHELL", "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:51515/ | grep -q 401"]
+      timeout: 5s
+      start_period: 300s
+      start_interval: 10s
+      interval: 5m
+      retries: 3
+
+volumes:
+  cache: {}
+
+networks:
+  mu3lab_backend: {external: true}
+  mu3lab_frontend: {external: true}

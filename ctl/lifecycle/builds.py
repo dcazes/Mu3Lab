@@ -2,7 +2,7 @@
 
 Mu3Lab builds a few images from source (LiveKit's voice parts). Rebuilding
 them on every start after an update is slow, all the more once the build
-cache was cleared (``ctl.disk_cleanup``). So each build records a fingerprint
+cache was cleared (``ctl.drives.disk_cleanup``). So each build records a fingerprint
 of what it was built from: every file in each build context, its Dockerfile
 and build arguments. A start rebuilds only when that fingerprint changed, or
 when no record says what the images were built from.
@@ -19,7 +19,7 @@ from pathlib import Path
 
 import yaml
 
-from ctl.runtime import RuntimePaths
+from ctl.host.runtime import RuntimePaths
 
 
 def _record(service_id: str, paths: RuntimePaths | None) -> Path:

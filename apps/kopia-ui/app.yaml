@@ -1,7 +1,7 @@
 # Kopia backups — Mu3Lab's backup service — see ctl/manifest/models.py for every field.
 # Kopia's own server makes every backup: it runs the household's schedule,
 # keeps backups by its retention policy and maintains the repository
-# (ctl/backup_service.py). Administrators also open its web page to browse
+# (ctl/backup/backup_service.py). Administrators also open its web page to browse
 # backups and restore single files into /srv/mu3lab/backups/restores.
 id: kopia-ui
 capabilities: [backup_service]
@@ -28,6 +28,8 @@ upstream: kopia/kopia
 backup:
   include: false
   reason: It holds no data of its own; it makes the backups.
+placement:
+  machine: home
 service:
   local_port: 51515
   health:

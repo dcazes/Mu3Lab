@@ -6,7 +6,7 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from ctl import service_state
+from ctl.engine import service_state
 
 
 class _Server:

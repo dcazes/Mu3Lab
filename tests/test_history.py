@@ -7,9 +7,9 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from ctl import history
-from ctl.jobs import JobStore
 from ctl.store import db
+from ctl.tasks import history
+from ctl.tasks.jobs import JobStore
 
 NOW = datetime.now(UTC)
 

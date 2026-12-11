@@ -37,7 +37,7 @@ the catalog.
 ## 2. What to keep
 
 - **One folder per app** (`apps/<id>/app.yaml`, Compose, hooks, connectors) and the rule that
-  shared code never names an app. The check found one leftover: `ctl/mcp_ops.py:312` names a
+  shared code never names an app. The check found one leftover: `ctl/chat/mcp_ops.py:312` names a
   connector ID.
 - **Reusable rules** (`ctl/rules/`) for first-admin, per-person accounts, staged starts.
 - **Durable jobs** with leases, resource locks and process tracking.
@@ -78,7 +78,7 @@ the real-app testing the fake servers never gave.
 
 **A3. Backups never leave the computer, and are optional.** (M)
 Settings shows "Off-site copy: Not configured" with nothing behind it, and
-`ctl/recovery_sheet.py:61` says copies to another computer come later. Kopia is optional and is
+`ctl/household/recovery_sheet.py:61` says copies to another computer come later. Kopia is optional and is
 stopped on this server right now, so nothing is being backed up. A dead drive, theft or fire loses
 everything, including the vault.
 *Do:* (1) install Kopia with the core apps and switch the weekly schedule on by default;

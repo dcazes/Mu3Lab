@@ -1,6 +1,6 @@
 """Radarr is set up through its own API; nobody sees its setup screens.
 
-At every start Mu3Lab puts back what it owns (``ctl.servarr.configure_library``): Movies as
+At every start Mu3Lab puts back what it owns (``ctl.engine.servarr.configure_library``): Movies as
 the library folder, qBittorrent as the download client in the ``radarr`` category, Jellyfin's
 names ("Film Name (2010)/Film Name (2010).mkv"). Then Recyclarr, a service beside Radarr,
 applies the quality rules in ``recyclarr.yml``: size limits, unwanted-release rules and the
@@ -15,10 +15,10 @@ tries another release.
 
 from __future__ import annotations
 
-from ctl import servarr
+from ctl.engine import servarr
 from ctl.engine.hooks import AppHooks, HookContext
 from ctl.engine.loopback import LoopbackError
-from ctl.runtime import RuntimePaths
+from ctl.host.runtime import RuntimePaths
 
 KEY_ENV = "RADARR_API_KEY"
 CATEGORY = "radarr"

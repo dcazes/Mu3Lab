@@ -17,10 +17,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from ctl import backup_service, backups, platform_backup, rebuild
+from ctl.backup import backup_service, backups, platform_backup, rebuild
+from ctl.catalog.registry import load
+from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import in_progress, restore
-from ctl.registry import load
-from ctl.runtime import RuntimePaths
 from ctl.store.secrets import SecretStore
 
 PASSWORD = "integration-test-password"
@@ -145,7 +145,7 @@ class KopiaIntegrationTests(unittest.TestCase):
         self.fail(f"Kopia's server did not back up {source}")
 
     def test_the_server_backs_up_untagged_sources_that_restore_and_rebuild_a_new_computer(self):
-        from ctl.jobs import JobStore
+        from ctl.tasks.jobs import JobStore
 
         (self.paths.projects / "mealie").mkdir()
         (self.paths.projects / "mealie" / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
@@ -209,7 +209,7 @@ class KopiaIntegrationTests(unittest.TestCase):
                 _as_root(new, "rm -rf /r/data /r/backups /r/state /r/projects /r/again")
 
     def test_cleanup_inventory_reads_container_owned_files_and_deletes_only_its_own_root(self):
-        from ctl import rebuild
+        from ctl.backup import rebuild
 
         source = self.paths.backups / "kopia"
         source.mkdir()

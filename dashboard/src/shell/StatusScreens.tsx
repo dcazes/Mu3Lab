@@ -1,6 +1,40 @@
-import { CircleAlert, LogIn, RefreshCw, WifiOff } from 'lucide-react';
-import { useEffect } from 'react';
+import { CircleAlert, LogIn, type LucideIcon, RefreshCw, WifiOff } from 'lucide-react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { Button } from '../components/Button';
+
+/**
+ * The one card for every full-screen state (also the wake page's, ctl/power_wake.py): a small
+ * Mu3Lab mark with the state's icon, a title, one sentence, one action.
+ */
+export function StatusCard({
+  icon: Icon,
+  title,
+  children,
+  action,
+  inPage = false,
+}: {
+  icon: LucideIcon;
+  title: string;
+  children?: ReactNode;
+  action?: ReactNode;
+  /** Inside the dashboard's own page (which has the <main>), rather than in place of it. */
+  inPage?: boolean;
+}) {
+  const Card = inPage ? 'div' : 'main';
+  return (
+    <div className={`status-screen${inPage ? ' is-in-page' : ''}`}>
+      <Card className="status-screen-card">
+        <div className="status-screen-mark">
+          <Icon aria-hidden="true" />
+          Mu3Lab
+        </div>
+        <h1>{title}</h1>
+        {children}
+        {action}
+      </Card>
+    </div>
+  );
+}
 
 const RELOADED_KEY = 'mu3lab.signInReloadedAt';
 // One automatic retry per this long, so a sign-in that really ended never reloads in a loop.
@@ -35,67 +69,132 @@ function useSilentSignIn() {
   }, []);
 }
 
+const ADDRESSES_KEY = 'mu3lab.addresses';
+const ANSWER_MS = 4000;
+const SLOW_LOAD_MS = 8000;
+
+/**
+ * Every address the dashboard may be at, the home's first (docs/multi-machine-plan.md 16.8): when the
+ * home is off and another machine serves at its own address, Try again finds it.
+ */
+export function rememberAddresses(addresses: readonly string[]) {
+  try {
+    const text = JSON.stringify(addresses.filter((address) => /^https:\/\/[a-z0-9.-]+$/i.test(address)));
+    if (text !== '[]' && window.localStorage.getItem(ADDRESSES_KEY) !== text)
+      window.localStorage.setItem(ADDRESSES_KEY, text);
+  } catch {
+    // No storage: Try again only retries this address.
+  }
+}
+
+function rememberedAddresses(): string[] {
+  try {
+    const saved: unknown = JSON.parse(window.localStorage.getItem(ADDRESSES_KEY) || '[]');
+    return Array.isArray(saved) ? saved.filter((item): item is string => typeof item === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Whether something answers at ``address`` (an opaque answer counts: only a failure to connect doesn't). */
+async function answers(address: string): Promise<boolean> {
+  const stop = new AbortController();
+  const timer = window.setTimeout(() => stop.abort(), ANSWER_MS);
+  try {
+    await fetch(`${address}/manifest.webmanifest`, { mode: 'no-cors', cache: 'no-store', signal: stop.signal });
+    return true;
+  } catch {
+    return false;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 export function OfflineScreen({ retry }: { retry: () => void }) {
+  const [looking, setLooking] = useState(false);
+  const tryAgain = async () => {
+    const others = rememberedAddresses().filter((address) => address !== window.location.origin);
+    if (!others.length) return retry();
+    setLooking(true);
+    if (await answers(window.location.origin)) {
+      setLooking(false);
+      return retry();
+    }
+    for (const address of others) {
+      if (await answers(address)) {
+        window.location.assign(address);
+        return;
+      }
+    }
+    setLooking(false);
+    retry();
+  };
   return (
-    <div className="status-screen">
-      <div className="status-screen-card">
-        <span className="status-screen-icon">
-          <WifiOff />
-        </span>
-        <h1>Can’t reach Mu3Lab</h1>
-        <p>
-          Your dashboard is private to your tailnet. Make sure Tailscale is connected on this device, then try again.
-        </p>
-        <Button variant="primary" icon={RefreshCw} onClick={retry}>
+    <StatusCard
+      icon={WifiOff}
+      title="Can’t reach Mu3Lab"
+      action={
+        <Button variant="primary" icon={RefreshCw} loading={looking} onClick={() => void tryAgain()}>
           Try again
         </Button>
-      </div>
-    </div>
+      }
+    >
+      <p>Check that Tailscale is on for this device. If it is, the Mu3Lab computer may be off or restarting.</p>
+    </StatusCard>
   );
 }
 
 export function SignedOutScreen() {
   useSilentSignIn();
   return (
-    <div className="status-screen">
-      <div className="status-screen-card">
-        <span className="status-screen-icon">
-          <LogIn />
-        </span>
-        <h1>Your session ended</h1>
-        <p>Sign in again with Authentik to keep managing Mu3Lab.</p>
+    <StatusCard
+      icon={LogIn}
+      title="Your session ended"
+      action={
         <Button variant="primary" icon={LogIn} onClick={() => window.location.reload()}>
           Sign in again
         </Button>
-      </div>
-    </div>
+      }
+    >
+      <p>Sign in again to carry on.</p>
+    </StatusCard>
   );
 }
 
 export function ServerErrorScreen({ retry, status }: { retry: () => void; status?: number }) {
   return (
-    <div className="status-screen">
-      <div className="status-screen-card">
-        <span className="status-screen-icon">
-          <CircleAlert />
-        </span>
-        <h1>Mu3Lab could not load your dashboard</h1>
-        <p>
-          The dashboard data request failed{status ? ` (HTTP ${status})` : ''}. Try again. If this continues, the
-          administrator can check the Mu3Lab service logs.
-        </p>
+    <StatusCard
+      icon={CircleAlert}
+      title="Mu3Lab could not load your dashboard"
+      action={
         <Button variant="primary" icon={RefreshCw} onClick={retry}>
           Try again
         </Button>
-      </div>
-    </div>
+      }
+    >
+      <p>Try again. If it keeps happening, restart the Mu3Lab computer, or ask the person who looks after it.</p>
+      {status ? (
+        <details className="status-screen-details">
+          <summary>Technical details</summary>
+          The dashboard’s data request failed (HTTP {status}). The Mu3Lab service logs say why.
+        </details>
+      ) : null}
+    </StatusCard>
   );
 }
 
 export function LoadingScreen() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSlow(true), SLOW_LOAD_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
   return (
-    <div className="status-screen" aria-busy="true">
-      <span className="brand-mark brand-mark-lg pulse">μ</span>
+    <div className="status-screen" role="status" aria-busy="true">
+      <span className="brand-mark brand-mark-lg pulse" aria-hidden="true">
+        μ
+      </span>
+      <p className={slow ? 'muted' : 'sr-only'}>{slow ? 'Still loading Mu3Lab…' : 'Loading Mu3Lab…'}</p>
     </div>
   );
 }

@@ -1,7 +1,19 @@
-import { Droplets, Flame, type LucideIcon, Minus, Plus, Power, Snowflake, SunSnow } from 'lucide-react';
+import {
+  CalendarClock,
+  Droplets,
+  Fan,
+  Flame,
+  type LucideIcon,
+  Minus,
+  Plus,
+  Power,
+  Snowflake,
+  SunSnow,
+} from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
-import { postJsonApi, type ThermostatStatus } from '../../../api';
+import { postJsonApi, type ThermostatChange, type ThermostatStatus } from '../../../api';
+import { Segmented } from '../../../components/Segmented';
 import { errorText } from '../../../lib/format';
 import { Link } from '../../../lib/router';
 import { useApi } from '../../../lib/useApi';
@@ -13,6 +25,9 @@ type Mode = NonNullable<ThermostatStatus['mode']>;
 const MODE_LABEL: Record<Mode, string> = { off: 'Off', heat: 'Heat', cool: 'Cool', auto: 'Auto' };
 // A small widget shows the modes as icons (each still named for screen readers and on hover).
 const MODE_ICON: Record<Mode, LucideIcon> = { off: Power, heat: Flame, cool: Snowflake, auto: SunSnow };
+type Comfort = NonNullable<ThermostatStatus['comfort']>;
+// The ecobee's own names for its comfort settings.
+const COMFORT_LABEL: Record<Comfort, string> = { home: 'Home', sleep: 'Sleep', away: 'Away' };
 
 /** HomeKit always speaks Celsius; show the unit the thermostat itself shows. */
 function shown(celsius: number | null | undefined, units: ThermostatStatus['units']) {
@@ -26,6 +41,7 @@ const stepOf = (data: ThermostatStatus) => (data.units === 'fahrenheit' ? 1 / 1.
 
 function Setpoint({
   label,
+  shortLabel,
   value,
   data,
   disabled,
@@ -33,6 +49,8 @@ function Setpoint({
   onChange,
 }: {
   label: string;
+  /** What shows, when the row already says which setting this is (``label`` still names the buttons). */
+  shortLabel?: string;
   value: number | null | undefined;
   data: ThermostatStatus;
   disabled: boolean;
@@ -45,13 +63,13 @@ function Setpoint({
   if (readOnly)
     return (
       <div className="setpoint">
-        <span className="setpoint-label">{label}</span>
+        <span className="setpoint-label">{shortLabel ?? label}</span>
         <strong>{shown(value, data.units)}</strong>
       </div>
     );
   return (
     <div className="setpoint">
-      <span className="setpoint-label">{label}</span>
+      <span className="setpoint-label">{shortLabel ?? label}</span>
       <button
         type="button"
         aria-label={`${label} lower`}
@@ -98,8 +116,19 @@ export function ThermostatWidget(_props: WidgetProps) {
     );
 
   const view = { ...data, ...optimistic };
-  const change = async (body: Partial<Pick<ThermostatStatus, 'mode' | 'target' | 'heat_to' | 'cool_to'>>) => {
-    setOptimistic((current) => ({ ...current, ...body }));
+  const change = async (body: ThermostatChange) => {
+    const { comfort_temps: temps, resume: _resume, ...given } = body;
+    // Only what was chosen, as the thermostat will report it.
+    const plain = Object.fromEntries(
+      Object.entries(given).filter(([, value]) => value != null),
+    ) as Partial<ThermostatStatus>;
+    setOptimistic((current) => ({
+      ...current,
+      ...plain,
+      ...(temps
+        ? { comforts: (view.comforts ?? []).map((item) => (item.name === temps.name ? { ...item, ...temps } : item)) }
+        : {}),
+    }));
     setPending(true);
     try {
       await postJsonApi<ThermostatStatus>('/api/v1/home/thermostat', body);
@@ -125,6 +154,14 @@ export function ThermostatWidget(_props: WidgetProps) {
   const icons = measured && width < 210;
   // Short with the modes below it: the heating line goes when the two lines leave it no room.
   const tight = below && !tall && height < 96;
+  const comforts = view.comforts ?? [];
+  // The ecobee's Home, Sleep and Away temperatures, and resuming its schedule, once there is room.
+  const roomy = !measured || (height >= 300 && width >= 280);
+  const details = [
+    view.comfort ? COMFORT_LABEL[view.comfort] : '',
+    view.fan_speed != null ? `Fan ${view.fan_speed}%` : '',
+    view.aux_heat ? 'Backup heat on' : '',
+  ].filter(Boolean);
   const size = `${tall ? ' is-tall' : ' is-short'}${huge ? ' is-huge' : ''}${narrow ? ' is-narrow' : ''}${below && !tall ? ' modes-below' : ''}${tight ? ' is-tight' : ''}${modes ? '' : ' no-modes'}`;
   return (
     <div className={`thermostat${size}`}>
@@ -140,6 +177,12 @@ export function ThermostatWidget(_props: WidgetProps) {
             </span>
           )}
         </p>
+        {details.length > 0 && (
+          <p className="thermostat-details muted">
+            {view.fan_speed != null && <Fan aria-hidden />}
+            {details.join(' · ')}
+          </p>
+        )}
       </div>
       {view.mode === 'auto' ? (
         <div className="setpoints">
@@ -173,29 +216,71 @@ export function ThermostatWidget(_props: WidgetProps) {
         </div>
       ) : null}
       {modes && (
-        <div
-          className={`segmented thermostat-modes${icons ? ' is-icons' : ''}`}
-          role="radiogroup"
-          aria-label="Thermostat mode"
-        >
-          {(view.modes ?? []).map((mode) => {
+        <Segmented
+          label="Thermostat mode"
+          className={`thermostat-modes${icons ? ' is-icons' : ''}`}
+          // No mode reported: none is shown as chosen.
+          value={(view.mode ?? '') as Mode}
+          disabled={pending}
+          options={(view.modes ?? []).map((mode) => {
             const ModeIcon = MODE_ICON[mode];
-            return (
-              <button
-                key={mode}
-                type="button"
-                role="radio"
-                aria-checked={view.mode === mode}
-                aria-label={icons ? MODE_LABEL[mode] : undefined}
-                title={icons ? MODE_LABEL[mode] : undefined}
-                disabled={pending}
-                onClick={() => void change({ mode })}
-              >
-                {icons ? <ModeIcon aria-hidden /> : MODE_LABEL[mode]}
-              </button>
-            );
+            return {
+              value: mode,
+              // An icon alone is named by its title.
+              label: icons ? <ModeIcon aria-hidden /> : MODE_LABEL[mode],
+              title: icons ? MODE_LABEL[mode] : undefined,
+            };
           })}
-        </div>
+          onChange={(mode) => void change({ mode })}
+        />
+      )}
+      {isAdmin && view.can_choose_comfort && (
+        <Segmented
+          label="Comfort setting"
+          className="thermostat-modes"
+          value={(view.comfort ?? '') as Comfort}
+          disabled={pending}
+          options={(['home', 'sleep', 'away'] as const).map((value) => ({ value, label: COMFORT_LABEL[value] }))}
+          onChange={(comfort) => void change({ comfort })}
+        />
+      )}
+      {roomy && comforts.length > 0 && (
+        <ul className="thermostat-comforts" aria-label="Comfort settings">
+          {comforts.map((item) => (
+            <li key={item.name} className={item.name === view.comfort ? 'is-current' : undefined}>
+              <span className="thermostat-comfort-name">{COMFORT_LABEL[item.name]}</span>
+              <Setpoint
+                label={`${COMFORT_LABEL[item.name]} heat to`}
+                shortLabel="Heat"
+                value={item.heat_to}
+                data={view}
+                disabled={pending}
+                readOnly={!isAdmin}
+                onChange={(value) => void change({ comfort_temps: { name: item.name, heat_to: value } })}
+              />
+              <Setpoint
+                label={`${COMFORT_LABEL[item.name]} cool to`}
+                shortLabel="Cool"
+                value={item.cool_to}
+                data={view}
+                disabled={pending}
+                readOnly={!isAdmin}
+                onChange={(value) => void change({ comfort_temps: { name: item.name, cool_to: value } })}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
+      {roomy && isAdmin && view.can_resume && (
+        <button
+          type="button"
+          className="thermostat-resume"
+          disabled={pending}
+          onClick={() => void change({ resume: true })}
+        >
+          <CalendarClock aria-hidden />
+          Resume schedule
+        </button>
       )}
     </div>
   );

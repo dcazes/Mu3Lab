@@ -1,0 +1,24 @@
+# Photo import: runs immich-go once per import (ctl/imports, apps/immich/hooks.py), then exits.
+# The export is read where the person put it in Nextcloud, mounted read-only; nothing else of
+# Nextcloud's is visible. It reaches Immich on Mu3Lab's backend network with a one-time key.
+name: mu3lab-photo-import
+
+services:
+  importer:
+    build: .
+    image: ghcr.io/dcazes/mu3lab-photo-import:development
+    networks: [mu3lab_backend]
+    environment:
+      IMMICH_KEY: ${IMMICH_KEY:?IMMICH_KEY is required}
+      # immich-go keeps a cache in its home; the only writable place is /tmp.
+      HOME: /tmp
+    entrypoint: ["sh", "-c", 'exec /usr/local/bin/immich-go upload from-google-photos --server=http://immich-server:2283 --api-key="$$IMMICH_KEY" --no-ui --on-errors=continue --log-level=INFO "$$@"', "immich-go"]
+    volumes:
+      - ${MU3LAB_IMPORT_FOLDER:?MU3LAB_IMPORT_FOLDER is required}:/takeout:ro
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+networks:
+  mu3lab_backend: {external: true}

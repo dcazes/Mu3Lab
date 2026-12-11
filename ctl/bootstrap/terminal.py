@@ -1,6 +1,6 @@
 """Mu3Lab :: ctl/bootstrap/terminal.py
 
-WHAT: The installer the user sees. Runs every step of ctl/install.py in the
+WHAT: The installer the user sees. Runs every step of ctl/install/ in the
       terminal with one plain-language line per step. Everything a person must
       do happens in the first few minutes: choose their Mu3Lab name, email and
       password (or confirm them on a re-run), then approve this computer in
@@ -38,8 +38,15 @@ import webbrowser
 from pathlib import Path
 from typing import Any
 
-from ctl import bootstrap_state, browser_extension, install
-from ctl.service_state import tailscale_status
+from ctl.engine.service_state import tailscale_status
+from ctl.host import bootstrap_state
+from ctl.household import browser_extension
+from ctl.install import common as install_common
+from ctl.install import identity as install_identity
+from ctl.install import ingress as install_ingress
+from ctl.install import join as install_join
+from ctl.install import runner as install_runner
+from ctl.install import steps as install_steps
 
 ROOT = Path(__file__).resolve().parents[2]
 MIN_PASSWORD = 12
@@ -146,7 +153,7 @@ def _ask(prompt: str, secret: bool = False) -> str:
 
 def ask_restore(screen: Screen) -> dict[str, Any]:
     """Where the copied backups are and their password, checked against the recovery sheet's code."""
-    from ctl import rebuild
+    from ctl.backup import rebuild
 
     screen.pause()
     print(f"\n{BOLD}Rebuild from your backups{RESET}" if screen.tty else "\nRebuild from your backups")
@@ -212,7 +219,7 @@ def vault_login_error(email: str, password: str) -> str:
     from ctl.integrations import vaultwarden as vaultwarden_api
 
     try:
-        with vaultwarden_api.VaultSession(f"http://127.0.0.1:{install.VAULTWARDEN_PROXY_PORT}") as session:
+        with vaultwarden_api.VaultSession(f"http://127.0.0.1:{install_common.VAULTWARDEN_PROXY_PORT}") as session:
             session.login(email, password)
     except vaultwarden_api.VaultError as exc:
         return str(exc)
@@ -243,7 +250,7 @@ def ask_existing_account(screen: Screen, verify: bool = True) -> dict[str, str]:
 def sign_in_needs_owner(ctx: dict) -> bool:
     """True when a later step (starting or finishing Authentik) needs the owner's login."""
     try:
-        return install.check_authentik_setup(ctx).get("status") != "ok"
+        return install_identity.check_authentik_setup(ctx).get("status") != "ok"
     except Exception:  # any doubt means asking now, not mid-install
         return True
 
@@ -254,7 +261,7 @@ def sign_in_needs_owner(ctx: dict) -> bool:
 def wait_for_tailscale(screen: Screen, job: dict, ctx: dict) -> None:
     step = next(item for item in job["steps"] if item["id"] == "tailscale_join")
     link = str((step.get("prompt") or {}).get("login_url") or "")
-    meta = next(item for item in install.STEPS if item["id"] == "tailscale_join")
+    meta = next(item for item in install_steps.active_steps() if item["id"] == "tailscale_join")
     screen.pause()
     if (step.get("prompt") or {}).get("connection_pending"):
         print("\nTailscale has started. Waiting for this device to be online with its private DNS name.")
@@ -287,10 +294,10 @@ def wait_for_tailscale(screen: Screen, job: dict, ctx: dict) -> None:
 
 
 def save_logins(account: dict[str, str], host: str) -> tuple[bool, str]:
-    from ctl import vault_setup
-    from ctl.control_state import ControlState
+    from ctl.catalog.registry import load
+    from ctl.household import vault_setup
     from ctl.integrations import vaultwarden as vaultwarden_api
-    from ctl.registry import load
+    from ctl.store.control_state import ControlState
 
     items = vault_setup.desired_items(
         registry=load(),
@@ -301,7 +308,7 @@ def save_logins(account: dict[str, str], host: str) -> tuple[bool, str]:
         authentik_password=account["password"],
     )
     try:
-        with vaultwarden_api.VaultSession(f"http://127.0.0.1:{install.VAULTWARDEN_PROXY_PORT}") as session:
+        with vaultwarden_api.VaultSession(f"http://127.0.0.1:{install_common.VAULTWARDEN_PROXY_PORT}") as session:
             session.login(account["email"], account["password"])
             result = vault_setup.seed(session, items)
     except vaultwarden_api.VaultError as exc:
@@ -335,7 +342,7 @@ def warm_up(url: str, timeout: float = 120, *, redirect_host: str = "") -> bool:
                 and redirect_host
                 # Authentik's own pages redirect with a relative Location
                 # ("/flows/..."); resolve it against the URL that was asked.
-                and install._authentik_redirect_is_expected(
+                and install_ingress._authentik_redirect_is_expected(
                     urllib.parse.urljoin(url, exc.headers.get("Location") or ""), redirect_host
                 )
             ):
@@ -364,12 +371,16 @@ def verify_dashboard(screen: Screen, host: str, stopped, timeout: float | None =
     if not host:
         return False, "Tailscale is not online with a private DNS name. Run ./install.sh again to reconnect."
     screen.start("Checking your private HTTPS addresses")
-    for port in (install.AUTHENTIK_SERVE_PORT, install.VAULTWARDEN_SERVE_PORT, install.DASHBOARD_SERVE_PORT):
-        url = install.tailnet_https_origin(host, port)
+    for port in (
+        install_common.AUTHENTIK_SERVE_PORT,
+        install_common.VAULTWARDEN_SERVE_PORT,
+        install_common.DASHBOARD_SERVE_PORT,
+    ):
+        url = install_common.tailnet_https_origin(host, port)
         if not warm_up(url, redirect_host=host):
             return False, f"The private address {url} did not become ready."
     screen.finish(screen.color(GREEN, "✓"), "Private HTTPS routes are answering")
-    dashboard = install.tailnet_https_origin(host, install.DASHBOARD_SERVE_PORT)
+    dashboard = install_common.tailnet_https_origin(host, install_common.DASHBOARD_SERVE_PORT)
     started = time.time()
     screen.say(f"\n  Open {dashboard} and sign in with your Mu3Lab account.")
     screen.say("  Setup finishes after your dashboard data loads successfully.")
@@ -407,8 +418,12 @@ def verify_dashboard(screen: Screen, host: str, stopped, timeout: float | None =
 
 
 def run(restoring: bool = False) -> int:
+    joining = install_steps.joining()
     if not sys.stdin.isatty():
         print("Run ./install.sh in a terminal window; it needs to ask you a few questions.")
+        return 1
+    if joining and restoring:
+        print("--join can't be combined with --restore.")
         return 1
     log_dir = ROOT / ".state"
     log_dir.mkdir(exist_ok=True)
@@ -418,25 +433,32 @@ def run(restoring: bool = False) -> int:
     account: dict[str, str] = {}
     verified = True
     # A rebuild brings back the old vault account, so no new one is created.
-    fresh = not restoring and not install._vaultwarden_account_exists()
-    # Every question is asked here, before anything is downloaded, so the
-    # owner can walk away once Tailscale (the first step that needs them) is
-    # connected.
-    print_intro(screen, fresh)
-    restore: dict[str, Any] = ask_restore(screen) if restoring else {}
-    from ctl import rebuild
+    # A computer joining an existing Mu3Lab has no account, rebuild or AI choice to ask about.
+    fresh = not joining and not restoring and not install_identity._vaultwarden_account_exists()
+    restore: dict[str, Any] = {}
+    show_restore = False
+    local_ai: dict[str, str] = {}
+    if joining:
+        print_join_intro(screen)
+    else:
+        # Every question is asked here, before anything is downloaded, so the
+        # owner can walk away once Tailscale (the first step that needs them) is
+        # connected.
+        print_intro(screen, fresh)
+        restore = ask_restore(screen) if restoring else {}
+        from ctl.backup import rebuild
 
-    # Shown when rebuilding, or to explain that an earlier rebuild did not finish.
-    show_restore = restoring or rebuild.interrupted()
-    if fresh:
-        account.update(ask_new_account(screen))
-    elif sign_in_needs_owner({"root": ROOT}):
-        verify = install.vaultwarden_health().get("state") == "ready"
-        account.update(ask_existing_account(screen, verify=verify))
-        verified = verify
-    # Asked once, on a computer that has not chosen where its AI runs yet.
-    # A rebuild brings back its own AI settings.
-    local_ai = ask_local_ai(screen) if not restoring and _ai_unchosen() else {}
+        # Shown when rebuilding, or to explain that an earlier rebuild did not finish.
+        show_restore = restoring or rebuild.interrupted()
+        if fresh:
+            account.update(ask_new_account(screen))
+        elif sign_in_needs_owner({"root": ROOT}):
+            verify = install_identity.vaultwarden_health().get("state") == "ready"
+            account.update(ask_existing_account(screen, verify=verify))
+            verified = verify
+        # Asked once, on a computer that has not chosen where its AI runs yet.
+        # A rebuild brings back its own AI settings.
+        local_ai = ask_local_ai(screen) if not restoring and _ai_unchosen() else {}
 
     def get_account() -> dict[str, str]:
         nonlocal verified
@@ -452,7 +474,7 @@ def run(restoring: bool = False) -> int:
             account.update(ask_existing_account(screen))
         return account
 
-    job = install.new_job()
+    job = install_runner.new_job()
     labels = {step["id"]: step["label"] for step in job["steps"]}
     shown_phases: set[str] = set()
     running = {"step": ""}
@@ -464,7 +486,7 @@ def run(restoring: bool = False) -> int:
         if event.get("type") == "step" and step_id in labels:
             status = event.get("status")
             if status == "installing":
-                phase = install.PHASE_OF[step_id]
+                phase = install_steps.phase_of(step_id)
                 if phase not in shown_phases:
                     shown_phases.add(phase)
                     screen.say("\n" + screen.color(BOLD, phase))
@@ -475,7 +497,7 @@ def run(restoring: bool = False) -> int:
                 note = screen.color(DIM, " (already set up)") if event.get("skipped") and not quiet else ""
                 label = bitwarden_line() if step_id == "browser_extension" else ""
                 screen.finish(screen.color(GREEN, "✓"), (label or labels[step_id]) + note)
-                if step_id == LAST_QUESTION_STEP:
+                if step_id == LAST_QUESTION_STEP and not joining:
                     print_walk_away(screen)
             elif status == "failed":
                 screen.finish(screen.color(RED, "✗"), labels[step_id])
@@ -502,10 +524,12 @@ def run(restoring: bool = False) -> int:
         "restore": restore,
     }
 
-    install.run_job(job, ctx)
+    install_runner.run_job(job, ctx)
     screen.pause()
     if job["status"] != "ready":
         return report_failure(screen, job, log_path)
+    if joining:
+        return report_joined(screen)
 
     screen.say("\n" + screen.color(BOLD, "Finish setting up"))
     host = tailnet_name()
@@ -518,7 +542,7 @@ def run(restoring: bool = False) -> int:
     ai_line = queue_local_ai(screen, local_ai) if local_ai else ""
     if ai_line:
         screen.finish(screen.color(GREEN, "✓"), ai_line)
-    dashboard = f"https://{host}:{install.DASHBOARD_SERVE_PORT}/" if host else ""
+    dashboard = f"https://{host}:{install_common.DASHBOARD_SERVE_PORT}/" if host else ""
     verified, error = verify_dashboard(screen, host, stop.is_set)
     if not verified:
         screen.finish(screen.color(RED, "✗"), "Dashboard verification did not finish")
@@ -534,7 +558,7 @@ AI_ASKED = ("ai", "installer-asked")
 
 def _ai_unchosen() -> bool:
     """No local chat model is chosen and the owner was not asked before (``./install.sh`` runs again)."""
-    from ctl import local_models
+    from ctl.ai import local_models
     from ctl.store import records
 
     try:
@@ -549,7 +573,7 @@ def ask_local_ai(screen: Screen) -> dict[str, str]:
     Asked with the other questions, before anything is downloaded. Returns the model's id when the
     owner accepts, else nothing; a computer without room for one is told to use outside providers.
     """
-    from ctl import local_models, model_fit
+    from ctl.ai import local_models, model_fit
 
     try:
         fit = model_fit.report()
@@ -580,8 +604,8 @@ def ask_local_ai(screen: Screen) -> dict[str, str]:
 
 def queue_local_ai(screen: Screen, choice: dict[str, str]) -> str:
     """Save "local first" with the chosen model and queue its download; returns a line for the owner."""
-    from ctl import local_models
-    from ctl.jobs import JobConflict, JobStore
+    from ctl.ai import local_models
+    from ctl.tasks.jobs import JobConflict, JobStore
 
     model = local_models.CHAT_BY_ID.get(choice.get("chat_model", ""))
     store = JobStore.runtime()
@@ -627,6 +651,19 @@ def print_intro(screen: Screen, fresh: bool) -> None:
         print("\n  Anything setup needs from you comes first; after that it runs by itself.")
 
 
+def print_join_intro(screen: Screen) -> None:
+    screen.pause()
+    print("\n  Setup connects this computer to your Mu3Lab. It may ask you to approve this computer in")
+    print("  Tailscale in your browser; after that it runs by itself. Nothing is moved or installed")
+    print("  for your apps until you choose to, in the dashboard.")
+
+
+def report_joined(screen: Screen) -> int:
+    print()
+    print(screen.color(BOLD, install_join.JOINED))
+    return 0
+
+
 def print_walk_away(screen: Screen) -> None:
     screen.say("")
     screen.say(screen.color(BOLD, "  That's everything setup needs from you for now."))
@@ -660,8 +697,12 @@ def report_failure(screen: Screen, job: dict, log_path: Path) -> int:
         print(f"  Reason: {message}")
         screen.log(failed["id"] if failed else "install", message)
     print("  Nothing that was already installed has been undone.")
-    print("  Fix the reason above if it names one, then run ./install.sh again;")
-    print("  it continues where it stopped.")
+    if install_steps.joining():
+        print("  Fix the reason above if it names one, then run the same command again. If home says the")
+        print("  code was used or has expired, choose Add a machine in Settings → Machines for a new one.")
+    else:
+        print("  Fix the reason above if it names one, then run ./install.sh again;")
+        print("  it continues where it stopped.")
     print(f"  Technical details were saved to: {log_path}")
     return 1
 

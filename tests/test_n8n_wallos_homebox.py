@@ -7,10 +7,10 @@ from pathlib import Path
 
 import yaml
 
+from ctl.catalog.registry import load
 from ctl.engine.launch import caddy_handler
+from ctl.engine.routes import _block
 from ctl.manifest.models import Oidc
-from ctl.registry import load
-from ctl.routes import _block
 
 ROOT = Path(__file__).resolve().parents[1]
 

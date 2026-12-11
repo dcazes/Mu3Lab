@@ -1,0 +1,491 @@
+/* ---------- settings-pages (Settings redesign) ---------- */
+
+/* ---------- Activity ---------- */
+.activity-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.activity-filters .activity-filter {
+  margin-bottom: 0;
+}
+
+.activity-day {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-5);
+}
+
+.activity-list {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.activity-list > .row,
+.activity-entry {
+  border-bottom: 1px solid var(--border);
+}
+
+.activity-list > :last-child {
+  border-bottom: 0;
+}
+
+.activity-entry > .row {
+  border-bottom: 0;
+}
+
+.activity-toggle {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.activity-toggle svg {
+  width: 16px;
+  height: 16px;
+  transition: transform 0.15s;
+}
+
+.activity-toggle svg.is-open {
+  transform: rotate(90deg);
+}
+
+.activity-open {
+  flex: 1;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.activity-open:hover b {
+  color: var(--accent-text);
+}
+
+.activity-entry .row-time {
+  color: var(--text-2);
+}
+
+.activity-steps {
+  margin: 0 var(--space-3) var(--space-3);
+}
+
+/* ---------- Ports ---------- */
+.ports-table thead th {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  vertical-align: top;
+}
+
+.ports-table thead th small {
+  display: block;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  font-weight: 400;
+}
+
+.ports-table .ports-group th {
+  padding: 0;
+  background: var(--surface-2);
+}
+
+.ports-group .launcher-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 14px;
+  font-weight: 600;
+}
+
+.ports-group .launcher-toggle svg.is-closed {
+  transform: rotate(-90deg);
+}
+
+.ports-group .muted {
+  font-size: var(--text-xs);
+  font-weight: 400;
+}
+
+.ports-table th.ports-app {
+  background: none;
+  padding-top: 7px;
+  font-weight: 600;
+}
+
+.ports-table td.ports-number {
+  width: auto;
+  white-space: normal;
+}
+
+.ports-address {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ports-copy {
+  opacity: 0.55;
+}
+
+.ports-address:hover .ports-copy,
+.ports-copy:focus-visible {
+  opacity: 1;
+}
+
+.ports-table td a {
+  color: var(--accent-text);
+}
+
+/* A phone: the table scrolls sideways, the app name stays in view. */
+@media (max-width: 640px) {
+  .ports-table {
+    display: block;
+    overflow-x: auto;
+  }
+
+  .ports-table th.ports-app {
+    position: sticky;
+    left: 0;
+    z-index: 1;
+    background: var(--surface);
+  }
+}
+
+/* ---------- Appearance ---------- */
+.appearance-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* Each theme drawn as it looks: its own backdrop, corners, spacing, card style and accent. */
+.theme-sample {
+  --sample-radius: 8px;
+  --sample-gap: 6px;
+  grid-template-columns: 1fr 1fr;
+  grid-template-rows: 1fr 1fr;
+  gap: var(--sample-gap);
+  border: 1px solid var(--border);
+  border-radius: var(--sample-radius);
+  overflow: hidden;
+}
+
+.theme-sample u {
+  position: absolute;
+  inset: 0;
+}
+
+.theme-sample i {
+  position: relative;
+}
+
+.theme-sample.is-plain {
+  background: var(--bg);
+}
+
+.theme-sample i {
+  border-radius: calc(var(--sample-radius) * 0.6);
+}
+
+.theme-sample i:first-child {
+  grid-row: span 2;
+}
+
+/* ---------- Notifications ---------- */
+.notify-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+
+.notify-group h3 {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.notify-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.notify-list li + li {
+  border-top: 1px solid var(--border);
+}
+
+.notify-level {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 0 14px 12px 42px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.notify-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 14px;
+  cursor: pointer;
+}
+
+.notify-row svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--text-2);
+}
+
+.notify-row span {
+  flex: 1;
+}
+
+/* Activity: the last seven days as small bars; a folded group's runs */
+.activity-week {
+  display: flex;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.activity-week li {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  min-width: 36px;
+}
+.activity-week-bars {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  width: 14px;
+  height: 40px;
+  border-radius: 3px;
+  background: var(--chart-track);
+  overflow: hidden;
+}
+.activity-week-bars i {
+  display: block;
+  width: 100%;
+}
+.activity-week-bars .is-done {
+  background: var(--green);
+}
+.activity-week-bars .is-failed {
+  background: var(--red);
+}
+.activity-week small {
+  color: var(--text-2);
+  font-size: 12px;
+}
+.activity-group-runs {
+  margin-left: 32px;
+  border-top: 1px solid var(--border);
+}
+.activity-group-runs .activity-entry {
+  border-bottom: 1px solid var(--border);
+}
+.activity-group-runs .activity-entry:last-child {
+  border-bottom: 0;
+}
+
+/* Ports: who can reach the addresses, as one split bar */
+.ports-reach {
+  display: grid;
+  gap: 8px;
+}
+.ports-reach-bar {
+  display: flex;
+  height: 10px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: var(--chart-track);
+}
+.ports-reach i.is-tailnet {
+  background: var(--series-1);
+}
+.ports-reach i.is-home {
+  background: var(--series-2);
+}
+.ports-reach i.is-loopback {
+  background: var(--text-3);
+}
+.ports-reach-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+.ports-reach-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.ports-reach-legend i {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.ports-reach-legend b {
+  color: var(--text);
+}
+
+/* ---------- Appearance: the live preview, kept in view while choosing ---------- */
+.look-preview-pin {
+  position: sticky;
+  top: 12px;
+  z-index: 5;
+  margin-bottom: 16px;
+}
+
+@media (max-width: 760px) {
+  .look-preview-pin {
+    top: calc(60px + env(safe-area-inset-top));
+  }
+}
+
+.look-preview {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--board-gap, 12px);
+  padding: var(--board-gap, 12px);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  box-shadow: var(--shadow-md);
+  isolation: isolate;
+}
+
+.look-preview-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+
+.look-preview-backdrop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--bg);
+  opacity: 0.2;
+}
+
+.look-preview-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--widget-pad, 12px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--surface) calc(100% - var(--see-through, 0%)), transparent);
+  box-shadow: var(--shadow-sm);
+}
+
+.look-preview[data-tile='outlined'] .look-preview-card {
+  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--surface) calc(60% - var(--see-through, 0%) * 0.6), transparent);
+  box-shadow: none;
+}
+
+.look-preview[data-tile='frosted'] .look-preview-card {
+  border-color: color-mix(in srgb, var(--border-strong) 60%, transparent);
+  background: color-mix(in srgb, var(--surface) calc(72% - var(--see-through, 0%) * 0.7), transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.3);
+  backdrop-filter: blur(16px) saturate(1.3);
+}
+
+.look-preview-card small {
+  color: var(--text-3);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.look-preview-card b {
+  color: var(--text);
+  font-size: var(--text-xl);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.look-preview-card > span:not(.btn, .look-preview-apps) {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.look-preview-apps {
+  display: flex;
+  gap: 4px;
+  margin: 2px 0 4px;
+}
+
+.look-preview-card .btn {
+  align-self: flex-start;
+}
+
+.look-preview-apps i {
+  width: 18px;
+  height: 18px;
+  border-radius: calc(var(--radius-sm) * var(--round, 1));
+  background: var(--accent-soft);
+}
+
+.look-preview .btn {
+  min-height: 0;
+  pointer-events: none;
+}
+
+/* The see-through slider and its figure. */
+.see-through {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.see-through input {
+  width: 160px;
+  accent-color: var(--accent);
+}
+
+.see-through output {
+  min-width: 4ch;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}

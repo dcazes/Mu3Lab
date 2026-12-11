@@ -1,4 +1,4 @@
-"""Home widgets for Jellyfin (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for Jellyfin (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 * Library: what the household's libraries hold, what was added lately, and how many are watching now
   (a count only: who watches what stays private). Read as Mu3Lab's own Jellyfin account.
@@ -10,10 +10,13 @@ Jellyfin's current API (10.9 and later): ``/Items/Latest`` and ``/UserItems/Resu
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
-from ctl import person_connectors
-from ctl.app_widgets import NeedsSetup, WidgetContext, WidgetError, ago
+import httpx
+
+from ctl.chat import person_connectors
+from ctl.home.app_widgets import NeedsSetup, WidgetContext, WidgetError, ago
 
 SERVICE = "mu3lab-service"
 PASSWORD_ENV = "JELLYFIN_ADMIN_PASSWORD"
@@ -119,3 +122,71 @@ def continue_watching(ctx: WidgetContext) -> dict[str, Any]:
             }
         )
     return {"items": items, "empty": "Nothing half-watched. Start something in Jellyfin and it waits for you here."}
+
+
+# ---------- Now playing: the viewer's own players, with play/pause ----------
+
+ITEM_ID = re.compile(r"^[a-f0-9]{32}$")
+COMMANDS = ("PlayPause", "NextTrack", "PreviousTrack", "Stop")
+
+
+def _playing(ctx: WidgetContext) -> list[dict[str, Any]]:
+    """What the viewer is playing now, on any device: only their own sessions, never anyone else's."""
+    me = _viewer(ctx)
+    sessions = _as_service(ctx, "/Sessions", activeWithinSeconds=960) or []
+    return [session for session in sessions if session.get("UserId") == me and session.get("NowPlayingItem")]
+
+
+def player(ctx: WidgetContext) -> dict[str, Any]:
+    players = []
+    for session in _playing(ctx):
+        item = session["NowPlayingItem"]
+        title, subtitle = _describe(item)
+        state = session.get("PlayState") or {}
+        players.append(
+            {
+                "session": str(session.get("Id") or ""),
+                "item": str(item.get("Id") or ""),
+                "title": title,
+                "subtitle": subtitle,
+                "device": str(session.get("DeviceName") or session.get("Client") or ""),
+                "paused": bool(state.get("IsPaused")),
+                "position": int(state.get("PositionTicks") or 0) / TICKS,
+                "length": int(item.get("RunTimeTicks") or 0) / TICKS,
+                "music": item.get("MediaType") == "Audio",
+                "controllable": bool(session.get("SupportsRemoteControl")),
+                "picture": bool((item.get("ImageTags") or {}).get("Primary")),
+            }
+        )
+    return {"view": {"players": players}}
+
+
+def player_action(ctx: WidgetContext, action: str) -> dict[str, Any] | None:
+    """``PlayPause``, ``NextTrack``, ``PreviousTrack`` or ``Stop`` on one of the viewer's own players."""
+    if action not in COMMANDS:
+        raise WidgetError("Jellyfin was asked for something it does not do here.")
+    session = str(ctx.payload.get("session") or "")
+    if not any(str(found.get("Id")) == session for found in _playing(ctx)):
+        raise WidgetError("That player stopped. Refresh to see what is playing now.")
+    token, _user = _service(ctx)
+    ctx.request("POST", f"/Sessions/{session}/Playing/{action}", headers=_headers(token))
+    return {"sent": action}
+
+
+def player_file(ctx: WidgetContext, name: str) -> tuple[bytes, str]:
+    """The cover or poster of something the viewer is playing now (and nothing else)."""
+    if not ITEM_ID.match(name) or not any(str(found["NowPlayingItem"].get("Id")) == name for found in _playing(ctx)):
+        raise WidgetError("That is not playing now.")
+    token, _user = _service(ctx)
+    try:
+        reply = httpx.get(
+            f"{ctx.base}/Items/{name}/Images/Primary",
+            params={"maxHeight": 240},
+            headers=_headers(token),
+            timeout=20,
+        )
+    except httpx.HTTPError:
+        raise WidgetError("Jellyfin did not answer.") from None
+    if not reply.is_success:
+        raise WidgetError(f"Jellyfin did not give that picture (HTTP {reply.status_code}).")
+    return reply.content, reply.headers.get("content-type", "image/jpeg").split(";")[0]

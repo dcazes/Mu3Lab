@@ -92,7 +92,7 @@ Rules that apply to every branch:
 - **Roles:** operators (`mu3lab-operators`) are app admins; household
   (`mu3lab-household`) are normal users. The Authentik `profile` scope
   already emits `groups` containing `mu3lab-operators` and/or `mu3lab-users`
-  (`ctl/authentik_blueprints.py`). If the app needs **different role names**,
+  (`ctl/household/authentik_blueprints.py`). If the app needs **different role names**,
   use the per-app claim mapping from [05-platform.md](05-platform.md) §10.
 - **Custom-scheme redirects** (phone apps, e.g. `audiobookshelf://oauth`) need
   [05-platform.md](05-platform.md) §10 `extra_redirect_uris`.

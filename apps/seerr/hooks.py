@@ -24,6 +24,7 @@ import json
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ctl.engine.hooks import AppHooks, HookContext
@@ -282,7 +283,59 @@ def _api(ctx: HookContext) -> Seerr:
     return Seerr(ctx.app.manifest.service.local_port, key)
 
 
+REQUESTS = "requests.json"
+
+
+def _seerr_user(api: Seerr, username: str) -> dict[str, Any] | None:
+    users = (api.get("user?take=1000") or {}).get("results") or []
+    return next(
+        (user for user in users if str(user.get("jellyfinUsername") or "").casefold() == username.casefold()), None
+    )
+
+
 class Hooks(AppHooks):
+    # Restoring requests would make Radarr and Sonarr download them again, so they are kept for the
+    # record only; the films and shows themselves stay in the household's libraries.
+    person_data = "Their requests (kept for the record; nothing is requested again)"
+
+    def export_person(self, ctx: HookContext, person: dict[str, str], folder: Path) -> str:
+        api = _api(ctx)
+        user = _seerr_user(api, person["username"])
+        if user is None:
+            return "They had no Seerr account."
+        found: list[dict[str, Any]] = []
+        while True:
+            page = api.get(f"request?take=100&skip={len(found)}&filter=all&requestedBy={user['id']}") or {}
+            results = page.get("results") or []
+            found.extend(results)
+            if len(results) < 100:
+                break
+        kept = [
+            {
+                "tmdb_id": (item.get("media") or {}).get("tmdbId"),
+                "type": (item.get("media") or {}).get("mediaType") or item.get("type"),
+                "four_k": bool(item.get("is4k")),
+                "seasons": [season.get("seasonNumber") for season in item.get("seasons") or []],
+                "status": item.get("status"),
+                "requested_at": item.get("createdAt") or "",
+            }
+            for item in found
+        ]
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / REQUESTS).write_text(json.dumps(kept, indent=2))
+        return f"{len(kept)} requests, for the record."
+
+    def delete_person(self, ctx: HookContext, person: dict[str, str]) -> str:
+        api = _api(ctx)
+        user = _seerr_user(api, person["username"])
+        if user is None:
+            return "They had no Seerr account."
+        api.delete(f"user/{user['id']}")
+        return "Their Seerr account and requests are deleted."
+
+    def restore_person(self, ctx: HookContext, person: dict[str, str], folder: Path) -> str:
+        return "Their past requests are in their export; nothing is requested again, so nothing downloads twice."
+
     def bootstrap_account(self, ctx: HookContext) -> str:
         port = ctx.app.manifest.service.local_port
         try:

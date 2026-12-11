@@ -46,7 +46,14 @@ export function VoiceModelCard({ api }: { api: ApiState<AiModels> }) {
       actions={<LinkButton to="/settings/ai">Open Settings, AI</LinkButton>}
     >
       <p className="model-where">{whereVoiceRuns(data)}</p>
-      {local && (data.runner_stopped || !data.runner_reachable) && (
+      {local && data.runner_asleep && (
+        <Callout tone="info" title={`The local model runs on ${data.runner_machine}, which is asleep`}>
+          {data.settings.sources[1]
+            ? 'Your outside providers answer the voice assistant until an administrator wakes it.'
+            : 'The voice assistant answers once an administrator wakes it.'}
+        </Callout>
+      )}
+      {local && !data.runner_asleep && (data.runner_stopped || !data.runner_reachable) && (
         <Callout
           tone="info"
           title={data.runner_stopped ? 'The model runner is stopped' : 'The model runner is not answering'}

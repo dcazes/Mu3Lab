@@ -13,13 +13,14 @@ from unittest.mock import patch
 import yaml
 from pydantic import ValidationError
 
-from ctl import backups, routes
+from ctl.backup import backups
+from ctl.catalog.registry import load
+from ctl.engine import routes
+from ctl.host.runtime import RuntimePaths
 from ctl.manifest.catalog import load as load_catalog
 from ctl.manifest.models import AppManifest
-from ctl.registry import load
 from ctl.rules.runs_backups import RunsBackups, RunsBackupsParams
-from ctl.runtime import RuntimePaths
-from ctl.secrets import read_runtime_env
+from ctl.store.env_secrets import read_runtime_env
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -45,7 +46,7 @@ class BackupServiceTests(unittest.TestCase):
         self.assertIn("/etc/localtime:/etc/localtime:ro", self.service["volumes"])
 
     def test_no_app_data_is_mounted_here_and_no_secret_is_on_a_command_line(self):
-        # App folders come from docker-compose.sources.yml, read-only, written by ctl.backup_service.
+        # App folders come from docker-compose.sources.yml, read-only, written by ctl.backup.backup_service.
         # The backup folder uses Compose's long syntax (a dict), the rest the short one.
         sources = [volume["source"] if isinstance(volume, dict) else volume for volume in self.service["volumes"]]
         self.assertFalse(any(source.startswith("/srv/mu3lab/data") for source in sources))
@@ -55,7 +56,8 @@ class BackupServiceTests(unittest.TestCase):
 
     def test_the_hook_only_posts_to_mu3labs_loopback_api_with_its_token(self):
         hook = (ROOT / "apps/kopia-ui/backup-hook.sh").read_text(encoding="utf-8")
-        self.assertIn("http://127.0.0.1:8787/api/v1/backup-hooks/${KOPIA_ACTION}", hook)
+        # Home's loopback API by default; another machine's client points it at home through the link.
+        self.assertIn('"${MU3LAB_BACKUP_HOOK_URL:-http://127.0.0.1:8787}/api/v1/backup-hooks/${KOPIA_ACTION}"', hook)
         self.assertIn("Authorization: Bearer ${MU3LAB_BACKUP_HOOK_TOKEN}", hook)
         self.assertTrue((ROOT / "apps/kopia-ui/backup-hook.sh").stat().st_mode & stat.S_IXUSR)
 
@@ -103,12 +105,12 @@ class UpstreamAuthTests(unittest.TestCase):
         compose = yaml.safe_load((ROOT / "apps/ingress/docker-compose.yml").read_text(encoding="utf-8"))
         env_file = compose["services"]["caddy"]["env_file"]
         self.assertEqual(env_file, [{"path": "${MU3LAB_INGRESS_SECRETS:-/dev/null}", "required": False}])
-        for source in (ROOT / "ctl/routes.py", ROOT / "ctl/install.py"):
+        for source in (ROOT / "ctl/engine/routes.py", *sorted((ROOT / "ctl/install").glob("*.py"))):
             text = source.read_text(encoding="utf-8")
             self.assertNotIn('"MU3LAB_INGRESS_TOKEN": ingress_token}', text, f"{source.name} starts Caddy directly")
         with (
             tempfile.TemporaryDirectory() as tmp,
-            patch("ctl.routes.RuntimePaths", return_value=RuntimePaths(Path(tmp))),
+            patch("ctl.engine.routes.RuntimePaths", return_value=RuntimePaths(Path(tmp))),
         ):
             env = routes.ingress_env(Path("/Caddyfile"), "token", load())
         self.assertEqual(set(env), {"MU3LAB_CADDYFILE", "MU3LAB_INGRESS_TOKEN", "MU3LAB_INGRESS_SECRETS"})

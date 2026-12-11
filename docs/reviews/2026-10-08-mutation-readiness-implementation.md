@@ -86,7 +86,7 @@ The generated OpenAPI and TypeScript schema include the optional blocking job id
 
 ## R20: required route readiness
 
-`ctl.service_state.status` now regards only a successful probe (`route_state=verified`) as required-route readiness. Publication/configuration alone is insufficient. A healthy process whose required private HTTPS route does not answer retains healthy process information but becomes `needs_setup`; the public projection displays `needs_attention`, explains the route failure, and offers no launch URL.
+`ctl.engine.service_state.status` now regards only a successful probe (`route_state=verified`) as required-route readiness. Publication/configuration alone is insufficient. A healthy process whose required private HTTPS route does not answer retains healthy process information but becomes `needs_setup`; the public projection displays `needs_attention`, explains the route failure, and offers no launch URL.
 
 Missing DNS similarly cannot establish readiness. An internal service such as Ollama with no required browser route can still become ready. Once the actual probe succeeds, the route and UI become ready again. Stopped/uninstalled apps do not acquire a launch link just because the registry has a port.
 

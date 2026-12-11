@@ -34,8 +34,8 @@ route:
   forwarded_host: host
 sign_in:
   method: gate
-  note: Authentik protects the private dashboard route. FreeLLMAPI has no header-based login, so its generated local
-    account is saved to your Vaultwarden.
+  # FreeLLMAPI has no header-based login, so Mu3Lab generates a local account for it.
+  note: Administrators open it through Mu3Lab's sign-in, then its own login, which Mu3Lab saved to your vault.
 account:
   mode: api_bootstrap
   needs_owner: false

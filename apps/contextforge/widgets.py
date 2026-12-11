@@ -1,4 +1,4 @@
-"""Home widgets for ContextForge (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for ContextForge (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 Connectors (administrators): which apps' chat tools are live in ContextForge now, and how many tool
 calls each app's tools have answered and failed, from ContextForge's own figures (its Metrics page's),
@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ctl.app_widgets import WidgetContext, WidgetError
+from ctl.home.app_widgets import WidgetContext, WidgetError
 
 CALENDAR = "Calendar"
 
@@ -27,7 +27,7 @@ def _calls(count: int) -> str:
 
 
 def connectors(ctx: WidgetContext) -> dict[str, Any]:
-    from ctl import contextforge
+    from ctl.chat import contextforge
 
     try:
         with contextforge.client(ctx.paths) as api:

@@ -16,7 +16,8 @@ service:
     path: /
 sign_in:
   method: none
-  note: Internal-only web scraping API with no login; only chat's Firecrawl connector reaches it, inside the server.
+  # Internal-only scraping API with no login; only chat's Firecrawl connector reaches it, inside the server.
+  note: Works in the background for chat, which uses it to read web pages. It has no page of its own.
 secrets:
 - env: POSTGRES_PASSWORD
 - env: RABBITMQ_DEFAULT_PASS

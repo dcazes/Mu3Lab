@@ -4,6 +4,7 @@ import { vi } from 'vitest';
 import type { AiModels, LocalModel, Service, ServiceIdentity } from '../api';
 import { ConfirmProvider } from '../components/Dialog';
 import { LifecycleProvider } from '../features/apps/lifecycle';
+import { WakeProvider } from '../features/machines/wake';
 import { type DashboardData, DashboardProvider, emptyData } from '../state/dashboard';
 
 export function service(id: string, name: string, stage: Service['stage'], overrides: Partial<Service> = {}): Service {
@@ -82,7 +83,9 @@ export function renderWithDashboard(ui: ReactElement, data: DashboardData) {
   return render(
     <DashboardProvider value={{ data, connection: 'online', refresh }}>
       <ConfirmProvider>
-        <LifecycleProvider>{ui}</LifecycleProvider>
+        <LifecycleProvider>
+          <WakeProvider>{ui}</WakeProvider>
+        </LifecycleProvider>
       </ConfirmProvider>
     </DashboardProvider>,
   );

@@ -5,24 +5,31 @@ from __future__ import annotations
 from functools import partial
 from pathlib import Path
 
+from ctl.catalog.registry import Service, load
 from ctl.engine.project import Facts, render
+from ctl.engine.service_state import tailnet_dns_name
+from ctl.host.runtime import RuntimePaths
 from ctl.manifest.catalog import App
-from ctl.registry import Service, load
 from ctl.rules import Rule, rules_for
-from ctl.runtime import RuntimePaths
-from ctl.service_state import tailnet_dns_name
 from ctl.store import onboarding as onboarding_state
 from ctl.store.workflows import JobIdentity
 
 
 def render_rules(
-    app: App, facts: Facts, rules: list[Rule], owner: JobIdentity | None, *, copy_files: bool = True
+    app: App,
+    facts: Facts,
+    rules: list[Rule],
+    owner: JobIdentity | None,
+    *,
+    copy_files: bool = True,
+    stage: bool = False,
 ) -> Path:
     return render(
         app,
         facts,
         hooks=[partial(rule.prepare_env, owner=owner, paths=facts.paths) for rule in rules],
         copy_files=copy_files,
+        stage=stage,
     )
 
 

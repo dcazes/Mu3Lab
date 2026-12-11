@@ -90,9 +90,9 @@ describe('service state helpers', () => {
     ).toBe(false);
   });
 
-  it('marks broken sign-in red and working sign-in green', () => {
+  it('marks broken sign-in amber and working sign-in green', () => {
     expect(signInSummary(service('a', 'A', 'optional', { identity: identity({ state: 'degraded' }) })).tone).toBe(
-      'red',
+      'amber',
     );
     expect(signInSummary(service('b', 'B', 'optional', { identity: identity({ state: 'ready' }) })).tone).toBe('green');
   });

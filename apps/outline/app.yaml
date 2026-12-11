@@ -9,6 +9,24 @@ tagline: Household wiki and notes
 summary: A fast, collaborative wiki for household notes, plans, recipes, and manuals. Shared collections for
   everyone, private documents for each person, and real-time editing together.
 widgets:
+- id: journal
+  title: Daily quote & journal
+  description: A quote for the day, and a few lines about it. Each day's page goes in your own private Journal in Outline.
+  personal: true
+  view: journal
+  refresh_seconds: 900
+  smallest: [3, 3]
+  largest: [12, 12]
+  start: [4, 5]
+- id: dreams
+  title: Dream journal
+  description: Write a dream down as soon as you wake. Each one becomes a page in your own private Dreams in Outline.
+  personal: true
+  view: dreams
+  refresh_seconds: 900
+  smallest: [3, 3]
+  largest: [12, 12]
+  start: [4, 4]
 - id: wiki
   title: Wiki
   description: The household wiki's most recently updated pages, and who changed them.

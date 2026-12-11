@@ -47,6 +47,19 @@ describe('Update all', () => {
     await waitFor(() => expect(posts).toEqual(['/api/v1/services/mealie/actions', '/api/v1/services/grocy/actions']));
   });
 
+  it('leaves out an app the server says cannot be updated, such as one on another machine', () => {
+    stubFetch(() => ({}));
+    const blocked = { ...update('v1', 'v2'), update_available: false, blocked_reason: 'Not on this machine.' };
+    renderWithDashboard(
+      <UpdateAll />,
+      dashboardData([
+        service('mealie', 'Mealie', 'optional', { update: update('v3.22.0', 'v3.23.0') }),
+        service('grocy', 'Grocy', 'optional', { update: blocked }),
+      ]),
+    );
+    expect(screen.getByRole('button', { name: 'Update all (1)' })).toBeInTheDocument();
+  });
+
   it('is not offered when nothing has an update', () => {
     stubFetch(() => ({}));
     renderWithDashboard(<UpdateAll />, dashboardData([service('mealie', 'Mealie', 'optional')]));

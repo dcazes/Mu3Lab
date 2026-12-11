@@ -1,6 +1,6 @@
 """Mu3Lab :: tests/test_privilege.py
 
-WHAT: Tests for ctl/privilege.py with injected fakes — no sudo or subprocess
+WHAT: Tests for ctl/host/privilege.py with injected fakes — no sudo or subprocess
       ever runs.
 WHY:  Privilege is the scariest code here. These tests pin the one elevation
       path (a fresh sudo session, always non-interactive), the plain-language
@@ -12,7 +12,7 @@ RUN:  `.venv/bin/python -m unittest tests.test_privilege -v`.
 import inspect
 import unittest
 
-from ctl import privilege
+from ctl.host import privilege
 
 
 def _silent(message: str) -> None:
@@ -82,7 +82,7 @@ class SudoSessionTests(unittest.TestCase):
     def test_sudo_runs_in_the_terminals_session_and_other_commands_do_not(self):
         from unittest.mock import patch
 
-        from ctl import privilege
+        from ctl.host import privilege
 
         with patch.object(privilege.process, "run", return_value=privilege.process.Result("ok", 0, "", "", "")) as run:
             privilege._exec(["sudo", "-n", "true"])

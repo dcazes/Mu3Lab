@@ -14,10 +14,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from ctl import job_guard, process, resource_locks, worker
-from ctl.job_processes import JobProcesses, start_ticks
-from ctl.jobs import JobStore
-from ctl.runtime import RuntimePaths
+from ctl import worker
+from ctl.host import job_guard, process, resource_locks
+from ctl.host.runtime import RuntimePaths
+from ctl.tasks.job_processes import JobProcesses, start_ticks
+from ctl.tasks.jobs import JobStore
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -35,8 +36,8 @@ def _hold_in_child(paths: RuntimePaths, code: str) -> subprocess.Popen:
         "import sys, time\n"
         f"sys.path.insert(0, {str(ROOT)!r})\n"
         "from pathlib import Path\n"
-        "from ctl import resource_locks\n"
-        "from ctl.runtime import RuntimePaths\n"
+        "from ctl.host import resource_locks\n"
+        "from ctl.host.runtime import RuntimePaths\n"
         f"paths = RuntimePaths(Path({str(paths.root)!r}))\n"
         f"{code}\n"
         "print('held', flush=True)\n"
@@ -166,7 +167,7 @@ class WorkerStartTests(_Paths):
 
     def run_worker(self, leftovers, containers, **extra):
         events: list[str] = []
-        store = SimpleNamespace(database=self.paths.state / "mu3lab.db")
+        store = SimpleNamespace(database=self.paths.state / "mu3lab.db", active_jobs=lambda: [])
 
         def claim(_worker_id):
             events.append("claim")
@@ -190,18 +191,23 @@ class WorkerStartTests(_Paths):
             "ctl.worker.resource_locks.WorkerLock": lambda: lock,
             "ctl.worker.JobProcesses": lambda _database: processes,
             "ctl.worker.time.sleep": lambda _seconds: events.append("wait"),
-            "ctl.backups._running_backups": lambda: containers.pop(0),
-            "ctl.backups.start_verification": record("verification"),
+            "ctl.backup.backups._running_backups": lambda: containers.pop(0),
+            "ctl.backup.backups.start_verification": record("verification"),
             "ctl.worker.run_periodic": record("maintenance"),
             "ctl.worker.backup_service.reconcile": record("backup upkeep"),
             "ctl.worker.rebuild.resume": record("resume"),
-            "ctl.mcp_ops.reconcile_lifecycle": record("connectors"),
+            "ctl.chat.mcp_ops.reconcile_lifecycle": record("connectors"),
             "ctl.worker.sync_agents": record("chat"),
-            "ctl.vault_sync.run": record("vault"),
-            "ctl.download_manager.start": record("downloads"),
-            "ctl.worker.reconciler.start": lambda _stopping: None,
+            "ctl.household.vault_sync.run": record("vault"),
+            "ctl.engine.download_manager.start": record("downloads"),
+            "ctl.worker.reconciler.start": lambda _stopping, **_kwargs: None,
+            # Both use the real Docker: the disk thread removed every unused Mu3Lab image of the
+            # computer running the tests (an app's image just sent to another machine, mid-move).
+            "ctl.worker.resource_usage.start": record("disk"),
+            "ctl.worker.machine_upkeep.start": record("machines"),
             "ctl.worker.sign_in.start": record("sign-in checks"),
             "ctl.worker.access.start": record("revocation"),
+            "ctl.worker.storage.reconcile": lambda *_args, **_kwargs: None,
         }
         patches |= {target: value(events) for target, value in extra.items()}
         with ExitStack() as stack:
@@ -224,13 +230,13 @@ class WorkerStartTests(_Paths):
 
     def test_a_backup_container_that_never_ends_is_stopped_after_the_survivor_wait(self):
         running = ["0123456789abcdef"]
-        with patch("ctl.backups.SURVIVOR_WAIT_SECONDS", -1):
+        with patch("ctl.backup.backups.SURVIVOR_WAIT_SECONDS", -1):
             events = self.run_worker(
                 [[], []],
                 None,
                 **{
-                    "ctl.backups._running_backups": lambda _events: lambda: list(running),
-                    "ctl.backups._stop_container": lambda events: (
+                    "ctl.backup.backups._running_backups": lambda _events: lambda: list(running),
+                    "ctl.backup.backups._stop_container": lambda events: (
                         lambda name, _log: (events.append(f"stop {name}"), running.clear())
                     ),
                 },

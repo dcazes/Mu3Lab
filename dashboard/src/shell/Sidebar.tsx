@@ -8,20 +8,25 @@ import {
   PanelLeftOpen,
   Search,
   Settings,
+  Users,
 } from 'lucide-react';
 import { useState, useSyncExternalStore } from 'react';
 import { Dot } from '../components/Status';
+import { MachineSwitcher } from '../features/machines/MachineSwitcher';
+import { displayName, notAnswering, STATE } from '../features/machines/machineText';
 import { useHomeNotices } from '../features/home/warnings';
 import { Link, usePath } from '../lib/router';
 import { needsAttention } from '../lib/services';
 import type { ThemePreference } from '../lib/theme';
-import { useDashboard } from '../state/dashboard';
+import { useDashboard, useMachine } from '../state/dashboard';
+import { AlertsBell } from './AlertsBell';
 import { UserMenu } from './UserMenu';
 
 export const NAV: { label: string; to: string; icon: LucideIcon; match: (path: string) => boolean }[] = [
   { label: 'Home', to: '/', icon: Home, match: (path) => path === '/' },
   { label: 'Apps', to: '/apps', icon: LayoutGrid, match: (path) => path.startsWith('/apps') },
   { label: 'Calendar', to: '/calendar', icon: CalendarDays, match: (path) => path === '/calendar' },
+  { label: 'People', to: '/people', icon: Users, match: (path) => path.startsWith('/people') },
   { label: 'Chat', to: '/chat', icon: MessageSquare, match: (path) => path.startsWith('/chat') },
   { label: 'Settings', to: '/settings/ai', icon: Settings, match: (path) => path.startsWith('/settings') },
 ];
@@ -123,9 +128,20 @@ export function Sidebar({
   // Folded, each label stays for screen readers and shows on hover.
   const label = (text: string) => <span className={collapsed ? 'sr-only' : undefined}>{text}</span>;
   const hint = (text: string) => (collapsed ? text : undefined);
+  // The warning count covers every machine; with several, the selected one's own state shows too.
+  const { current, many } = useMachine();
+  const silent = (data.machines ?? []).find(notAnswering);
+  const away = many && current.state !== 'on';
+  // Asleep on purpose is grey (the Tone Rule); a warning or a machine that stopped answering is amber.
+  const resting = away && (current.state === 'asleep' || current.state === 'going_to_sleep');
   const health = warnings
     ? `${warnings} ${warnings === 1 ? 'thing needs' : 'things need'} attention`
-    : 'All systems normal';
+    : silent
+      ? `${displayName(silent.name)} not answering`
+      : away
+        ? `${displayName(current.name)}: ${(STATE[current.state]?.label ?? current.state).toLowerCase()}`
+        : 'All systems normal';
+  const healthTo = warnings ? '/' : silent ? `/settings/machine/${encodeURIComponent(silent.id)}` : '/settings/system';
   return (
     <aside className={`sidebar${collapsed ? ' is-collapsed' : ''}`}>
       <div className="sidebar-top">
@@ -153,6 +169,7 @@ export function Sidebar({
           {collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
         </button>
       </div>
+      <MachineSwitcher compact={collapsed} />
       <button type="button" className="search-trigger" onClick={openSearch} title={hint('Search')}>
         <Search />
         {label('Search')}
@@ -178,10 +195,13 @@ export function Sidebar({
         ))}
       </nav>
       <div className="sidebar-footer">
-        <Link to={warnings ? '/' : '/settings/system'} className="system-pill" title={hint(health)}>
-          <Dot tone={warnings ? 'amber' : 'green'} />
-          {label(health)}
-        </Link>
+        <div className="sidebar-status">
+          <Link to={healthTo} className="system-pill" title={hint(health)}>
+            <Dot tone={warnings || silent || (away && !resting) ? 'amber' : resting ? 'gray' : 'green'} />
+            {label(health)}
+          </Link>
+          <AlertsBell placement="up" />
+        </div>
         <UserMenu theme={theme} setTheme={setTheme} compact={collapsed} />
       </div>
     </aside>
@@ -201,11 +221,13 @@ export function MobileBar({
   return (
     <>
       <header className="mobile-top">
-        <Link to="/" className="brand">
+        <Link to="/" className="brand" aria-label="Mu3Lab home">
           <span className="brand-mark">μ</span>
           <b>Mu3Lab</b>
         </Link>
+        <MachineSwitcher compact={false} />
         <span className="mobile-top-actions">
+          <AlertsBell placement="down" />
           <button type="button" className="btn btn-ghost btn-md btn-icon" aria-label="Search" onClick={openSearch}>
             <Search />
           </button>
@@ -216,7 +238,8 @@ export function MobileBar({
         {NAV.map(({ label, to, icon: Icon, match }) => (
           <Link
             key={to}
-            to={to}
+            // On a phone, Settings opens its grouped index (SettingsPage's SETTINGS_INDEX), not one page.
+            to={to.startsWith('/settings') ? '/settings/menu' : to}
             className={match(path) ? 'active' : ''}
             aria-current={match(path) ? 'page' : undefined}
           >

@@ -1,6 +1,7 @@
 import { cleanup, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { SystemResponse } from '../../api';
+import { driveTone, setDriveWarning } from '../../components/Viz';
 import { bytes } from '../../lib/format';
 import { dashboardData, renderWithDashboard } from '../../test/fixtures';
 import { ResourceCharts, buildShares } from './ResourceCharts';
@@ -66,10 +67,27 @@ describe('disk on two drives', () => {
 });
 
 describe('low on space', () => {
-  it('warns under 10% free, or under 20 GB on a small drive', () => {
-    expect(lowOnSpace({ total: 467.9 * GB, used: 313 * GB })).toBe(false);
-    expect(lowOnSpace({ total: 467.9 * GB, used: 430 * GB })).toBe(true);
-    expect(lowOnSpace({ total: 100 * GB, used: 85 * GB })).toBe(true);
-    expect(lowOnSpace({ total: 0, used: 0 })).toBe(false);
+  it('warns from the household level (85% unless changed), as every drive bar turns amber', () => {
+    expect(lowOnSpace({ total: 467.9 * GB, percent: 77.6 })).toBe(false);
+    expect(lowOnSpace({ total: 100 * GB, percent: 86 })).toBe(true);
+    expect(lowOnSpace({ total: 0, percent: 0 })).toBe(false);
+    setDriveWarning(75);
+    expect(lowOnSpace({ total: 467.9 * GB, percent: 77.6 })).toBe(true);
+    expect(driveTone(96)).toBe('red');
+    setDriveWarning(undefined);
+  });
+});
+
+describe('Home’s short list', () => {
+  it('keeps the biggest apps and core, and folds the rest into one row that opens System', () => {
+    const many = system(false);
+    many.disk_usage!.owners = Object.fromEntries(
+      Array.from({ length: 8 }, (_, index) => [`app${index}`, { data: (8 - index) * GB, program: 0 }]),
+    );
+    renderWithDashboard(<ResourceCharts top={5} />, dashboardData([], { system: many }));
+    const rows = screen.getAllByRole('rowheader').map((cell) => cell.textContent);
+    expect(rows.filter((name) => name?.startsWith('app'))).toHaveLength(5);
+    expect(screen.getByRole('link', { name: '3 other apps' })).toHaveAttribute('href', '/settings/system');
+    expect(rows).toContain('Mu3Lab core');
   });
 });

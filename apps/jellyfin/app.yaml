@@ -14,12 +14,15 @@ summary: Watch the household's films and shows on the TV, in the browser or on p
   person's own watch history and Continue watching. Add films to the shared Movies folder in Nextcloud and
   series to Shows, or download them with qBittorrent; Jellyfin finds the posters and descriptions.
 widgets:
-- id: library
-  title: Films & shows
-  description: What the household's libraries hold, what was added lately, and how many are watching now.
-  refresh_seconds: 300
-  largest: [12, 10]
-  start: [5, 4]
+- id: player
+  title: Now playing
+  description: What you are watching or listening to in Jellyfin, on any device, with play, pause and skip.
+  personal: true
+  view: player
+  refresh_seconds: 15
+  smallest: [3, 2]
+  largest: [12, 8]
+  start: [4, 3]
 - id: continue-watching
   title: Continue watching
   description: Your own half-watched films and episodes, with how much is left.
@@ -27,6 +30,12 @@ widgets:
   refresh_seconds: 300
   largest: [12, 10]
   start: [4, 4]
+- id: library
+  title: Films & shows
+  description: What the household's libraries hold, what was added lately, and how many are watching now.
+  refresh_seconds: 300
+  largest: [12, 10]
+  start: [5, 4]
 version: "12.4"
 upstream: jellyfin/jellyfin
 media:
@@ -40,6 +49,9 @@ backup:
   - jellyfin/cache
   - jellyfin/config/log
   - jellyfin/config/data/SQLiteBackups
+placement:
+  with_apps: [seerr]
+  move_note: "TVs on the home network connect to the new machine's home address (shown after the move); set it again on each TV."
 service:
   uses_gpu: true
   local_port: 8096
@@ -68,8 +80,12 @@ env:
   MU3LAB_HOME_IP: '{{home_ip}}'
   MU3LAB_HOME_NETWORK: '{{home_network}}'
   MU3LAB_COUNTRY: '{{country_code}}'
-  # Video conversion: hooks.py sets Jellyfin's encoding from this.
-  JELLYFIN_VIDEO_ACCEL: none
+  # Video conversion: hooks.py sets Jellyfin's encoding from this. "intel" on a computer whose only
+  # video engine is Intel's (Quick Sync); the NVIDIA build below says nvenc.
+  JELLYFIN_VIDEO_ACCEL: '{{video_engine}}'
+  MU3LAB_VIDEO_DEVICE: '{{video_device}}'
+  # The NVIDIA card's name ("none" without one): hooks.py hands AV1 to the card only when it decodes AV1.
+  JELLYFIN_VIDEO_CARD: '{{video_card}}'
 build_env:
   nvidia:
     JELLYFIN_VIDEO_ACCEL: nvenc

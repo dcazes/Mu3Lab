@@ -6,8 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ctl.identity import _Unchanged, forget_applied
-from ctl.runtime import RuntimePaths
+from ctl.host.runtime import RuntimePaths
+from ctl.household.identity import _Unchanged, forget_applied
 
 BLUEPRINT = """entries:
   - model: authentik_core.application

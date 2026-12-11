@@ -9,16 +9,16 @@ from pathlib import Path
 
 import yaml
 
-from ctl import contextforge_ops
+from ctl.catalog.registry import load
+from ctl.chat import contextforge_ops
+from ctl.chat.mcp_catalog import load as load_mcp
 from ctl.engine.project import Facts, render
-from ctl.identity import gate_blueprint, mode_for
+from ctl.engine.routes import _block
+from ctl.host.runtime import RuntimePaths
+from ctl.household.identity import gate_blueprint, mode_for
 from ctl.manifest.catalog import load as load_catalog
-from ctl.mcp_catalog import load as load_mcp
-from ctl.mcp_review import load as load_review
-from ctl.registry import load
-from ctl.routes import _block
-from ctl.runtime import RuntimePaths
-from ctl.secrets import read_runtime_env
+from ctl.manifest.mcp_review import load as load_review
+from ctl.store.env_secrets import read_runtime_env
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "apps/grocy"
@@ -117,7 +117,7 @@ class GrocyTests(unittest.TestCase):
     def test_currency_follows_the_computers_country(self):
         with tempfile.TemporaryDirectory() as tmp:
             catalog = load_catalog()
-            with unittest.mock.patch("ctl.hostinfo.country_code", return_value="ca"):
+            with unittest.mock.patch("ctl.host.hostinfo.country_code", return_value="ca"):
                 project = render(catalog.get("grocy"), Facts("box.test", RuntimePaths(Path(tmp)), catalog))
             self.assertEqual(read_runtime_env(project / ".env")["GROCY_CURRENCY"], "CAD")
 

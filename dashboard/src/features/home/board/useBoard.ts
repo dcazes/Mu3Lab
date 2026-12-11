@@ -4,10 +4,12 @@ import {
   api,
   deleteApi,
   type HomeBoard,
+  type HomeBoardLook,
   type HomeBoardTab,
   type HomeBoardTabs,
   type HomeWidget,
   type HomeWidgetKind,
+  postApi,
   putJsonApi,
 } from '../../../api';
 import { errorText } from '../../../lib/format';
@@ -17,6 +19,20 @@ export type Widget = HomeWidget;
 export type WidgetKind = HomeWidgetKind;
 /** free: widgets stay where they are put (gaps allowed); gravity: they pack to the top. */
 export type Placement = HomeBoard['placement'];
+export type Look = Required<HomeBoardLook>;
+const lookOf = (look?: HomeBoardLook): Look => ({ ...PLAIN_LOOK, ...look });
+
+/** A board's look before the server says otherwise: the theme's backdrop and tiles. */
+export const PLAIN_LOOK: Look = {
+  background: 'theme',
+  gradient: 'aurora',
+  picture: '',
+  album: '',
+  blur: 0,
+  dim: 20,
+  see_through: 0,
+  tile: 'theme',
+};
 
 // Ids are lowercase letters, digits and dashes (an app's kind, "app:widget", has a colon).
 const newId = (kind: string) =>
@@ -27,6 +43,14 @@ const HISTORY = 100;
 // The grid reports one drag as a few changes in a row (the widget, the ones it pushed, the group it
 // left): changes this close together join one step.
 const JOINED = 300;
+
+/** A board route's address: the board's own machine and, when given, its tab (``?machine=&tab=``). */
+export function boardPath(route: string, machine: string, tab = '') {
+  const query = new URLSearchParams();
+  if (machine) query.set('machine', machine);
+  if (tab) query.set('tab', tab);
+  return `/api/v1/home/${route}${query.size ? `?${query}` : ''}`;
+}
 
 /** A width written for the kinds' 12-column grid, on a board of `columns`. */
 export function scaled(width: number, columns: number, base = BASE, up = false) {
@@ -66,6 +90,8 @@ export function firstFree(widgets: readonly Box[], w: number, h: number, columns
 /** A group: a titled card holding widgets on a small grid of its own (``children``). */
 export const GROUP = 'group';
 export const isGroup = (widget: Pick<Widget, 'kind'>) => widget.kind === GROUP;
+/** A group's name, shown in its title bar. */
+export const groupTitle = (widget: Widget) => String((widget.settings as { title?: string }).title || 'Group');
 // The group's title takes one row; an empty group keeps one row to drop widgets into.
 const GROUP_MIN_H = 2;
 
@@ -155,6 +181,7 @@ interface Draft {
   columns: number;
   placement: Placement;
   widgets: Widget[];
+  look: Look;
 }
 
 /** Where each widget is: what the grid reports after a move or resize. */
@@ -175,25 +202,19 @@ interface Editor {
 /**
  * The signed-in person's board. Edit mode works on a copy: Done saves it, Cancel drops it, so a
  * half-made arrangement never reaches the server or another screen. Every change while editing can be
- * undone and redone.
+ * undone and redone. Home opens on the board the person had open last, on any device (the server
+ * remembers it).
  */
-// The board shown last on this device, so Home opens where the person left it.
-const TAB_KEY = 'mu3lab.home.tab';
-const rememberedTab = () => {
-  try {
-    return localStorage.getItem(TAB_KEY) ?? '';
-  } catch {
-    return '';
-  }
-};
-
 export function useBoard() {
-  const [tab, setTabState] = useState(rememberedTab);
-  const { data, error, loading, reload } = useApi<HomeBoard>(
-    `/api/v1/home/board${tab ? `?tab=${encodeURIComponent(tab)}` : ''}`,
-  );
-  // A board shown outside edit mode can still fold or unfold a group: shown at once, then saved.
-  const [folds, setFolds] = useState<ReadonlyMap<string, boolean>>(new Map());
+  // One set of boards on every machine (the home machine's): choosing a machine changes what the
+  // machine widgets show, never which boards are there.
+  const machine = '';
+  const [chosen, setChosen] = useState({ machine, tab: '' });
+  const tab = chosen.machine === machine ? chosen.tab : '';
+  const setTabState = useCallback((next: string) => setChosen({ machine, tab: next }), [machine]);
+  const { data, error, loading, reload } = useApi<HomeBoard>(boardPath('board', machine, tab));
+  // A board shown outside edit mode can still change a widget's setting (fold a group): shown at once, then saved.
+  const [folds, setFolds] = useState<ReadonlyMap<string, Record<string, unknown>>>(new Map());
   const shownTab = data?.tab ?? '';
   const [editor, setEditor] = useState<Editor>({ draft: null, past: [], future: [], revision: 0, stamp: 0 });
   const [saving, setSaving] = useState(false);
@@ -202,12 +223,26 @@ export function useBoard() {
   const { draft } = editor;
   const editing = draft !== null;
   const saved: Draft = useMemo(() => {
-    const widgets = (data?.widgets ?? []).map((widget) =>
-      folds.has(widget.id) ? { ...widget, settings: { ...widget.settings, collapsed: folds.get(widget.id) } } : widget,
-    );
-    return { columns: data?.columns ?? BASE, placement: data?.placement ?? 'free', widgets };
+    const patched = (widget: Widget) =>
+      folds.has(widget.id) ? { ...widget, settings: { ...widget.settings, ...folds.get(widget.id) } } : widget;
+    const widgets = (data?.widgets ?? []).map((widget) => ({
+      ...patched(widget),
+      ...(widget.children ? { children: widget.children.map(patched) } : {}),
+    }));
+    return {
+      columns: data?.columns ?? BASE,
+      placement: data?.placement ?? 'free',
+      widgets,
+      look: lookOf(data?.look),
+    };
   }, [data, folds]);
   const current = draft ?? saved;
+  // Whether leaving edit mode would lose anything: undone back to the start counts as unchanged.
+  const changed = useMemo(
+    () => draft !== null && editor.past.length > 0 && JSON.stringify(draft) !== JSON.stringify(saved),
+    [draft, saved, editor.past.length],
+  );
+  const savedWidgets = useMemo(() => data?.widgets ?? [], [data]);
   const base = data?.base_columns ?? BASE;
   const kinds = useMemo(() => data?.kinds ?? [], [data]);
 
@@ -444,7 +479,7 @@ export function useBoard() {
     if (draft === null) return true;
     setSaving(true);
     try {
-      await putJsonApi<HomeBoard>('/api/v1/home/board', { ...draft, tab: shownTab });
+      await putJsonApi<HomeBoard>(boardPath('board', machine), { ...draft, tab: shownTab });
       await reload();
       setEditor((state) => ({ ...state, draft: null, past: [], future: [], revision: state.revision + 1 }));
       return true;
@@ -454,31 +489,54 @@ export function useBoard() {
     } finally {
       setSaving(false);
     }
-  }, [draft, reload, shownTab]);
+  }, [draft, reload, shownTab, machine]);
 
   const reset = useCallback(async () => {
     try {
-      const fresh = await deleteApi<HomeBoard>(
-        `/api/v1/home/board${shownTab ? `?tab=${encodeURIComponent(shownTab)}` : ''}`,
-      );
+      const fresh = await deleteApi<HomeBoard>(boardPath('board', machine, shownTab));
       await reload();
       // Starting over is one more step: Undo brings the person's own board back.
-      commit(() => ({ columns: fresh.columns, placement: fresh.placement, widgets: fresh.widgets }));
+      commit(() => ({
+        columns: fresh.columns,
+        placement: fresh.placement,
+        widgets: fresh.widgets,
+        look: lookOf(fresh.look),
+      }));
     } catch (cause) {
       toast.error(`The board was not reset: ${errorText(cause)}`);
     }
-  }, [reload, commit, shownTab]);
+  }, [reload, commit, shownTab, machine]);
 
-  /** Fold or unfold a group outside edit mode: drawn at once, saved with the board straight away. */
-  const setCollapsed = useCallback(
-    async (id: string, collapsed: boolean) => {
-      if (!data || draft !== null) return;
-      setFolds((current) => new Map(current).set(id, collapsed));
-      const widgets = data.widgets.map((widget) =>
-        widget.id === id ? { ...widget, settings: { ...widget.settings, collapsed } } : widget,
-      );
+  /**
+   * Change part of one widget's settings: while arranging, as one more step; otherwise drawn at once
+   * and saved with the board straight away (a group folded, the chat the Ask widget uses, the Search
+   * widget's mode), so the choice follows the person to every device.
+   */
+  const setSetting = useCallback(
+    async (id: string, patch: Record<string, unknown>) => {
+      if (draft !== null) {
+        commit((current) => {
+          const found = locate(current.widgets, id);
+          if (!found) return null;
+          const settings = { ...found.widget.settings, ...patch };
+          return {
+            ...current,
+            widgets: changeList(current.widgets, found.group?.id, (list) =>
+              list.map((item) => (item.id === id ? { ...item, settings } : item)),
+            ),
+          };
+        }, false);
+        return;
+      }
+      if (!data) return;
+      setFolds((current) => new Map(current).set(id, patch));
+      const widgets = data.widgets.map((widget) => {
+        const patched = (item: Widget) =>
+          item.id === id ? { ...item, settings: { ...item.settings, ...patch } } : item;
+        return { ...patched(widget), children: widget.children?.map(patched) };
+      });
       try {
-        await putJsonApi<HomeBoard>('/api/v1/home/board', {
+        await putJsonApi<HomeBoard>(boardPath('board', machine), {
           columns: data.columns,
           placement: data.placement,
           widgets,
@@ -495,7 +553,7 @@ export function useBoard() {
         });
       }
     },
-    [data, draft, reload],
+    [data, draft, reload, commit, machine],
   );
 
   /** Show another of the person's boards. While arranging, this board is saved first and arranging goes on there. */
@@ -504,18 +562,15 @@ export function useBoard() {
       if (id === (shownTab || tab)) return;
       const arranging = draft !== null;
       if (arranging && !(await save())) return;
-      try {
-        localStorage.setItem(TAB_KEY, id);
-      } catch {
-        // Remembering the board on this device is only a convenience.
-      }
       setTabState(id);
+      // Remembered with the person, so Home opens on it next time; only a convenience if it fails.
+      putJsonApi(boardPath('board/shown', machine), { tab: id }).catch(() => undefined);
       if (!arranging) return;
       try {
-        const next = await api<HomeBoard>(`/api/v1/home/board?tab=${encodeURIComponent(id)}`);
+        const next = await api<HomeBoard>(boardPath('board', machine, id));
         setEditor((state) => ({
           ...state,
-          draft: { columns: next.columns, placement: next.placement, widgets: next.widgets },
+          draft: { columns: next.columns, placement: next.placement, widgets: next.widgets, look: lookOf(next.look) },
           past: [],
           future: [],
           revision: state.revision + 1,
@@ -524,14 +579,14 @@ export function useBoard() {
         toast.error(`That board could not be opened for arranging: ${errorText(cause)}`);
       }
     },
-    [shownTab, tab, draft, save],
+    [shownTab, tab, draft, save, machine, setTabState],
   );
 
   /** Rename, reorder, add or remove boards: the whole list, in order (a new one has no id). */
   const saveTabs = useCallback(
     async (wanted: HomeBoardTab[]) => {
       try {
-        const result = await putJsonApi<HomeBoardTabs>('/api/v1/home/board/tabs', { tabs: wanted });
+        const result = await putJsonApi<HomeBoardTabs>(boardPath('board/tabs', machine), { tabs: wanted });
         const shown = shownTab || tab;
         if (!result.tabs.some((item) => item.id === shown)) {
           // The board on screen was removed: show the first one.
@@ -544,26 +599,67 @@ export function useBoard() {
         return null;
       }
     },
-    [shownTab, tab, draft, cancel, reload],
+    [shownTab, tab, draft, cancel, reload, machine, setTabState],
   );
+
+  /** Part of the board's look (its backdrop, how its widgets sit on it), as one more step. */
+  const setLook = useCallback(
+    // A slider moved in one go is one step: changes this close together join.
+    (patch: Partial<Look>) => commit((current) => ({ ...current, look: { ...current.look, ...patch } }), false, true),
+    [commit],
+  );
+
+  /** An administrator shares this board with the household (saved first): new people start from it. */
+  const shareHousehold = useCallback(async () => {
+    if (!(await save())) return false;
+    try {
+      await postApi<HomeBoard>(boardPath('board/household', machine, shownTab));
+      await reload();
+      toast.success('This board is now the household board. New people start from it.');
+      return true;
+    } catch (cause) {
+      toast.error(`The board was not shared: ${errorText(cause)}`);
+      return false;
+    }
+  }, [save, reload, shownTab, machine]);
+
+  const stopHousehold = useCallback(async () => {
+    try {
+      await deleteApi<HomeBoard>(boardPath('board/household', machine));
+      await reload();
+      toast.success('The household board is no longer shared. New people start from the starter board.');
+    } catch (cause) {
+      toast.error(`That did not change: ${errorText(cause)}`);
+    }
+  }, [reload, machine]);
 
   return {
     tab: shownTab || tab,
     tabs: data?.tabs ?? [],
+    /** Ready-made boards "+" can add (removed earlier). */
+    addable: data?.addable ?? [],
     switchTab,
     saveTabs,
-    setCollapsed,
+    setSetting,
+    setLook,
+    shareHousehold,
+    stopHousehold,
+    household: data?.household ?? false,
+    look: current.look,
+    /** The board as saved: what its widgets' data was read with (boardData.tsx). */
+    savedWidgets,
     widgets: current.widgets,
     columns: current.columns,
     placement: current.placement,
     kinds,
     kindOf,
     base,
-    columnChoices: data?.column_choices ?? [4, 6, 8, 12, 16, 24],
+    columnChoices: data?.column_choices ?? [6, 12, 24],
     loaded: Boolean(data),
     error: data ? '' : error,
     loading,
     editing,
+    changed,
     saving,
     revision: editor.revision,
     canUndo: editor.past.length > 0,

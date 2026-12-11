@@ -1,4 +1,4 @@
-"""Home widgets for Actual Budget (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for Actual Budget (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 Budget: the viewer's own budget this month: spent against budgeted, and the categories they spend
 most on, read with actualpy. Actual sends the whole budget file, so it is read every half hour at most.
@@ -21,10 +21,11 @@ from typing import Any
 
 from actual import Actual
 from actual.exceptions import ActualError, AuthorizationError
-from actual.queries import get_budgets, get_transactions
+from actual.queries import create_transaction, get_accounts, get_budgets, get_categories, get_transactions
 
-from ctl import actions, person_connectors
-from ctl.app_widgets import NeedsSetup, WidgetContext, WidgetError
+from ctl.chat import person_connectors
+from ctl.home.app_widgets import NeedsSetup, WidgetContext, WidgetError
+from ctl.host import actions
 from ctl.store.secrets import SecretStore
 
 SERVICE = "actual-server"
@@ -81,59 +82,134 @@ def _mine(actual: Actual) -> Any:
     return (own or files)[0]
 
 
-def _month(actual: Actual, start: date, end: date) -> tuple[dict[str, Decimal], Decimal]:
+def _month(actual: Actual, start: date, end: date) -> dict[str, Any]:
+    """This month's spending by category against each category's budget, the latest transactions,
+    and the accounts and categories a new purchase can go to."""
     spent: dict[str, Decimal] = defaultdict(Decimal)
+    recent = []
     for transaction in get_transactions(actual.session, start_date=start, end_date=end, transfer=False):
         amount = transaction.get_amount()
         if amount < 0 and transaction.category and not transaction.category.is_income:
             spent[transaction.category.name or "Other"] -= amount
-    budgeted = sum((item.get_amount() for item in get_budgets(actual.session, month=start)), Decimal(0))
-    return spent, budgeted
+        recent.append(transaction)
+    planned: dict[str, Decimal] = defaultdict(Decimal)
+    for item in get_budgets(actual.session, month=start):
+        category = getattr(item, "category", None)
+        if category is not None and not category.is_income:
+            planned[category.name or "Other"] += item.get_amount()
+    recent.sort(key=lambda item: (item.get_date(), item.sort_order or 0), reverse=True)
+    names = sorted(set(spent) | {name for name, amount in planned.items() if amount})
+    return {
+        "spent": spent,
+        "planned": planned,
+        "categories": sorted(names, key=lambda name: spent.get(name, Decimal(0)), reverse=True),
+        "recent": [
+            {
+                "date": item.get_date().isoformat(),
+                "payee": (item.payee.name if item.payee else "") or (item.notes or ""),
+                "amount": float(item.get_amount()),
+                "category": item.category.name if item.category else "",
+            }
+            for item in recent[:6]
+        ],
+        "accounts": [
+            {"id": account.id, "name": account.name or "Account"}
+            for account in get_accounts(actual.session, closed=False, off_budget=False)
+        ],
+        "choices": [
+            {"id": category.id, "name": category.name or "Category"}
+            for category in get_categories(actual.session, is_income=False)
+            if not getattr(category, "hidden", False)
+        ],
+    }
 
 
-def _read(ctx: WidgetContext, token: str, start: date, end: date) -> tuple[dict[str, Decimal], Decimal]:
-    with (
-        tempfile.TemporaryDirectory(prefix="mu3lab-actual-") as folder,
-        Actual(base_url=ctx.base, token=token, data_dir=folder, timeout=60) as actual,
-    ):
-        actual.set_file(_mine(actual))
-        actual.download_budget()
-        return _month(actual, start, end)
+def _open(ctx: WidgetContext, token: str, folder: str) -> Actual:
+    actual = Actual(base_url=ctx.base, token=token, data_dir=folder, timeout=60)
+    actual.__enter__()
+    actual.set_file(_mine(actual))
+    actual.download_budget()
+    return actual
+
+
+def _with_budget(ctx: WidgetContext, work: Any) -> Any:
+    """``work(actual)`` on the viewer's budget, signing in again once if Actual forgot the sign-in."""
+    token = SecretStore(ctx.paths).get(SESSIONS, ctx.uid) or _mint(ctx)
+    for attempt in (0, 1):
+        try:
+            with tempfile.TemporaryDirectory(prefix="mu3lab-actual-") as folder:
+                actual = _open(ctx, str(token), folder)
+                try:
+                    return work(actual)
+                finally:
+                    actual.__exit__(None, None, None)
+        except AuthorizationError:
+            if attempt:
+                break
+            token = _mint(ctx)
+        except ActualError:
+            raise WidgetError("Actual Budget did not give your budget.") from None
+    raise WidgetError("Mu3Lab could not sign in to Actual Budget for you.")
+
+
+def _month_range() -> tuple[date, date]:
+    start = date.today().replace(day=1)
+    return start, (start.replace(day=28) + (date.resolution * 4)).replace(day=1)
 
 
 def budget(ctx: WidgetContext) -> dict[str, Any]:
-    start = date.today().replace(day=1)
-    end = (start.replace(day=28) + (date.resolution * 4)).replace(day=1)
-    token = SecretStore(ctx.paths).get(SESSIONS, ctx.uid) or _mint(ctx)
-    try:
-        try:
-            spent, budgeted = _read(ctx, str(token), start, end)
-        except AuthorizationError:
-            # Actual forgot the sign-in (its sessions were cleared): make a new one once.
-            spent, budgeted = _read(ctx, _mint(ctx), start, end)
-    except ActualError:
-        raise WidgetError("Actual Budget did not give your budget.") from None
+    start, end = _month_range()
+    month = _with_budget(ctx, lambda actual: _month(actual, start, end))
+    spent, planned = month["spent"], month["planned"]
     total = sum(spent.values(), Decimal(0))
-    top = sorted(spent.items(), key=lambda pair: pair[1], reverse=True)[:8]
-    over = budgeted and total > budgeted
+    budgeted = sum(planned.values(), Decimal(0))
     return {
-        "stats": [
-            {"label": "Spent this month", "value": _money(total), "tone": "bad" if over else ""},
-            {"label": "Budgeted", "value": _money(budgeted) if budgeted else "Not set"},
-            *(
-                [{"label": "Left", "value": _money(budgeted - total), "tone": "bad" if over else "good"}]
-                if budgeted
-                else []
-            ),
-        ],
-        "items_title": "Most spent on",
-        "items": [
-            {
-                "title": name,
-                "meta": _money(amount),
-                "progress": float(amount / total) if total else None,
-            }
-            for name, amount in top
-        ],
-        "empty": "Nothing spent yet this month.",
+        "view": {
+            "month": f"{start:%B}",
+            "spent": float(total),
+            "budgeted": float(budgeted),
+            "categories": [
+                {"name": name, "spent": float(spent.get(name, 0)), "budgeted": float(planned.get(name, 0))}
+                for name in month["categories"][:8]
+            ],
+            "recent": month["recent"],
+            "accounts": month["accounts"],
+            "choices": month["choices"],
+        }
     }
+
+
+def budget_action(ctx: WidgetContext, action: str) -> dict[str, Any] | None:
+    """``add``: a purchase (``amount`` spent, ``payee``, ``category``, ``account`` ids, ``notes``), today."""
+    if action != "add":
+        raise WidgetError("Actual Budget was asked for something it does not do here.")
+    try:
+        amount = Decimal(str(ctx.payload.get("amount") or "0")).quantize(Decimal("0.01"))
+    except ArithmeticError:
+        raise WidgetError("Type the amount as a number, like 12.50.") from None
+    if not Decimal("0") < amount < Decimal("1000000"):
+        raise WidgetError("Type how much it cost, like 12.50.")
+    payee = " ".join(str(ctx.payload.get("payee") or "").split())[:100]
+    notes = " ".join(str(ctx.payload.get("notes") or "").split())[:200]
+    account_id = str(ctx.payload.get("account") or "")
+    category_id = str(ctx.payload.get("category") or "")
+
+    def add(actual: Actual) -> dict[str, Any]:
+        accounts = {item.id: item for item in get_accounts(actual.session, closed=False, off_budget=False)}
+        categories = {item.id: item for item in get_categories(actual.session, is_income=False)}
+        account = accounts.get(account_id) or next(iter(accounts.values()), None)
+        if account is None:
+            raise WidgetError("Make an account in Actual Budget first.")
+        create_transaction(
+            actual.session,
+            date.today(),
+            account,
+            payee or None,
+            notes,
+            categories.get(category_id),
+            -amount,
+        )
+        actual.commit()
+        return {"added": float(amount), "account": account.name or ""}
+
+    return _with_budget(ctx, add)

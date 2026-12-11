@@ -1,4 +1,4 @@
-"""Home widgets for Outline (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for Outline (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 Wiki: the household wiki's most recently updated pages and who changed them, through Outline's API
 with the viewer's own key (so it lists only the pages they can open).
@@ -10,9 +10,10 @@ Notes: one document the viewer chooses, shown and edited right on Home, saved to
 from __future__ import annotations
 
 import re
+from datetime import date
 from typing import Any
 
-from ctl.app_widgets import WidgetContext, WidgetError, ago
+from ctl.home.app_widgets import WidgetContext, WidgetError, ago
 
 CONNECTOR = "outline-builtin"
 KEY_ENV = "MCP_AUTH_TOKEN"
@@ -120,3 +121,237 @@ def notes_action(ctx: WidgetContext, action: str) -> dict[str, Any] | None:
         raise WidgetError("This note changed in Outline since it was opened here. Reload to see it, then type again.")
     page = _call(ctx, "documents.update", {"id": document, "text": text}) or {}
     return {"updated_at": str(page.get("updatedAt") or "")}
+
+
+# ---------- Journal and dreams: each person's own private collections ----------
+
+JOURNAL = "Journal"
+DREAMS = "Dreams"
+# Which collection is whose, so a renamed one is still found and a shared one of the same name is never used.
+COLLECTIONS = "outline-journal"
+MAX_ENTRY = 50_000
+MAX_DREAM = 20_000
+
+
+def _private_collection(ctx: WidgetContext, name: str, description: str) -> dict[str, Any]:
+    """The person's own collection for ``name``, made private to them on first use."""
+    from ctl.store import records
+
+    saved = records.get(COLLECTIONS, ctx.uid, ctx.paths) if ctx.uid else {}
+    saved = saved if isinstance(saved, dict) else {}
+    known = str(saved.get(name.lower()) or "")
+    if known:
+        try:
+            found = _call(ctx, "collections.info", {"id": known}) or {}
+        except WidgetError:
+            found = {}
+        if found.get("id"):
+            return found
+    # One already there by that name (brought back from an export, say) is theirs to keep using.
+    listed = _call(ctx, "collections.list", {"limit": 100}) or []
+    made = next((item for item in listed if item.get("name") == name and item.get("permission") is None), None)
+    made = made or _call(
+        ctx,
+        "collections.create",
+        # No permission: only the person (its creator) can open it. No public share links.
+        {"name": name, "description": description, "permission": None, "sharing": False},
+    )
+    if not (made or {}).get("id"):
+        raise WidgetError(f"Outline did not make your {name} collection.")
+    if ctx.uid:
+        records.put(COLLECTIONS, ctx.uid, saved | {name.lower(): str(made["id"])}, ctx.paths)
+    return made
+
+
+def _url(ctx: WidgetContext, item: dict[str, Any]) -> str:
+    path = str(item.get("url") or "")
+    return ctx.web(path) if path.startswith("/") else ""
+
+
+def _day_title(day: date) -> str:
+    return f"{day:%a} {day.day} {day:%b %Y}"
+
+
+def _quote_block(quote: dict[str, Any]) -> str:
+    return f"> “{quote['text']}”\n>\n> — {quote['author']}"
+
+
+def _entry_of(text: str) -> str:
+    """A journal page's writing: what follows the quote at its top."""
+    lines = text.split("\n")
+    while lines and (lines[0].startswith(">") or lines[0].startswith("\\>") or not lines[0].strip()):
+        lines.pop(0)
+    return "\n".join(lines)
+
+
+def _today_page(ctx: WidgetContext, collection: str, day: date) -> dict[str, Any] | None:
+    pages = _call(
+        ctx, "documents.list", {"collectionId": collection, "sort": "createdAt", "direction": "DESC", "limit": 15}
+    )
+    title = _day_title(day)
+    return next((page for page in pages or [] if page.get("title") == title), None)
+
+
+def journal(ctx: WidgetContext) -> dict[str, Any]:
+    """Today's quotes, and today's page in the person's Journal: its writing, below the quote."""
+    from ctl.home import quotes
+
+    day = date.today()
+    collection = _private_collection(ctx, JOURNAL, "My journal: one page a day, with the day's quote.")
+    page = _today_page(ctx, str(collection["id"]), day)
+    entry = None
+    if page:
+        entry = {
+            "id": str(page["id"]),
+            "text": _entry_of(str(page.get("text") or ""))[:MAX_ENTRY],
+            "url": _url(ctx, page),
+            "updated_at": str(page.get("updatedAt") or ""),
+        }
+    return {
+        "view": {"quotes": quotes.today(ctx.uid, paths=ctx.paths), "entry": entry, "journal_url": _url(ctx, collection)}
+    }
+
+
+def journal_action(ctx: WidgetContext, action: str) -> dict[str, Any] | None:
+    """``write``: today's page (made on the first words, with the quote shown then at its top).
+    ``more``, ``remove``, ``favourite``: the day's quotes."""
+    from ctl.home import quotes
+
+    if action == "more":
+        quotes.generate(ctx.uid, paths=ctx.paths)
+        return {"quotes": quotes.today(ctx.uid, paths=ctx.paths)}
+    if action == "remove":
+        quotes.remove(ctx.uid, str(ctx.payload.get("text") or ""), paths=ctx.paths)
+        return {"quotes": quotes.today(ctx.uid, paths=ctx.paths)}
+    if action == "favourite":
+        quote = ctx.payload.get("quote")
+        quotes.favourite(
+            ctx.uid, quote if isinstance(quote, dict) else {}, bool(ctx.payload.get("keep")), paths=ctx.paths
+        )
+        return {"quotes": quotes.today(ctx.uid, paths=ctx.paths)}
+    if action == "documents":
+        return {"documents": _recent(ctx)}
+    if action == "append":
+        return _append(ctx)
+    if action != "write":
+        raise WidgetError("Outline was asked for something it does not do here.")
+    text = str(ctx.payload.get("text") or "")
+    if len(text) > MAX_ENTRY:
+        raise WidgetError("That entry is too long for the Home widget; keep writing in Outline.")
+    day = date.today()
+    collection = _private_collection(ctx, JOURNAL, "My journal: one page a day, with the day's quote.")
+    page = _today_page(ctx, str(collection["id"]), day)
+    if page is None:
+        shown = ctx.payload.get("quote")
+        quote = shown if isinstance(shown, dict) and shown.get("text") else quotes.built_in(day)
+        made = _call(
+            ctx,
+            "documents.create",
+            {
+                "title": _day_title(day),
+                "text": f"{_quote_block(quote)}\n\n{text}",
+                "collectionId": collection["id"],
+                "publish": True,
+            },
+        )
+        if not (made or {}).get("id"):
+            raise WidgetError("Outline did not make today's page.")
+        return {"id": str(made["id"]), "updated_at": str(made.get("updatedAt") or ""), "url": _url(ctx, made)}
+    base = str(ctx.payload.get("updated_at") or "")
+    if base and str(page.get("updatedAt") or "") != base:
+        raise WidgetError(
+            "Today's page changed in Outline since it was opened here. Reload to see it, then type again."
+        )
+    current = str(page.get("text") or "")
+    top = current[: len(current) - len(_entry_of(current))].rstrip("\n")
+    updated = _call(ctx, "documents.update", {"id": page["id"], "text": f"{top}\n\n{text}" if top else text}) or {}
+    return {"id": str(page["id"]), "updated_at": str(updated.get("updatedAt") or ""), "url": _url(ctx, page)}
+
+
+def _append(ctx: WidgetContext) -> dict[str, Any]:
+    """Add words (the Dictate widget's) to the end of a document the person chose, or of today's
+    journal page, made with the day's quote when there is none yet."""
+    from ctl.home import quotes
+
+    text = str(ctx.payload.get("text") or "").strip()
+    if not text:
+        raise WidgetError("There is nothing to add yet.")
+    if len(text) > MAX_ENTRY:
+        raise WidgetError("That is too long to add from Home.")
+    chosen = str(ctx.payload.get("document_id") or "")
+    if chosen:
+        if not DOCUMENT_ID.match(chosen):
+            raise WidgetError("Choose a document again.")
+        page = _call(ctx, "documents.info", {"id": chosen}) or {}
+    else:
+        day = date.today()
+        collection = _private_collection(ctx, JOURNAL, "My journal: one page a day, with the day's quote.")
+        page = _today_page(ctx, str(collection["id"]), day) or {}
+        if not page.get("id"):
+            made = _call(
+                ctx,
+                "documents.create",
+                {
+                    "title": _day_title(day),
+                    "text": f"{_quote_block(quotes.built_in(day))}\n\n{text}",
+                    "collectionId": collection["id"],
+                    "publish": True,
+                },
+            )
+            if not (made or {}).get("id"):
+                raise WidgetError("Outline did not make today's page.")
+            return {"title": str(made.get("title") or ""), "url": _url(ctx, made)}
+    if not page.get("id"):
+        raise WidgetError("That document is gone, or you can no longer open it.")
+    current = str(page.get("text") or "").rstrip()
+    _call(ctx, "documents.update", {"id": page["id"], "text": f"{current}\n\n{text}" if current else text})
+    return {"title": str(page.get("title") or ""), "url": _url(ctx, page)}
+
+
+def _dream_title(day: date, text: str) -> str:
+    words = re.sub(r"[^\w\s'’-]", " ", text).split()[:6]
+    first = " ".join(words)
+    return f"{day.day} {day:%b %Y}" + (f" · {first}…" if first else "")
+
+
+def dreams(ctx: WidgetContext) -> dict[str, Any]:
+    """The person's latest dreams, newest first."""
+    collection = _private_collection(ctx, DREAMS, "My dream journal: one page a dream.")
+    pages = _call(
+        ctx, "documents.list", {"collectionId": collection["id"], "sort": "createdAt", "direction": "DESC", "limit": 8}
+    )
+    return {
+        "view": {
+            "dreams": [
+                {"title": str(page.get("title") or "A dream"), "url": _url(ctx, page), "when": ago(page["createdAt"])}
+                for page in pages or []
+                if page.get("createdAt")
+            ],
+            "dreams_url": _url(ctx, collection),
+        }
+    }
+
+
+def dreams_action(ctx: WidgetContext, action: str) -> dict[str, Any] | None:
+    """``write``: a new page in the person's Dreams, titled with the date and its first words."""
+    if action != "write":
+        raise WidgetError("Outline was asked for something it does not do here.")
+    text = str(ctx.payload.get("text") or "").strip()
+    if not text:
+        raise WidgetError("Write the dream down first.")
+    if len(text) > MAX_DREAM:
+        raise WidgetError("That dream is too long for the Home widget; write it in Outline.")
+    collection = _private_collection(ctx, DREAMS, "My dream journal: one page a dream.")
+    made = _call(
+        ctx,
+        "documents.create",
+        {
+            "title": _dream_title(date.today(), text)[:100],
+            "text": text,
+            "collectionId": collection["id"],
+            "publish": True,
+        },
+    )
+    if not (made or {}).get("id"):
+        raise WidgetError("Outline did not save the dream.")
+    return {"url": _url(ctx, made), "title": str(made.get("title") or "")}

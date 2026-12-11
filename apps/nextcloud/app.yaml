@@ -18,6 +18,25 @@ widgets:
   start: [4, 2]
 version: "v35.0.3"
 upstream: nextcloud/server
+# A big library Settings > Storage can move to another drive (ctl/drives/libraries.py).
+libraries:
+- name: files
+  title: People's files
+  path: html/data
+# Data people bring in from another service (ctl/imports; done in hooks.py).
+imports:
+- id: files
+  title: Google Drive or Dropbox
+  summary: Your files from Google Drive or Dropbox arrive in a new folder in your Nextcloud, under Imported, with
+    their folders as they were.
+  how:
+  - 'Google Drive: go to takeout.google.com, choose Deselect all, tick only Drive, and Create export as .zip. Dropbox:
+    on dropbox.com, select everything in your files and choose Download.'
+  - Download the zip files when they are ready.
+  - Put them in your Nextcloud (or upload them in the window that opens), then choose them here.
+placement:
+  move_note: "Phones and computers syncing files keep the same address; Nextcloud only shows the media libraries on its own machine."
+  shows_media: true
 service:
   local_port: 8085
   health:
@@ -62,12 +81,15 @@ integrates_with:
     # An empty stand-in inside Nextcloud's own folder, so the mount always has a source.
     MU3LAB_MUSIC_FOLDER: '{{data_root}}/nextcloud/no-music'
     MU3LAB_MUSIC_SHARED: '0'
-# Installing or removing an app with a media library (Audiobookshelf, RomM) re-renders Nextcloud,
-# so MU3LAB_MEDIA_FOLDERS below is read again and scripts/media.sh shares the new library.
+# Installing or removing an app with a media library (Audiobookshelf, RomM) re-renders and restarts
+# Nextcloud; Mu3Lab's storage upkeep (ctl/drives/storage.py, scripts/shared.sh) then shows the new library.
 - capability: media_folders
 env:
-  # Every library under the media root appears in everyone's files (scripts/media.sh), one copy on disk.
+  # Media libraries, shared folders on any drive and the backups appear in the files of the people
+  # Settings > Storage gives them to (scripts/shared.sh), one copy on disk.
   MU3LAB_MEDIA_ROOT: '{{media_root}}'
+  # docker-compose.option-drives.yml (from its .tmpl): the drives those folders are on.
+  MU3LAB_OPTION_DRIVES: 'true'
   MU3LAB_MEDIA_FOLDERS: '{{media_folders}}'
   # Of those, the ones only Mu3Lab administrators see (qBittorrent's Add torrents).
   MU3LAB_MEDIA_ADMIN_FOLDERS: '{{media_admin_folders}}'
@@ -116,16 +138,6 @@ rules:
     purpose: Share the music library as everyone's Music folder
     # Again whenever a music app (Navidrome) is installed or removed.
     rerun_when: [MU3LAB_MUSIC_SHARED]
-- rule: container_script
-  with:
-    at: after_healthy
-    service: app
-    script: scripts/media.sh
-    interpreter: [sh, -s]
-    expect: MU3LAB_MEDIA_OK
-    purpose: Share the media libraries as everyone's folders
-    # Again whenever a library appears (an app with media is installed).
-    rerun_when: [MU3LAB_MEDIA_FOLDERS, MU3LAB_MEDIA_ADMIN_FOLDERS]
 chat:
   assistant:
     title: Nextcloud
@@ -142,9 +154,11 @@ chat:
     - question: "What is Nextcloud for?"
       answer: "Your files, calendar and contacts on this server, synced to your computer and phone."
     - question: "Who can see my files?"
-      answer: "Only you, unless you share a file or folder. The Music folder (with a music app) and the media folders such as Audiobooks and Roms are shared with everyone."
+      answer: "Only you, unless you share a file or folder. The Music folder (with a music app) is shared with everyone. Media folders such as Audiobooks and Roms, and folders on other drives, are shown to the people an administrator chooses in Mu3Lab's Settings, Storage."
     - question: "How do I add audiobooks or games?"
       answer: "Drop them into the shared Audiobooks or Roms folder in Nextcloud, one folder per book or system. They are the app's own library, so Audiobookshelf or RomM picks them up without a second copy."
+    - question: "How do I share a file with someone outside the household?"
+      answer: "Open Sharing in the Mu3Lab dashboard (or Share outside on Nextcloud's tile), pick the files, pick the person, and send the message Mu3Lab writes. An administrator adds outside people there first; they open the links with the free Tailscale app and need no account here. Links stop when that person's access ends."
     - question: "How do I get my calendar on my phone?"
       answer: "Add Mu3Lab's Nextcloud as a calendar account on the phone (CalDAV), or use the Nextcloud app; the Mu3Lab dashboard's Calendar page shows the same events."
   connectors:

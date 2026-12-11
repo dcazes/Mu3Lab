@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from ctl.runtime import RuntimePaths
-from ctl.secret_file import serialized
+from ctl.host.runtime import RuntimePaths
+from ctl.store.secret_file import serialized
 from ctl.store.secrets import SecretError as CalendarSecretError
 from ctl.store.secrets import SecretStore
 

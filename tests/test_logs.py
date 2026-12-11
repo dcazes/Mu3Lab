@@ -7,7 +7,7 @@ import logging
 import unittest
 from unittest.mock import patch
 
-from ctl import logs
+from ctl.status import logs
 
 
 def _access(path: str, status: int) -> logging.LogRecord:

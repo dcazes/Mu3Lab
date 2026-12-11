@@ -1,7 +1,7 @@
 """Turn an app folder into its runtime Compose project under ``/srv/mu3lab/projects/<id>``.
 
 The folder's files are copied, then the private ``.env`` is built from the
-app's canonical settings (``ctl.app_settings``), in this order: stored managed
+app's canonical settings (``ctl.catalog.app_settings``), in this order: stored managed
 values; missing secrets are generated once; the OIDC client settings are
 assigned; configuration defaults, then the operator's configuration; each
 rule adds what it owns; integrations; templated ``env`` values are assigned
@@ -25,23 +25,25 @@ import secrets
 import shutil
 import subprocess
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cache, cached_property
 from pathlib import Path
 
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.kdf.argon2 import Argon2id
 
-from ctl import hostinfo, process, resource_locks
-from ctl.app_settings import AppSettings, fixed_names
-from ctl.compute import build, gpu_build
+from ctl.catalog.app_settings import AppSettings, fixed_names
+from ctl.drives import libraries
 from ctl.engine import template
 from ctl.engine.launch import caddy_handler
+from ctl.host import hostinfo, process, resource_locks
+from ctl.host.compute import build, gpu_build
+from ctl.host.runtime import RuntimePaths
+from ctl.machines import agent_client, registry
 from ctl.manifest.catalog import App, Catalog
 from ctl.manifest.models import ConfigField, Secret
-from ctl.runtime import RuntimePaths
-from ctl.secret_file import write_atomic
-from ctl.secrets import read_runtime_env, runtime_env_text
+from ctl.store.env_secrets import read_runtime_env, runtime_env_text
+from ctl.store.secret_file import write_atomic
 from ctl.store.secrets import SecretStore
 
 # Files that describe the app to Mu3Lab rather than run it.
@@ -56,6 +58,8 @@ OIDC_SECRET_LENGTH = 40
 # Rendering waits this long for a job that holds the app.
 RENDER_LOCK_SECONDS = 600
 TAILNET_HOST = "MU3LAB_TAILNET_HOST"
+# A move renders the app for its new machine into ``projects/<id>.next`` before anything stops.
+STAGED_SUFFIX = ".next"
 
 EnvHook = Callable[[App, dict[str, str]], None]
 
@@ -171,11 +175,52 @@ def _rendered_default(field: ConfigField, default: str, lookup: template.Lookup)
 
 @dataclass(frozen=True)
 class Facts:
-    """What generated settings may depend on, gathered once per render."""
+    """What generated settings may depend on, gathered once per render.
+
+    ``machine`` is the machine the app being rendered runs on; None is the home machine, which
+    needs no record. ``dns_name`` is always home's: every address people and apps open goes through it.
+    """
 
     dns_name: str
     paths: RuntimePaths
     catalog: Catalog
+    machine: registry.Machine | None = None
+
+    @property
+    def elsewhere(self) -> registry.Machine | None:
+        """The machine when it isn't home, else None."""
+        return self.machine if self.machine is not None and not self.machine.is_home else None
+
+    @property
+    def card(self) -> str | None:
+        """The graphics card of the machine when it isn't home (``ctl.host.compute``); None on home."""
+        return self.elsewhere.facts.gpu_kind if self.elsewhere else None
+
+    @cached_property
+    def video_device(self) -> str:
+        """The machine's Intel video engine (Quick Sync), or ""; looked at once per render for home."""
+        if self.elsewhere:
+            return self.elsewhere.facts.video_device
+        from ctl.host import compute
+
+        return compute.intel_video()
+
+    @cached_property
+    def video_card(self) -> str:
+        """The machine's NVIDIA card name, or ""; looked at once per render for home."""
+        if self.elsewhere:
+            return self.elsewhere.facts.gpu_name
+        from ctl.host import compute
+
+        return compute.nvidia_card()
+
+    def for_app(self, app: App) -> Facts:
+        """These facts for the machine ``app`` runs on (home when there is no placement or no state yet)."""
+        try:
+            machine = registry.machine_of(app.id, self.paths)
+        except LookupError:
+            return self
+        return self if machine == self.machine else replace(self, machine=machine)
 
     def public_url(self, app: App) -> str:
         route = app.manifest.route
@@ -193,24 +238,37 @@ class Facts:
 
     @cached_property
     def tailnet_ip(self) -> str:
-        """Asked of Tailscale once per render, and only by an app whose settings name it."""
-        from ctl.service_state import tailnet_ip
+        """The machine's tailnet address; asked of Tailscale once per render for home, and only by an app that names it."""
+        if self.elsewhere:
+            return self.elsewhere.tailnet_ip
+        from ctl.engine.service_state import tailnet_ip
 
         return tailnet_ip()
 
     @cached_property
     def home_address(self):
-        """This server's home-network address, asked once per render and only by an app on the home network."""
-        from ctl.service_state import home_address
+        """The machine's home-network address, asked once per render and only by an app on the home network."""
+        from ctl.engine.service_state import machine_address
 
-        return home_address()
+        return machine_address(self.elsewhere)
 
     @cached_property
     def media_folders(self) -> str:
-        """The libraries under the media root, comma-separated; "none" while there are none."""
+        """The libraries under the machine's media root, comma-separated; "none" while there are none."""
+        other = self.elsewhere
+        if other:
+            return ",".join(self._other_media(other)) or "none"
         media = self.paths.media
         names = sorted(item.name for item in media.iterdir() if item.is_dir()) if media.is_dir() else []
         return ",".join(names) or "none"
+
+    def _other_media(self, machine: registry.Machine) -> tuple[str, ...]:
+        """The folders under another machine's media root: its agent's answer, else what it said when it joined."""
+        try:
+            listed = agent_client.AgentClient(machine, self.paths).facts().get("media")
+        except agent_client.MachineUnreachable:
+            return machine.media
+        return tuple(name for name in listed if isinstance(name, str)) if isinstance(listed, list) else machine.media
 
     @cached_property
     def media_admin_folders(self) -> str:
@@ -227,10 +285,10 @@ class Facts:
 
     @cached_property
     def connector_networks(self) -> str:
-        """Asked of Docker once per render, and only by an app whose settings name it (ContextForge)."""
-        from ctl.service_state import connector_networks
+        """Asked of Docker (the machine's own) once per render, and only by an app whose settings name it (ContextForge)."""
+        from ctl.engine.service_state import connector_networks
 
-        return connector_networks()
+        return connector_networks(context=self.elsewhere.context if self.elsewhere else None)
 
 
 def lookup_for(app: App, facts: Facts, env: dict[str, str]) -> template.Lookup:
@@ -244,6 +302,11 @@ def lookup_for(app: App, facts: Facts, env: dict[str, str]) -> template.Lookup:
             return (home.ip if name == "home_ip" else home.network) if home else None
         if name == "connector_networks":
             return facts.connector_networks or None
+        if name == "nextcloud_storage_volumes":
+            # Asked only by Nextcloud's drives file: the drives Settings > Storage shares (ctl/drives/storage.py).
+            from ctl.drives import storage
+
+            return json.dumps(storage.nextcloud_volumes(facts.paths))
         if name.startswith("route_url:"):
             return facts.route_url(app, name.split(":", 1)[1]) or None
         if name.startswith("app:"):
@@ -266,6 +329,11 @@ def lookup_for(app: App, facts: Facts, env: dict[str, str]) -> template.Lookup:
             "tz": env.get("TZ") or None,
             "country_code": hostinfo.country_code(env.get("TZ")) or None,
             "currency_code": hostinfo.currency_code(hostinfo.country_code(env.get("TZ"))),
+            # Compose needs a device to map either way: /dev/null stands in where there is no engine.
+            "video_device": facts.video_device or "/dev/null",
+            "video_engine": "intel" if facts.video_device else "none",
+            # Asked only by apps whose settings name it (Jellyfin): what the NVIDIA card decodes depends on it.
+            "video_card": facts.video_card or "none",
         }
         if name in known:
             return known[name]
@@ -280,9 +348,15 @@ def build_env(
     existing: dict[str, str],
     hooks: list[EnvHook],
     config: dict[str, str] | None = None,
+    project: Path | None = None,
 ) -> dict[str, str]:
-    """``existing`` holds the stored managed values; ``config`` the operator's, by field key."""
+    """``existing`` holds the stored managed values; ``config`` the operator's, by field key.
+
+    ``project`` is the folder whose release record says which build the app runs (the app's own
+    project unless a move is preparing a copy of it).
+    """
     manifest = app.manifest
+    project = project or facts.paths.projects / app.id
     env = dict(existing)
     env["MU3LAB_DATA_ROOT"] = str(facts.paths.data)
     if facts.dns_name:
@@ -310,7 +384,7 @@ def build_env(
             env[oidc.env.discovery_url] = discovery_url(facts.dns_name, app.id)
     # Asked only when a field has a GPU default: finding the build may ask the graphics driver.
     gpu = any(field.gpu_default is not None for field in manifest.configuration) and gpu_build(
-        app.folder, facts.paths.projects / app.id, manifest.service.uses_gpu
+        app.folder, project, manifest.service.uses_gpu, facts.card
     )
     for field in manifest.configuration:
         chosen = (config or {}).get(field.key)
@@ -334,7 +408,7 @@ def build_env(
             # joined); keep any earlier value and fill it in on the next render.
             continue
     if manifest.build_env:
-        mode = build(app.folder, facts.paths.projects / app.id, manifest.service.uses_gpu)
+        mode = build(app.folder, project, manifest.service.uses_gpu, facts.card)
         for name, value in manifest.build_env.get(mode, {}).items():
             env[name] = template.render(value, lookup)
     return env
@@ -441,25 +515,37 @@ def _media_folders(app: App, facts: Facts) -> None:
     """Create the app's libraries as this (unprivileged) user, so people can add files to them.
 
     Docker would otherwise create a missing bind-mount source owned by root.
-    Existing folders are left exactly as they are.
+    Existing folders are left exactly as they are. An app on another machine keeps its libraries on that
+    machine, and the agent has no way yet to create folders there, so nothing is made on this one:
+    Docker creates a missing source there when the app first starts.
     """
+    if facts.elsewhere:
+        return
     for folder in app.manifest.media:
         (facts.paths.media / folder.name).mkdir(mode=0o775, parents=True, exist_ok=True)
 
 
-def render(app: App, facts: Facts, hooks: list[EnvHook] | None = None, *, copy_files: bool = True) -> Path:
+def render(
+    app: App, facts: Facts, hooks: list[EnvHook] | None = None, *, copy_files: bool = True, stage: bool = False
+) -> Path:
     """Write the app's runtime project and return its directory.
 
     ``copy_files=False`` refreshes only settings and templates: re-wiring an
     app for another app's arrival must not slip in newer deployment files
     from the checkout outside its own backed-up update (R12).
+
+    ``stage`` prepares a move: the project is written for the machine ``facts`` names (not the one
+    the app is placed on) into ``projects/<id>.next``, which the caller has already filled with a
+    copy of the live project. Nothing is sent to any machine and the live project is not touched.
     """
-    target = facts.paths.projects / app.id
+    if not stage:
+        facts = facts.for_app(app)  # one Facts serves several apps, each on its own machine
+    target = facts.paths.projects / (f"{app.id}{STAGED_SUFFIX}" if stage else app.id)
     with resource_locks.hold(f"app:{app.id}", timeout=RENDER_LOCK_SECONDS, paths=facts.paths):
         settings = AppSettings(app.id, facts.paths)
         env_path = target / ".env"
         settings.ensure_imported(app.manifest, env_path)
-        env = build_env(app, facts, settings.generated(), hooks or [], settings.config())
+        env = build_env(app, facts, settings.generated(), hooks or [], settings.config(), target)
         # Keep the existing line order, so an unchanged render is byte-for-byte unchanged;
         # new names follow in sorted order, so a fresh render is deterministic too.
         order = [name for name in read_runtime_env(env_path) if name in env]
@@ -473,6 +559,11 @@ def render(app: App, facts: Facts, hooks: list[EnvHook] | None = None, *, copy_f
             except template.TemplateError:
                 continue  # a fact is not known yet; the previous output stays until it is
             outputs[target / source.name.removesuffix(TEMPLATE_SUFFIX)] = text
+        if facts.elsewhere:
+            # The agent there counts connections to these ports to tell whether anyone is using the app.
+            service = app.manifest.service
+            ports = {service.local_port, *(extra.port for extra in service.extra_ports if extra.protocol == "tcp")}
+            outputs[target / ".placed.json"] = json.dumps({"name": app.manifest.name, "ports": sorted(ports)})
         configured = {field.env for field in app.manifest.configuration}
         settings.replace_generated(
             {name: value for name, value in env.items() if name not in fixed_names(app.manifest) | configured}
@@ -482,4 +573,9 @@ def render(app: App, facts: Facts, hooks: list[EnvHook] | None = None, *, copy_f
             _copy_folder(app.folder, target)
         for path, text in outputs.items():
             _write_private(path, text)
+        # A library already on another drive is bound where this app expects it from its first start.
+        libraries.write_override(target, facts.paths, machine_id=facts.machine.id if facts.machine else None)
+        # An app on another machine needs its project folder there too, under the same path.
+        if not stage:
+            agent_client.sync_project(app.id, facts.paths)
     return target

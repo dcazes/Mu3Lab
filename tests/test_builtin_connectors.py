@@ -7,11 +7,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from ctl import mcp_ops
-from ctl.control_state import ControlState
-from ctl.mcp_catalog import load as load_connectors
-from ctl.registry import load as load_registry
-from ctl.runtime import RuntimePaths
+from ctl.catalog.registry import load as load_registry
+from ctl.chat import mcp_ops
+from ctl.chat.mcp_catalog import load as load_connectors
+from ctl.host.runtime import RuntimePaths
+from ctl.store.control_state import ControlState
 from ctl.store.secrets import SecretStore
 
 BUILTIN = {
@@ -38,14 +38,14 @@ class LifecycleTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.paths = RuntimePaths(Path(temp.name))
-        for target in ("ctl.mcp_ops.RuntimePaths", "ctl.mcp_registry.RuntimePaths"):
+        for target in ("ctl.chat.mcp_ops.RuntimePaths", "ctl.chat.mcp_registry.RuntimePaths"):
             patcher = patch(target, return_value=self.paths)
             patcher.start()
             self.addCleanup(patcher.stop)
         self.server = next(c for c in load_connectors(load_registry()) if c.id == "outline-builtin")
 
     def test_materialize_writes_only_the_credential_file(self):
-        with patch("ctl.mcp_ops.SecretStore", return_value=SecretStore(self.paths)):
+        with patch("ctl.chat.mcp_ops.SecretStore", return_value=SecretStore(self.paths)):
             project = mcp_ops._materialize(self.server, Path(__file__).resolve().parents[1])
         self.assertEqual(sorted(item.name for item in project.iterdir()), [".env"])
         self.assertTrue(mcp_ops._ready(self.server, project))
@@ -55,9 +55,9 @@ class LifecycleTests(unittest.TestCase):
         refused = {"message": "ContextForge did not accept this request (HTTP 422)."}
         state.set_mcp_server(self.server.id, "outline", enabled=True, state="incompatible", error=refused)
         with (
-            patch("ctl.mcp_ops.SecretStore", return_value=SecretStore(self.paths)),
-            patch("ctl.mcp_ops.ControlState.runtime", return_value=state),
-            patch("ctl.mcp_ops.unbind", return_value=(True, "")),
+            patch("ctl.chat.mcp_ops.SecretStore", return_value=SecretStore(self.paths)),
+            patch("ctl.chat.mcp_ops.ControlState.runtime", return_value=state),
+            patch("ctl.chat.mcp_ops.unbind", return_value=(True, "")),
         ):
             mcp_ops._materialize(self.server, Path(__file__).resolve().parents[1])
             mcp_ops.sync_application("outline", running=False, root=Path(), log=lambda _line: None)
@@ -67,15 +67,15 @@ class LifecycleTests(unittest.TestCase):
 
 class OwnerArgumentTests(unittest.TestCase):
     def test_a_script_can_ask_for_the_owners_email(self):
-        from ctl import mcp_credentials
+        from ctl.chat import mcp_credentials
 
         server = next(c for c in load_connectors(load_registry()) if c.id == "beaver-adapter")
         owner = {"owner": {"username": "dak", "email": "dak@example.com"}}
         with (
-            patch("ctl.mcp_credentials.missing_credentials", return_value=["api_token"]),
-            patch("ctl.mcp_credentials.onboarding_state.read", return_value=owner),
-            patch("ctl.mcp_credentials.Compose") as compose,
-            patch("ctl.mcp_credentials.mcp_config.write"),
+            patch("ctl.chat.mcp_credentials.missing_credentials", return_value=["api_token"]),
+            patch("ctl.chat.mcp_credentials.onboarding_state.read", return_value=owner),
+            patch("ctl.chat.mcp_credentials.Compose") as compose,
+            patch("ctl.chat.mcp_credentials.mcp_config.write"),
         ):
             compose.return_value.run_script.return_value.ok = True
             ok, _detail = mcp_credentials.ensure(server, lambda _line: None)
@@ -90,39 +90,39 @@ class RevokeTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.paths = RuntimePaths(Path(temp.name))
-        for target in ("ctl.mcp_registry.RuntimePaths", "ctl.mcp_credentials.RuntimePaths"):
+        for target in ("ctl.chat.mcp_registry.RuntimePaths", "ctl.chat.mcp_credentials.RuntimePaths"):
             patcher = patch(target, return_value=self.paths)
             patcher.start()
             self.addCleanup(patcher.stop)
-        patcher = patch("ctl.mcp_credentials.SecretStore", return_value=SecretStore(self.paths))
+        patcher = patch("ctl.chat.mcp_credentials.SecretStore", return_value=SecretStore(self.paths))
         patcher.start()
         self.addCleanup(patcher.stop)
         self.connectors = {c.id: c for c in load_connectors(load_registry())}
 
     def test_outlines_chat_key_is_deleted_and_forgotten(self):
-        from ctl import mcp_config, mcp_credentials
+        from ctl.chat import mcp_config, mcp_credentials
 
         server = self.connectors["outline-builtin"]
-        with patch("ctl.mcp_config.SecretStore", return_value=SecretStore(self.paths)):
+        with patch("ctl.chat.mcp_config.SecretStore", return_value=SecretStore(self.paths)):
             mcp_config.write(server, {"api_key": "ol_api_secret"}, self.paths)
         owner = {"owner": {"email": "owner@example.com"}}
         with (
-            patch("ctl.mcp_credentials.Compose") as compose,
-            patch("ctl.mcp_credentials.onboarding_state.read", return_value=owner),
+            patch("ctl.chat.mcp_credentials.Compose") as compose,
+            patch("ctl.chat.mcp_credentials.onboarding_state.read", return_value=owner),
         ):
             compose.return_value.run_script.return_value.ok = True
             ok, _detail = mcp_credentials.revoke(server, lambda _line: None)
         self.assertTrue(ok)
         self.assertIn("ApiKey.destroy", compose.return_value.run_script.call_args.args[2])
-        # Only the owner's key: everyone has their own (ctl/person_connectors.py).
+        # Only the owner's key: everyone has their own (ctl/chat/person_connectors.py).
         self.assertEqual(compose.return_value.run_script.call_args.kwargs["args"], ["owner@example.com"])
         self.assertNotIn("MCP_AUTH_TOKEN", SecretStore(self.paths).get("connector", server.id))
         self.assertEqual(mcp_ops.missing_credentials(server), ["api_key"])
 
     def test_dawarichs_phone_key_is_left_alone(self):
-        from ctl import mcp_credentials
+        from ctl.chat import mcp_credentials
 
-        with patch("ctl.mcp_credentials.Compose") as compose:
+        with patch("ctl.chat.mcp_credentials.Compose") as compose:
             self.assertEqual(
                 mcp_credentials.revoke(self.connectors["dawarich-builtin"], lambda _line: None), (True, "")
             )

@@ -1,4 +1,4 @@
-"""Home widgets for Mealie (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for Mealie (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 * Meal plan: today's meals and the rest of the week, with the household's recipe count.
 * Shopping list: what is still to buy, ticked off right in the widget.
@@ -16,7 +16,7 @@ from typing import Any
 from aiomealie import MealieClient, MealieError
 from aiomealie.models import MutateShoppingItem
 
-from ctl.app_widgets import WidgetContext, WidgetError, run
+from ctl.home.app_widgets import WidgetContext, WidgetError, run
 
 CONNECTOR = "mealie-community"
 TOKEN_ENV = "MEALIE_API_TOKEN"

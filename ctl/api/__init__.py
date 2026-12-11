@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sqlite3
 import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -14,8 +15,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
-from ctl import __version__, resource_locks
-from ctl import camera as camera_stream
+from ctl import __version__
 from ctl.api import runtime
 from ctl.api.errors import (
     ApiError,
@@ -26,33 +26,43 @@ from ctl.api.errors import (
 )
 from ctl.api.routes import (
     ai_models,
+    alerts,
+    automations,
     backup_hooks,
     calendar,
     camera,
     chat,
     chat_calendar,
+    departures,
     home,
     identity,
+    imports,
     install_batches,
     jobs,
+    machines,
     mcp,
     people,
     ports,
     providers,
     services,
+    sharing,
     snapshot,
+    storage,
     system,
     vault,
     voice,
 )
-from ctl.identity import sync_sign_in
+from ctl.catalog.registry import RegistryError
+from ctl.catalog.registry import load as load_registry
+from ctl.engine.provisioning import ProvisioningStore
+from ctl.engine.service_state import tailnet_dns_name
+from ctl.home import camera as camera_stream
+from ctl.host import resource_locks
+from ctl.household.identity import sync_sign_in
 from ctl.integrations.authentik import Authentik, AuthentikError
-from ctl.jobs import JobConflict, redact
-from ctl.provisioning import ProvisioningStore
-from ctl.registry import RegistryError
-from ctl.registry import load as load_registry
-from ctl.service_state import tailnet_dns_name
+from ctl.machines import registry as machine_registry
 from ctl.status import signals
+from ctl.tasks.jobs import JobConflict, redact
 
 ROOT = Path(__file__).resolve().parents[2]
 DIST = ROOT / "dashboard" / "dist"
@@ -63,6 +73,10 @@ def _reconcile_runtime_state() -> None:
     store = ProvisioningStore.runtime()
     if store:
         store.reconcile_runtime()
+    try:
+        machine_registry.ensure_home()  # the worker adds what Tailscale reports
+    except (sqlite3.Error, OSError, ValueError, LookupError) as exc:
+        logging.getLogger(__name__).warning("Recording this computer as the home machine deferred: %s", exc)
     # One Authentik import per app, tens of seconds each: answering only after
     # all of them kept the dashboard down for minutes after every restart, past
     # the installer's and the update guard's health checks.
@@ -115,12 +129,15 @@ def create_app(dist: Path = DIST) -> FastAPI:
     app.add_exception_handler(ValidationError, response_error_handler)
     app.include_router(system.health_router)
     for module in (
+        alerts,
+        automations,
         backup_hooks,
         system,
         identity,
         services,
         install_batches,
         jobs,
+        machines,
         providers,
         ai_models,
         vault,
@@ -129,6 +146,10 @@ def create_app(dist: Path = DIST) -> FastAPI:
         mcp,
         chat,
         people,
+        departures,
+        imports,
+        sharing,
+        storage,
         voice,
         ports,
         home,
@@ -136,6 +157,7 @@ def create_app(dist: Path = DIST) -> FastAPI:
     ):
         app.include_router(module.router)
     app.include_router(camera.live)
+    app.include_router(machines.asleep)
     app.include_router(snapshot.router)
     app.middleware("http")(_nudge_after_changes)
     if dist.is_dir():

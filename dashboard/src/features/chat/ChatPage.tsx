@@ -43,7 +43,8 @@ function useWhereChatRuns() {
         : local
           ? `“Mu3Lab chat” sends messages to outside AI providers. Choose “${local.name} (private, on this server)” to keep a chat here.`
           : '“Mu3Lab chat” sends messages, and anything an assistant includes, to outside AI providers.',
-      { id: 'chat-privacy' },
+      // Long enough to read; the local-only note is short.
+      { id: 'chat-privacy', duration: data.settings.privacy === 'local_only' ? undefined : 15000 },
     );
   }, [data]);
 }
@@ -120,18 +121,20 @@ export function ChatPage() {
     return (
       <div className="page">
         <EmptyState
+          page
           icon={MessageSquare}
           title="Chat isn’t ready yet"
           action={
-            status.app_id && <LinkButton to={`/apps/${status.app_id}`}>Check {status.app_name || 'chat'}</LinkButton>
+            status.app_id && <LinkButton to={`/apps/${status.app_id}`}>Open {status.app_name || 'chat'}</LinkButton>
           }
         >
-          {status.detail || `${status.app_name || 'Chat'} is starting or still being set up.`}
+          {status.app_name || 'Chat'} is stopped or still starting.
         </EmptyState>
       </div>
     );
   return (
     <div className="chat">
+      <h1 className="sr-only">Chat</h1>
       {/* The one notice that waits for a click; everything else is a passing toast. */}
       {connection && (
         <div className="chat-banner" role="status">

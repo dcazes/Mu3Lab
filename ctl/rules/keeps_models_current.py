@@ -1,7 +1,7 @@
 """Bring a model runner onto Mu3Lab's reviewed model list after the list changed.
 
 A release may move a listed model to a better file of itself (a new tag) or
-retire one for a successor (``ctl.local_models.RETIRED``). The settings that
+retire one for a successor (``ctl.ai.local_models.RETIRED``). The settings that
 route chat already name the new file, so each time the runner starts the
 chosen chat model is downloaded there when only an earlier file of it is, and
 earlier files are deleted. Only the runner the owner chose acts; a failed
@@ -10,7 +10,7 @@ download keeps every file and never stops the runner.
 
 from __future__ import annotations
 
-from ctl import local_models, model_runners
+from ctl.ai import local_models, model_runners
 from ctl.engine.hooks import HookContext
 from ctl.rules import Rule, register
 

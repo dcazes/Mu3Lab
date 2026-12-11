@@ -1,4 +1,4 @@
-"""Home widgets for Baby Buddy (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for Baby Buddy (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 Baby: for each child, how long since the last feeding, sleep and nappy change, with what it was,
 through Baby Buddy's API with the token Mu3Lab made for the owner (the chat connector's).
@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ctl.app_widgets import WidgetContext, WidgetError, ago
+from ctl.home.app_widgets import WidgetContext, WidgetError, ago
 
 CONNECTOR = "babybuddy-official"
 TOKEN_ENV = "BABYBUDDY_TOKEN"

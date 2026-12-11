@@ -12,6 +12,7 @@ Deleting data removes both, plus the app's images and saved credentials.
 
 from __future__ import annotations
 
+import os
 import re
 import shutil
 from collections.abc import Callable
@@ -19,14 +20,16 @@ from pathlib import Path
 
 import yaml
 
-from ctl import actions
-from ctl.identity import remove_sign_in
+from ctl.catalog.platform_apps import by_capability
+from ctl.catalog.registry import Registry, Service
+from ctl.engine.service_state import tailnet_dns_name
+from ctl.host import actions
+from ctl.host.runtime import RuntimePaths
+from ctl.household.identity import remove_sign_in
 from ctl.integrations.authentik import Authentik, AuthentikError
 from ctl.lifecycle import app_releases
-from ctl.platform_apps import by_capability
-from ctl.registry import Registry, Service
-from ctl.runtime import RuntimePaths
-from ctl.service_state import tailnet_dns_name
+from ctl.machines import HOME_CONTEXT, agent_client, link, registry
+from ctl.store.control_state import ControlState
 
 Log = Callable[[str], None]
 Stage = Callable[[str, str], None]
@@ -87,15 +90,26 @@ def _cleanup_image(root: Path) -> str:
     return str(next(iter(document["services"].values()))["image"])
 
 
-def delete_data(directories: list[Path], root: Path, log: Log) -> tuple[bool, str]:
+def _on_disk(directories: list[Path], context: str | None) -> tuple[Path, list[Path]]:
+    """The data root and the folders to delete, as the ``context`` machine's disk has them.
+
+    This computer's disk answers for home. Another machine's disk can't be looked at from here, so
+    its folders are taken as named, normalised so ``..`` can't climb out of the data root; every
+    machine has the same layout. ``rm -rf`` passes over a folder that isn't there.
+    """
+    if context in (None, HOME_CONTEXT):
+        return RuntimePaths().data.resolve(), [path.resolve() for path in directories if path.exists()]
+    return RuntimePaths().data, [Path(os.path.normpath(path)) for path in directories]
+
+
+def delete_data(directories: list[Path], root: Path, log: Log, *, context: str | None = None) -> tuple[bool, str]:
     """Delete data folders whose files belong to container users (postgres, www-data).
 
     Each may be an app's whole folder or one inside it (a downloaded speech model). The dashboard
     runs unprivileged, so the removal runs in a short-lived container that sees only the data
-    root, with networking off.
+    root, with networking off, on the machine that holds the folders (``context``; None is home).
     """
-    data = RuntimePaths().data.resolve()
-    present = [path.resolve() for path in directories if path.exists()]
+    data, present = _on_disk(directories, context)
     if not present:
         return True, "No application data was found."
     if any(data not in path.parents for path in present):
@@ -117,8 +131,9 @@ def delete_data(directories: list[Path], root: Path, log: Log) -> tuple[bool, st
         "--",
         *(f"/mu3lab-data/{path.relative_to(data)}" for path in present),
     ]
-    rc, output = actions.docker_cmd(command, log, timeout=1800)
-    remaining = [path.name for path in present if path.exists()]
+    rc, output = actions.docker_cmd(command, log, timeout=1800, context=context)
+    # Only this computer's folders can be checked again; another machine's answer is Docker's.
+    remaining = [path.name for path in present if path.exists()] if context in (None, HOME_CONTEXT) else []
     if rc or remaining:
         return False, output or "Some application data could not be deleted: " + ", ".join(remaining)
     return True, "Application data deleted."
@@ -129,11 +144,10 @@ def _release_chat_connectors(service_id: str, root: Path, log: Log, *, forget: b
 
     Their images, then unused, go with the clean-up that follows an app's removal.
     """
-    from ctl.control_state import ControlState
-    from ctl.mcp_catalog import load as load_catalog
-    from ctl.mcp_ops import sync_application
-    from ctl.mcp_registry import credential_path
-    from ctl.registry import load as load_registry
+    from ctl.catalog.registry import load as load_registry
+    from ctl.chat.mcp_catalog import load as load_catalog
+    from ctl.chat.mcp_ops import sync_application
+    from ctl.chat.mcp_registry import credential_path
 
     stopped = sync_application(service_id, running=False, root=root, log=log)
     servers = [server for server in load_catalog(load_registry()) if server.service_id == service_id]
@@ -142,15 +156,25 @@ def _release_chat_connectors(service_id: str, root: Path, log: Log, *, forget: b
         if not server.builtin and (project / "docker-compose.yml").is_file():
             rc, _output = actions.compose_down(project, log)
             stopped = stopped and rc == 0
-    state = ControlState.runtime()
-    if not forget or state is None:
-        return stopped
-    for server in servers:
+    if forget:
+        _drop_connector_records(service_id, RuntimePaths())
+    return stopped
+
+
+def _drop_connector_records(service_id: str, paths: RuntimePaths) -> None:
+    """Delete the app's connectors' folders and credentials at home and switch them off in the records."""
+    from ctl.catalog.registry import load as load_registry
+    from ctl.chat.mcp_catalog import load as load_catalog
+    from ctl.chat.mcp_registry import credential_path
+
+    state = ControlState.runtime(paths)
+    if state is None:
+        return
+    for server in (item for item in load_catalog(load_registry()) if item.service_id == service_id):
         # These were issued by the app being deleted; a reinstall issues new ones.
         shutil.rmtree(credential_path(server.id).parent, ignore_errors=True)
         if state.mcp_server(server.id):
             state.set_mcp_server(server.id, service_id, enabled=False, state="disabled")
-    return stopped
 
 
 def _remove_sign_in(service: Service, registry: Registry, paths: RuntimePaths) -> None:
@@ -180,24 +204,69 @@ def _remove_project(project: Path, *, keep_env: bool) -> None:
             item.unlink()
 
 
-def _remove_images(images: list[str], log: Log) -> None:
+def _remove_images(images: list[str], log: Log, context: str | None) -> None:
     """Best effort: Docker refuses to remove an image another stack still uses."""
     for image in images:
-        rc, _output = actions.docker_cmd(["docker", "image", "rm", image], log, timeout=300)
+        rc, _output = actions.docker_cmd(["docker", "image", "rm", image], log, timeout=300, context=context)
         if rc:
             log(f"Kept image {image}; another app may still use it.")
 
 
 def _disconnect_calendars(log: Log) -> None:
     """Copy calendars into Mu3Lab and revoke app passwords while Nextcloud is still running."""
-    from ctl import nextcloud_calendar
-    from ctl.control_state import ControlState
+    from ctl.calendars import nextcloud_calendar
 
     state = ControlState.runtime()
     for owner_uid in state.calendar_owner_uids() if state else []:
         warning = nextcloud_calendar.disconnect(owner_uid).get("warning")
         if warning:
             log(str(warning))
+
+
+def _machine_of(service_id: str, paths: RuntimePaths) -> registry.Machine | None:
+    """The other machine the app runs on, or None when it runs on home."""
+    try:
+        machine = registry.machine_of(service_id, paths)
+    except LookupError:
+        return None
+    return None if machine.is_home else machine
+
+
+def _connector_projects(service_id: str) -> list[str]:
+    """The project folders of the app's chat connectors, which run beside it."""
+    from ctl.catalog.registry import load as load_registry
+    from ctl.chat.mcp_catalog import load as load_catalog
+    from ctl.chat.mcp_registry import credential_path
+
+    return [
+        credential_path(server.id).parent.name
+        for server in load_catalog(load_registry())
+        if server.service_id == service_id and not server.builtin
+    ]
+
+
+def _leave_machine(service: Service, machine: registry.Machine, paths: RuntimePaths, log: Log, *, forget: bool) -> str:
+    """Delete the app's project from its machine; "" when done, else why not.
+
+    With ``forget`` the placement goes too, last, so a run that fails here still knows which machine
+    to clean next time. Without it (the data is kept there) the placement stays, so a reinstall goes
+    back to the machine that holds the data.
+    """
+    client = agent_client.AgentClient(machine, paths)
+    try:
+        for name in (service.id, *_connector_projects(service.id)):
+            client.delete_project(name)
+    except agent_client.MachineUnreachable as exc:
+        return f"{service.name}'s files could not be removed from {machine.name}: {exc.detail}"
+    state = ControlState.runtime(paths)
+    if state and forget:
+        state.unplace_app(service.id)
+    try:
+        link.refresh_all(log, paths)
+    except link.LinkError as exc:
+        # Nothing is left to reach: the next change to a machine tidies its link.
+        log(f"The connections between computers could not be tidied now: {exc}")
+    return ""
 
 
 def uninstall_application(
@@ -207,6 +276,15 @@ def uninstall_application(
     paths = RuntimePaths()
     project = paths.projects / service.id
     compose = project / "docker-compose.yml"
+    # The machine its containers, data and images are on, the one its Compose commands go to.
+    context = actions.project_context(project)
+    elsewhere = _machine_of(service.id, paths)
+    if elsewhere is not None and elsewhere.state != "on":
+        return (
+            False,
+            "remove_containers",
+            f"{elsewhere.name} isn't available right now. Wake it or turn it on, then remove {service.name}.",
+        )
 
     stage("disconnect_chat", "Disconnecting the app from chat.")
     if not _release_chat_connectors(service.id, root, log, forget=delete):
@@ -227,7 +305,7 @@ def uninstall_application(
             return False, "remove_containers", output or "The app's containers could not be removed."
 
     stage("remove_route", "Removing the app's private web address.")
-    from ctl.routes import withdraw
+    from ctl.engine.routes import withdraw
 
     ok, detail = withdraw(registry, service, root, log)
     if not ok:
@@ -241,17 +319,51 @@ def uninstall_application(
         return False, "remove_sign_in", f"Sign-in cleanup failed: {exc}"
 
     if not delete:
+        if elsewhere is not None and (why := _leave_machine(service, elsewhere, paths, log, forget=False)):
+            return False, "remove_project", why
         return True, "", f"{service.name} uninstalled. Its data is kept; reinstalling picks up where you left off."
 
     stage("delete_data", "Deleting the app's data.")
-    ok, detail = delete_data(data_directories(service, root), root, log)
+    ok, detail = delete_data(data_directories(service, root), root, log, context=context)
     if not ok:
         return False, "delete_data", detail
-    _remove_images(images, log)
+    _remove_images(images, log, context)
+    if elsewhere is not None and (why := _leave_machine(service, elsewhere, paths, log, forget=True)):
+        return False, "remove_project", why
     from ctl.store import onboarding as onboarding_state
 
     onboarding_state.forget(service.id, paths)
-    from ctl import app_widgets
+    from ctl.home import app_widgets
 
     app_widgets.drop_saved(service.id, paths)
     return True, "", f"{service.name} and all of its data were deleted."
+
+
+def drop_lost_app(
+    service: Service, registry: Registry, root: Path, log: Log, paths: RuntimePaths = RuntimePaths()
+) -> None:
+    """Forget an app whose machine is gone: its records at home go, its backups stay in Kopia.
+
+    The same clean-up as an uninstall that deletes data, minus everything that needs the machine
+    (containers, data, images): its private address, sign-in, connectors, project folder, setup
+    records and placement. Safe to run again.
+    """
+    from ctl.engine.routes import withdraw
+
+    log(f"Forgetting {service.name}; its backups are kept.")
+    ok, detail = withdraw(registry, service, root, log)
+    if not ok:
+        raise OSError(detail)
+    _remove_sign_in(service, registry, paths)
+    _drop_connector_records(service.id, paths)
+    _remove_project(paths.projects / service.id, keep_env=False)
+    state = ControlState.runtime(paths)
+    if state:
+        state.reset_service(service.id)
+        state.unplace_app(service.id)  # last: while it is placed, a rerun still knows it is lost
+    from ctl.store import onboarding as onboarding_state
+
+    onboarding_state.forget(service.id, paths)
+    from ctl.home import app_widgets
+
+    app_widgets.drop_saved(service.id, paths)

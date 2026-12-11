@@ -32,9 +32,9 @@ route:
     header_prefix: 'Token '
 sign_in:
   method: trusted_header
-  note: Authentik protects the private route and supplies Baby Buddy's trusted Remote-User identity. Distinct admitted
-    users receive full caregiver access on first login; direct access is loopback-only and client-supplied identity
-    headers are replaced at the proxy.
+  # Authentik supplies Baby Buddy's trusted Remote-User header; direct access is loopback-only and client-supplied
+  # identity headers are replaced at the proxy.
+  note: Signs you in with your Mu3Lab login. Everyone in the household can look after the baby's records.
 account:
   mode: trusted_header
   user_action: Open Baby Buddy through Mu3Lab; Authentik creates your application user on first access.

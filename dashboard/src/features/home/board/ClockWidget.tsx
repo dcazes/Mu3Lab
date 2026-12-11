@@ -2,9 +2,9 @@ import { Plus, X } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
 import { Button } from '../../../components/Button';
 import { useBox } from './size';
-import type { SettingsProps, WidgetProps } from './widgets';
+import type { WidgetProps } from './widgets';
 
-interface Zone {
+export interface Zone {
   zone: string;
   label: string;
 }
@@ -126,9 +126,9 @@ function timeZones(): string[] {
   return knownZones ?? [];
 }
 
-export function ClockSettings({ widget, onChange }: SettingsProps) {
-  const settings = settingsOf(widget);
-  const zones = settings.zones ?? [];
+/** The places a clock widget shows besides this device's time: find a city, name it, remove it. */
+export function ZonesEditor({ value, onChange }: { value: Zone[]; onChange: (zones: Zone[]) => void }) {
+  const zones = value;
   const every = timeZones();
   const [query, setQuery] = useState('');
   const wanted = query.trim().toLowerCase().replace(/\s+/g, '_');
@@ -137,10 +137,9 @@ export function ClockSettings({ widget, onChange }: SettingsProps) {
         .filter((zone) => zone.toLowerCase().includes(wanted) && !zones.some((item) => item.zone === zone))
         .slice(0, 6)
     : [];
-  const set = (patch: ClockSettings) => onChange({ ...settings, ...patch });
   const add = (zone: string) => {
     if (zones.length >= MAX) return;
-    set({ zones: [...zones, { zone, label: '' }] });
+    onChange([...zones, { zone, label: '' }]);
     setQuery('');
   };
   const submit = (event: FormEvent) => {
@@ -149,102 +148,59 @@ export function ClockSettings({ widget, onChange }: SettingsProps) {
   };
   return (
     <>
-      <label className="board-panel-switch">
-        <input type="checkbox" checked={settings.local !== false} onChange={(e) => set({ local: e.target.checked })} />
-        <span>This device’s time first</span>
-      </label>
-      <div className="widget-setting">
-        <span className="widget-setting-label">Other places</span>
-        {zones.length > 0 && (
-          <ul className="clock-zone-list">
-            {zones.map((item) => (
-              <li key={item.zone}>
-                <input
-                  className="widget-input"
-                  aria-label={`Name for ${cityOf(item.zone)}`}
-                  placeholder={cityOf(item.zone)}
-                  maxLength={30}
-                  value={item.label}
-                  onChange={(event) =>
-                    set({
-                      zones: zones.map((each) =>
-                        each.zone === item.zone ? { ...each, label: event.target.value } : each,
-                      ),
-                    })
-                  }
-                />
-                <button
-                  type="button"
-                  className="widget-tool"
-                  aria-label={`Remove ${cityOf(item.zone)}`}
-                  onClick={() => set({ zones: zones.filter((each) => each.zone !== item.zone) })}
-                >
-                  <X />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        {zones.length < MAX && (
-          <form className="inline-form" onSubmit={submit}>
-            <input
-              className="widget-input"
-              aria-label="Find a city"
-              placeholder="City, like Tokyo or London"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-            <Button type="submit" variant="secondary" size="sm" icon={Plus} disabled={!matches.length}>
-              Add
-            </Button>
-          </form>
-        )}
-        {matches.length > 0 && (
-          <ul className="place-results">
-            {matches.map((zone) => (
-              <li key={zone}>
-                <button type="button" onClick={() => add(zone)}>
-                  {cityOf(zone)} <small className="muted">{zone}</small>
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-      <div className="widget-setting">
-        <span className="widget-setting-label">Hours</span>
-        <div className="segmented" role="radiogroup" aria-label="Hours">
-          {(
-            [
-              ['auto', 'As this device'],
-              ['12', '12 h'],
-              ['24', '24 h'],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              role="radio"
-              aria-checked={(settings.hours ?? 'auto') === value}
-              onClick={() => set({ hours: value })}
-            >
-              {label}
-            </button>
+      {zones.length > 0 && (
+        <ul className="clock-zone-list">
+          {zones.map((item) => (
+            <li key={item.zone}>
+              <input
+                className="widget-input"
+                aria-label={`Name for ${cityOf(item.zone)}`}
+                placeholder={cityOf(item.zone)}
+                maxLength={30}
+                value={item.label}
+                onChange={(event) =>
+                  onChange(
+                    zones.map((each) => (each.zone === item.zone ? { ...each, label: event.target.value } : each)),
+                  )
+                }
+              />
+              <button
+                type="button"
+                className="widget-tool"
+                aria-label={`Remove ${cityOf(item.zone)}`}
+                onClick={() => onChange(zones.filter((each) => each.zone !== item.zone))}
+              >
+                <X />
+              </button>
+            </li>
           ))}
-        </div>
-      </div>
-      <label className="board-panel-switch">
-        <input
-          type="checkbox"
-          checked={settings.seconds === true}
-          onChange={(e) => set({ seconds: e.target.checked })}
-        />
-        <span>Seconds</span>
-      </label>
-      <label className="board-panel-switch">
-        <input type="checkbox" checked={settings.date !== false} onChange={(e) => set({ date: e.target.checked })} />
-        <span>Today’s date</span>
-      </label>
+        </ul>
+      )}
+      {zones.length < MAX && (
+        <form className="inline-form" onSubmit={submit}>
+          <input
+            className="widget-input"
+            aria-label="Find a city"
+            placeholder="City, like Tokyo or London"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          <Button type="submit" variant="secondary" size="sm" icon={Plus} disabled={!matches.length}>
+            Add
+          </Button>
+        </form>
+      )}
+      {matches.length > 0 && (
+        <ul className="place-results">
+          {matches.map((zone) => (
+            <li key={zone}>
+              <button type="button" onClick={() => add(zone)}>
+                {cityOf(zone)} <small className="muted">{zone}</small>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </>
   );
 }

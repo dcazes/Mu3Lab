@@ -19,7 +19,7 @@ services:
       DISABLE_USERPASS_LOGIN: "true"
       ROMM_SESSION_SECURE_COOKIE: "true"
       # RomM 5.4 trusts only loopback by default. Caddy reaches it from Mu3Lab's
-      # Docker address pool (ctl/docker_config.py), so trust its address and https.
+      # Docker address pool (ctl/host/docker_config.py), so trust its address and https.
       FORWARDED_ALLOW_IPS: 10.210.0.0/16
       OIDC_ENABLED: "true"
       OIDC_AUTOLOGIN: "true"

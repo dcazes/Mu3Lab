@@ -67,12 +67,13 @@ export function useInstallBatch() {
   }, [batchId, batchState, apply]);
 
   /** Start installing apps in this order; the install dialog is the confirmation. */
-  const install = async (serviceIds: string[], parallelDownloads: number) => {
+  const install = async (serviceIds: string[], parallelDownloads: number, machines?: Record<string, string>) => {
     setPending(true);
     try {
       const result = await postJsonApi<{ batch: InstallBatch }>('/api/v1/services/install-batch', {
         service_ids: serviceIds,
         parallel_downloads: parallelDownloads,
+        ...(machines ? { machines } : {}),
       });
       watching.current = result.batch.id;
       setBatch(result.batch);
@@ -91,13 +92,21 @@ export function useInstallBatch() {
   const act = async (action: 'cancel' | 'reset') => {
     if (!batch) return;
     if (
-      action === 'reset' &&
-      !(await confirm({
-        title: 'Reset the failed installation?',
-        description:
-          'Failed containers and temporary setup files are cleaned up in the background. App data, accounts, and databases are kept, and nothing is downloaded again.',
-        confirmLabel: 'Reset',
-      }))
+      !(await confirm(
+        action === 'reset'
+          ? {
+              title: 'Reset the failed installation?',
+              description:
+                'Failed containers and temporary setup files are cleaned up in the background. App data, accounts, and databases are kept, and nothing is downloaded again.',
+              confirmLabel: 'Reset',
+            }
+          : {
+              title: 'Cancel the remaining installs?',
+              description:
+                'Apps still waiting or downloading are not installed. Apps already installed, and the one being set up now, stay.',
+              confirmLabel: 'Cancel installs',
+            },
+      ))
     )
       return;
     try {

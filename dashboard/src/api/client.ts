@@ -106,17 +106,29 @@ function csrf(): Promise<string> {
   return csrfToken;
 }
 
-async function mutate<T>(method: string, path: string, body?: unknown, idempotent = true): Promise<T> {
+// A file from the person's device can be large and their connection slow.
+export const UPLOAD_TIMEOUT_MS = 2 * 60 * 60 * 1000;
+
+async function mutate<T>(
+  method: string,
+  path: string,
+  body?: unknown,
+  idempotent = true,
+  timeoutMs = CHANGE_TIMEOUT_MS,
+): Promise<T> {
   // One key for every attempt, so a retry after a token refresh cannot act twice.
   const idempotencyKey = idempotent ? crypto.randomUUID() : '';
   const send = async () => {
     const headers: Record<string, string> = { Accept: 'application/json', 'X-Mu3Lab-CSRF': await csrf() };
-    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    // A file (a board's picture) goes as itself; anything else as JSON.
+    const file = body instanceof Blob;
+    if (body !== undefined)
+      headers['Content-Type'] = file ? body.type || 'application/octet-stream' : 'application/json';
     if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
     return request(
       path,
-      { method, headers, body: body === undefined ? undefined : JSON.stringify(body) },
-      CHANGE_TIMEOUT_MS,
+      { method, headers, body: body === undefined ? undefined : file ? body : JSON.stringify(body) },
+      timeoutMs,
     );
   };
   let res = await send();
@@ -134,5 +146,9 @@ async function mutate<T>(method: string, path: string, body?: unknown, idempoten
 
 export const postApi = <T>(path: string) => mutate<T>('POST', path);
 export const postJsonApi = <T>(path: string, body: unknown) => mutate<T>('POST', path, body);
+export const postFileApi = <T>(path: string, file: Blob) => mutate<T>('POST', path, file);
+/** A file of any size, sent as itself, with time for a slow connection. */
+export const uploadFileApi = <T>(path: string, file: Blob) => mutate<T>('POST', path, file, true, UPLOAD_TIMEOUT_MS);
+export const patchJsonApi = <T>(path: string, body: unknown) => mutate<T>('PATCH', path, body);
 export const putJsonApi = <T>(path: string, body: unknown) => mutate<T>('PUT', path, body, false);
 export const deleteApi = <T>(path: string, body?: unknown) => mutate<T>('DELETE', path, body);

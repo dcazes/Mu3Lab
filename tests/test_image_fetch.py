@@ -15,8 +15,8 @@ from unittest.mock import patch
 
 import httpx
 
-from ctl import image_fetch
-from ctl.image_fetch import FetchError, Paused, fetch_images, parse_ref
+from ctl.engine import image_fetch
+from ctl.engine.image_fetch import FetchError, Paused, fetch_images, parse_ref
 
 CHUNK = 1024
 
@@ -107,7 +107,7 @@ class FakeDocker:
         self.unpack_error = False
         self.removed: list[str] = []
 
-    def load(self, write, _log):
+    def load(self, write, _log, *, context=None):
         buffer = io.BytesIO()
         write(buffer)
         buffer.seek(0)
@@ -123,15 +123,16 @@ class FakeDocker:
 
     def patches(self):
         return (
-            patch("ctl.image_fetch.actions.docker_image_present", side_effect=self.is_present),
-            patch("ctl.image_fetch.actions.docker_local_images", return_value=self.local),
-            patch("ctl.image_fetch.actions.docker_load_stream", side_effect=self.load),
+            patch("ctl.engine.image_fetch.actions.docker_image_present", side_effect=self.is_present),
+            patch("ctl.engine.image_fetch.actions.docker_local_images", return_value=self.local),
+            patch("ctl.engine.image_fetch.actions.docker_load_stream", side_effect=self.load),
             patch(
-                "ctl.image_fetch.actions.docker_image_remove", side_effect=lambda name, _log: self.removed.append(name)
+                "ctl.engine.image_fetch.actions.docker_image_remove",
+                side_effect=lambda name, _log, context=None: self.removed.append(name),
             ),
         )
 
-    def is_present(self, image: str) -> bool:
+    def is_present(self, image: str, *, context: str | None = None) -> bool:
         ref = parse_ref(image)
         return image in self.present or ref.name in self.present
 
@@ -143,10 +144,10 @@ class FetchTestCase(unittest.TestCase):
         self.cache = Path(self.tmp.name) / "image-cache"
         self.cache.mkdir()
         for target, value in (
-            ("ctl.image_fetch.CHUNK", CHUNK),
-            ("ctl.image_fetch.host_platform", lambda: ("linux", "amd64")),
-            ("ctl.image_fetch._check_space", lambda _cache, _needed: None),
-            ("ctl.image_fetch.time.sleep", lambda _seconds: None),
+            ("ctl.engine.image_fetch.CHUNK", CHUNK),
+            ("ctl.engine.image_fetch.host_platform", lambda: ("linux", "amd64")),
+            ("ctl.engine.image_fetch._check_space", lambda _cache, _needed: None),
+            ("ctl.engine.image_fetch.time.sleep", lambda _seconds: None),
         ):
             patcher = patch(target, value)
             patcher.start()
@@ -247,7 +248,7 @@ class DownloadTests(FetchTestCase):
             return original(request)
 
         registry.handler = pause_after_three
-        with patch("ctl.image_fetch.NARROW_WIDTH", 1), self.assertRaises(Paused):
+        with patch("ctl.engine.image_fetch.NARROW_WIDTH", 1), self.assertRaises(Paused):
             self.fetch(registry, FakeDocker(), ["reg.test/team/app:v1"], stop=stop)
         first_attempt = len(registry.ranges)
         registry.handler = original
@@ -268,12 +269,12 @@ class DownloadTests(FetchTestCase):
             item.start()
         self.addCleanup(lambda: [item.stop() for item in patches])
         with (
-            patch("ctl.image_fetch.WIDEN_AFTER", 0.0),
-            patch("ctl.image_fetch.FAST_CONNECTION", 10**12),
+            patch("ctl.engine.image_fetch.WIDEN_AFTER", 0.0),
+            patch("ctl.engine.image_fetch.FAST_CONNECTION", 10**12),
             patch.object(image_fetch.Progress, "rate", lambda _self: 1000.0),
             patch.object(image_fetch.Downloader, "_fetch_range", side_effect=_slow_range, autospec=True),
             patch.object(image_fetch.Downloader, "_finish", lambda _self, _blob: None),
-            patch("ctl.image_fetch.load_image", return_value=True),
+            patch("ctl.engine.image_fetch.load_image", return_value=True),
         ):
             fetch_images(["reg.test/team/app:v1"], self.cache, logs.append, client=client)
         self.assertTrue(any("widening to 16 connections" in line for line in logs), logs)

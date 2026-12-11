@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 import threading
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -26,8 +27,14 @@ COMPOSE_FILE = "docker-compose.yml"
 PLATFORM_DIR = ROOT / "platform"
 # An image pinned to its content: name[:tag]@sha256:<64 hex>.
 _PINNED = re.compile(r"[^\s@]+@sha256:[0-9a-f]{64}")
-# Listeners outside any compose file.
-RESERVED_PORTS = {8787: "Mu3Lab's dashboard"}
+# Listeners outside any compose file. 7731-7733 are ctl.machines' AGENT_PORT, LINK_CONTROL_PORT and
+# RSYNC_PORT, written out because the catalog is a shared layer below ctl.machines.
+RESERVED_PORTS = {
+    8787: "Mu3Lab's dashboard",
+    7731: "Mu3Lab's machine agent",
+    7732: "Mu3Lab's machine link control",
+    7733: "Mu3Lab's machine copy",
+}
 
 
 class CatalogError(ValueError):
@@ -54,9 +61,15 @@ class App:
 class Catalog:
     apps: tuple[App, ...]
     _by_id: dict[str, App] = field(default_factory=dict, compare=False, repr=False)
+    _groups: dict[str, frozenset[str]] = field(default_factory=dict, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         self._by_id.update({app.id: app for app in self.apps})
+        self._groups.update(_placement_groups(self.apps))
+
+    def group(self, app_id: str) -> frozenset[str]:
+        """The apps that always run on the same machine as this one, itself included."""
+        return self._groups.get(app_id, frozenset({app_id}))
 
     def get(self, app_id: str) -> App:
         try:
@@ -73,6 +86,33 @@ class Catalog:
                 if connector.id == connector_id:
                     return app, connector
         raise CatalogError(f"unknown chat connector {connector_id!r}")
+
+
+def _placement_groups(apps: Sequence[App]) -> dict[str, frozenset[str]]:
+    """Each app's placement group: every app linked to it through ``placement.with_apps``.
+
+    A link counts both ways, and links chain: Seerr with Jellyfin and Jellyfin with qBittorrent
+    put all three on one machine. So a manifest names only its direct partners, and the group is
+    whatever they reach.
+    """
+    links: dict[str, set[str]] = {app.id: set() for app in apps}
+    for app in apps:
+        for partner in app.manifest.placement.with_apps:
+            links[app.id].add(partner)
+            links.setdefault(partner, set()).add(app.id)
+    groups: dict[str, frozenset[str]] = {}
+    for start in links:
+        if start in groups:
+            continue
+        members: set[str] = set()
+        reach = [start]
+        while reach:
+            current = reach.pop()
+            if current not in members:
+                members.add(current)
+                reach.extend(links[current] - members)
+        groups.update(dict.fromkeys(members, frozenset(members)))
+    return groups
 
 
 def _read_yaml(path: Path) -> object:
@@ -106,6 +146,29 @@ def _services(compose: Path) -> dict[str, dict]:
     document = _read_yaml(compose) or {}
     services = document.get("services") if isinstance(document, dict) else None
     return {str(name): value for name, value in (services or {}).items() if isinstance(value, dict)}
+
+
+# A network Compose made for one app's project: "mu3lab-<app>_<network>". Shared networks
+# (mu3lab_frontend, mu3lab_media, ...) don't match, so they put no two apps on one machine.
+_PRIVATE_NETWORK = re.compile(r"mu3lab-(?P<app>[a-z0-9-]+)_[A-Za-z0-9_.-]+")
+
+
+def _private_networks(compose: Path) -> set[str]:
+    """The apps whose private Docker networks a compose file joins (possibly its own).
+
+    Docker networks don't reach across machines, so joining one ties the two apps to one machine.
+    """
+    document = _read_yaml(compose) or {}
+    networks = document.get("networks") if isinstance(document, dict) else None
+    owners = set()
+    for key, definition in (networks or {}).items():
+        definition = definition if isinstance(definition, dict) else {}
+        # An external network without its own name is found by its key.
+        name = definition.get("name") or (key if definition.get("external") else "")
+        match = _PRIVATE_NETWORK.fullmatch(str(name))
+        if match:
+            owners.add(match["app"])
+    return owners
 
 
 def _check_images(compose: Path) -> None:
@@ -166,6 +229,52 @@ def published_ports(compose: Path) -> list[int]:
     return [port for port, _protocol, _listen in published(compose)]
 
 
+# The Docker networks apps call each other across by Compose service name (the platform creates them
+# on every machine). ``mu3lab_media`` isn't one: its apps are one placement group.
+SHARED_NETWORKS = ("mu3lab_frontend", "mu3lab_backend", "mu3lab_mcp", "mu3lab_mcp_upstream")
+_LOOPBACK_PUBLISH = re.compile(r"127\.0\.0\.1:(?P<host>\d+):(?P<container>\d+)(?:/tcp)?")
+
+
+@dataclass(frozen=True)
+class SharedService:
+    """One Compose service that sits on a shared Docker network, as other apps' containers see it."""
+
+    name: str
+    # Network -> the names other containers on it call this service by (its own name first).
+    aliases: dict[str, tuple[str, ...]]
+    # ``(host port, container port)`` of every TCP port it publishes on 127.0.0.1.
+    published: tuple[tuple[int, int], ...]
+
+
+def shared_services(compose: Path) -> tuple[SharedService, ...]:
+    """The services of a compose file on a shared network, with the ports they publish on loopback.
+
+    The container port often differs from the host port (``127.0.0.1:9001:9000``): another app's
+    container calls the container port, and only the host port can be reached from outside Docker.
+    """
+    document = _read_yaml(compose) or {}
+    networks = document.get("networks") if isinstance(document, dict) else None
+    real: dict[str, str] = {}  # the key a service lists -> the network's real name
+    for key, definition in (networks or {}).items():
+        real[str(key)] = str((definition or {}).get("name") or key) if isinstance(definition, dict) else str(key)
+    found = []
+    for name, definition in _services(compose).items():
+        listed = definition.get("networks") or []
+        options = listed if isinstance(listed, dict) else dict.fromkeys(listed, None)
+        aliases: dict[str, tuple[str, ...]] = {}
+        for key, option in options.items():
+            network = real.get(str(key), str(key))
+            if network in SHARED_NETWORKS:
+                extra = (option or {}).get("aliases") if isinstance(option, dict) else None
+                aliases[network] = tuple(dict.fromkeys([name, *(str(alias) for alias in extra or [])]))
+        if not aliases:
+            continue
+        matches = (_LOOPBACK_PUBLISH.fullmatch(str(entry)) for entry in definition.get("ports") or [])
+        published = tuple((int(match["host"]), int(match["container"])) for match in matches if match)
+        found.append(SharedService(name=name, aliases=aliases, published=published))
+    return tuple(found)
+
+
 def _host_listen_ports(compose: Path) -> list[int]:
     """Ports a host-network Mu3Lab adapter listens on (``MCP_LISTEN``), on loopback and Docker's host address only."""
     ports = []
@@ -189,7 +298,7 @@ def _check_compose(compose: Path, project: str) -> None:
 
 def _check_read_only(connector: Connector, directory: Path) -> None:
     """An infrastructure connector is reviewed, and every tool its review offers only reads."""
-    from ctl.mcp_review import load as load_review
+    from ctl.manifest.mcp_review import load as load_review
 
     if not connector.reviewed:
         raise CatalogError(f"{directory}: an infrastructure connector needs a review")
@@ -270,6 +379,9 @@ def _check_across(apps: list[App], platform_dir: Path = PLATFORM_DIR) -> None:
         unknown = set(manifest.depends_on) - known
         if unknown:
             raise CatalogError(f"{app.id}: unknown dependencies {sorted(unknown)}")
+        unknown = set(manifest.placement.with_apps) - known
+        if unknown:
+            raise CatalogError(f"{app.id}: placement.with_apps names unknown apps {sorted(unknown)}")
         claim(manifest.service.local_port, app.id)
         declared = {(manifest.service.local_port, "tcp", "loopback")}
         for extra in manifest.service.extra_ports:
@@ -311,6 +423,33 @@ def _check_across(apps: list[App], platform_dir: Path = PLATFORM_DIR) -> None:
                 )
             claim(health, f"connector {connector.id}")
     _check_no_cycles({app.id: app.manifest.depends_on for app in apps})
+    _check_placement(apps)
+
+
+def _check_placement(apps: list[App]) -> None:
+    """Every placement group can share one machine, and every app shares a machine with the apps
+    whose private networks it joins."""
+    groups = _placement_groups(apps)
+    home_only = {app.id for app in apps if app.manifest.home_only}
+    for group in set(groups.values()):
+        if home_only & group and group - home_only:
+            raise CatalogError(
+                f"placement group {sorted(group)} shares one machine, but {sorted(home_only & group)} stay on "
+                f"the home machine and {sorted(group - home_only)} may move: give them all placement.machine home"
+            )
+    for app in apps:
+        composes = sorted(app.folder.glob("docker-compose*.yml")) + [
+            app.connector_folder(connector.id) / COMPOSE_FILE for connector in app.connectors if not connector.builtin
+        ]
+        for compose in composes:
+            for owner in _private_networks(compose) - {app.id}:
+                if owner not in groups:
+                    raise CatalogError(f"{compose}: it joins a private network of {owner!r}, which is not an app")
+                if owner not in groups[app.id]:
+                    raise CatalogError(
+                        f"{compose}: it joins {owner}'s private network, so {app.id} must run on {owner}'s machine: "
+                        f"list {owner} in {app.id}'s placement.with_apps"
+                    )
 
 
 def _check_no_cycles(graph: dict[str, tuple[str, ...]]) -> None:

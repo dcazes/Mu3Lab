@@ -1,8 +1,8 @@
-"""Home widgets for Speaches (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for Speaches (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 Speech models (administrators): the speech-to-text and text-to-speech models voice uses, the voice it
 speaks with, and every speech model downloaded on this server, from Mu3Lab's own voice settings
-(``ctl.voice_settings``), so it shows while Speaches is stopped too. While Speaches runs, the models
+(``ctl.ai.voice_settings``), so it shows while Speaches is stopped too. While Speaches runs, the models
 it holds in memory now are marked, from its own list (``/api/ps``).
 """
 
@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ctl.app_widgets import WidgetContext, WidgetError
+from ctl.home.app_widgets import WidgetContext, WidgetError
 
 PARTS = (("stt", "Speech to text"), ("tts", "Text to speech"))
 
@@ -27,7 +27,7 @@ def _loaded(ctx: WidgetContext) -> set[str]:
 
 
 def models(ctx: WidgetContext) -> dict[str, Any]:
-    from ctl import voice_settings
+    from ctl.ai import voice_settings
 
     try:
         speech = voice_settings.speech_models(ctx.paths)

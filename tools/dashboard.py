@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 
 from ctl.bootstrap import stamps
-from ctl.dashboard_build import COMMANDS, command
+from ctl.updates.dashboard_build import COMMANDS, command
 
 
 def main() -> int:

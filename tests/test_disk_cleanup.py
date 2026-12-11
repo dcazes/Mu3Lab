@@ -8,11 +8,11 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from ctl import disk_cleanup
-from ctl.backups import KOPIA_IMAGE
+from ctl.backup.backups import KOPIA_IMAGE
+from ctl.catalog.registry import load
+from ctl.drives import disk_cleanup
+from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle.app_releases import Release
-from ctl.registry import load
-from ctl.runtime import RuntimePaths
 
 ROOT = Path(__file__).resolve().parents[1]
 OLD = "ghcr.io/immich-app/immich-server:v1@sha256:old"

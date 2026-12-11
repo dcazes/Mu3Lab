@@ -9,9 +9,8 @@ from unittest.mock import patch
 
 import httpx
 
-from ctl import local_calendar
-from ctl.control_state import ControlState
-from ctl.nextcloud_calendar import (
+from ctl.calendars import local_calendar
+from ctl.calendars.nextcloud_calendar import (
     CalendarError,
     auto_connect,
     cancel_authorization,
@@ -24,8 +23,9 @@ from ctl.nextcloud_calendar import (
     start_authorization,
     update_event,
 )
-from ctl.runtime import RuntimePaths
+from ctl.host.runtime import RuntimePaths
 from ctl.store import calendars as calendar_secrets
+from ctl.store.control_state import ControlState
 
 
 class CalendarSecretTests(unittest.TestCase):
@@ -51,7 +51,7 @@ class CalDavTests(unittest.TestCase):
         xml = b"""<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:response><d:href>/remote.php/dav/calendars/bob/private/</d:href><d:propstat><d:prop><d:displayname>Private</d:displayname><d:resourcetype><d:collection/><c:calendar/></d:resourcetype></d:prop></d:propstat></d:response></d:multistatus>"""
         response = httpx.Response(207, content=xml)
         with (
-            patch("ctl.nextcloud_calendar.httpx.request", side_effect=[self.principal_response(), response]),
+            patch("ctl.calendars.nextcloud_calendar.httpx.request", side_effect=[self.principal_response(), response]),
             self.assertRaises(CalendarError),
         ):
             discover("alice", "secret")
@@ -83,7 +83,7 @@ class CalDavTests(unittest.TestCase):
             )
             xml = f"""<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:response><d:href>{href}private-id.ics</d:href><d:propstat><d:prop><d:getetag>"event-one"</d:getetag><c:calendar-data><![CDATA[{ics}]]></c:calendar-data></d:prop></d:propstat></d:response></d:multistatus>""".encode()
             response = httpx.Response(207, content=xml)
-            with patch("ctl.nextcloud_calendar.httpx.request", return_value=response):
+            with patch("ctl.calendars.nextcloud_calendar.httpx.request", return_value=response):
                 result = events("owner", paths)
             self.assertEqual(result["events"][0]["title"], "Planning")
             self.assertTrue(result["events"][0]["revision"])
@@ -118,7 +118,7 @@ class CalDavTests(unittest.TestCase):
             )
             xml = f"""<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:response><d:href>{href}range-event.ics</d:href><d:propstat><d:prop><d:getetag>"range-one"</d:getetag><c:calendar-data><![CDATA[{ics}]]></c:calendar-data></d:prop></d:propstat></d:response></d:multistatus>""".encode()
             with patch(
-                "ctl.nextcloud_calendar.httpx.request", return_value=httpx.Response(207, content=xml)
+                "ctl.calendars.nextcloud_calendar.httpx.request", return_value=httpx.Response(207, content=xml)
             ) as request:
                 result = events("range-owner", paths, start=start, end=end, limit=100)
             self.assertEqual([item["title"] for item in result["events"]], ["Visible"])
@@ -160,7 +160,7 @@ class CalDavTests(unittest.TestCase):
                 + resource("first-event", 2)
                 + "</d:multistatus>"
             ).encode()
-            with patch("ctl.nextcloud_calendar.httpx.request", return_value=httpx.Response(207, content=xml)):
+            with patch("ctl.calendars.nextcloud_calendar.httpx.request", return_value=httpx.Response(207, content=xml)):
                 result = events("multi-owner", paths, start=start, end=start + timedelta(days=30), limit=100)
             self.assertEqual([item["title"] for item in result["events"]], ["first-event", "second-event"])
 
@@ -178,7 +178,7 @@ class CalDavTests(unittest.TestCase):
                 "start": "2026-10-01T10:00:00+00:00",
                 "end": "2026-10-01T11:00:00+00:00",
             }
-            with patch("ctl.nextcloud_calendar.httpx.request", return_value=httpx.Response(201)) as request:
+            with patch("ctl.calendars.nextcloud_calendar.httpx.request", return_value=httpx.Response(201)) as request:
                 created = create_event("owner-write", payload, paths)
             self.assertTrue(created["ok"])
             self.assertEqual(request.call_args.args[0], "PUT")
@@ -212,7 +212,7 @@ class CalDavTests(unittest.TestCase):
                 ]
             )
             xml = f"""<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:response><d:href>{href}revision-id.ics</d:href><d:propstat><d:prop><d:getetag>"revision-one"</d:getetag><c:calendar-data><![CDATA[{ics}]]></c:calendar-data></d:prop></d:propstat></d:response></d:multistatus>""".encode()
-            with patch("ctl.nextcloud_calendar.httpx.request", return_value=httpx.Response(207, content=xml)):
+            with patch("ctl.calendars.nextcloud_calendar.httpx.request", return_value=httpx.Response(207, content=xml)):
                 event_id = events("owner-revision", paths)["events"][0]["id"]
             stale = {
                 "title": "Changed",
@@ -220,7 +220,7 @@ class CalDavTests(unittest.TestCase):
                 "end": (start + timedelta(hours=1)).isoformat(),
                 "revision": "wrong",
             }
-            with patch("ctl.nextcloud_calendar.httpx.request", return_value=httpx.Response(207, content=xml)):
+            with patch("ctl.calendars.nextcloud_calendar.httpx.request", return_value=httpx.Response(207, content=xml)):
                 with self.assertRaisesRegex(CalendarError, "changed in another"):
                     update_event("owner-revision", event_id, stale, paths)
                 with self.assertRaisesRegex(CalendarError, "changed in another"):
@@ -254,7 +254,7 @@ class CalDavTests(unittest.TestCase):
                 ]
             )
             xml = f"""<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:response><d:href>{href}all-day-series.ics</d:href><d:propstat><d:prop><d:getetag>"event-two"</d:getetag><c:calendar-data><![CDATA[{ics}]]></c:calendar-data></d:prop></d:propstat></d:response></d:multistatus>""".encode()
-            with patch("ctl.nextcloud_calendar.httpx.request", return_value=httpx.Response(207, content=xml)):
+            with patch("ctl.calendars.nextcloud_calendar.httpx.request", return_value=httpx.Response(207, content=xml)):
                 result = events("recurring-owner", paths)
             self.assertEqual(len(result["events"]), 2)
             self.assertTrue(all(item["all_day"] for item in result["events"]))
@@ -279,7 +279,7 @@ class CalDavTests(unittest.TestCase):
                     },
                 },
             )
-            with patch("ctl.nextcloud_calendar.httpx.post", return_value=start_response):
+            with patch("ctl.calendars.nextcloud_calendar.httpx.post", return_value=start_response):
                 started = start_authorization("owner", paths)
             self.assertEqual(started["state"], "awaiting_user")
             self.assertNotIn("private-token", str(started))
@@ -293,9 +293,9 @@ class CalDavTests(unittest.TestCase):
             )
             calendars = [{"id": "calendar", "name": "Personal", "href": "/remote.php/dav/calendars/alice/personal/"}]
             with (
-                patch("ctl.nextcloud_calendar.httpx.post", return_value=completed),
-                patch("ctl.nextcloud_calendar._canonical_username", return_value="alice"),
-                patch("ctl.nextcloud_calendar.discover", return_value=calendars),
+                patch("ctl.calendars.nextcloud_calendar.httpx.post", return_value=completed),
+                patch("ctl.calendars.nextcloud_calendar._canonical_username", return_value="alice"),
+                patch("ctl.calendars.nextcloud_calendar.discover", return_value=calendars),
             ):
                 result = poll_authorization("owner", str(started["authorization_id"]), paths)
             self.assertEqual(result["state"], "connected")
@@ -322,9 +322,9 @@ class CalDavTests(unittest.TestCase):
                     },
                 },
             )
-            with patch("ctl.nextcloud_calendar.httpx.post", return_value=start_response):
+            with patch("ctl.calendars.nextcloud_calendar.httpx.post", return_value=start_response):
                 started = start_authorization("owner", paths)
-            with patch("ctl.nextcloud_calendar.httpx.post", return_value=httpx.Response(404)):
+            with patch("ctl.calendars.nextcloud_calendar.httpx.post", return_value=httpx.Response(404)):
                 pending = poll_authorization("owner", str(started["authorization_id"]), paths)
             self.assertEqual(pending["state"], "pending")
             self.assertEqual(pending["authorization_id"], started["authorization_id"])
@@ -339,10 +339,10 @@ class CalDavTests(unittest.TestCase):
             calendars = [{"id": "calendar", "name": "Personal", "href": "/remote.php/dav/calendars/akadmin/personal/"}]
             with (
                 patch(
-                    "ctl.actions.compose_exec",
+                    "ctl.host.actions.compose_exec",
                     return_value=(0, "No password provided.\napp password:\ncli-generated-secret-1234567890"),
                 ),
-                patch("ctl.nextcloud_calendar.discover", return_value=calendars),
+                patch("ctl.calendars.nextcloud_calendar.discover", return_value=calendars),
             ):
                 result = auto_connect("owner", "akadmin", paths)
             self.assertEqual(result["state"], "connected")
@@ -415,7 +415,7 @@ class CalendarEditPreservationTests(unittest.TestCase):
                 ],
             )
             with patch(
-                "ctl.nextcloud_calendar.httpx.request",
+                "ctl.calendars.nextcloud_calendar.httpx.request",
                 return_value=httpx.Response(207, content=_multistatus(href, "keep-id", ics)),
             ):
                 listed = events("owner-keep", paths)["events"][0]
@@ -423,7 +423,7 @@ class CalendarEditPreservationTests(unittest.TestCase):
                 httpx.Response(200, content=ics.encode(), headers={"ETag": '"one"'}),
                 httpx.Response(204),
             ]
-            with patch("ctl.nextcloud_calendar.httpx.request", side_effect=replies) as request:
+            with patch("ctl.calendars.nextcloud_calendar.httpx.request", side_effect=replies) as request:
                 update_event(
                     "owner-keep",
                     listed["id"],
@@ -460,13 +460,13 @@ class CalendarEditPreservationTests(unittest.TestCase):
             start = datetime.now(UTC) + timedelta(days=2)
             ics = _event_ics("race-id", start)
             with patch(
-                "ctl.nextcloud_calendar.httpx.request",
+                "ctl.calendars.nextcloud_calendar.httpx.request",
                 return_value=httpx.Response(207, content=_multistatus(href, "race-id", ics)),
             ):
                 listed = events("owner-race", paths)["events"][0]
             newer = httpx.Response(200, content=ics.encode(), headers={"ETag": '"two"'})
             with (
-                patch("ctl.nextcloud_calendar.httpx.request", return_value=newer) as request,
+                patch("ctl.calendars.nextcloud_calendar.httpx.request", return_value=newer) as request,
                 self.assertRaisesRegex(CalendarError, "changed in another"),
             ):
                 update_event(
@@ -491,18 +491,20 @@ class CalendarCacheTests(unittest.TestCase):
             far_ics = _event_ics("far-id", far)
             month_start = far - timedelta(days=10)
             with patch(
-                "ctl.nextcloud_calendar.httpx.request",
+                "ctl.calendars.nextcloud_calendar.httpx.request",
                 return_value=httpx.Response(207, content=_multistatus(href, "far-id", far_ics)),
             ):
                 month = events("owner-views", paths, start=month_start, end=month_start + timedelta(days=30), limit=100)
             empty = b'<d:multistatus xmlns:d="DAV:"></d:multistatus>'
-            with patch("ctl.nextcloud_calendar.httpx.request", return_value=httpx.Response(207, content=empty)):
+            with patch(
+                "ctl.calendars.nextcloud_calendar.httpx.request", return_value=httpx.Response(207, content=empty)
+            ):
                 events("owner-views", paths)  # Home preview: next 30 days only
             # The month view is served from cache again; its event must still be editable.
             events("owner-views", paths, start=month_start, end=month_start + timedelta(days=30), limit=100)
             listed = month["events"][0]
             replies = [httpx.Response(200, content=far_ics.encode(), headers={"ETag": '"one"'}), httpx.Response(204)]
-            with patch("ctl.nextcloud_calendar.httpx.request", side_effect=replies):
+            with patch("ctl.calendars.nextcloud_calendar.httpx.request", side_effect=replies):
                 result = update_event(
                     "owner-views",
                     listed["id"],
@@ -517,7 +519,7 @@ class CalendarCacheTests(unittest.TestCase):
         self.assertTrue(result["ok"])
 
     def test_expired_and_excess_ranges_are_evicted(self):
-        from ctl import nextcloud_calendar
+        from ctl.calendars import nextcloud_calendar
 
         now = datetime.now(UTC)
         nextcloud_calendar._CACHE.clear()
@@ -636,7 +638,7 @@ class LocalCalendarTests(unittest.TestCase):
                 sent.append(kwargs["content"])
                 return httpx.Response(next(responses))
 
-            with patch("ctl.nextcloud_calendar.httpx.request", side_effect=dav) as request:
+            with patch("ctl.calendars.nextcloud_calendar.httpx.request", side_effect=dav) as request:
                 self.assertEqual(local_calendar.push_to_nextcloud("owner", paths)["moved"], 2)
             first = request.call_args_list[0]
             self.assertEqual(first.args[0], "PUT")
@@ -647,7 +649,7 @@ class LocalCalendarTests(unittest.TestCase):
             remaining = local_calendar.list_events("owner", *self.RANGE, 100, paths)
             self.assertEqual(len(remaining), 1)
             self.assertIn(f"SUMMARY:{remaining[0]['title']}".encode(), failed)
-            with patch("ctl.nextcloud_calendar.httpx.request", return_value=httpx.Response(201)):
+            with patch("ctl.calendars.nextcloud_calendar.httpx.request", return_value=httpx.Response(201)):
                 self.assertEqual(local_calendar.push_to_nextcloud("owner", paths)["moved"], 1)
             self.assertFalse(local_calendar.has_events("owner", paths))
 
@@ -670,7 +672,7 @@ class LocalCalendarTests(unittest.TestCase):
                     else httpx.Response(412)
                 )
 
-            with patch("ctl.nextcloud_calendar.httpx.request", side_effect=dav):
+            with patch("ctl.calendars.nextcloud_calendar.httpx.request", side_effect=dav):
                 report = local_calendar.push_to_nextcloud("owner", paths)
             self.assertEqual((report["moved"], report["conflicts"]), (0, ["Dentist (moved)"]))
             kept = local_calendar._load("owner", paths)["events"][event_id]
@@ -683,8 +685,8 @@ class LocalCalendarTests(unittest.TestCase):
             _connect_owner("owner", paths)
             export = _export_response(("phone-1.ics", PHONE_EVENT), ("weekly-1.ics", WEEKLY))
             with (
-                patch("ctl.nextcloud_calendar.httpx.request", return_value=export) as report,
-                patch("ctl.nextcloud_calendar.httpx.delete", return_value=httpx.Response(200)),
+                patch("ctl.calendars.nextcloud_calendar.httpx.request", return_value=export) as report,
+                patch("ctl.calendars.nextcloud_calendar.httpx.delete", return_value=httpx.Response(200)),
             ):
                 result = disconnect("owner", paths)
             self.assertEqual(result["warning"], "")
@@ -701,8 +703,8 @@ class LocalCalendarTests(unittest.TestCase):
             paths = RuntimePaths(Path(tmp))
             _connect_owner("owner", paths)
             with (
-                patch("ctl.nextcloud_calendar.httpx.request", side_effect=httpx.ConnectError("down")),
-                patch("ctl.nextcloud_calendar.httpx.delete", side_effect=httpx.ConnectError("down")),
+                patch("ctl.calendars.nextcloud_calendar.httpx.request", side_effect=httpx.ConnectError("down")),
+                patch("ctl.calendars.nextcloud_calendar.httpx.delete", side_effect=httpx.ConnectError("down")),
             ):
                 result = disconnect("owner", paths)
             self.assertIn("could not be copied", result["warning"])
@@ -734,7 +736,7 @@ class LocalCalendarTests(unittest.TestCase):
                 bins = next(row for row in rows if row["title"] == "Bins out")
                 local_calendar.update_event("owner", bins["id"], edit | {"revision": "x"}, paths)
             _connect_owner("owner", paths)
-            with patch("ctl.nextcloud_calendar.httpx.request", return_value=httpx.Response(204)) as request:
+            with patch("ctl.calendars.nextcloud_calendar.httpx.request", return_value=httpx.Response(204)) as request:
                 self.assertEqual(local_calendar.push_to_nextcloud("owner", paths)["moved"], 3)
             calls = {call.args[1].rsplit("/", 1)[-1]: call for call in request.call_args_list}
             self.assertEqual(calls["gone.ics"].args[0], "DELETE")
@@ -769,10 +771,10 @@ class SyncSafetyTests(unittest.TestCase):
         _connect_owner("owner", paths)
         with (
             patch(
-                "ctl.nextcloud_calendar.httpx.request",
+                "ctl.calendars.nextcloud_calendar.httpx.request",
                 return_value=_export_with_versions(("phone-1.ics", PHONE_EVENT, '"v1"')),
             ),
-            patch("ctl.nextcloud_calendar.httpx.delete", return_value=httpx.Response(200)),
+            patch("ctl.calendars.nextcloud_calendar.httpx.delete", return_value=httpx.Response(200)),
         ):
             disconnect("owner", paths)
         row = local_calendar.list_events("owner", *self.RANGE, 100, paths)[0]
@@ -787,7 +789,7 @@ class SyncSafetyTests(unittest.TestCase):
             bucket["events"][row["id"]]["etag"] = ""
             bucket["events"][row["id"]]["modified"] = True
             local_calendar._save("owner", bucket, paths)
-            with patch("ctl.nextcloud_calendar.httpx.request") as request:
+            with patch("ctl.calendars.nextcloud_calendar.httpx.request") as request:
                 report = local_calendar.push_to_nextcloud("owner", paths)
             request.assert_not_called()
             self.assertTrue(report["conflicts"])
@@ -802,7 +804,7 @@ class SyncSafetyTests(unittest.TestCase):
             local_calendar._save("owner", bucket, paths)
             with (
                 patch(
-                    "ctl.nextcloud_calendar.httpx.request",
+                    "ctl.calendars.nextcloud_calendar.httpx.request",
                     side_effect=[httpx.Response(200, headers={"ETag": '"latest"'}), httpx.Response(412)],
                 ) as request,
                 self.assertRaises(CalendarError),
@@ -817,7 +819,7 @@ class SyncSafetyTests(unittest.TestCase):
             row = self.copied(paths)
             edit = {"title": "Piano (moved)", "start": "2026-10-08T22:00:00Z", "end": "2026-10-08T23:00:00Z"}
             local_calendar.update_event("owner", row["id"], edit | {"revision": row["revision"]}, paths)
-            with patch("ctl.nextcloud_calendar.httpx.request", return_value=httpx.Response(204)) as request:
+            with patch("ctl.calendars.nextcloud_calendar.httpx.request", return_value=httpx.Response(204)) as request:
                 report = local_calendar.push_to_nextcloud("owner", paths)
             self.assertEqual(report, {"moved": 1, "conflicts": [], "kept": []})
             self.assertEqual(request.call_args.kwargs["headers"]["If-Match"], '"v1"')
@@ -828,19 +830,19 @@ class SyncSafetyTests(unittest.TestCase):
             row = self.copied(paths)
             edit = {"title": "Piano (moved)", "start": "2026-10-08T22:00:00Z", "end": "2026-10-08T23:00:00Z"}
             local_calendar.update_event("owner", row["id"], edit | {"revision": row["revision"]}, paths)
-            with patch("ctl.nextcloud_calendar.httpx.request", return_value=httpx.Response(412)):
+            with patch("ctl.calendars.nextcloud_calendar.httpx.request", return_value=httpx.Response(412)):
                 report = local_calendar.push_to_nextcloud("owner", paths)
             self.assertEqual(report["conflicts"], ["Piano (moved)"])
             kept = local_calendar.list_events("owner", *self.RANGE, 100, paths)[0]
             self.assertIn("also changed in Nextcloud", kept["conflict"])
             # It waits for the person's choice: later syncs leave it alone.
             self.assertFalse(local_calendar.pending_upload("owner", paths))
-            with patch("ctl.nextcloud_calendar.httpx.request") as request:
+            with patch("ctl.calendars.nextcloud_calendar.httpx.request") as request:
                 local_calendar.push_to_nextcloud("owner", paths)
             request.assert_not_called()
             # Keep mine: use the current remote version, refusing a concurrent change.
             with patch(
-                "ctl.nextcloud_calendar.httpx.request",
+                "ctl.calendars.nextcloud_calendar.httpx.request",
                 side_effect=[httpx.Response(200, headers={"ETag": '"v2"'}), httpx.Response(204)],
             ) as request:
                 local_calendar.resolve_conflict("owner", kept["id"], "mine", paths)
@@ -854,12 +856,12 @@ class SyncSafetyTests(unittest.TestCase):
             row = self.copied(paths)
             edit = {"title": "Mine", "start": "2026-10-08T22:00:00Z", "end": "2026-10-08T23:00:00Z"}
             local_calendar.update_event("owner", row["id"], edit | {"revision": row["revision"]}, paths)
-            with patch("ctl.nextcloud_calendar.httpx.request", return_value=httpx.Response(404)):
+            with patch("ctl.calendars.nextcloud_calendar.httpx.request", return_value=httpx.Response(404)):
                 report = local_calendar.push_to_nextcloud("owner", paths)
             self.assertEqual(report["conflicts"], ["Mine"])
             conflict = local_calendar.list_events("owner", *self.RANGE, 100, paths)[0]["conflict"]
             self.assertIn("deleted in Nextcloud", conflict)
-            with patch("ctl.nextcloud_calendar.httpx.request") as request:
+            with patch("ctl.calendars.nextcloud_calendar.httpx.request") as request:
                 local_calendar.resolve_conflict("owner", row["id"], "server", paths)
             request.assert_not_called()
             self.assertFalse(local_calendar.has_events("owner", paths))
@@ -869,7 +871,7 @@ class SyncSafetyTests(unittest.TestCase):
             paths = RuntimePaths(Path(tmp))
             row = self.copied(paths)
             local_calendar.delete_event("owner", row["id"], row["revision"], paths)
-            with patch("ctl.nextcloud_calendar.httpx.request", return_value=httpx.Response(412)) as request:
+            with patch("ctl.calendars.nextcloud_calendar.httpx.request", return_value=httpx.Response(412)) as request:
                 report = local_calendar.push_to_nextcloud("owner", paths)
             self.assertEqual(request.call_args.args[0], "DELETE")
             self.assertEqual(request.call_args.kwargs["headers"]["If-Match"], '"v1"')
@@ -882,7 +884,7 @@ class SyncSafetyTests(unittest.TestCase):
             _connect_owner("owner", paths)
             local_calendar.create_event("owner", TIMED, paths)
             with (
-                patch("ctl.nextcloud_calendar.httpx.request", side_effect=httpx.ConnectError("down")),
+                patch("ctl.calendars.nextcloud_calendar.httpx.request", side_effect=httpx.ConnectError("down")),
                 self.assertRaises(CalendarError),
             ):
                 local_calendar.push_to_nextcloud("owner", paths)
@@ -902,7 +904,7 @@ class SyncSafetyTests(unittest.TestCase):
                 release.wait(10)
                 return httpx.Response(201)
 
-            with patch("ctl.nextcloud_calendar.httpx.request", side_effect=hanging):
+            with patch("ctl.calendars.nextcloud_calendar.httpx.request", side_effect=hanging):
                 worker = threading.Thread(target=local_calendar.push_to_nextcloud, args=("slow", paths))
                 worker.start()
                 self.assertTrue(started.wait(5))
@@ -924,7 +926,7 @@ class SyncSafetyTests(unittest.TestCase):
 
             SecretStore(paths).put("local-calendar", "owner", {"events": {}, "deleted": ["old.ics"]})
             _connect_owner("owner", paths)
-            with patch("ctl.nextcloud_calendar.httpx.request", return_value=httpx.Response(204)) as request:
+            with patch("ctl.calendars.nextcloud_calendar.httpx.request", return_value=httpx.Response(204)) as request:
                 report = local_calendar.push_to_nextcloud("owner", paths)
             self.assertEqual(report["moved"], 0)
             self.assertEqual(report["kept"], ["old.ics"])
@@ -969,7 +971,7 @@ class CalendarApiTests(unittest.TestCase):
         )
 
     def test_reading_the_calendar_sends_nothing_to_nextcloud(self):
-        with self.connected(), patch("ctl.nextcloud_calendar.httpx.request") as dav:
+        with self.connected(), patch("ctl.calendars.nextcloud_calendar.httpx.request") as dav:
             response = self.client.get(
                 "/api/v1/calendar/events",
                 params={"start": "2026-10-01T00:00:00Z", "end": "2026-11-01T00:00:00Z"},
@@ -986,7 +988,7 @@ class CalendarApiTests(unittest.TestCase):
         refused = self.client.post("/api/v1/calendar/sync", headers=self.headers)
         self.assertEqual(refused.status_code, 403)
         self.assertEqual(refused.json().get("code"), "csrf_failed")
-        with patch("ctl.nextcloud_calendar.httpx.request", return_value=httpx.Response(201)):
+        with patch("ctl.calendars.nextcloud_calendar.httpx.request", return_value=httpx.Response(201)):
             response = self.client.post("/api/v1/calendar/sync", headers=self.headers | self.MUTATION)
         self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(response.json()["moved"], 1)

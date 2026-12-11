@@ -1,13 +1,14 @@
 import { ArrowLeftRight } from 'lucide-react';
 import { useState } from 'react';
 import type { RatesResponse } from '../../../api';
+import { Picker } from '../../../components/Picker';
 import { useApi } from '../../../lib/useApi';
 import { useBox } from './size';
-import type { SettingsProps, WidgetProps } from './widgets';
+import type { WidgetProps } from './widgets';
 
 type Kind = 'length' | 'weight' | 'temperature' | 'volume' | 'cooking' | 'speed' | 'area' | 'data' | 'currency';
 
-interface ConvertSettings {
+export interface ConvertSettings {
   kind?: Kind;
   from?: string;
   to?: string;
@@ -218,74 +219,38 @@ export function ConvertWidget({ widget }: WidgetProps) {
   );
 }
 
-export function ConvertSettings({ widget, onChange }: SettingsProps) {
-  const settings = widget.settings as ConvertSettings;
+/** Where a conversion widget starts, from or to: a unit of the kind chosen, or a currency's code. */
+export function UnitEditor({
+  settings,
+  which,
+  label,
+  onChange,
+}: {
+  settings: ConvertSettings;
+  which: 'from' | 'to';
+  label: string;
+  onChange: (unit: string) => void;
+}) {
   const kind = settings.kind ?? 'length';
-  const units = unitsOf(kind);
-  const [from, to] = [settings.from ?? DEFAULTS[kind][0], settings.to ?? DEFAULTS[kind][1]];
+  const value = settings[which] ?? DEFAULTS[kind][which === 'from' ? 0 : 1];
+  if (kind === 'currency')
+    return (
+      <input
+        className="widget-input"
+        aria-label={`${label} currency`}
+        maxLength={3}
+        placeholder="USD"
+        value={value}
+        onChange={(event) => onChange(event.target.value.toUpperCase().replace(/[^A-Z]/g, ''))}
+      />
+    );
   return (
-    <>
-      <label className="widget-setting">
-        <span className="widget-setting-label">Opens on</span>
-        <select
-          className="widget-input"
-          value={kind}
-          onChange={(event) => {
-            const next = event.target.value as Kind;
-            onChange({ kind: next, from: DEFAULTS[next][0], to: DEFAULTS[next][1] });
-          }}
-        >
-          {KINDS.map(([id, name]) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </label>
-      {kind === 'currency' ? (
-        <div className="widget-setting">
-          <span className="widget-setting-label">Currencies</span>
-          <div className="inline-form">
-            {(['from', 'to'] as const).map((key) => (
-              <input
-                key={key}
-                className="widget-input"
-                aria-label={key === 'from' ? 'From currency' : 'To currency'}
-                maxLength={3}
-                value={key === 'from' ? from : to}
-                onChange={(event) =>
-                  onChange({ ...settings, kind, [key]: event.target.value.toUpperCase().replace(/[^A-Z]/g, '') })
-                }
-              />
-            ))}
-          </div>
-          <p className="muted widget-setting-hint">Three-letter codes, like CAD, USD, EUR or GBP.</p>
-        </div>
-      ) : (
-        <div className="widget-setting">
-          <span className="widget-setting-label">Units</span>
-          <div className="inline-form">
-            {(['from', 'to'] as const).map((key) => (
-              <select
-                key={key}
-                className="widget-input"
-                aria-label={key === 'from' ? 'From' : 'To'}
-                value={key === 'from' ? from : to}
-                onChange={(event) => onChange({ ...settings, kind, [key]: event.target.value })}
-              >
-                {units.map(([id, name]) => (
-                  <option key={id} value={id}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            ))}
-          </div>
-        </div>
-      )}
-      <p className="muted widget-setting-hint">
-        You can switch what it converts right in the widget too; this is where it starts.
-      </p>
-    </>
+    <Picker
+      label={label}
+      hideLabel
+      value={value}
+      options={unitsOf(kind).map(([id, name]) => ({ value: id, label: name }))}
+      onChange={onChange}
+    />
   );
 }

@@ -65,7 +65,7 @@ secrets:
   length: 64
 - env: CONTEXTFORGE_DB_PASSWORD
   length: 32
-# Mu3Lab's own administrator: it registers connectors and keeps teams and chat keys (ctl/contextforge.py).
+# Mu3Lab's own administrator: it registers connectors and keeps teams and chat keys (ctl/chat/contextforge.py).
 - env: CONTEXTFORGE_ADMIN_PASSWORD
   length: 40
 # Required by ContextForge whenever its screens are on; nobody signs in with it.
@@ -77,7 +77,7 @@ secrets:
 env:
   CONTEXTFORGE_URL: '{{public_url}}'
   CONTEXTFORGE_ORIGINS: '["{{public_url}}"]'
-  # The only private addresses it may register connectors at (ctl/service_state.py).
+  # The only private addresses it may register connectors at (ctl/engine/service_state.py).
   CONTEXTFORGE_CONNECTOR_NETWORKS: '{{connector_networks}}'
   CONTEXTFORGE_OIDC_ISSUER: https://{{dns_name}}/application/o/mu3lab-contextforge/
   CONTEXTFORGE_OIDC_JWKS: https://{{dns_name}}/application/o/mu3lab-contextforge/jwks/

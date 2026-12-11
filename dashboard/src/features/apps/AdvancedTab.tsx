@@ -11,7 +11,9 @@ import {
 import { Button, ExternalButton } from '../../components/Button';
 import { copyText } from '../../components/CopyField';
 import { useConfirm } from '../../components/Dialog';
-import { Card } from '../../components/Layout';
+import { Card, Collapsible } from '../../components/Layout';
+import { Picker } from '../../components/Picker';
+import { Segmented } from '../../components/Segmented';
 import { StateBadge } from '../../components/Status';
 import { useApi } from '../../lib/useApi';
 import { useAction } from '../../lib/useAction';
@@ -43,31 +45,24 @@ function Logs({ service }: { service: Service }) {
       description="Recent output with secrets redacted."
       actions={
         <>
-          <select
-            className="select-sm"
-            aria-label="Container"
-            value={container}
-            onChange={(event) => setContainer(event.target.value)}
-          >
-            <option value="">All containers</option>
-            {(service.containers || []).map((item) => (
-              <option key={item.service} value={item.service}>
-                {item.service}
-              </option>
-            ))}
-          </select>
-          <select
-            className="select-sm"
-            aria-label="Lines"
-            value={tail}
-            onChange={(event) => setTail(Number(event.target.value))}
-          >
-            {[50, 200, 500].map((value) => (
-              <option key={value} value={value}>
-                {value} lines
-              </option>
-            ))}
-          </select>
+          {(service.containers?.length ?? 0) > 1 && (
+            <Picker
+              label="Container"
+              hideLabel
+              value={container}
+              options={[
+                { value: '', label: 'All containers' },
+                ...(service.containers || []).map((item) => ({ value: item.service, label: item.service })),
+              ]}
+              onChange={setContainer}
+            />
+          )}
+          <Segmented
+            label="Lines"
+            value={String(tail)}
+            options={['50', '200', '500'].map((value) => ({ value, label: `${value} lines` }))}
+            onChange={(value) => setTail(Number(value))}
+          />
           <Button size="sm" icon={RefreshCw} loading={pending === 'logs'} onClick={() => void load()}>
             {lines ? 'Refresh' : 'Load logs'}
           </Button>
@@ -185,16 +180,18 @@ function Updates({ service }: { service: Service }) {
       },
       `Checked ${service.name} for a newer release`,
     );
+  const interrupted = service.stage === 'core' && service.recovery?.kind === 'update';
+  const shown = Boolean(update && !foundation && installed && !service.recovery);
+  // Nothing loaded (its machine isn't answering) and nothing to choose: no empty card.
+  if (!foundation && !interrupted && !shown) return null;
   return (
     <Card
       title="Updates"
       description={foundation ? `Version ${installed || 'unknown'}. Updated by ./install.sh.` : undefined}
     >
       {/* Core apps have no Backups card, so an interrupted update offers its choices here. */}
-      {service.stage === 'core' && service.recovery?.kind === 'update' && (
-        <Interrupted service={service} busy={apply.pending} />
-      )}
-      {update && !foundation && installed && !service.recovery && (
+      {interrupted && <Interrupted service={service} busy={apply.pending} />}
+      {update && shown && (
         <div className="stack">
           <p>
             {update.update_available && fromMakers
@@ -206,13 +203,18 @@ function Updates({ service }: { service: Service }) {
           {!update.update_available && held && (
             <div className="stack">
               <p className="muted">
-                {service.name} {held.version} is out, but waits for Mu3Lab’s review because:
+                {service.name} {held.version} is out. Mu3Lab offers it once its changes are checked.
               </p>
-              <ul className="muted">
-                {(held.reasons ?? []).map((reason) => (
-                  <li key={reason}>{reason}</li>
-                ))}
-              </ul>
+              {(held.reasons ?? []).length > 0 && (
+                <Collapsible title="Technical details">
+                  <ul className="muted">
+                    {(held.reasons ?? []).map((reason) => (
+                      // Reasons are written as markdown; the marks mean nothing here.
+                      <li key={reason}>{reason.replace(/[*`_]/g, '')}</li>
+                    ))}
+                  </ul>
+                </Collapsible>
+              )}
             </div>
           )}
           {update.upstream?.checked_at && (

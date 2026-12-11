@@ -1,6 +1,8 @@
+import type { SystemResponse } from '../../../api';
+import { driveFree, driveTone, meterTone } from '../../../components/Viz';
 import { Link } from '../../../lib/router';
 import { bytes } from '../../../lib/format';
-import { useDashboard } from '../../../state/dashboard';
+import { useMachineSystem } from '../../machines/useMachineSystem';
 import { FitList } from './size';
 import type { WidgetProps } from './widgets';
 
@@ -11,15 +13,18 @@ interface Meter {
   detail: string;
 }
 
-const tone = (percent: number) => (percent >= 90 ? 'bad' : percent >= 75 ? 'warn' : 'good');
-
 /**
- * This server's processor, memory, graphics memory and drives, as bars. It shows the figures the
- * dashboard already keeps up to date, so it adds no checks of its own.
+ * A machine's processor, memory, graphics memory and drives, as bars: this board's machine unless the
+ * widget names another. It shows figures the dashboard already keeps up to date (home's) or the last
+ * report a machine sent, so it adds no checks of its own.
  */
-export function ResourcesWidget(_props: WidgetProps) {
-  const { system } = useDashboard().data;
-  if (!system.ok) return <p className="muted">Loading…</p>;
+export function ResourcesWidget({ widget }: WidgetProps) {
+  const { system, error } = useMachineSystem((widget.settings as { machine?: string }).machine);
+  if (!system?.ok) return <p className="muted">{error || 'Loading…'}</p>;
+  return <Meters system={system} />;
+}
+
+export function Meters({ system }: { system: SystemResponse }) {
   const meters: Meter[] = [
     { key: 'cpu', label: 'Processor', percent: system.cpu_percent, detail: `${Math.round(system.cpu_percent)}%` },
     {
@@ -40,14 +45,14 @@ export function ResourcesWidget(_props: WidgetProps) {
     key: 'disk',
     label: 'Main drive',
     percent: system.disk.percent,
-    detail: `${bytes(system.disk.total - system.disk.used)} free`,
+    detail: `${bytes(driveFree(system.disk))} free`,
   });
   for (const drive of system.drives ?? [])
     meters.push({
       key: `drive-${drive.mount}`,
       label: drive.name || drive.mount,
       percent: drive.percent,
-      detail: `${bytes(drive.total - drive.used)} free`,
+      detail: `${bytes(driveFree(drive))} free`,
     });
   return (
     <FitList
@@ -60,7 +65,7 @@ export function ResourcesWidget(_props: WidgetProps) {
           <span className="resource-label">{meter.label}</span>
           <span className="resource-detail muted">{meter.detail}</span>
           <span
-            className={`resource-bar tone-${tone(meter.percent)}`}
+            className={`resource-bar tone-${(meter.key === 'disk' || meter.key.startsWith('drive-') ? driveTone : meterTone)(meter.percent)}`}
             role="meter"
             aria-label={meter.label}
             aria-valuemin={0}

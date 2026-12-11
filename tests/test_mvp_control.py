@@ -6,11 +6,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ctl.control_state import ControlState
-from ctl.mcp_catalog import load as load_mcp_catalog
-from ctl.registry import load
-from ctl.routes import base_matches, rebase, render
-from ctl.service_ops import allowed_actions
+from ctl.catalog.registry import load
+from ctl.chat.mcp_catalog import load as load_mcp_catalog
+from ctl.engine.routes import base_matches, rebase, render
+from ctl.engine.service_ops import allowed_actions
+from ctl.store.control_state import ControlState
 
 ROOT = Path(__file__).resolve().parents[1]
 

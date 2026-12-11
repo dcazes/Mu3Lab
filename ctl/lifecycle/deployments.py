@@ -7,7 +7,7 @@ bundle captures all of it before anything changes:
 - every regular file of the runtime project (``/srv/mu3lab/projects/<id>``),
   including the release record and the rendered ``.env``, under
   ``state/deployments/<id>/<bundle>/files`` (0700 directories, 0600 files);
-- the app's canonical settings (``ctl.app_settings``), encrypted in the
+- the app's canonical settings (``ctl.catalog.app_settings``), encrypted in the
   secret store;
 - a manifest with each file's SHA-256, the release it ran and the data
   folders that release uses, so a restore can require a complete set.
@@ -29,10 +29,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ctl.app_settings import AppSettings
-from ctl.registry import Service
-from ctl.runtime import RuntimePaths
-from ctl.secret_file import write_atomic
+from ctl.catalog.app_settings import AppSettings
+from ctl.catalog.registry import Service
+from ctl.host.runtime import RuntimePaths
+from ctl.store.secret_file import write_atomic
 from ctl.store.secrets import SecretStore
 
 MANIFEST = "bundle.json"

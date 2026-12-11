@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -10,7 +11,6 @@ from fastapi import APIRouter, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from ctl import actions, backup_service, service_config
 from ctl.api import models, runtime
 from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
@@ -22,21 +22,28 @@ from ctl.api.security import (
     OperatorMutation,
 )
 from ctl.api.service_view import ACTIVE_WORKFLOW_STATES, INSTALLED_STATES, service_snapshot
-from ctl.backups import BackupError
-from ctl.backups import protection as backup_protection
-from ctl.backups import readiness as backup_readiness
-from ctl.backups import snapshots as list_backups
-from ctl.control_state import ControlState
-from ctl.jobs import JobStore, redact
+from ctl.backup import backup_service
+from ctl.backup.backups import BackupError
+from ctl.backup.backups import protection as backup_protection
+from ctl.backup.backups import readiness as backup_readiness
+from ctl.backup.backups import snapshots as list_backups
+from ctl.catalog import service_config
+from ctl.catalog.registry import Service
+from ctl.engine import machine_layout
+from ctl.engine.service_ops import SUPPORTED_ACTIONS, UNINSTALL_ACTIONS, allowed_actions, project_path
+from ctl.engine.service_state import status as service_status
+from ctl.engine.service_state import tailnet_dns_name
+from ctl.host import actions
+from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_releases, compute_switch, in_progress, upstream
 from ctl.lifecycle import restore as app_restore
 from ctl.lifecycle.maintenance import MAINTENANCE_ACTIONS
-from ctl.registry import Service
+from ctl.machines import SERVICE_ID as MACHINES_SERVICE_ID
+from ctl.machines import moves, placement, versions
+from ctl.machines import registry as machine_registry
 from ctl.rules import rules_for
-from ctl.runtime import RuntimePaths
-from ctl.service_ops import SUPPORTED_ACTIONS, UNINSTALL_ACTIONS, allowed_actions, project_path
-from ctl.service_state import status as service_status
-from ctl.service_state import tailnet_dns_name
+from ctl.store.control_state import ControlState
+from ctl.tasks.jobs import JobConflict, JobStore, redact
 
 ROOT = Path(__file__).resolve().parents[3]
 MANUAL_INITIALIZATION_MODES = frozenset(
@@ -166,6 +173,8 @@ def _queue_service_action(service_id: str, body: dict, request: Request, operato
         raise ApiError(409, "service manifest is not deployable")
     control = ControlState.runtime()
     params: dict[str, str] = {}
+    if action == "install" and service.stage == "optional":
+        params = _install_params(service, body)
     if action in RECOVERY_ACTIONS:
         if not blocking:
             raise ApiError(409, f"{service.name} has nothing to put back.")
@@ -211,6 +220,23 @@ def _queue_service_action(service_id: str, body: dict, request: Request, operato
     return {"ok": True, "job": job}
 
 
+def _install_params(service: Service, body: dict) -> dict[str, str]:
+    """The machine a new install goes to, settled now so a refusal reaches the person before anything is queued."""
+    try:
+        machine = machine_layout.chooser()(service.id, str(body.get("machine") or ""))
+    except ValueError as exc:
+        raise ApiError(409, str(exc), code="machine_not_allowed") from exc
+    return {"machine": machine} if machine else {}
+
+
+def _machine_refusal(service: Service) -> str:
+    """Why an update or restore can't go to the machine the app runs on now (asleep, or being updated); empty when it can."""
+    try:
+        return versions.refusal(machine_registry.machine_of(service.id))
+    except LookupError:
+        return ""
+
+
 def _maintenance_params(service: Service, action: str, body: dict, state: str) -> dict[str, str]:
     """Check a restore or update request before it is queued."""
     if action == "restore" and service.stage != "optional":
@@ -219,6 +245,8 @@ def _maintenance_params(service: Service, action: str, body: dict, state: str) -
         raise ApiError(409, f"{service.name} is updated by ./install.sh, not from here.")
     if state not in MAINTENANCE_STATES:
         raise ApiError(409, "Finish setting up the app first.")
+    if why := _machine_refusal(service):
+        raise ApiError(409, why, code="machine_not_ready")
     if action == "restore":
         # Restoring replaces the app's current data: repeat its name, as for deleting data.
         if str(body.get("confirm", "")).strip() != service.name:
@@ -314,7 +342,11 @@ def get_service_configuration(service_id: str, _operator: Member) -> models.Serv
         {
             "ok": True,
             "service_id": service.id,
-            "fields": [field for field in service_config.read(service) if str(field["key"]) not in managed],
+            "fields": [
+                field
+                for field in service_config.read(service, machine_registry.card_of(service.id))
+                if str(field["key"]) not in managed
+            ],
             "revision": service_config.revision(service),
         }
     )
@@ -345,7 +377,9 @@ def _write_service_configuration(
     if isinstance(values, dict) and set(values).intersection(managed):
         raise ApiError(422, "managed account fields cannot be changed here")
     try:
-        written = service_config.write(service, values, expected_revision=expected_revision)
+        written = service_config.write(
+            service, values, expected_revision=expected_revision, card=machine_registry.card_of(service.id)
+        )
     except service_config.RevisionConflict as conflict:
         raise ApiError(
             409,
@@ -396,6 +430,8 @@ def _release(service: Service) -> dict[str, object]:
         reason = f"{service.name} is part of Mu3Lab's foundation and is updated by ./install.sh."
     elif _effective_state(service, runtime.control_state()) not in MAINTENANCE_STATES:
         reason = f"Install {service.name} before updating it."
+    elif machine_why := _machine_refusal(service):
+        reason = machine_why
     elif not backup_readiness().get("available"):
         reason = "Updates need Docker to save a backup first."
     repository = str(service.update.get("repository", ""))
@@ -469,8 +505,20 @@ def service_backups(service_id: str, _operator: Operator) -> models.BackupsRespo
             "backups": snapshots,
             "readiness": backup_readiness(),
             "protection": backup_protection(service.id),
+            **_backup_machine(service.id),
         }
     )
+
+
+def _backup_machine(app_id: str) -> dict[str, str]:
+    """The app's machine id and name, only when there are several machines to tell apart."""
+    try:
+        if len(machine_registry.all_machines()) < 2:
+            return {}
+        machine = machine_registry.machine_of(app_id)
+    except LookupError:
+        return {}
+    return {"machine_id": machine.id, "machine": machine.name}
 
 
 @router.post("/{service_id}/backups", response_model=models.BackupStarted, response_model_exclude_none=True)
@@ -485,8 +533,8 @@ def back_up_service(service_id: str, operator: OperatorMutation) -> models.Backu
         raise ApiError(409, "Backups are off. Install Kopia backups from Apps first.", code="backup_service_missing")
     if backup_service.holding(service.id):
         raise ApiError(409, f"{service.name} is already being backed up.")
-    if service.id not in backup_service.sources(ROOT):
-        raise ApiError(409, f"{service.name} has no data on this server to back up yet.")
+    if not backup_service.available(service.id, ROOT):
+        raise ApiError(409, f"{service.name} has no data on its machine to back up yet.")
     try:
         backup_service.trigger([service.id])
     except OSError as exc:
@@ -494,4 +542,141 @@ def back_up_service(service_id: str, operator: OperatorMutation) -> models.Backu
     store.record_audit(actor=str(operator["username"]), event="backup.requested", detail=f"Back up {service.name} now.")
     return models.BackupStarted(
         ok=True, detail=f"{service.name} stops for a moment while its data is copied, then starts again."
+    )
+
+
+# ---------------------------------------------------------------- moving an app to another machine
+
+
+def _move_plan(
+    service_id: str, machine_id: str, *, measure: bool, drives: dict[str, str] | None = None
+) -> placement.MovePlan:
+    """The plan for moving an app, every refusal a sentence."""
+    runtime.service(service_id)  # 404 for an app that isn't in the catalog
+    try:
+        return moves.move_plan(service_id, machine_id, measure=measure, drives=drives)
+    except LookupError as exc:
+        raise ApiError(404, str(exc), code="machine_not_found") from exc
+    except moves.MoveFailed as exc:
+        raise ApiError(409, str(exc), code="move_not_possible") from exc
+
+
+@router.get("/{service_id}/move-plan", response_model=models.MovePlanResponse, response_model_exclude_none=True)
+def move_plan(service_id: str, machine: str, _admin: Operator) -> models.MovePlanResponse:
+    """What moving the app (and the apps that move with it) to a machine would copy, change and need."""
+    plan = _move_plan(service_id, machine, measure=True)
+    return models.MovePlanResponse.model_validate(
+        {
+            "app": plan.app_id,
+            "target": plan.target,
+            "group": list(plan.group),
+            "blockers": list(plan.blockers),
+            "warnings": list(plan.warnings),
+            "data": [
+                {"app": item.app_id, "kind": item.kind, "place": item.place, "label": item.label, "bytes": item.bytes}
+                for item in plan.data
+            ],
+            "total_bytes": plan.total_bytes,
+            "target_free_bytes": plan.target_free_bytes,
+            "gpu_switch": plan.gpu_switch,
+            "home_port_changes": list(plan.home_port_changes),
+            "downtime_seconds": plan.downtime_seconds,
+            "libraries": [_move_library(library) for library in plan.libraries],
+        }
+    )
+
+
+def _move_library(library: placement.LibraryMove) -> dict[str, object]:
+    return {
+        "id": library.id,
+        "title": library.title,
+        "bytes": library.bytes,
+        "machine": library.machine,
+        "machine_name": machine_registry.get(library.machine).name,
+        "drive_name": library.drive_name,
+        "choices": [
+            {
+                "id": choice.id,
+                "name": choice.name,
+                "free_bytes": choice.free_bytes,
+                "allowed": choice.allowed,
+                "reason": choice.reason,
+            }
+            for choice in library.choices
+        ],
+        "default_drive": library.default,
+        "default_reason": library.default_reason,
+        "drive": library.drive,
+    }
+
+
+def _queue_machine_job(
+    service_id: str, action: str, params: dict[str, str], detail: str, request: Request, operator: IdentityData
+) -> models.JobResponse:
+    """Queue a machine job; the machines share one lock, so a second one waits for the first."""
+    try:
+        job = runtime.job_store().create(
+            kind="lifecycle",
+            service_id=MACHINES_SERVICE_ID,
+            action=action,
+            actor=str(operator["username"]),
+            actor_subject=runtime.mutation_subject(operator),
+            namespace=f"services.{action}",
+            request={"app": service_id, **params},
+            idempotency_key=runtime.idempotency_key(request),
+            params={"app": service_id, **params},
+            detail=detail,
+        )
+    except JobConflict as exc:
+        raise ApiError(
+            409, "Mu3Lab is busy with another computer. Try again in a minute.", code="machine_busy"
+        ) from exc
+    return models.JobResponse.model_validate({"ok": True, "job": job})
+
+
+@router.post("/{service_id}/move", response_model=models.JobResponse, response_model_exclude_none=True)
+def move_service(
+    payload: models.MoveRequest, service_id: str, request: Request, operator: OperatorMutation
+) -> models.JobResponse:
+    """Move the app, with its data and the apps that move with it, to another machine."""
+    plan = _move_plan(service_id, payload.machine, measure=False, drives=payload.libraries)
+    if plan.blockers:
+        raise ApiError(409, plan.blockers[0], code="move_blocked")
+    unknown = sorted(set(payload.libraries) - {library.id for library in plan.libraries})
+    if unknown:
+        raise ApiError(409, f"{unknown[0]} doesn't move with this app.", code="move_blocked")
+    source = machine_registry.machine_of(service_id)
+    name = runtime.service(service_id).name
+    return _queue_machine_job(
+        service_id,
+        "move-app",
+        {
+            "apps": ",".join(plan.group),
+            "source": source.id,
+            "target": plan.target,
+            "libraries": json.dumps(payload.libraries, sort_keys=True),
+        },
+        f"Moving {name} to {machine_registry.get(plan.target).name}.",
+        request,
+        operator,
+    )
+
+
+@router.post("/{service_id}/old-copy/delete", response_model=models.JobResponse, response_model_exclude_none=True)
+def delete_old_copy(service_id: str, request: Request, operator: OperatorMutation) -> models.JobResponse:
+    """Delete the data a move left on the app's old machine."""
+    runtime.service(service_id)
+    record = runtime.control_state().old_copies().get(service_id)
+    if record is None:
+        raise ApiError(409, "There is no old copy to delete.", code="no_old_copy")
+    if runtime.control_state().app_machine(service_id) == record["machine"]:
+        raise ApiError(409, "The app runs on that machine again, so its data there is not an old copy.", code="in_use")
+    machine = machine_registry.get(str(record["machine"]))
+    return _queue_machine_job(
+        service_id,
+        "delete-old-copy",
+        {"machine": machine.id},
+        f"Deleting the old copy of {runtime.service(service_id).name} on {machine.name}.",
+        request,
+        operator,
     )

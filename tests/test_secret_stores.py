@@ -9,11 +9,11 @@ import threading
 import unittest
 from pathlib import Path
 
-from ctl.runtime import RuntimePaths
-from ctl.secret_file import read_or_create_key
+from ctl.ai import providers as provider_secrets
+from ctl.host.runtime import RuntimePaths
 from ctl.store import calendars as calendar_secrets
-from ctl.store import providers as provider_secrets
 from ctl.store import workflows as workflow_secrets
+from ctl.store.secret_file import read_or_create_key
 
 
 def _save_identity(root: str, index: int) -> None:

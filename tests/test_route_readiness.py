@@ -7,8 +7,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from ctl.registry import load
-from ctl.service_state import status
+from ctl.catalog.registry import load
+from ctl.engine.service_state import status
 from ctl.status.display import projection
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -18,9 +18,9 @@ class RouteReadinessTests(unittest.TestCase):
     def observe(self, app, dns="test.ts.net", answers=False):
         service = load().get(app)
         with (
-            patch("ctl.service_state._healthy", return_value=(True, "healthy")),
-            patch("ctl.service_state._compose_state", return_value="running"),
-            patch("ctl.service_state.route_probe", return_value=(answers, time.time())),
+            patch("ctl.engine.service_state._healthy", return_value=(True, "healthy")),
+            patch("ctl.engine.service_state._compose_state", return_value="running"),
+            patch("ctl.engine.service_state.route_probe", return_value=(answers, time.time())),
         ):
             return status(service, dns, ROOT, {service.private_https_port})
 

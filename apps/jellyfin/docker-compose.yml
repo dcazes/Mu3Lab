@@ -21,6 +21,9 @@ services:
       - ${MU3LAB_MEDIA_SHOWS:?MU3LAB_MEDIA_SHOWS is required}:/media/shows:ro
       # Navidrome's music, when Navidrome is installed (integrates_with: music_library).
       - ${MU3LAB_MUSIC_FOLDER:?MU3LAB_MUSIC_FOLDER is required}:/media/music:ro
+    # An Intel video engine (Quick Sync) when the computer has one; /dev/null stands in otherwise.
+    devices:
+      - ${MU3LAB_VIDEO_DEVICE:-/dev/null}:/dev/dri/renderD128
     networks: [jellyfin]
     security_opt: ["no-new-privileges:true"]
     healthcheck:

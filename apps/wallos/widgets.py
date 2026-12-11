@@ -1,4 +1,4 @@
-"""Home widgets for Wallos (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for Wallos (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 Subscriptions: the viewer's own subscriptions: this month's cost and the next renewals, through
 Wallos's API with the key they paste into the widget's settings (Wallos keeps each person's
@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any
 
-from ctl.app_widgets import WidgetContext, WidgetError
+from ctl.home.app_widgets import WidgetContext, WidgetError
 
 SOON = 7
 

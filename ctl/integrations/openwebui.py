@@ -27,7 +27,7 @@ from typing import Any
 
 import httpx
 
-from ctl import agent_context
+from ctl.ai import agent_context
 
 # Distinct from LiteLLM model names such as mu3lab-chat, which Open WebUI also lists.
 PREFIX = "mu3lab-app-"
@@ -56,12 +56,12 @@ BASE_MODEL = "mu3lab-chat"
 # mu3lab-chat, and the rest serve Mu3Lab's own checks, document search, speech and the voice
 # assistant. Hidden from the model menu only; they keep working.
 # The second-ranked source, offered in the model menu beside the main assistant: outside providers
-# while local models come first, the local model while outside providers do (ctl.local_models).
+# while local models come first, the local model while outside providers do (ctl.ai.local_models).
 OUTSIDE = "mu3lab-outside"
 LOCAL = "mu3lab-local"
-HIDDEN = ("mu3lab-chat", "mu3lab-fast", "mu3lab-embed", "mu3lab-stt", "mu3lab-tts", "mu3lab-voice")
+HIDDEN = ("mu3lab-chat", "mu3lab-fast", "mu3lab-embed", "mu3lab-stt", "mu3lab-tts", "mu3lab-voice", "mu3lab-vision")
 # How an assistant whose tools are out of reach is marked in the model menu.
-MARKS = {"stopped": "stopped", "gateway_down": "unavailable", "connector_down": "unavailable"}
+MARKS = {"stopped": "stopped", "asleep": "asleep", "gateway_down": "unavailable", "connector_down": "unavailable"}
 
 
 def menu_name(title: str, status: str) -> str:
@@ -308,6 +308,7 @@ class OpenWebUI:
                     str(item.get("status") or "stopped"),
                     gateway=gateway,
                     connector_state=str(item.get("connector_state") or ""),
+                    machine=str(item.get("machine") or ""),
                 )
                 result |= {"status": "paused", "detail": f"In chat, marked out of reach: {cause}."}
             else:
@@ -421,6 +422,7 @@ def _listing(item: dict[str, Any], gateway_down: str) -> str:
         status,
         gateway=gateway_down or "ContextForge",
         connector_state=str(item.get("connector_state") or ""),
+        machine=str(item.get("machine") or ""),
     )
     return f"{line} Out of reach right now: {cause}. {fix}"
 

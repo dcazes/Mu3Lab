@@ -1,13 +1,13 @@
-import { ChevronDown, ChevronRight, MessageSquare, Plug, PlugZap } from 'lucide-react';
-import { useState } from 'react';
+import { ChevronRight, MessageSquare, Plug, PlugZap } from 'lucide-react';
 import type { McpServer } from '../../api';
-import type { ChatAssistant } from '../../api/models';
 import { AppIcon } from '../../components/AppIcon';
 import { Button, LinkButton } from '../../components/Button';
 import { Card, Collapsible, EmptyState, PageHeader } from '../../components/Layout';
+import { ShowMore } from '../../components/ShowMore';
 import { Badge, Dot } from '../../components/Status';
+import { Summary } from '../../components/Viz';
 import { Link } from '../../lib/router';
-import { isEverydayApp, isInstalled } from '../../lib/services';
+import { isEverydayApp, isInstalled, type Tone } from '../../lib/services';
 import { useAction } from '../../lib/useAction';
 import {
   mcpSummary,
@@ -15,40 +15,91 @@ import {
   openChatFor,
   primaryConnectors,
   queueMcp,
+  reach,
+  type Reach,
   setsUpAutomatically,
+  unreachableText,
   useMcpRegistry,
+  useReach,
 } from '../integrations/mcp';
+import { StartApp } from './StartApp';
 import { useDashboard, useIsAdmin } from '../../state/dashboard';
 
-function IntegrationRow({
-  server,
-  assistant,
-  reload,
-}: {
-  server: McpServer;
-  /** The app's assistant in chat, when the chat app reports one. */
-  assistant?: ChatAssistant;
-  reload: () => void;
-}) {
+/** The assistant's own line, with the server's "connector is failed" put in words people use. */
+function assistantNote(appName: string, detail: string) {
+  const text = unreachableText(appName, false, detail);
+  return text === detail ? `Assistant: ${detail}` : text;
+}
+
+const REACH_COLOR: Record<Reach, string> = {
+  reachable: 'var(--green)',
+  unreachable: 'var(--amber)',
+  off: 'var(--text-3)',
+};
+const REACH_LABEL: Record<Reach, string> = {
+  reachable: 'Reachable from chat',
+  unreachable: 'Not reachable',
+  off: 'Off or waiting',
+};
+
+/** Every app as one bar split by whether chat can use it now, with what each colour means. */
+function ReachBar({ counts }: { counts: Record<Reach, number> }) {
+  const total = counts.reachable + counts.unreachable + counts.off;
+  const kinds = (Object.keys(REACH_LABEL) as Reach[]).filter((kind) => counts[kind] > 0);
+  return (
+    <div className="reach-bar">
+      <div
+        className="viz-drive-bar"
+        role="img"
+        aria-label={kinds.map((kind) => `${counts[kind]} ${REACH_LABEL[kind].toLowerCase()}`).join(', ')}
+      >
+        {kinds.map((kind) => (
+          <i
+            key={kind}
+            style={{ width: `${(counts[kind] / total) * 100}%`, background: REACH_COLOR[kind] }}
+            title={`${REACH_LABEL[kind]}: ${counts[kind]}`}
+          />
+        ))}
+      </div>
+      <ul className="viz-legend">
+        {kinds.map((kind) => (
+          <li key={kind}>
+            <span>
+              <i style={{ background: REACH_COLOR[kind] }} aria-hidden="true" />
+              {REACH_LABEL[kind]}
+              <span>{counts[kind]}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function IntegrationRow({ server, reload }: { server: McpServer; reload: () => void }) {
   const { pending, run } = useAction();
   const { data } = useDashboard();
+  // The app's assistant in chat, and whether the tool gateway is stopped (then chat can't reach any app).
+  const { assistant, gatewayDown, reach: where } = useReach(server);
   const appName = data.services.services.find((service) => service.id === server.service_id)?.name || server.name;
-  const summary = mcpSummary(server, appName);
+  const blocked = where === 'unreachable';
+  const summary = mcpSummary(server, appName, !blocked);
+  const cut = blocked && server.state === 'live';
   const next = nextMcpStep(server);
   // Preparing a stopped app's connection is an advanced step; keep it on the app's Chat tab.
   const step = next?.action === 'prepare' ? null : next;
   return (
-    <div className="row">
+    <div className="row integration-row">
       <Link to={`/apps/${server.service_id}/chat`} className="row-main">
         <AppIcon id={server.service_id} />
         <span className="row-text">
           {/* The app's own name; the connector's name ("… MCP") is a technical detail on its page. */}
           <b title={server.name}>{appName}</b>
-          <small>{summary.detail}</small>
+          <small>{cut ? unreachableText(appName, gatewayDown, assistant?.detail) : summary.detail}</small>
           {/* Why the app's assistant is not in chat yet; a ready one needs no extra line, and a stopped
               app's is explained once for the whole group. */}
-          {assistant && assistant.status !== 'ready' && server.state !== 'stopped' && (
-            <small>Assistant: {assistant.detail}</small>
+          {!cut && assistant && assistant.status !== 'ready' && !['stopped', 'unavailable'].includes(server.state) && (
+            <small>{assistantNote(appName, assistant.detail)}</small>
           )}
         </span>
       </Link>
@@ -92,27 +143,6 @@ function IntegrationRow({
   );
 }
 
-/** Stopped apps' integrations in one folded row: they all wait for the same thing. */
-function StoppedRows({ servers, row }: { servers: McpServer[]; row: (server: McpServer) => JSX.Element }) {
-  const [open, setOpen] = useState(false);
-  if (!servers.length) return null;
-  if (open) return <>{servers.map(row)}</>;
-  return (
-    <button type="button" className="row row-more" aria-expanded={false} onClick={() => setOpen(true)}>
-      <ChevronDown />
-      <span className="row-more-text">
-        {servers.length} {servers.length === 1 ? 'app is' : 'apps are'} stopped
-        <small>Their integrations and assistants come back when each app starts.</small>
-      </span>
-      <span className="row-more-icons" aria-hidden="true">
-        {servers.slice(0, 8).map((server) => (
-          <AppIcon key={server.id} id={server.service_id} size="sm" />
-        ))}
-      </span>
-    </button>
-  );
-}
-
 /** Installed apps Mu3Lab has no chat integration for yet, so every app is accounted for. */
 function WithoutIntegration({ servers }: { servers: McpServer[] }) {
   const { data } = useDashboard();
@@ -120,27 +150,28 @@ function WithoutIntegration({ servers }: { servers: McpServer[] }) {
   const apps = data.services.services.filter(
     (service) => isEverydayApp(service) && isInstalled(service) && !covered.has(service.id),
   );
-  if (!apps.length) return null;
+  // Nothing to do for these, so they wait behind one row.
   return (
-    <Card
-      title="No integration yet"
-      description="Mu3Lab doesn’t offer a reviewed chat integration for these apps yet. Each one is added only after its code is checked."
-      flush
+    <ShowMore
+      count={apps.length}
+      label={`${apps.length} ${apps.length === 1 ? 'app has' : 'apps have'} no chat integration yet`}
+      detail="Mu3Lab adds one only after its code is checked."
+      icons={apps.slice(0, 8).map((service) => (
+        <AppIcon key={service.id} id={service.id} size="sm" />
+      ))}
     >
-      <section className="rows" aria-label="Apps without an integration">
-        {apps.map((service) => (
-          <div className="row" key={service.id}>
-            <Link to={`/apps/${service.id}`} className="row-main">
-              <AppIcon id={service.id} />
-              <span className="row-text">
-                <b>{service.name}</b>
-                <small>Not available in chat yet</small>
-              </span>
-            </Link>
-          </div>
-        ))}
-      </section>
-    </Card>
+      {apps.map((service) => (
+        <div className="row" key={service.id}>
+          <Link to={`/apps/${service.id}`} className="row-main">
+            <AppIcon id={service.id} />
+            <span className="row-text">
+              <b>{service.name}</b>
+              <small>Not available in chat yet</small>
+            </span>
+          </Link>
+        </div>
+      ))}
+    </ShowMore>
   );
 }
 
@@ -149,7 +180,6 @@ export function IntegrationsSettings() {
   const servers = primaryConnectors(registry.data?.servers || []);
   const automatic = servers.filter(setsUpAutomatically);
   const manual = servers.filter((server) => !setsUpAutomatically(server));
-  const live = servers.filter((server) => server.state === 'live').length;
   // Connected first, then the ones to act on; stopped apps fold into one row at the end.
   const rank = (server: McpServer) => (server.state === 'live' ? 0 : 1);
   const awake = automatic.filter((server) => server.state !== 'stopped').sort((a, b) => rank(a) - rank(b));
@@ -159,46 +189,55 @@ export function IntegrationsSettings() {
   const isAdmin = useIsAdmin();
   const assistants = data.chat.assistants || [];
   const assistantFor = (server: McpServer) => assistants.find((item) => item.id === server.service_id);
-  const ready = assistants.filter((item) => item.status === 'ready').length;
-  const row = (server: McpServer) => (
-    <IntegrationRow key={server.id} server={server} assistant={assistantFor(server)} reload={reload} />
-  );
+  const { gatewayDown } = useReach(undefined);
+  const counts = { reachable: 0, unreachable: 0, off: 0 };
+  for (const server of servers) counts[reach(server, assistantFor(server), gatewayDown)] += 1;
+  // A stopped gateway is grey (stopped on purpose, Start it beside it); an app chat can't reach otherwise is amber.
+  const tone: Tone = counts.unreachable && !gatewayDown ? 'amber' : counts.reachable ? 'green' : 'gray';
+  const row = (server: McpServer) => <IntegrationRow key={server.id} server={server} reload={reload} />;
   return (
     <>
       <PageHeader
         title="Chat integrations"
-        description="Connect supported apps to chat. ContextForge chooses which of their tools chat can use."
+        description="Connect supported apps to chat. The tool gateway chooses which of their tools chat can use."
+        help={
+          <>
+            <p>
+              An integration lets chat use one of your apps, such as searching your photos or reading your documents.
+            </p>
+            <p>
+              Connecting creates a credential for that app only. The tool gateway then decides which of its tools chat
+              may use.
+            </p>
+            <p>An app that is stopped can’t be reached from chat until it starts again.</p>
+          </>
+        }
       />
       {registry.data && servers.length > 0 && (
-        <div className="stat-row" aria-label="Integration summary">
-          <span>
-            <b>{live}</b> connected
-          </span>
-          {assistants.length > 0 && (
-            <span>
-              <b>
-                {ready} of {assistants.length}
-              </b>{' '}
-              assistants in chat
-            </span>
-          )}
-          {asleep.length > 0 && (
-            <span>
-              <b>{asleep.length}</b> waiting for their app
-            </span>
-          )}
-          {manual.length > 0 && (
-            <span>
-              <b>{manual.length}</b> need a credential
-            </span>
-          )}
-        </div>
+        <Summary
+          tone={tone}
+          picture={
+            <>
+              <ReachBar counts={counts} />
+              {/* The gateway is the one cause, so its fix sits in the band that says so. */}
+              {gatewayDown && <StartApp id="contextforge" />}
+            </>
+          }
+        >
+          {`${counts.reachable} of ${servers.length} apps can be used from chat.`}
+          {counts.unreachable > 0 &&
+            ` ${counts.unreachable} can’t be reached${gatewayDown ? ': the tool gateway is stopped' : ''}.`}
+          {counts.off > 0 &&
+            ` ${counts.off} ${counts.off === 1 ? 'is' : 'are'} off or waiting for ${counts.off === 1 ? 'its' : 'their'} app${manual.length ? ' or a credential' : ''}.`}
+        </Summary>
       )}
       {!registry.data ? (
         <p className="muted">{registry.error || 'Loading integrations…'}</p>
       ) : !servers.length ? (
         <>
-          <WithoutIntegration servers={servers} />
+          <section className="rows" aria-label="Apps without an integration">
+            <WithoutIntegration servers={servers} />
+          </section>
           <EmptyState
             icon={Plug}
             title="No integrations yet"
@@ -211,7 +250,7 @@ export function IntegrationsSettings() {
         <>
           <Card
             title="Set up automatically"
-            description="Mu3Lab creates the credentials when you connect. Each app's assistant is the same for everyone; ContextForge chooses its tools and logs every call."
+            description="Mu3Lab creates the credentials when you connect. Each app's assistant is the same for everyone; the tool gateway chooses its tools and logs every call."
             actions={
               isAdmin && (
                 <LinkButton size="sm" to="/apps/contextforge">
@@ -225,11 +264,21 @@ export function IntegrationsSettings() {
               {automatic.length ? (
                 <>
                   {awake.map(row)}
-                  <StoppedRows servers={asleep} row={row} />
+                  <ShowMore
+                    count={asleep.length}
+                    label={`${asleep.length} ${asleep.length === 1 ? 'app is' : 'apps are'} stopped`}
+                    detail="Their integrations and assistants come back when each app starts."
+                    icons={asleep.slice(0, 8).map((server) => (
+                      <AppIcon key={server.id} id={server.service_id} size="sm" />
+                    ))}
+                  >
+                    {asleep.map(row)}
+                  </ShowMore>
                 </>
               ) : (
                 <p className="muted card-pad">None yet.</p>
               )}
+              <WithoutIntegration servers={servers} />
             </section>
           </Card>
           {manual.length > 0 && (
@@ -243,13 +292,12 @@ export function IntegrationsSettings() {
               </section>
             </Card>
           )}
-          <WithoutIntegration servers={servers} />
           <Collapsible title="How integrations are secured">
             <ul className="bullets">
               <li>Credentials are scoped to one app, stored encrypted, and never shown again.</li>
               <li>Tools become available only after the connection is verified.</li>
-              <li>Chat reaches apps only through ContextForge, which checks who is asking and logs every call.</li>
-              <li>Tools that change data run without asking; switch off any you don't want in ContextForge.</li>
+              <li>Chat reaches apps only through the tool gateway, which checks who is asking and logs every call.</li>
+              <li>Tools that change data run without asking; switch off any you don't want in the tool gateway.</li>
               <li>Vaultwarden and infrastructure services are never exposed to chat.</li>
             </ul>
             {registry.data.policy && <p className="muted">{registry.data.policy}</p>}

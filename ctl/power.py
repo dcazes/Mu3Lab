@@ -36,8 +36,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from ctl import actions, process
-from ctl.runtime import RuntimePaths
+from ctl.host import actions, process
+from ctl.host.runtime import RuntimePaths
+
+# home only: turn off and on stop and start this computer's own containers (the home machine's)
 
 ROOT = Path(__file__).resolve().parents[1]
 RECORD = "power.json"
@@ -93,7 +95,7 @@ def read(paths: RuntimePaths | None = None) -> dict[str, Any] | None:
 
 
 def _write(record: dict[str, Any], paths: RuntimePaths | None = None) -> None:
-    from ctl.secret_file import write_atomic
+    from ctl.store.secret_file import write_atomic
 
     write_atomic(_state_dir(paths) / RECORD, json.dumps(record, indent=2).encode())
 
@@ -164,14 +166,19 @@ def _levels(depends: dict[str, set[str]]) -> dict[str, int]:
     return levels
 
 
-def running_containers() -> list[dict[str, Any]]:
-    """Every running Mu3Lab container, in the order turning off stops them."""
-    from ctl.registry import load
+def _on(context: str | None) -> list[str]:
+    """``docker`` for this computer, or for another machine's Docker context."""
+    return ["docker", *(["--context", context] if context else [])]
+
+
+def running_containers(context: str | None = None) -> list[dict[str, Any]]:
+    """Every running Mu3Lab container (here, or on the machine ``context`` names), in the order turning off stops them."""
+    from ctl.catalog.registry import load
 
     services = {f"{PREFIX}{service.id}": service for service in load().services}
     lines = _docker_lines(
         [
-            "docker",
+            *_on(context),
             "ps",
             "--filter",
             f"label={PROJECT_LABEL}",
@@ -207,7 +214,7 @@ def _batches(containers: list[dict[str, Any]]) -> list[tuple[int, list[str]]]:
 
 def _caddy_ports(paths: RuntimePaths | None = None) -> list[int]:
     """Every loopback port Caddy listens on, for the wake page to answer while Caddy is off."""
-    from ctl.platform_apps import by_capability
+    from ctl.catalog.platform_apps import by_capability
 
     ports = {DASHBOARD_CADDY_PORT}
     try:
@@ -220,7 +227,7 @@ def _caddy_ports(paths: RuntimePaths | None = None) -> list[int]:
 
 def blockers() -> list[str]:
     """Why Mu3Lab cannot turn off right now; empty when it can."""
-    from ctl.jobs import JobStore
+    from ctl.tasks.jobs import JobStore
 
     store = JobStore.runtime()
     jobs = store.active_jobs() if store else []
@@ -273,13 +280,69 @@ def launch(change: str, paths: RuntimePaths | None = None) -> None:
 
 # ---------------------------------------------------------------- turning off
 
+OTHERS_SLEEP_SECONDS = 30  # each other machine has this long to go quiet before turning off carries on
+
+
+def _sleep_others(log: Log, paths: RuntimePaths | None = None) -> None:
+    """Put every other machine that is on and can be woken to sleep, all at once; one that won't stays on.
+
+    Turning on leaves them asleep: administrators wake them (docs/multi-machine-plan.md, 12.5).
+    """
+    from concurrent.futures import ThreadPoolExecutor
+
+    from ctl.machines import power as machine_power
+    from ctl.machines import registry
+
+    paths = paths or RuntimePaths()
+    try:
+        others = [m for m in registry.all_machines(paths) if not m.is_home and m.power == "sleeps" and m.state == "on"]
+    except LookupError:
+        return
+
+    def sleep(machine: registry.Machine) -> None:
+        try:
+            machine_power.sleep(machine, log, paths, seconds=OTHERS_SLEEP_SECONDS)
+        except Exception as exc:  # best effort: the rest of Mu3Lab turns off anyway
+            log(f"{machine.name} stayed on: {exc}")
+
+    if others:
+        with ThreadPoolExecutor(len(others)) as pool:
+            list(pool.map(sleep, others))
+
+
+def stop_batches(
+    containers: list[dict[str, Any]],
+    log: Log,
+    *,
+    before: Callable[[int, list[str]], None] | None = None,
+    after: Callable[[int, list[str]], None] | None = None,
+    context: str | None = None,
+) -> None:
+    """Stop containers in the order turning off uses, one rank and level at a time.
+
+    ``before`` and ``after`` are called around each batch (turning off stops the dashboard between
+    the core apps and sign-in; moving the home machine does the same for the core only).
+    """
+    for rank, names in _batches(containers):
+        if before:
+            before(rank, names)
+        log(f"Stopping {STEPS[rank]}: {', '.join(names)}")
+        grace = CONNECTOR_STOP_TIMEOUT if rank == CONNECTORS else STOP_TIMEOUT
+        rc, output = actions.docker_cmd(
+            [*_on(context), "stop", "--timeout", str(grace), *names], log, timeout=grace + 120
+        )
+        if rc:
+            log(f"Some containers did not stop: {output[-300:]}")
+        if after:
+            after(rank, names)
+
 
 def _prepare_wake(log: Log) -> None:
     """Install the wake page's unit for this checkout before anything stops. Without it nothing
     could turn Mu3Lab back on from a browser."""
-    from ctl import install
+    from ctl.install import services as install_services
 
-    if install.write_unit(ROOT, WAKE_UNIT, log) or not _systemctl("daemon-reload", log=log):
+    if install_services.write_unit(ROOT, WAKE_UNIT, log) or not _systemctl("daemon-reload", log=log):
         raise PowerError("The wake page could not be set up, so nothing was turned off. Run ./install.sh first.")
 
 
@@ -301,7 +364,22 @@ def turn_off(log: Log, paths: RuntimePaths | None = None) -> None:
         problems = blockers()
         if problems:
             raise PowerError(problems[0])
+        # Chosen machine by machine (plan 16.11): the others first, then this home by its own choice.
+        from ctl.machines import registry
+        from ctl.machines import turn_off as chosen
+
+        choices = chosen.read_choices(paths or RuntimePaths())
+        own = "stop"
+        if choices is not None:
+            for failure in chosen.others(choices, log, paths or RuntimePaths()):
+                log(f"Not done: {failure}")
+            own = choices.get(registry.home(paths or RuntimePaths()).id, "keep")
+            if own == "keep":
+                log("The home machine stays on.")
+                return
         _prepare_wake(log)
+        if choices is None:
+            _sleep_others(log, paths)
         containers = running_containers()
         # A turn-off or turn-on that stopped part way already stopped some: keep them on the list.
         running = {item["name"] for item in containers}
@@ -323,7 +401,9 @@ def turn_off(log: Log, paths: RuntimePaths | None = None) -> None:
         log(record["step"])
         _systemctl("stop", WORKER_UNIT, log=log)
         dashboard_stopped = False
-        for rank, names in _batches(containers):
+
+        def before(rank: int, names: list[str]) -> None:
+            nonlocal dashboard_stopped
             if rank >= IDENTITY and not dashboard_stopped:
                 record["step"] = "Stopping the dashboard"
                 _write(record, paths)
@@ -332,14 +412,11 @@ def turn_off(log: Log, paths: RuntimePaths | None = None) -> None:
                 dashboard_stopped = True
             record["step"] = f"Stopping {STEPS[rank]}"
             _write(record, paths)
-            log(f"{record['step']}: {', '.join(names)}")
-            grace = CONNECTOR_STOP_TIMEOUT if rank == CONNECTORS else STOP_TIMEOUT
-            rc, output = actions.docker_cmd(
-                ["docker", "stop", "--timeout", str(grace), *names], log, timeout=grace + 120
-            )
-            if rc:
-                log(f"Some containers did not stop: {output[-300:]}")
+
+        def after(_rank: int, names: list[str]) -> None:
             record["done"] += len(names)
+
+        stop_batches(containers, log, before=before, after=after)
         if not dashboard_stopped:
             _systemctl("disable", "--now", *DASHBOARD_UNITS, log=log)
         record.update(state="off", step="", off_at=_now())
@@ -347,6 +424,11 @@ def turn_off(log: Log, paths: RuntimePaths | None = None) -> None:
         started = _systemctl("enable", WAKE_UNIT, log=log) and _systemctl("restart", WAKE_UNIT, log=log)
         if started and _wait_until(_wake_answers, WAKE_WAIT):
             log("Mu3Lab is off.")
+            if own in {"sleep", "shutdown"}:
+                # The wake page stays: it answers again once the computer is woken.
+                verb = "suspend" if own == "sleep" else "poweroff"
+                log(f"$ systemctl {verb}")
+                subprocess.run(["systemctl", verb], capture_output=True, timeout=60, check=False)
             return
         # Off with no wake page would leave nothing to press: turn straight back on instead.
         log("The wake page did not answer, so Mu3Lab is turning back on.")
@@ -376,12 +458,29 @@ def _answers(url: str) -> bool:
         return False
 
 
-def _start(names: list[str], log: Log) -> None:
+def _start(names: list[str], log: Log, context: str | None = None) -> None:
     if not names:
         return
-    rc, output = actions.docker_cmd(["docker", "start", *names], log, timeout=300)
+    rc, output = actions.docker_cmd([*_on(context), "start", *names], log, timeout=300)
     if rc:
         log(f"Some containers did not start: {output[-300:]}")
+
+
+def start_levels(items: list[dict[str, Any]], log: Log, context: str | None = None) -> None:
+    """Start containers; within a project a database starts before the app that needs it."""
+    for level in sorted({item["level"] for item in items}, reverse=True):
+        _start([item["name"] for item in items if item["level"] == level], log, context)
+
+
+def wait_core_healthy(core: list[dict[str, Any]], services: dict[str, Any], log: Log) -> None:
+    """Give sign-in and the core apps ``CORE_WAIT`` seconds each to pass their health checks."""
+    from ctl.lifecycle.health import wait_healthy
+
+    for project in dict.fromkeys(item["project"] for item in core):
+        if (service := services.get(project)) is not None:
+            healthy, detail = wait_healthy(service, timeout=CORE_WAIT)
+            if not healthy:
+                log(f"{service.name} is not answering yet ({detail}); carrying on.")
 
 
 def turn_on(log: Log, paths: RuntimePaths | None = None) -> None:
@@ -391,8 +490,7 @@ def turn_on(log: Log, paths: RuntimePaths | None = None) -> None:
 
 
 def _turn_on(log: Log, paths: RuntimePaths | None = None) -> None:
-    from ctl.lifecycle.health import wait_healthy
-    from ctl.registry import load
+    from ctl.catalog.registry import load
 
     record = read(paths)
     if record is None:
@@ -408,20 +506,14 @@ def _turn_on(log: Log, paths: RuntimePaths | None = None) -> None:
         log(text)
 
     def start(items: list[dict[str, Any]]) -> None:
-        # Within a project a database starts before the app that needs it.
-        for level in sorted({item["level"] for item in items}, reverse=True):
-            _start([item["name"] for item in items if item["level"] == level], log)
+        start_levels(items, log)
         record["done"] += len(items)
         _write(record, paths)
 
     core = [item for item in containers if CORE <= item["rank"] < PROXY]
     step("Starting sign-in and the core apps")
     start(core)
-    for project in dict.fromkeys(item["project"] for item in core):
-        if (service := services.get(project)) is not None:
-            healthy, detail = wait_healthy(service, timeout=CORE_WAIT)
-            if not healthy:
-                log(f"{service.name} is not answering yet ({detail}); carrying on.")
+    wait_core_healthy(core, services, log)
     step("Starting your apps")
     start([item for item in containers if item["rank"] == APPS])
     start([item for item in containers if item["rank"] == CONNECTORS])
@@ -480,7 +572,7 @@ def _record_error(command: str, message: str) -> None:
 
 
 def main(argv: list[str]) -> int:
-    from ctl import logs
+    from ctl.status import logs
 
     command = argv[0] if argv else ""
 

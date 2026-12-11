@@ -9,15 +9,15 @@ from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse
 from starlette.concurrency import run_in_threadpool
 
-from ctl import local_calendar
-from ctl import nextcloud_calendar as calendar
 from ctl.api import models
 from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
 from ctl.api.security import Owner, OwnerMutation
-from ctl.control_state import ControlState
-from ctl.platform_apps import by_capability
+from ctl.calendars import local_calendar
+from ctl.calendars import nextcloud_calendar as calendar
+from ctl.catalog.platform_apps import by_capability
 from ctl.status import snapshots
+from ctl.store.control_state import ControlState
 
 router = APIRouter(prefix="/api/v1/calendar", tags=["calendar"], route_class=ContractRoute)
 

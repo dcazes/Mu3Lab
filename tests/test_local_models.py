@@ -12,11 +12,12 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from ctl import core_wiring, local_models, model_runners
+from ctl.ai import local_models, model_runners
 from ctl.api import create_app
-from ctl.jobs import JobStore
-from ctl.runtime import RuntimePaths
+from ctl.engine import core_wiring
+from ctl.host.runtime import RuntimePaths
 from ctl.store import records
+from ctl.tasks.jobs import JobStore
 from tests import test_maintenance
 
 OUTSIDE = {"sources": ["outside"], "chat_model": "", "embedding_model": "bge-m3", "runner": ""}
@@ -100,7 +101,7 @@ class SettingsTests(_Runtime):
         proxy = self.paths.projects / "litellm"
         proxy.mkdir(parents=True)
         (proxy / "config.yaml").write_text("model: ollama/nomic-embed-text:latest\n")
-        with patch("ctl.platform_apps.by_capability", return_value=SimpleNamespace(id="litellm")):
+        with patch("ctl.catalog.platform_apps.by_capability", return_value=SimpleNamespace(id="litellm")):
             self.assertEqual(local_models.embedding_model(self.paths).id, "nomic-embed-text")
 
     def test_every_reviewed_model_is_pinned_to_an_exact_ollama_tag(self):
@@ -157,7 +158,7 @@ class RoutingTests(_Runtime):
     def routes(self, runner: str = "ollama") -> dict[str, dict]:
         app = model_runners.find(runner)
         assert app is not None
-        with patch("ctl.local_models.runner", return_value=app):
+        with patch("ctl.ai.local_models.runner", return_value=app):
             models = local_models.litellm_models("GATEWAY", "GATEWAY_KEY", "RUNNER", "RUNNER_KEY", self.paths)
         return {item["model_name"]: item["litellm_params"] for item in models}
 
@@ -209,8 +210,8 @@ class RoutingTests(_Runtime):
     def test_local_only_switches_off_every_provider_key_in_the_gateway(self):
         saved = [{"id": "groq", "api_key": "k", "label": "Groq"}]
         with (
-            patch("ctl.core_wiring.records", return_value=saved),
-            patch("ctl.core_wiring.ControlState.runtime", return_value=None),
+            patch("ctl.engine.core_wiring.records", return_value=saved),
+            patch("ctl.engine.core_wiring.ControlState.runtime", return_value=None),
             patch.dict(core_wiring.BY_ID, {"groq": object()}),
         ):
             self.assertTrue(core_wiring._provider_keys(self.paths)[0]["enabled"])
@@ -239,8 +240,91 @@ class RoutingTests(_Runtime):
 
     def routes_list(self) -> list[dict]:
         app = model_runners.find("ollama")
-        with patch("ctl.local_models.runner", return_value=app):
+        with patch("ctl.ai.local_models.runner", return_value=app):
             return local_models.litellm_models("GATEWAY", "GATEWAY_KEY", "RUNNER", "RUNNER_KEY", self.paths)
+
+
+class AwayRunnerTests(_Runtime):
+    """The model runner on another machine, which may be asleep (docs/multi-machine-plan.md, section 13)."""
+
+    def render(self, *, away: bool) -> tuple[list[dict], list[dict]]:
+        app = model_runners.find("ollama")
+        with (
+            patch("ctl.ai.local_models.runner", return_value=app),
+            patch("ctl.ai.local_models.away", return_value=away),
+        ):
+            routes = local_models.litellm_models("GATEWAY", "GATEWAY_KEY", "RUNNER", "RUNNER_KEY", self.paths)
+            return routes, local_models.fallbacks(self.paths)
+
+    def test_a_runner_on_another_machine_fails_fast_then_rests_and_is_never_health_checked(self):
+        self.store({**LOCAL, "sources": ["local", "outside"]})
+        routes, _ = self.render(away=True)
+        on_runner = [item for item in routes if item["litellm_params"]["api_base"] == "os.environ/RUNNER"]
+        self.assertTrue(on_runner)
+        for item in on_runner:
+            self.assertEqual(
+                item["model_info"],
+                {"allowed_fails": 1, "cooldown_time": 60, "disable_background_health_check": True},
+                item["model_name"],
+            )
+        outside = [item for item in routes if item["litellm_params"]["api_base"] == "os.environ/GATEWAY"]
+        self.assertTrue(outside and all("model_info" not in item for item in outside))
+
+    def test_chat_falls_back_to_outside_providers_while_the_runner_is_away(self):
+        self.store({**LOCAL, "sources": ["local", "outside"]})
+        _, fallbacks = self.render(away=True)
+        self.assertEqual(
+            fallbacks, [{"mu3lab-chat": [local_models.OUTSIDE_ALIAS]}, {"mu3lab-fast": [local_models.OUTSIDE_ALIAS]}]
+        )
+
+    def test_local_only_and_the_private_choice_never_fall_back_outside(self):
+        for chosen in (LOCAL, {**LOCAL, "sources": ["outside", "local"]}):
+            self.store(chosen)
+            self.assertEqual(self.render(away=True)[1], [], chosen["sources"])
+
+    def test_a_runner_on_home_is_routed_as_before(self):
+        self.store({**LOCAL, "sources": ["local", "outside"]})
+        routes, fallbacks = self.render(away=False)
+        self.assertFalse(any("model_info" in item for item in routes))
+        self.assertEqual(fallbacks, [])
+
+    def test_what_fits_is_judged_by_the_runners_machine_and_its_apps(self):
+        from ctl.ai import model_fit
+        from tests.test_machine_placement import machine
+
+        gib = model_fit.GIB
+        big = machine(
+            "big",
+            "Big PC",
+            facts={"memory_bytes": 32 * gib, "gpu_kind": "nvidia", "gpu_name": "RTX", "gpu_memory_bytes": 24 * gib},
+        )
+        speaches = SimpleNamespace(
+            id="speaches", manifest=SimpleNamespace(name="Speaches", service=SimpleNamespace(uses_gpu=True))
+        )
+        immich = SimpleNamespace(
+            id="immich", manifest=SimpleNamespace(name="Immich", service=SimpleNamespace(uses_gpu=True))
+        )
+        with (
+            patch("ctl.ai.local_models.runner", return_value=model_runners.find("ollama")),
+            patch("ctl.ai.local_models.machine_of", return_value=big),
+            patch.object(model_fit, "_installed", return_value=[speaches, immich]),
+            patch.object(model_fit, "_placements", return_value={"ollama": "big", "speaches": "big"}),
+            patch.object(model_fit.psutil, "virtual_memory", side_effect=AssertionError("home is not measured")),
+        ):
+            room = model_fit.budget(self.paths)
+        # Speaches shares Big PC and is never measured there, so its cautious default is kept; Immich is on home.
+        self.assertEqual(room["memory"], (32 - 1 - 2) * gib)
+        self.assertEqual(room["gpu"], (24 - 2 - 1) * gib)
+        self.assertEqual((room["gpu_name"], room["gpu_apps"]), ("RTX", ["Speaches"]))
+
+    def test_speech_on_another_machine_rests_after_one_failure_too(self):
+        speech = core_wiring.speech_models(
+            {"SPEECH": "http://speaches:8000/v1", "MU3LAB_STT_MODEL": "stt", "MU3LAB_TTS_MODEL": "tts"},
+            SimpleNamespace(speech_url_env="SPEECH"),
+            away=True,
+        )
+        self.assertEqual({item["model_info"]["cooldown_time"] for item in speech}, {60})
+        self.assertEqual([item["model_info"]["mode"] for item in speech], ["audio_transcription", "audio_speech"])
 
 
 def _runner(app_id: str, name: str, tier: str = "optional") -> SimpleNamespace:
@@ -264,9 +348,9 @@ class RunnerChoiceTests(unittest.TestCase):
         for present, chosen, expected in cases:
             with (
                 self.subTest(present=present, chosen=chosen),
-                patch("ctl.model_runners.runners", return_value=apps),
-                patch("ctl.model_runners.installed", side_effect=lambda app_id, _state=None, p=present: app_id in p),
-                patch("ctl.model_runners.ControlState.runtime", return_value=None),
+                patch("ctl.ai.model_runners.runners", return_value=apps),
+                patch("ctl.ai.model_runners.installed", side_effect=lambda app_id, _state=None, p=present: app_id in p),
+                patch("ctl.ai.model_runners.ControlState.runtime", return_value=None),
             ):
                 self.assertEqual(model_runners.effective(chosen).id, expected)
 
@@ -330,20 +414,20 @@ class JobTests(_Runtime):
             "index_tied": lambda _catalog, _paths: [],
         }
         for name, value in patches.items():
-            self.stack.enter_context(patch(f"ctl.local_models.{name}", side_effect=value))
+            self.stack.enter_context(patch(f"ctl.ai.local_models.{name}", side_effect=value))
         self.stack.enter_context(
-            patch("ctl.model_runners.engine", side_effect=lambda app, _paths=None: self.engines[app.id])
+            patch("ctl.ai.model_runners.engine", side_effect=lambda app, _paths=None: self.engines[app.id])
         )
         self.stack.enter_context(
             patch(
-                "ctl.model_runners.runners",
+                "ctl.ai.model_runners.runners",
                 return_value=[_runner("ollama", "Ollama", "core"), _runner("other", "Other runner")],
             )
         )
-        self.stack.enter_context(patch("ctl.model_runners.installed", return_value=True))
-        self.stack.enter_context(patch("ctl.model_runners.ControlState.runtime", return_value=None))
-        self.stack.enter_context(patch("ctl.registry.load", return_value=SimpleNamespace(catalog=None)))
-        self.stack.enter_context(patch("ctl.service_state.tailnet_dns_name", return_value="host.ts.net"))
+        self.stack.enter_context(patch("ctl.ai.model_runners.installed", return_value=True))
+        self.stack.enter_context(patch("ctl.ai.model_runners.ControlState.runtime", return_value=None))
+        self.stack.enter_context(patch("ctl.catalog.registry.load", return_value=SimpleNamespace(catalog=None)))
+        self.stack.enter_context(patch("ctl.engine.service_state.tailnet_dns_name", return_value="host.ts.net"))
 
     def run_job(self, chosen: dict[str, str]) -> dict:
         job = self.db.create(
@@ -388,14 +472,14 @@ class JobTests(_Runtime):
         self.assertEqual((self.applied, self.engine.deleted), ([], []))
 
     def test_a_runner_that_is_not_installed_is_refused(self):
-        with patch("ctl.model_runners.installed", return_value=False):
+        with patch("ctl.ai.model_runners.installed", return_value=False):
             job = self.run_job({**LOCAL, "runner": "other"})
         self.assertEqual((job["state"], job["error_code"]), ("failed", "runner_missing"))
 
     def test_failed_follower_keeps_models_it_may_still_use(self):
         app = SimpleNamespace(id="demo", manifest=SimpleNamespace(name="Demo"))
         with (
-            patch("ctl.local_models._followers", return_value=[app]),
+            patch("ctl.ai.local_models._followers", return_value=[app]),
             patch("ctl.engine.rewire.rewire_one", side_effect=RuntimeError("restart failed")),
         ):
             job = self.run_job(LOCAL)
@@ -405,7 +489,7 @@ class JobTests(_Runtime):
 
     def test_failed_routing_puts_the_earlier_settings_back(self):
         self.stack.enter_context(
-            patch("ctl.local_models._probe_litellm", side_effect=RuntimeError("LiteLLM returned HTTP 500"))
+            patch("ctl.ai.local_models._probe_litellm", side_effect=RuntimeError("LiteLLM returned HTTP 500"))
         )
         job = self.run_job(LOCAL)
         self.assertEqual((job["state"], job["error_code"]), ("failed", "routing_failed"))
@@ -424,8 +508,8 @@ class JobTests(_Runtime):
             if len(calls) > 1:
                 raise RuntimeError("LiteLLM did not restart")
 
-        self.stack.enter_context(patch("ctl.local_models._apply", side_effect=apply))
-        self.stack.enter_context(patch("ctl.local_models._probe_litellm", side_effect=RuntimeError("HTTP 500")))
+        self.stack.enter_context(patch("ctl.ai.local_models._apply", side_effect=apply))
+        self.stack.enter_context(patch("ctl.ai.local_models._probe_litellm", side_effect=RuntimeError("HTTP 500")))
         job = self.run_job({**OUTSIDE, "sources": ["outside", "local"], "chat_model": "qwen3.5-4b"})
         self.assertEqual((job["state"], job["error_code"]), ("failed", "rollback_failed"))
         self.assertEqual(calls, ["outside_allowed", "local_only"])
@@ -435,7 +519,7 @@ class JobTests(_Runtime):
         self.assertNotIn("earlier settings were kept", job["detail"])
 
     def test_the_search_model_cannot_change_under_an_index_tied_app(self):
-        self.stack.enter_context(patch("ctl.local_models.index_tied", return_value=["SurfSense"]))
+        self.stack.enter_context(patch("ctl.ai.local_models.index_tied", return_value=["SurfSense"]))
         job = self.run_job({**OUTSIDE, "embedding_model": "nomic-embed-text"})
         self.assertEqual((job["state"], job["error_code"]), ("failed", "index_tied"))
         self.assertEqual(local_models.settings(self.paths)["embedding_model"], "bge-m3")
@@ -511,6 +595,36 @@ class OllamaFolderTests(_Runtime):
         self.assertFalse(engine.has(local_models.CHAT_BY_ID["qwen3.5-4b"], present))
 
 
+class OllamaOnAnotherMachineTests(_Runtime):
+    """A stopped runner on another machine shows its downloads from that machine's disk."""
+
+    def engine(self):
+        app = SimpleNamespace(id="ollama", manifest=SimpleNamespace(service=SimpleNamespace(local_port=1)))
+        return model_runners.OllamaEngine(app, self.paths)  # type: ignore[arg-type]
+
+    def test_the_model_folder_is_read_there_not_on_home(self):
+        box = SimpleNamespace(is_home=False, state="on", context="mu3lab-box")
+        (self.paths.data / "ollama/models/manifests/registry.ollama.ai/library/qwen3.5").mkdir(parents=True)
+        (self.paths.data / "ollama/models/manifests/registry.ollama.ai/library/qwen3.5/4b-q4_K_M").write_text("{}")
+        with (
+            patch("ctl.ai.local_models.machine_of", return_value=box),
+            patch("ctl.drives.transfer.listing", return_value=["bge-m3/567m", "bge-m3"]) as listing,
+        ):
+            present = self.engine().on_disk()
+        self.assertEqual(present, {"bge-m3:567m"})  # home's own folder is not looked at
+        library = self.paths.data / "ollama/models/manifests/registry.ollama.ai/library"
+        listing.assert_called_once_with(library, 2, context="mu3lab-box")
+
+    def test_a_machine_that_is_off_shows_nothing_and_is_not_asked(self):
+        asleep = SimpleNamespace(is_home=False, state="asleep", context="mu3lab-box")
+        with (
+            patch("ctl.ai.local_models.machine_of", return_value=asleep),
+            patch("ctl.drives.transfer.listing") as listing,
+        ):
+            self.assertEqual(self.engine().on_disk(), set())
+        listing.assert_not_called()
+
+
 class ApiTests(unittest.TestCase):
     def setUp(self):
         self.stack = ExitStack()
@@ -520,15 +634,15 @@ class ApiTests(unittest.TestCase):
         unreachable = FakeEngine()
         unreachable.downloaded = lambda: (_ for _ in ()).throw(OSError("no runner"))  # type: ignore[method-assign]
         self.engine = unreachable
-        self.stack.enter_context(patch("ctl.model_runners.engine", return_value=unreachable))
+        self.stack.enter_context(patch("ctl.ai.model_runners.engine", return_value=unreachable))
         self.stack.enter_context(
             patch(
-                "ctl.model_runners.runners",
+                "ctl.ai.model_runners.runners",
                 return_value=[_runner("ollama", "Ollama", "core"), _runner("other", "Other runner")],
             )
         )
-        self.stack.enter_context(patch("ctl.model_runners.installed", return_value=True))
-        self.stack.enter_context(patch("ctl.local_models.index_tied", return_value=[]))
+        self.stack.enter_context(patch("ctl.ai.model_runners.installed", return_value=True))
+        self.stack.enter_context(patch("ctl.ai.local_models.index_tied", return_value=[]))
         self.client = TestClient(create_app())
         self.headers = test_maintenance.MaintenanceApiTests.headers
 
@@ -556,9 +670,9 @@ class ApiTests(unittest.TestCase):
             return True, ""
 
         with (
-            patch("ctl.local_models.in_use", return_value=set()),
-            patch("ctl.model_runners.stopped", return_value=True),
-            patch("ctl.registry.load"),
+            patch("ctl.ai.local_models.in_use", return_value=set()),
+            patch("ctl.ai.model_runners.stopped", return_value=True),
+            patch("ctl.catalog.registry.load"),
             patch("ctl.lifecycle.app_control.start", side_effect=start) as started,
             patch("ctl.lifecycle.app_control.stop") as stopped,
         ):
@@ -569,9 +683,9 @@ class ApiTests(unittest.TestCase):
 
     def test_a_runner_that_does_not_start_is_reported(self):
         with (
-            patch("ctl.local_models.in_use", return_value=set()),
-            patch("ctl.model_runners.stopped", return_value=True),
-            patch("ctl.registry.load"),
+            patch("ctl.ai.local_models.in_use", return_value=set()),
+            patch("ctl.ai.model_runners.stopped", return_value=True),
+            patch("ctl.catalog.registry.load"),
             patch("ctl.lifecycle.app_control.start", return_value=(False, "no health")),
             patch("ctl.lifecycle.app_control.stop") as stopped,
         ):
@@ -598,7 +712,7 @@ class ApiTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 422, response.text)
 
     def test_the_search_model_is_locked_while_an_index_tied_app_is_installed(self):
-        with patch("ctl.local_models.index_tied", return_value=["SurfSense"]):
+        with patch("ctl.ai.local_models.index_tied", return_value=["SurfSense"]):
             body = {**OUTSIDE, "embedding_model": "nomic-embed-text"}
             response = self.client.put("/api/v1/ai/models", headers=self.headers, json=body)
         self.assertEqual(response.status_code, 409, response.text)

@@ -97,6 +97,7 @@ class IngressSecurityTests(unittest.TestCase):
             "X-Authentik-Jwt": "forged-jwt",
             "X-Authentik-Entitlements": "forged-admin",
             "X-Mu3Lab-Proxy-Token": "forged-token",
+            "X-Mu3Lab-Join-Token": "forged-join-token",
         }
 
     def _server(self, handler):

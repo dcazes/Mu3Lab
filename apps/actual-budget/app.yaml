@@ -11,11 +11,12 @@ summary: A personal finance app built around envelope budgeting. Track accounts 
 widgets:
 - id: budget
   title: Budget
-  description: Your spending this month against your budget, and the categories you spend most on.
+  description: This month's spending against your budget by category, your latest purchases, and adding one right here.
   personal: true
+  view: budget
   refresh_seconds: 1800
-  largest: [12, 10]
-  start: [4, 4]
+  largest: [12, 12]
+  start: [4, 5]
 version: "v26.11.0"
 upstream: actualbudget/actual
 service:

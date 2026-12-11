@@ -1,4 +1,4 @@
-"""Home widgets for n8n (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for n8n (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 Automations (administrators): how many workflows are switched on, how many runs failed in the last day,
 and which, through n8n's public API with an API key an administrator pastes into the widget's
@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from ctl.app_widgets import WidgetContext, ago
+from ctl.home.app_widgets import WidgetContext, ago
 
 
 def _since(stamp: str) -> datetime | None:

@@ -1,23 +1,35 @@
+import { Menu } from '../../components/Menu';
+import { Segmented } from '../../components/Segmented';
+import { Summary } from '../../components/Viz';
+import { useSectionStyle, useSectionWidth } from '../../lib/theme';
 import { ArrowUpCircle, Check, ChevronRight, LayoutGrid, List, PackageSearch, Plus, Search } from 'lucide-react';
 import { type MouseEvent, useEffect, useMemo, useState } from 'react';
-import type { AppSize, AppSizesResponse, Service } from '../../api';
+import type { AppSize, AppSizesResponse, MachineSummary, Service } from '../../api';
 import { AppIcon } from '../../components/AppIcon';
 import { Button, ExternalButton } from '../../components/Button';
 import { EmptyState, PageHeader, Tabs } from '../../components/Layout';
-import { Badge, StatusBadge } from '../../components/Status';
+import { Badge, Dot, StatusBadge } from '../../components/Status';
 import { bytes } from '../../lib/format';
 import { Link } from '../../lib/router';
 import {
   appSections,
+  asleepTitle,
   canInstall,
   categoryLabel,
+  isAsleep,
   isInstalled,
   isListed,
+  isRunning,
+  isWorking,
   launchTarget,
+  needsAttention,
   signInSummary,
+  type Tone,
 } from '../../lib/services';
 import { useApi } from '../../lib/useApi';
-import { useDashboard, useIsAdmin } from '../../state/dashboard';
+import { runsOn, useDashboard, useIsAdmin, useMachine } from '../../state/dashboard';
+import { MachineBanner } from '../machines/MachineBanner';
+import { useWakeApp } from '../machines/wake';
 import { useApplyUpdate } from './AdvancedTab';
 import { AppStacks, SelectToggle, useAppSelection } from './AppStacks';
 import { InstallPlanDialog, sizeLabel } from './InstallPlanDialog';
@@ -53,25 +65,90 @@ function useInstalledView() {
 
 function ViewSwitch({ view, onChange }: { view: InstalledView; onChange: (view: InstalledView) => void }) {
   const choices = [
-    { id: 'tiles', label: 'Tiles', icon: LayoutGrid },
-    { id: 'list', label: 'List', icon: List },
+    { value: 'tiles', label: 'Tiles', icon: LayoutGrid },
+    { value: 'list', label: 'List', icon: List },
   ] as const;
   return (
-    <div className="segmented view-switch" role="radiogroup" aria-label="Show installed apps as">
-      {choices.map(({ id, label, icon: Icon }) => (
-        <button
-          key={id}
-          type="button"
-          role="radio"
-          aria-checked={view === id}
-          aria-label={label}
-          title={label}
-          onClick={() => onChange(id)}
-        >
-          <Icon aria-hidden="true" />
-        </button>
+    <Segmented
+      label="Show installed apps as"
+      className="view-switch"
+      value={view}
+      options={choices.map(({ value, label, icon: Icon }) => ({
+        value,
+        title: label,
+        label: (
+          <>
+            <Icon aria-hidden="true" />
+            <span className="sr-only">{label}</span>
+          </>
+        ),
+      }))}
+      onChange={onChange}
+    />
+  );
+}
+
+/** The picture's groups, in the order they are drawn; each app is in the first that fits it. */
+const GROUPS: { label: string; tone: Tone; fits: (service: Service) => boolean }[] = [
+  { label: 'Running', tone: 'green', fits: (service) => isRunning(service) && !service.backing_up },
+  { label: 'Need you', tone: 'red', fits: needsAttention },
+  { label: 'Need setup', tone: 'amber', fits: (service) => service.display_state === 'needs_setup' },
+  {
+    label: 'Busy',
+    tone: 'blue',
+    fits: (service) => isWorking(service) || service.display_state === 'checking' || Boolean(service.backing_up),
+  },
+  { label: 'Asleep', tone: 'gray', fits: isAsleep },
+  { label: 'Stopped', tone: 'gray', fits: () => true },
+];
+
+/** The Apps page's sentence and picture: the selected machine's apps by state, and any other machine that is away. */
+export function appsStatus(services: Service[], others: MachineSummary[], chatCut = false) {
+  const groups = GROUPS.map((group) => ({ ...group, apps: [] as Service[] }));
+  for (const service of services) groups.find((group) => group.fits(service))!.apps.push(service);
+  const count = (label: string) => groups.find((group) => group.label === label)!.apps.length;
+  const broken = count('Need you');
+  const setup = count('Need setup');
+  const away = others.filter((machine) => ['offline', 'asleep'].includes(machine.state));
+  const lines = [
+    services.length ? `${count('Running')} of ${services.length} apps running.` : 'No apps installed here yet.',
+    broken > 0 && `${broken} ${broken === 1 ? 'needs' : 'need'} you.`,
+    setup > 0 && `${setup} ${setup === 1 ? 'needs' : 'need'} setting up.`,
+    ...away.map((machine) => `${machine.name} ${machine.state === 'asleep' ? 'is asleep' : 'isn’t answering'}.`),
+    // Said once here rather than on every tile.
+    chatCut && 'Chat can’t use apps while the tool gateway is stopped.',
+  ];
+  const tone: Tone = broken
+    ? 'red'
+    : setup || away.some((machine) => machine.state === 'offline')
+      ? 'amber'
+      : count('Running')
+        ? 'green'
+        : 'gray';
+  return { tone, sentence: lines.filter(Boolean).join(' '), groups: groups.filter((group) => group.apps.length) };
+}
+
+/** App icons grouped by state: what runs, what needs someone, what is stopped. */
+function AppsPicture({ groups }: { groups: ReturnType<typeof appsStatus>['groups'] }) {
+  return (
+    <ul className="apps-picture">
+      {groups.map(({ label, tone, apps }) => (
+        <li key={label}>
+          <span className="apps-picture-label">
+            <Dot tone={tone} />
+            {label} <b>{apps.length}</b>
+          </span>
+          <span
+            className={`apps-picture-icons${tone === 'gray' ? ' is-off' : ''}`}
+            title={apps.map((service) => service.name).join(', ')}
+          >
+            {apps.map((service) => (
+              <AppIcon key={service.id} id={service.id} size="sm" />
+            ))}
+          </span>
+        </li>
       ))}
-    </div>
+    </ul>
   );
 }
 
@@ -104,6 +181,7 @@ function InstalledRow({ service, summary }: { service: Service; summary: string 
   const target = launchTarget(service);
   const isAdmin = useIsAdmin();
   const update = useApplyUpdate(service);
+  const wakeApp = useWakeApp();
   const mode = service.identity?.mode;
   const sso = mode === 'native_oidc' || mode === 'trusted_header';
   const updatable = isAdmin && service.stage !== 'foundation' && service.update?.update_available;
@@ -135,11 +213,21 @@ function InstalledRow({ service, summary }: { service: Service; summary: string 
           </Button>
         )}
         {/* Always "Open", so every button is the same width; the specific label is its tooltip. */}
-        {target && (
-          <ExternalButton size="sm" href={target.url} className="installed-open" title={target.label}>
-            Open
-          </ExternalButton>
-        )}
+        {target &&
+          (isAsleep(service) ? (
+            <Button
+              size="sm"
+              className="installed-open"
+              title={asleepTitle(service)}
+              onClick={() => void wakeApp(service)}
+            >
+              Open
+            </Button>
+          ) : (
+            <ExternalButton size="sm" href={target.url} className="installed-open" title={target.label}>
+              Open
+            </ExternalButton>
+          ))}
       </span>
       <Link to={`/apps/${service.id}`} className="btn btn-ghost btn-sm btn-icon" aria-label={`${service.name} details`}>
         <ChevronRight />
@@ -210,6 +298,28 @@ function DiscoverCard({
   );
 }
 
+/** How this device draws the Apps page's sections: framed or open, full rows or compact. */
+function DisplayMenu() {
+  const { style, setStyle } = useSectionStyle();
+  const { width, setWidth } = useSectionWidth();
+  return (
+    <Menu
+      label="Display options"
+      items={[
+        { label: 'Sections in frames', checked: style === 'framed', onSelect: () => setStyle('framed') },
+        { label: 'Sections open on the page', checked: style === 'open', onSelect: () => setStyle('open') },
+        {
+          label: 'Every section a full row',
+          checked: width === 'full',
+          onSelect: () => setWidth('full'),
+          divider: true,
+        },
+        { label: 'Small sections share a row', checked: width === 'compact', onSelect: () => setWidth('compact') },
+      ]}
+    />
+  );
+}
+
 export function AppsPage({ discover }: { discover: boolean }) {
   const { data } = useDashboard();
   const services = useMemo(() => data.services.services.filter(isListed), [data.services.services]);
@@ -221,7 +331,23 @@ export function AppsPage({ discover }: { discover: boolean }) {
   const installBatch = useInstallBatch();
   const term = query.trim().toLowerCase();
 
-  const installed = useMemo(() => services.filter(isInstalled), [services]);
+  const { current, machines, select, many } = useMachine();
+  // The installed apps are the selected machine's; the rest are one click away (below).
+  const everywhere = useMemo(() => services.filter(isInstalled), [services]);
+  const installed = useMemo(
+    () => (many ? everywhere.filter((service) => runsOn(service, current)) : everywhere),
+    [everywhere, many, current],
+  );
+  const elsewhere = everywhere.filter((service) => !installed.includes(service));
+  const gateway = everywhere.find((service) => service.id === 'contextforge');
+  const status = appsStatus(
+    installed,
+    machines.filter((machine) => machine.id !== current.id),
+    Boolean(gateway && !isRunning(gateway) && data.chat.assistants?.some((item) => item.status !== 'ready')),
+  );
+  const where = machines
+    .map((machine) => ({ machine, count: elsewhere.filter((app) => runsOn(app, machine)).length }))
+    .filter(({ count }) => count > 0);
   const available = useMemo(
     () => services.filter((service) => !isInstalled(service) && service.stage === 'optional'),
     [services],
@@ -265,14 +391,10 @@ export function AppsPage({ discover }: { discover: boolean }) {
 
   return (
     <div className="page">
-      <PageHeader
-        title="Apps"
-        description={
-          discover
-            ? 'Explore apps you can install on your Mu3Lab server.'
-            : 'Manage installed apps and supporting services.'
-        }
-      />
+      <PageHeader title="Apps" />
+      <Summary tone={status.tone} picture={status.groups.length > 0 && <AppsPicture groups={status.groups} />}>
+        {status.sentence}
+      </Summary>
       <div className="toolbar">
         <Tabs
           label="Apps"
@@ -285,6 +407,7 @@ export function AppsPage({ discover }: { discover: boolean }) {
           <div className="toolbar-actions">
             <SelectToggle selection={picking} services={shown} />
             <ViewSwitch view={view} onChange={setView} />
+            <DisplayMenu />
             <UpdateAll />
           </div>
         )}
@@ -299,6 +422,7 @@ export function AppsPage({ discover }: { discover: boolean }) {
           />
         </label>
       </div>
+      <MachineBanner />
       {installBatch.batch && (
         <InstallProgress
           batch={installBatch.batch}
@@ -322,19 +446,19 @@ export function AppsPage({ discover }: { discover: boolean }) {
         </EmptyState>
       ) : discover ? (
         <>
-          <nav className="category-chips" aria-label="Categories">
-            {sections.map(({ id, label, apps }) => (
-              <a key={id} href={`#category-${id}`} className="category-chip">
-                {label}
-                <span>{apps.length}</span>
-              </a>
-            ))}
-          </nav>
+          {sections.length > 1 && (
+            <nav className="category-chips" aria-label="Categories">
+              {sections.map(({ id, label, apps }) => (
+                <a key={id} href={`#category-${id}`} className="category-chip">
+                  {label}
+                  <span>{apps.length}</span>
+                </a>
+              ))}
+            </nav>
+          )}
           {sections.map(({ id, label, apps }) => (
-            <section key={id} className="group" id={`category-${id}`} aria-labelledby={`category-${id}-title`}>
-              <h2 className="group-title" id={`category-${id}-title`}>
-                {label}
-              </h2>
+            <section key={id} className="group" id={`category-${id}`} aria-label={label}>
+              {sections.length > 1 && <h2 className="group-title">{label}</h2>}
               <div className="discover-grid">
                 {apps.map((service) => (
                   <DiscoverCard
@@ -368,6 +492,20 @@ export function AppsPage({ discover }: { discover: boolean }) {
           }
         />
       )}
+      {!discover && elsewhere.length > 0 && (
+        <p className="muted machine-more">
+          {elsewhere.length} more {elsewhere.length === 1 ? 'app' : 'apps'} on other machines:{' '}
+          {where.map(({ machine, count }, index) => (
+            <span key={machine.id}>
+              {index > 0 && ', '}
+              <button type="button" className="link-button" onClick={() => void select(machine.id)}>
+                {machine.name}
+              </button>{' '}
+              ({count})
+            </span>
+          ))}
+        </p>
+      )}
       {discover && selected.length > 0 && (
         <div className="action-bar" role="region" aria-label="Selected apps">
           <span>
@@ -390,13 +528,14 @@ export function AppsPage({ discover }: { discover: boolean }) {
       )}
       {planning && (
         <InstallPlanDialog
+          here={current.id}
           ids={selected}
           names={Object.fromEntries(selected.map((id, index) => [id, names(selected)[index]]))}
           sizes={sizes}
           pending={installBatch.pending}
           onClose={() => setPlanning(false)}
-          onInstall={async (order, parallel) => {
-            if (await installBatch.install(order, parallel)) {
+          onInstall={async (order, parallel, machines) => {
+            if (await installBatch.install(order, parallel, machines)) {
               setSelected([]);
               setPlanning(false);
             }

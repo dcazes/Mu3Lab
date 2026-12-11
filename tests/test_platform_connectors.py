@@ -12,8 +12,8 @@ from unittest.mock import patch
 
 import yaml
 
+from ctl.host.runtime import RuntimePaths
 from ctl.manifest.catalog import CatalogError, cached
-from ctl.runtime import RuntimePaths
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -37,15 +37,14 @@ class CatalogRuleTests(unittest.TestCase):
             catalog._load_connectors(app.manifest.model_copy(update={"chat": household}), app.folder)
 
     def test_a_platform_connector_may_only_read(self):
-        from ctl import mcp_review
-        from ctl.manifest import catalog
+        from ctl.manifest import catalog, mcp_review
 
         app, connector = cached().connector("authentik-reader")
         review = mcp_review.load(connector.id, f"apps/authentik/connectors/{connector.id}/review.yaml")
         tools = dict(review.tools)
         tools["list_people"] = mcp_review.ReviewedTool("list_people", "people", "write", True)
         with (
-            patch("ctl.mcp_review.load", return_value=review.__class__(**{**review.__dict__, "tools": tools})),
+            patch("ctl.manifest.mcp_review.load", return_value=review.__class__(**{**review.__dict__, "tools": tools})),
             self.assertRaisesRegex(CatalogError, "may only read; it offers list_people"),
         ):
             catalog._check_read_only(connector, app.connector_folder(connector.id))
@@ -53,17 +52,18 @@ class CatalogRuleTests(unittest.TestCase):
 
 class AudienceTests(unittest.TestCase):
     def test_lobechat_leaves_administrators_only_assistants_out_for_members(self):
-        from ctl import chat_ops
+        from ctl.chat import chat_ops
 
         state = unittest.mock.Mock()
+        state.machines.return_value = []  # no machine asleep
         state.mcp_server.return_value = {"enabled": True, "state": "live"}
         state.app_installation.return_value = {"state": "running"}
         with (
-            patch("ctl.chat_ops.ControlState.runtime", return_value=state),
-            patch("ctl.contextforge_ops.virtual_server", return_value="srv"),
-            patch("ctl.contextforge_ops.person_key", return_value="key"),
-            patch("ctl.contextforge.endpoint", return_value="http://contextforge/servers/srv/mcp"),
-            patch("ctl.chat_ops.gateway_up", return_value=True),
+            patch("ctl.chat.chat_ops.ControlState.runtime", return_value=state),
+            patch("ctl.chat.contextforge_ops.virtual_server", return_value="srv"),
+            patch("ctl.chat.contextforge_ops.person_key", return_value="key"),
+            patch("ctl.chat.contextforge.endpoint", return_value="http://contextforge/servers/srv/mcp"),
+            patch("ctl.chat.chat_ops.gateway_up", return_value=True),
         ):
             member = {item["id"] for item in chat_ops.desired_assistants("u1", "m@example.com")}
             operator = {item["id"] for item in chat_ops.desired_assistants("u2", "o@example.com", operator=True)}
@@ -74,7 +74,7 @@ class AudienceTests(unittest.TestCase):
         self.assertEqual((everyone["authentik"], everyone["mealie"]), ("operators", "household"))
 
     def test_foundation_services_count_as_installed_and_running(self):
-        from ctl.control_state import ControlState
+        from ctl.store.control_state import ControlState
 
         state = ControlState.__new__(ControlState)
         with patch.object(ControlState, "installation", return_value=None):
@@ -85,7 +85,7 @@ class AudienceTests(unittest.TestCase):
 
 class AuthentikTests(unittest.TestCase):
     def test_the_service_account_can_only_view(self):
-        from ctl.authentik_blueprints import render_chat_reader_blueprint
+        from ctl.household.authentik_blueprints import render_chat_reader_blueprint
 
         class Loader(yaml.SafeLoader):
             pass
@@ -189,3 +189,14 @@ class KopiaTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CalendarToolTests(unittest.TestCase):
+    def test_a_one_day_all_day_event_ends_the_next_day(self):
+        server = adapter("calendar")
+        body = json.loads(
+            server._calendar_body({"title": "Birthday", "start": "2026-12-10", "end": "2026-12-10", "all_day": True})
+        )
+        self.assertEqual(body["end"], "2026-12-11")
+        timed = {"title": "Call", "start": "2026-12-10T10:00:00", "end": "2026-12-10T11:00:00"}
+        self.assertEqual(json.loads(server._calendar_body(timed))["end"], "2026-12-10T11:00:00")

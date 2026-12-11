@@ -62,6 +62,12 @@ function setup(current: AiModels = aiModels()) {
   return puts;
 }
 
+/** Opens a model drop-down and picks one of its options. */
+function choose(label: string, option: RegExp | string) {
+  fireEvent.click(screen.getByRole('button', { name: new RegExp(label) }));
+  fireEvent.click(screen.getByRole('option', { name: option }));
+}
+
 async function confirmDialog() {
   fireEvent.click(await screen.findByRole('button', { name: 'Change' }));
 }
@@ -78,13 +84,15 @@ describe('Where AI runs', () => {
     );
     setup(current);
     expect(await screen.findByText('Suggested for this computer: Qwen 3.5 4B')).toBeInTheDocument();
-    const row = screen.getByRole('radio', { name: /Qwen 3\.5 4B/ }).closest('.model-entry') as HTMLElement;
-    expect(row).toHaveTextContent('Suggested');
-    expect(row).toHaveTextContent('Runs well here');
-    expect(screen.getAllByText('Too big for this computer now').length).toBeGreaterThan(0);
-    // Turning local models on picks the suggestion.
-    fireEvent.click(screen.getByRole('checkbox', { name: /Local models/ }));
-    expect(screen.getByRole('radio', { name: /Qwen 3\.5 4B/ })).toBeChecked();
+    // Turning local models on picks the suggestion, shown on the drop-down.
+    fireEvent.click(screen.getByRole('checkbox', { name: /Use local models/ }));
+    const picker = screen.getByRole('button', { name: /Chat model on this server/ });
+    expect(picker).toHaveTextContent('Qwen 3.5 4B');
+    expect(picker).toHaveTextContent('Runs well here');
+    // The other model does not fit: it is listed under its own heading.
+    fireEvent.click(picker);
+    expect(screen.getByRole('group', { name: 'Too big for this computer now' })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
     fireEvent.click(screen.getByRole('button', { name: 'Try Qwen 3.5 4B' }));
     expect(await screen.findByText('A home server keeps your things at home.')).toBeInTheDocument();
     expect(screen.getByText(/about 31 tokens a second/)).toBeInTheDocument();
@@ -109,16 +117,16 @@ describe('Where AI runs', () => {
 
   it('will not turn local models on without a local chat model', async () => {
     setup();
-    fireEvent.click(await screen.findByRole('checkbox', { name: /Local models/ }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Use local models/ }));
     expect(screen.getByText('Choose a local chat model to run chat on this server.')).toBeInTheDocument();
     expect((screen.getByRole('button', { name: 'Save and apply' }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('switches to local only after confirming, and follows the job', async () => {
     const puts = setup();
-    fireEvent.click(await screen.findByRole('checkbox', { name: /Local models/ }));
-    fireEvent.click(screen.getByRole('radio', { name: /Qwen 3\.5 4B/ }));
-    fireEvent.click(screen.getByRole('checkbox', { name: /Outside providers/ }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: /Use local models/ }));
+    choose('Chat model on this server', /Qwen 3\.5 4B/);
+    fireEvent.click(screen.getByRole('checkbox', { name: /Use outside providers/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Save and apply' }));
     expect(await screen.findByText(/Outside provider keys stay saved but are not used/)).toBeInTheDocument();
     expect(screen.getByText(/downloaded first \(3.3 GB\)/)).toBeInTheDocument();
@@ -137,10 +145,11 @@ describe('Where AI runs', () => {
 
   it('ranks local models and outside providers, and keeps one on', async () => {
     const puts = setup(aiModels({ sources: ['outside', 'local'], chat_model: 'qwen3.5-9b' }));
-    const local = await screen.findByRole('checkbox', { name: /Local models/ });
-    expect(local.closest('.source-row')).toHaveTextContent('Second, a choice in chat');
+    const local = await screen.findByRole('checkbox', { name: /Use local models/ });
+    const step = () => local.closest('li') as HTMLElement;
+    expect(step()).toHaveTextContent('ThenThis server');
     fireEvent.click(screen.getByRole('button', { name: 'Put local models first' }));
-    expect(local.closest('.source-row')).toHaveTextContent('First');
+    expect(step()).toHaveTextContent('FirstThis server');
     fireEvent.click(screen.getByRole('button', { name: 'Save and apply' }));
     expect(await screen.findByText(/Chat will answer on this server with Qwen 3.5 9B/)).toBeInTheDocument();
     await confirmDialog();
@@ -153,29 +162,48 @@ describe('Where AI runs', () => {
 
   it('lets outside providers run alone, with no local model', async () => {
     setup();
-    await screen.findByRole('group', { name: 'Search model' });
+    await screen.findByRole('button', { name: /Search model/ });
     // Chat needs somewhere to run, so the only source turned on cannot be turned off.
-    expect(screen.getByRole('checkbox', { name: /Outside providers/ })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: /Outside providers/ })).toBeDisabled();
-    expect(screen.getByRole('checkbox', { name: /Local models/ })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /Use outside providers/ })).toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /Use outside providers/ })).toBeDisabled();
+    expect(screen.getByRole('checkbox', { name: /Use local models/ })).not.toBeChecked();
     expect(screen.queryByLabelText('Model runner')).not.toBeInTheDocument();
     expect(screen.queryByText('Last changed')).not.toBeInTheDocument();
     expect(screen.queryByText('Changed by')).not.toBeInTheDocument();
   });
 
-  it('lists chat models under their size groups, leaving out empty ones', async () => {
-    setup(aiModels({ sources: ['local'], chat_model: 'qwen3.5-4b' }));
-    const small = await screen.findByRole('group', { name: 'Small' });
-    expect(within(small).getByRole('radio', { name: 'Qwen 3.5 9B' })).toBeInTheDocument();
-    expect(
-      within(screen.getByRole('group', { name: 'Extra small' })).getByRole('radio', { name: 'Qwen 3.5 4B' }),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole('group', { name: 'Large' })).not.toBeInTheDocument();
+  it('groups chat models by how well they run here, leaving out empty groups', async () => {
+    const current = aiModels({ sources: ['local'], chat_model: 'qwen3.5-4b' });
+    current.chat_models = current.chat_models.map((model) => ({
+      ...model,
+      fit: model.id === 'qwen3.5-4b' ? 'good' : 'slow',
+    }));
+    setup(current);
+    fireEvent.click(await screen.findByRole('button', { name: /Chat model on this server/ }));
+    expect(screen.getByRole('group', { name: 'Runs well here' })).toHaveTextContent('Qwen 3.5 4B');
+    expect(screen.getByRole('group', { name: 'Slow here' })).toHaveTextContent('Qwen 3.5 9B');
+    expect(screen.queryByRole('group', { name: 'Too big for this computer now' })).not.toBeInTheDocument();
+  });
+
+  it('names the machine a model runner on another computer runs on, and says when it is asleep', async () => {
+    setup(
+      aiModels(
+        { sources: ['local', 'outside'], chat_model: 'qwen3.5-4b' },
+        { runner_machine: 'Big PC', runner_asleep: true, runner_reachable: false },
+      ),
+    );
+    expect(await screen.findByText(/Big PC is asleep/)).toBeInTheDocument();
+    expect(screen.getByText(/Until it wakes, outside providers answer/)).toBeInTheDocument();
+    // Asleep says it all: no second "not answering" line.
+    expect(screen.queryByText(/isn’t answering/)).not.toBeInTheDocument();
+    cleanup();
+    setup(aiModels({ sources: ['local'], chat_model: 'qwen3.5-4b' }, { runner_machine: 'Big PC' }));
+    expect(await screen.findByText(/Runs on Big PC/)).toBeInTheDocument();
   });
 
   it('offers no runner choice while Ollama is the only model runner', async () => {
     setup(aiModels({ sources: ['local'], chat_model: 'qwen3.5-4b' }));
-    await screen.findByRole('group', { name: 'Local chat model' });
+    await screen.findByRole('button', { name: /Chat model on this server/ });
     expect(screen.queryByLabelText('Model runner')).not.toBeInTheDocument();
   });
 
@@ -191,11 +219,11 @@ describe('Where AI runs', () => {
       },
     );
     const puts = setup(installed);
-    const picker = (await screen.findByLabelText('Model runner')) as HTMLSelectElement;
-    expect(picker.value).toBe('ollama');
-    const missing = screen.getByRole('option', { name: /Missing runner \(install it from Apps first\)/ });
-    expect((missing as HTMLOptionElement).disabled).toBe(true);
-    fireEvent.change(picker, { target: { value: 'other' } });
+    const picker = await screen.findByRole('radiogroup', { name: 'Model runner' });
+    expect(within(picker).getByRole('radio', { name: 'Ollama' })).toHaveAttribute('aria-checked', 'true');
+    expect(within(picker).getByRole('radio', { name: 'Missing runner' })).toBeDisabled();
+    expect(screen.getByText(/Missing runner: install it from Apps first/)).toBeInTheDocument();
+    fireEvent.click(within(picker).getByRole('radio', { name: 'Other runner' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save and apply' }));
     expect(await screen.findByText(/Other runner downloads the chosen models first/)).toBeInTheDocument();
     await confirmDialog();
@@ -204,28 +232,28 @@ describe('Where AI runs', () => {
 
   it('warns that documents are indexed again when the search model changes', async () => {
     setup();
-    fireEvent.click(await screen.findByRole('radio', { name: 'Nomic Embed Text' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Search model/ }));
+    fireEvent.click(screen.getByRole('option', { name: /Nomic Embed Text/ }));
     expect(screen.getByText('Documents need indexing again')).toBeInTheDocument();
   });
 
   it('locks the search model while an app keeps an index for it', async () => {
     setup(aiModels({}, { embedding_locked_by: ['SurfSense'] }));
-    expect(await screen.findByRole('radio', { name: 'Nomic Embed Text' })).toBeDisabled();
+    expect(await screen.findByRole('button', { name: /Search model/ })).toBeDisabled();
     expect(screen.getByText(/SurfSense keeps a search index/)).toBeInTheDocument();
   });
 
-  it('shows each model’s Q4 memory and download, and removes only unused downloads', async () => {
-    const current = aiModels();
+  it('shows each model’s download and memory on its highlighted row, and removes only unused downloads', async () => {
+    const current = aiModels({ sources: ['local'], chat_model: 'qwen3.5-9b' });
     current.embedding_models = current.embedding_models.map((model) => ({
       ...model,
       downloaded: true,
       in_use: model.id === 'bge-m3',
     }));
     const puts = setup(current);
-    const chat = (await screen.findByRole('radio', { name: 'Qwen 3.5 9B' })).closest('.model-entry') as HTMLElement;
-    expect(chat).toHaveTextContent('Q4: 3.3 GB download, about 5 GB memory.');
-    expect(chat).toHaveTextContent('Downloaded');
-    expect(screen.queryByRole('button', { name: 'Remove Qwen 3.5 4B' })).not.toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('button', { name: /Chat model on this server/ }));
+    expect(screen.getByRole('listbox').parentElement).toHaveTextContent('Q4: 3.3 GB download, about 5 GB memory.');
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
     expect(screen.queryByRole('button', { name: 'Remove BGE-M3' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Remove Nomic Embed Text' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Remove' }));

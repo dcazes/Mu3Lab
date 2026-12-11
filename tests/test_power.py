@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from ctl import power, power_wake
-from ctl.runtime import RuntimePaths
+from ctl.host.runtime import RuntimePaths
 
 
 def _service(tier: str, capabilities: tuple[str, ...] = ()) -> SimpleNamespace:
@@ -108,11 +108,17 @@ class TurningTests(unittest.TestCase):
             patch.object(power, "_caddy_ports", return_value=[19460, 19461]),
             patch.object(power, "_systemctl", side_effect=self._systemctl),
             patch.object(power.actions, "docker_cmd", side_effect=docker or self._docker),
-            patch("ctl.registry.load", return_value=SimpleNamespace(services=())),
+            patch("ctl.catalog.registry.load", return_value=SimpleNamespace(services=())),
             patch.object(power, "_wait_until", side_effect=lambda check, _seconds: check()),
             patch.object(power.time, "sleep"),
         ):
             power.turn_off(lambda _line: None, self.paths)
+
+    def test_other_machines_go_to_sleep_before_anything_on_home_stops(self):
+        order: list[str] = []
+        with patch.object(power, "_sleep_others", side_effect=lambda *_a: order.append("sleep others")):
+            self._off([_item("app", "mu3lab-x", power.APPS)], docker=lambda a, *_r, **_k: order.append(a[1]) or (0, ""))
+        self.assertEqual(order[:2], ["sleep others", "stop"])
 
     def test_turning_off_saves_the_list_first_and_stops_the_dashboard_before_sign_in(self):
         containers = [
@@ -201,7 +207,7 @@ class TurningTests(unittest.TestCase):
         }
         power._write(record, self.paths)
         with (
-            patch("ctl.registry.load", return_value=SimpleNamespace(services=())),
+            patch("ctl.catalog.registry.load", return_value=SimpleNamespace(services=())),
             patch.object(power, "_systemctl", side_effect=self._systemctl),
             patch.object(power.actions, "docker_cmd", side_effect=self._docker),
             patch.object(power, "_wait_until", return_value=True),

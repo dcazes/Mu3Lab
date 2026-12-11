@@ -1,13 +1,13 @@
 """Mu3Lab :: tests/test_actions.py
 
-WHAT: Tests for ctl/actions.py with the privilege layer mocked — no apt,
+WHAT: Tests for ctl/host/actions.py with the privilege layer mocked — no apt,
       systemctl, usermod, or docker ever runs. What's pinned: exact argv
       handed to elevation, terminal-fallback propagation, and the ok/changed
       envelope shape.
 WHY:  Host mutations are the blast radius. Reviewing recorded argv in tests
       is how we audit "what would this run on my box" without running it.
 RUN:  `.venv/bin/python -m unittest tests.test_actions -v`.
-DEBUG: Patch target is `ctl.actions.privilege` (module attribute) so production
+DEBUG: Patch target is `ctl.host.actions.privilege` (module attribute) so production
       code paths stay identical; only the elevation backend is fake.
 """
 
@@ -19,7 +19,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ctl import actions
+from ctl.host import actions
 
 
 def _silent(message: str) -> None:
@@ -125,7 +125,7 @@ class SystemTests(unittest.TestCase):
             patch.object(actions.privilege, "_exec", fake),
             patch.object(actions.privilege, "run_privileged", _no_elevate),
             patch("shutil.which", return_value="/usr/bin/sg"),
-            patch("ctl.preflight._db_has_group", return_value=True),
+            patch("ctl.host.preflight._db_has_group", return_value=True),
         ):
             result = actions.docker_network_create("mu3lab_backend", _silent, internal=True)
         self.assertTrue(result["ok"])
@@ -140,7 +140,7 @@ class SystemTests(unittest.TestCase):
         with (
             patch("os.getgroups", return_value=[]),
             patch("shutil.which", return_value="/usr/bin/sg"),
-            patch("ctl.preflight._db_has_group", return_value=True),
+            patch("ctl.host.preflight._db_has_group", return_value=True),
         ):
             self.assertEqual(actions.docker_argv(["docker", "info"]), ["sg", "docker", "-c", "docker info"])
 
@@ -207,7 +207,7 @@ class DockerCmdTests(unittest.TestCase):
             patch.object(actions.privilege, "_exec", fake),
             patch("os.getgroups", return_value=[1000]),
             patch("shutil.which", return_value="/usr/bin/sg"),
-            patch("ctl.preflight._db_has_group", return_value=True),
+            patch("ctl.host.preflight._db_has_group", return_value=True),
         ):
             rc, _ = actions.docker_cmd(["docker", "network", "create", "net with space"], _silent)
         self.assertEqual(rc, 0)
@@ -221,7 +221,7 @@ class DockerCmdTests(unittest.TestCase):
         with (
             patch("os.getgroups", return_value=[1000]),
             patch("shutil.which", return_value=None),
-            patch("ctl.preflight._db_has_group", return_value=False),
+            patch("ctl.host.preflight._db_has_group", return_value=False),
         ):
             rc, out = actions.docker_cmd(["docker", "info"], _silent)
         self.assertNotEqual(rc, 0)
@@ -244,6 +244,57 @@ class DockerCmdTests(unittest.TestCase):
             actions.docker_cmd(["docker", "info"], _silent)
         self.assertIn("DOCKER_CONFIG", seen[0])
         self.assertNotIn(".docker", seen[0]["DOCKER_CONFIG"].replace("mu3lab-docker-cfg", ""))
+
+
+class DockerContextsTests(unittest.TestCase):
+    """Mu3Lab's isolated Docker folder shares the person's contexts folder, so there is one copy."""
+
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.theirs = self.root / "person-docker"
+        for item in (
+            patch("tempfile.tempdir", str(self.root / "tmp")),
+            patch.dict("os.environ", {"DOCKER_CONFIG": str(self.theirs)}),
+        ):
+            item.start()
+            self.addCleanup(item.stop)
+        (self.root / "tmp").mkdir()
+
+    def config(self) -> Path:
+        return Path(actions._docker_config_env()["DOCKER_CONFIG"])
+
+    def test_the_contexts_folder_is_a_link_to_the_persons_own_and_is_made_private(self) -> None:
+        config = self.config()
+        self.assertTrue((config / "contexts").is_symlink())
+        self.assertEqual((config / "contexts").resolve(), (self.theirs / "contexts").resolve())
+        self.assertEqual(oct((self.theirs / "contexts").stat().st_mode & 0o777), "0o700")
+        # A context made through Mu3Lab's folder is the person's: it is still there next time and in their listing.
+        (config / "contexts" / "meta").mkdir()
+        (config / "contexts" / "meta" / "abc").write_text("{}")
+        self.assertEqual((self.theirs / "contexts" / "meta" / "abc").read_text(), "{}")
+
+    def test_asking_again_changes_nothing(self) -> None:
+        self.config()
+        before = (self.root / "tmp").rglob("*")
+        names = sorted(str(path) for path in before)
+        self.config()
+        self.assertEqual(sorted(str(path) for path in (self.root / "tmp").rglob("*")), names)
+
+    def test_contexts_made_before_the_link_existed_are_moved_over(self) -> None:
+        config = self.config()
+        (config / "contexts").unlink()
+        (config / "contexts" / "meta").mkdir(parents=True)
+        (config / "contexts" / "meta" / "old").write_text("{}")
+        self.config()
+        self.assertTrue((config / "contexts").is_symlink())
+        self.assertEqual((self.theirs / "contexts" / "meta" / "old").read_text(), "{}")
+
+    def test_the_rest_of_the_folder_stays_apart_from_the_persons_own(self) -> None:
+        config = self.config()
+        (config / "config.json").write_text("{}")
+        self.assertFalse((self.theirs / "config.json").exists())
 
 
 class ComposeTests(unittest.TestCase):
@@ -363,7 +414,7 @@ class ComposeTests(unittest.TestCase):
     def test_project_status_probe_uses_compose_label(self):
         seen: list[list[str]] = []
 
-        def fake(argv, log, timeout=300, env=None):
+        def fake(argv, log, timeout=300, env=None, context=None):
             seen.append(argv)
             return 0, "server\tUp 5 seconds"
 
@@ -384,7 +435,7 @@ class StreamingTests(unittest.TestCase):
     def test_interrupting_log_lets_the_command_finish_and_reraises(self):
         import tempfile
 
-        from ctl import job_guard
+        from ctl.host import job_guard
 
         with tempfile.TemporaryDirectory() as directory:
             marker = Path(directory) / "finished"
@@ -401,7 +452,7 @@ class StreamingTests(unittest.TestCase):
                     raise job_guard.JobInterrupted(job_guard.CANCELLED)
 
             with (
-                patch("ctl.actions._docker_invocation", return_value=child),
+                patch("ctl.host.actions._docker_invocation", return_value=child),
                 self.assertRaises(job_guard.JobInterrupted),
             ):
                 actions.docker_cmd_stream(["docker", "pull", "x"], log, timeout=10)
@@ -410,5 +461,5 @@ class StreamingTests(unittest.TestCase):
 
     def test_stream_timeout_reports_124(self):
         child = [sys.executable, "-c", "import time; time.sleep(30)"]
-        with patch("ctl.actions._docker_invocation", return_value=child):
+        with patch("ctl.host.actions._docker_invocation", return_value=child):
             self.assertEqual(actions.docker_cmd_stream(["docker", "pull", "x"], _silent, timeout=1)[0], 124)

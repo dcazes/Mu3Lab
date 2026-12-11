@@ -1,8 +1,13 @@
-import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Job } from '../../api';
 import { dashboardData, renderWithDashboard, stubFetch } from '../../test/fixtures';
-import { Mu3LabUpdates } from './SystemSettings';
+import { PowerOverlay, useTurningOff } from '../../shell/PowerOverlay';
+import { Mu3LabUpdates, PowerActions } from './SystemSettings';
+
+function TurningOff() {
+  return useTurningOff() ? <PowerOverlay /> : null;
+}
 
 afterEach(() => {
   cleanup();
@@ -93,5 +98,53 @@ describe('Mu3Lab updates', () => {
     );
     expect(await screen.findByText('Mu3Lab went back to v1.0.1')).toBeTruthy();
     expect(screen.getByText(/did not start after the restart/)).toBeTruthy();
+  });
+});
+
+describe('Restart and Turn off on Settings > System', () => {
+  it('says a restart rebuilds the page first when the dashboard’s code changed', async () => {
+    const fetchMock = stubFetch((path) =>
+      path === '/api/v1/system/update'
+        ? { ok: true, available: false, changes: [], dashboard_outdated: true }
+        : path === '/api/v1/system/restart'
+          ? { ok: true, message: 'Rebuilding' }
+          : undefined,
+    );
+    renderWithDashboard(<PowerActions />, dashboardData([]));
+    fireEvent.click(screen.getByRole('button', { name: 'Restart Mu3Lab' }));
+    expect(await screen.findByText(/the page is rebuilt first/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Rebuild and restart' }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([path]) => path === '/api/v1/system/restart')).toBe(true));
+  });
+
+  it('turns Mu3Lab off after a warning, then follows it until the wake page answers', async () => {
+    const fetchMock = stubFetch((path) =>
+      path === '/api/v1/power/off'
+        ? { ok: true, message: 'Mu3Lab is turning off.' }
+        : path === '/api/v1/power'
+          ? new Response(JSON.stringify({ state: 'turning_off', step: 'Stopping your apps', done: 4, total: 15 }), {
+              headers: { 'Content-Type': 'application/json' },
+            })
+          : undefined,
+    );
+    renderWithDashboard(
+      <>
+        <PowerActions />
+        <TurningOff />
+      </>,
+      dashboardData([]),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Turn off Mu3Lab' }));
+    expect(await screen.findByText(/for everyone in the household/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Turn off' }));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([path]) => path === '/api/v1/power/off')).toBe(true));
+    expect(await screen.findByText('Stopping your apps… (4 of 15)')).toBeInTheDocument();
+  });
+
+  it('is not shown to members', () => {
+    stubFetch(() => undefined);
+    const data = dashboardData([]);
+    renderWithDashboard(<PowerActions />, { ...data, identity: { ...data.identity, is_admin: false, role: 'member' } });
+    expect(screen.queryByRole('button', { name: 'Turn off Mu3Lab' })).toBeNull();
   });
 });

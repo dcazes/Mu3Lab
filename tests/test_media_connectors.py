@@ -12,10 +12,10 @@ from typing import ClassVar
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
 
-from ctl import mcp_review
-from ctl.mcp_catalog import load as load_connectors
-from ctl.registry import load as load_registry
-from ctl.runtime import RuntimePaths
+from ctl.catalog.registry import load as load_registry
+from ctl.chat.mcp_catalog import load as load_connectors
+from ctl.host.runtime import RuntimePaths
+from ctl.manifest import mcp_review
 
 ROOT = Path(__file__).resolve().parents[1]
 MODES = {
@@ -58,7 +58,7 @@ class CatalogTests(unittest.TestCase):
                 self.assertEqual(set(review.tools), {item["name"] for item in adapter(mode).TOOLS})
 
     def test_the_owners_listening_starts_switched_off(self):
-        from ctl import contextforge_ops
+        from ctl.chat import contextforge_ops
 
         server = next(c for c in load_connectors(load_registry()) if c.id == "audiobookshelf-adapter")
         self.assertEqual(
@@ -88,7 +88,7 @@ class CatalogTests(unittest.TestCase):
 
 class NavidromeCredentialTests(unittest.TestCase):
     def test_the_connector_uses_mu3labs_own_navidrome_administrator(self):
-        from ctl import mcp_credentials
+        from ctl.chat import mcp_credentials
 
         with tempfile.TemporaryDirectory() as temp:
             paths = RuntimePaths(Path(temp))
@@ -96,23 +96,23 @@ class NavidromeCredentialTests(unittest.TestCase):
             (paths.projects / "navidrome" / ".env").write_text("NAVIDROME_ADMIN_PASSWORD=service-secret\n")
             server = next(c for c in load_connectors(load_registry()) if c.id == "navidrome-adapter")
             with (
-                patch("ctl.mcp_credentials.missing_credentials", return_value=["password"]),
-                patch("ctl.mcp_credentials.RuntimePaths", return_value=paths),
-                patch("ctl.mcp_credentials.mcp_config.write") as write,
+                patch("ctl.chat.mcp_credentials.missing_credentials", return_value=["password"]),
+                patch("ctl.chat.mcp_credentials.RuntimePaths", return_value=paths),
+                patch("ctl.chat.mcp_credentials.mcp_config.write") as write,
             ):
                 ok, _detail = mcp_credentials.ensure(server, lambda _line: None)
         self.assertTrue(ok)
         self.assertEqual(write.call_args.args[1], {"password": "service-secret"})
 
     def test_a_missing_password_is_reported_not_written(self):
-        from ctl import mcp_credentials
+        from ctl.chat import mcp_credentials
 
         with tempfile.TemporaryDirectory() as temp:
             server = next(c for c in load_connectors(load_registry()) if c.id == "navidrome-adapter")
             with (
-                patch("ctl.mcp_credentials.missing_credentials", return_value=["password"]),
-                patch("ctl.mcp_credentials.RuntimePaths", return_value=RuntimePaths(Path(temp))),
-                patch("ctl.mcp_credentials.mcp_config.write") as write,
+                patch("ctl.chat.mcp_credentials.missing_credentials", return_value=["password"]),
+                patch("ctl.chat.mcp_credentials.RuntimePaths", return_value=RuntimePaths(Path(temp))),
+                patch("ctl.chat.mcp_credentials.mcp_config.write") as write,
             ):
                 ok, detail = mcp_credentials.ensure(server, lambda _line: None)
         self.assertFalse(ok)

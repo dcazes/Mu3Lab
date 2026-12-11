@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import secrets
+from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
@@ -173,7 +174,8 @@ elif MODE == "calendar":
     WHEN = {
         "type": "string",
         "description": "The person's local date and time with no offset or Z (2026-11-06T10:00:00): Mu3Lab applies "
-        "the household's time zone, so never convert to UTC. YYYY-MM-DD for an all-day event.",
+        "the household's time zone, so never convert to UTC. YYYY-MM-DD for an all-day event, whose end is the "
+        "day after its last day (a one-day event on 2026-11-06 ends 2026-11-07).",
     }
     TOOLS = [
         tool(
@@ -681,12 +683,16 @@ def _romm(name: str, args: dict):
 
 
 def _calendar_body(args: dict) -> bytes:
+    start, end, all_day = _text(args, "start"), _text(args, "end"), bool(args.get("all_day", False))
+    # An all-day end is the day after the last one; a one-day event sent with end = start means that day.
+    if all_day and end[:10] == start[:10]:
+        end = (date.fromisoformat(start[:10]) + timedelta(days=1)).isoformat()
     return json.dumps(
         {
             "title": _text(args, "title"),
-            "start": _text(args, "start"),
-            "end": _text(args, "end"),
-            "all_day": bool(args.get("all_day", False)),
+            "start": start,
+            "end": end,
+            "all_day": all_day,
             "revision": str(args.get("revision") or ""),
         }
     ).encode()

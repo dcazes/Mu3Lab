@@ -10,8 +10,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from ctl import chat_connections, lobehub_ops
-from ctl.runtime import RuntimePaths
+from ctl.chat import chat_connections, lobehub_ops
+from ctl.host.runtime import RuntimePaths
 
 # The same app while it is stopped: no key is made for it.
 
@@ -35,6 +35,7 @@ class AgentSyncTests(unittest.TestCase):
             "broken-mcp": {"enabled": True, "state": "live"},
         }
         state = Mock()
+        state.machines.return_value = []  # no machine asleep
         state.installation.return_value = {"state": "running"}
         state.app_installation.return_value = {"state": "running"}
         state.mcp_server.side_effect = servers.get

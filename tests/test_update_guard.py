@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from ctl import update_guard
-from ctl.jobs import JobStore
+from ctl.tasks.jobs import JobStore
 
 ROOT = Path(__file__).resolve().parents[1]
 

@@ -10,7 +10,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ctl.jobs import JobStore, redact
+from ctl.tasks.jobs import JobStore, redact
 
 
 class JobStoreTests(unittest.TestCase):
@@ -127,6 +127,20 @@ class JobStoreTests(unittest.TestCase):
             retried = store.retry(first["id"], actor="operator", idempotency_key="retry-one")
         self.assertNotEqual(first["id"], retried["id"])
         self.assertEqual(retried["state"], "queued")
+
+    def test_only_a_paused_move_resumes_from_cancelled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = JobStore(Path(tmp) / "db.sqlite3")
+            move = store.create(
+                kind="lifecycle", service_id="system:machines", action="move-app", actor="o", params={"app": "x"}
+            )
+            other = store.create(kind="lifecycle", service_id="x", action="install", actor="o")
+            for job in (move, other):
+                store.transition(job["id"], "cancelled", actor="o")
+            resumed = store.retry(move["id"], actor="o")
+            self.assertEqual(resumed["state"], "queued")
+            with self.assertRaises(ValueError):
+                store.retry(other["id"], actor="o")
 
 
 class JobHistoryTests(unittest.TestCase):

@@ -1,7 +1,10 @@
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { HomeWidgetData, HomeWidgetKind } from '../../../api';
+import { Picker } from '../../../components/Picker';
+import { Segmented } from '../../../components/Segmented';
 import { useApi } from '../../../lib/useApi';
+import { useWidgetData } from './boardData';
 import { dataPath, refreshWidget, Unavailable } from './AppWidget';
 import { useBox } from './size';
 import type { SettingsProps, WidgetProps } from './widgets';
@@ -59,9 +62,7 @@ export function SlideshowWidget({ widget, kind, onConfigure }: WidgetProps & { k
   const settings = widget.settings as SlideshowSettings;
   const { height } = useBox();
   const tiny = height > 0 && height < 110;
-  const { data, error, reload } = useApi<HomeWidgetData>(`${dataPath(widget.kind)}?settings=${queryOf(settings)}`, {
-    interval: (kind?.refresh_seconds ?? 900) * 1000,
-  });
+  const { data, error, reload } = useWidgetData(widget, kind?.refresh_seconds ?? 900);
   const slides = ((data?.view ?? {}) as SlideshowView).slides ?? [];
   const [index, setIndex] = useState(0);
   const [playing, setPlaying] = useState(true);
@@ -125,72 +126,48 @@ export function SlideshowSettings({ widget, onChange }: SettingsProps) {
   const set = (patch: SlideshowSettings) => onChange({ ...settings, ...patch });
   return (
     <>
-      <label className="widget-setting">
-        <span className="widget-setting-label">Photos</span>
-        <select
-          className="widget-input"
+      <div className="widget-setting">
+        <Picker
+          label="Photos"
           value={source}
-          onChange={(event) => set({ source: event.target.value as Source })}
-        >
-          {SOURCES.map(([id, name]) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-        </select>
-      </label>
+          options={SOURCES.map(([id, name]) => ({ value: id, label: name }))}
+          onChange={(chosen) => set({ source: chosen })}
+        />
+      </div>
       {source === 'album' && (
-        <label className="widget-setting">
-          <span className="widget-setting-label">Album</span>
-          <select
-            className="widget-input"
+        <div className="widget-setting">
+          <Picker
+            label="Album"
             value={settings.album_id ?? ''}
-            onChange={(event) => set({ album_id: event.target.value })}
-          >
-            <option value="">Choose one…</option>
-            {albums.map((album) => (
-              <option key={album.id} value={album.id}>
-                {album.name}
-              </option>
-            ))}
-          </select>
+            placeholder="Choose one…"
+            options={albums.map((album) => ({ value: album.id, label: album.name }))}
+            onChange={(album_id) => set({ album_id })}
+          />
           {data && data.state !== 'ok' && <p className="muted widget-setting-hint">{data.detail}</p>}
-        </label>
+        </div>
       )}
-      <label className="widget-setting">
-        <span className="widget-setting-label">Each photo shows for</span>
-        <select
-          className="widget-input"
-          value={settings.seconds ?? 12}
-          onChange={(event) => set({ seconds: Number(event.target.value) })}
-        >
-          {SPEEDS.map((value) => (
-            <option key={value} value={value}>
-              {value < 60 ? `${value} seconds` : '1 minute'}
-            </option>
-          ))}
-        </select>
-      </label>
+      <div className="widget-setting">
+        <Picker
+          label="Each photo shows for"
+          value={String(settings.seconds ?? 12)}
+          options={SPEEDS.map((value) => ({
+            value: String(value),
+            label: value < 60 ? `${value} seconds` : '1 minute',
+          }))}
+          onChange={(seconds) => set({ seconds: Number(seconds) })}
+        />
+      </div>
       <div className="widget-setting">
         <span className="widget-setting-label">Fit</span>
-        <div className="segmented" role="radiogroup" aria-label="Fit">
-          {(
-            [
-              ['cover', 'Fill the widget'],
-              ['contain', 'Whole photo'],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              role="radio"
-              aria-checked={(settings.fit ?? 'cover') === value}
-              onClick={() => set({ fit: value })}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          label="Fit"
+          value={settings.fit ?? 'cover'}
+          options={[
+            { value: 'cover', label: 'Fill the widget' },
+            { value: 'contain', label: 'Whole photo' },
+          ]}
+          onChange={(fit) => set({ fit })}
+        />
       </div>
     </>
   );

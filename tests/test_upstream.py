@@ -10,10 +10,12 @@ from unittest.mock import patch
 
 import yaml
 
+from ctl.catalog.registry import load
+from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_releases, update_checks, upstream
-from ctl.registry import load
-from ctl.runtime import RuntimePaths
 from ctl.store import records
+
+ROOT = Path(__file__).resolve().parents[1]
 
 APPROVED = "ghcr.io/mealie-recipes/mealie:v3.30.0@sha256:approved"
 
@@ -151,6 +153,24 @@ class CandidateTests(unittest.TestCase):
         self.found()
         foundation = dataclasses.replace(self.service, stage="foundation")
         self.assertIsNone(upstream.candidate(foundation, self.root, "cpu", self.paths))
+
+
+class SameReleaseTests(unittest.TestCase):
+    """A release taken from the app's makers, in another build: Ollama v0.40.21 moving to a CPU-only machine."""
+
+    def setup(self, found):
+        service = load().get("ollama")
+        installed = app_releases.Release("v0.40.21", {"ollama": "ollama/ollama:0.40.21@sha256:a"}, "nvidia", "d")
+        with patch.object(upstream, "_images", return_value=found):
+            return upstream.same_release(service, ROOT, installed, "cpu")
+
+    def test_the_same_version_is_found_for_the_other_build(self):
+        release = self.setup({"cpu": {"ollama": "ollama/ollama:0.40.21@sha256:b"}})
+        self.assertEqual((release.version, release.variant, release.definition), ("v0.40.21", "cpu", "d"))
+        self.assertEqual(release.images, {"ollama": "ollama/ollama:0.40.21@sha256:b"})
+
+    def test_a_build_not_published_for_that_version_is_none(self):
+        self.assertIsNone(self.setup({"nvidia": {"ollama": "x"}}))
 
 
 class AfterUpdateCheckTests(unittest.TestCase):

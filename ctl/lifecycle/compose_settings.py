@@ -23,10 +23,12 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from ctl.compute import compose_overrides
-from ctl.registry import Service
-from ctl.runtime import RuntimePaths
-from ctl.secrets import read_runtime_env
+from ctl.catalog.registry import Service
+from ctl.engine.compose import LIBRARIES_FILE, option_files
+from ctl.host import compute
+from ctl.host.runtime import RuntimePaths
+from ctl.machines import registry
+from ctl.store.env_secrets import read_runtime_env
 
 VAULTWARDEN_SERVE_PORT = "8443"
 
@@ -40,7 +42,7 @@ def vault_domain(dns_name: str) -> str:
 
 
 def _tailnet_name() -> str:
-    from ctl.service_state import tailnet_dns_name
+    from ctl.engine.service_state import tailnet_dns_name
 
     try:
         return tailnet_dns_name()
@@ -50,7 +52,7 @@ def _tailnet_name() -> str:
 
 def identity_env(paths: RuntimePaths | None = None, env_file: Path | None = None) -> dict[str, str]:
     """Authentik's Compose values, read from the settings file the installer generated."""
-    from ctl.platform_apps import by_capability
+    from ctl.catalog.platform_apps import by_capability
 
     paths = paths or RuntimePaths()
     env_file = env_file or paths.projects / by_capability("identity_provider").id / ".env"
@@ -80,12 +82,36 @@ def settings(service: Service, project: Path, paths: RuntimePaths | None = None)
     """The environment and extra Compose files for any start or stop of ``service`` in ``project``."""
     capabilities = set(service.manifest.capabilities)
     if "identity_provider" in capabilities:
-        return identity_env(paths), compose_overrides(service.id, project)
+        return identity_env(paths), compose_overrides(service.id, project, paths)
     if "backup_service" in capabilities:
-        # The data folders the backup service reads, written by ctl.backup_service.
+        # The data folders the backup service reads, written by ctl.backup.backup_service.
+        from ctl.backup import remote
+
         sources = project / "docker-compose.sources.yml"
-        return {}, [*([sources] if sources.is_file() else []), *compose_overrides(service.id, project)]
+        # Once another machine has joined, the service that serves it its backups starts and stops with Kopia.
+        return remote.server_env(paths or RuntimePaths()), [
+            *([sources] if sources.is_file() else []),
+            *compose_overrides(service.id, project, paths),
+        ]
     if "password_store" in capabilities:
         env, extra = vault_env(project, _tailnet_name(), paths)
-        return env, [*extra, *compose_overrides(service.id, project)]
-    return {}, compose_overrides(service.id, project)
+        return env, [*extra, *compose_overrides(service.id, project, paths)]
+    return {}, compose_overrides(service.id, project, paths)
+
+
+def compose_overrides(service_id: str, project: Path, paths: RuntimePaths | None = None) -> list[Path]:
+    """Return only checked-in/runtime-materialized overrides, never browser paths.
+
+    An app with no release record yet takes the build its own machine's graphics card runs.
+    """
+    mode = compute.recorded_mode(project) or compute.resolved_mode(
+        registry.card_of(service_id, paths or RuntimePaths())
+    )
+    candidate = project / f"docker-compose.{mode}.yml"
+    libraries = project / LIBRARIES_FILE
+    return [
+        *([candidate] if mode != "cpu" and candidate.is_file() else []),
+        *option_files(project),
+        # Last: a library on another drive wins over every file above (ctl/drives/libraries.py).
+        *([libraries] if libraries.is_file() else []),
+    ]

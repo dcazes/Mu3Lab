@@ -1,16 +1,16 @@
-"""Home widgets for Prowlarr (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for Prowlarr (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 Indexers (administrators): how many sites Prowlarr searches, how many searches and grabs they served,
-and which are failing now, read with Mu3Lab's client for the Servarr apps (``ctl.servarr``).
+and which are failing now, read with Mu3Lab's client for the Servarr apps (``ctl.engine.servarr``).
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from ctl.app_widgets import WidgetContext, WidgetError, until
 from ctl.engine.loopback import LoopbackError
-from ctl.servarr import Servarr
+from ctl.engine.servarr import Servarr
+from ctl.home.app_widgets import WidgetContext, WidgetError, until
 
 KEY_ENV = "PROWLARR_API_KEY"
 

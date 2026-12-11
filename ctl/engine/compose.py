@@ -3,7 +3,7 @@
 The file set is decided here and nowhere else: the app's ``docker-compose.yml``,
 the per-machine release record (``docker-compose.digest.yml``), the GPU override
 for this computer (``docker-compose.<nvidia|amd>.yml``) and any first-start
-overrides a rule adds. Commands go through ``ctl.actions`` so they share its
+overrides a rule adds. Commands go through ``ctl.host.actions`` so they share its
 Docker-group handling, logging and cancellation checks.
 """
 
@@ -13,8 +13,8 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ctl import actions
-from ctl.jobs import redact
+from ctl.host import actions
+from ctl.tasks.jobs import redact
 
 Log = Callable[[str], None]
 RELEASE_RECORD = "docker-compose.digest.yml"
@@ -31,9 +31,13 @@ def option_env(path: Path) -> str:
     return "MU3LAB_OPTION_" + name.upper().replace("-", "_")
 
 
+# Libraries moved to another drive, bound where the app's own files expect them (ctl/drives/libraries.py).
+LIBRARIES_FILE = "docker-compose.libraries.yml"
+
+
 def option_files(directory: Path) -> list[Path]:
     """The optional parts switched on in this project's settings (its ``.env``)."""
-    from ctl.secrets import read_runtime_env
+    from ctl.store.env_secrets import read_runtime_env
 
     candidates = sorted(directory.glob(OPTION_PREFIX + "*.yml"))
     if not candidates:
@@ -83,6 +87,10 @@ class Compose:
         files.extend(option_files(self.directory))
         # A caller's extras may already name an optional part; Compose gets each file once.
         files.extend(path for path in extra if path not in files)
+        # Last, so a library on another drive wins over every file above (ctl/drives/libraries.py).
+        libraries = self.directory / LIBRARIES_FILE
+        if libraries.is_file() and libraries not in files:
+            files.append(libraries)
         return files
 
     def overrides(self, extra: Sequence[Path] = ()) -> list[Path]:
@@ -140,10 +148,8 @@ class Compose:
         The script travels on standard input, so it never appears in a command
         line or log; only its ``MU3LAB_OUTPUT``/``MU3LAB_ERROR`` lines are kept.
         """
-        argv = ["docker", "compose"]
-        for path in self.files():
-            argv.extend(["-f", str(path)])
-        argv.extend(["--project-directory", str(self.directory), "exec", "-T", service, *interpreter, *args])
+        # compose_argv runs it on the machine the app's containers are on.
+        argv = actions.compose_argv(self.directory, self.overrides(), "exec", "-T", service, *interpreter, *args)
         rc, output = actions.docker_cmd_with_stdin(argv, script, lambda _line: None, timeout=timeout)
         outputs, error = parse_script_output(output)
         if rc and not error:

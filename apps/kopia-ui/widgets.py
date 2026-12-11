@@ -1,4 +1,4 @@
-"""Home widgets for Kopia backups (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for Kopia backups (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 Backups shows what Mu3Lab itself records about every backup, so it works while Kopia is stopped:
 the newest backup of Mu3Lab and of each app, whether it was checked, and the next scheduled run.
@@ -8,9 +8,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from ctl import backup_service
-from ctl import backups as saved
-from ctl.app_widgets import WidgetContext, ago, until
+from ctl.backup import backup_service
+from ctl.backup import backups as saved
+from ctl.home.app_widgets import WidgetContext, ago, until
 from ctl.manifest.catalog import cached
 
 LOOK = {

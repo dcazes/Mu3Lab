@@ -6,7 +6,7 @@ from __future__ import annotations
 import unittest
 from unittest.mock import patch
 
-from ctl import app_widgets
+from ctl.home import app_widgets
 from ctl.manifest.catalog import cached
 from ctl.manifest.models import HomeWidgetSpec
 

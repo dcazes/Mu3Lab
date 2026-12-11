@@ -108,7 +108,7 @@ fallback.
 
 **Fix (task 0-1):** Change the fallback to `${TZ:-UTC}`, matching Mealie and
 Baby Buddy. Expose `GROCY_CURRENCY` as a `configuration:` field. Default it
-from the host locale if `ctl/hostinfo.py` can supply one (add a small
+from the host locale if `ctl/host/hostinfo.py` can supply one (add a small
 function with a test if needed), otherwise `USD`, and make the setting
 visible. Every new app in this plan uses `${TZ:-UTC}` (or the app's own
 time-zone variable fed from `${TZ}`); never hard-code a zone.

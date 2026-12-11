@@ -19,16 +19,17 @@ from unittest.mock import ANY, patch
 import yaml
 from fastapi.testclient import TestClient
 
-from ctl import database_dumps, job_guard
 from ctl.api import create_app
-from ctl.backups import BackupError
-from ctl.jobs import JobStore, job_params
+from ctl.backup import database_dumps
+from ctl.backup.backups import BackupError
+from ctl.catalog.registry import load
+from ctl.host import job_guard
+from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_releases, in_progress, maintenance, restore, update
 from ctl.lifecycle.app_releases import Release
 from ctl.manifest.models import BackupSpec
-from ctl.registry import load
-from ctl.runtime import RuntimePaths
 from ctl.store import records
+from ctl.tasks.jobs import JobStore, job_params
 
 ROOT = Path(__file__).resolve().parents[1]
 OLD = Release("v3.22.0", {"mealie": "ghcr.io/mealie-recipes/mealie:v3.22.0@sha256:old"})
@@ -67,16 +68,16 @@ class _Workflow(unittest.TestCase):
         self.stack = ExitStack()
         self.addCleanup(self.stack.close)
         self.addCleanup(self.temp.cleanup)
-        for module in ("ctl.lifecycle.app_releases", "ctl.lifecycle.deployments", "ctl.app_settings"):
+        for module in ("ctl.lifecycle.app_releases", "ctl.lifecycle.deployments", "ctl.catalog.app_settings"):
             self.stack.enter_context(patch(f"{module}.RuntimePaths", return_value=self.paths))
         for module in (restore, update, in_progress):
             self.stack.enter_context(patch.object(module, "RuntimePaths", return_value=self.paths))
         app_releases.write("mealie", OLD)
-        self.stack.enter_context(patch("ctl.service_ops.project_path", return_value=self.project))
+        self.stack.enter_context(patch("ctl.engine.service_ops.project_path", return_value=self.project))
         for module in (restore, update):
             self.stack.enter_context(patch.object(module, "data_directories", return_value=[self.live]))
         self.download = self.stack.enter_context(patch.object(app_releases, "download"))
-        self.update_download = self.stack.enter_context(patch("ctl.update_downloads.ensure"))
+        self.update_download = self.stack.enter_context(patch("ctl.engine.update_downloads.ensure"))
         # What works before an update (sign-in, chat connections, widgets); none here unless a test says so.
         self.working = self.stack.enter_context(patch.object(update.update_checks, "baseline", return_value=[]))
         self.broken = self.stack.enter_context(patch.object(update.update_checks, "regressions", return_value=[]))
@@ -85,17 +86,21 @@ class _Workflow(unittest.TestCase):
         self.validate = self.stack.enter_context(patch.object(update, "_validate"))
         self.stack.enter_context(patch("ctl.lifecycle.app_control.stop", side_effect=self.stop))
         self.stack.enter_context(patch("ctl.lifecycle.app_control.start", side_effect=self.start))
-        self.unpack = self.stack.enter_context(patch("ctl.backups.restore_folder", side_effect=self.restore_folder))
-        self.stack.enter_context(patch("ctl.backups.wipe", side_effect=self.wipe))
-        self.stack.enter_context(patch("ctl.backups.snapshots", side_effect=lambda *_a, **_k: self.listing))
+        self.unpack = self.stack.enter_context(
+            patch("ctl.backup.backups.restore_folder", side_effect=self.restore_folder)
+        )
+        self.stack.enter_context(patch("ctl.backup.backups.wipe", side_effect=self.wipe))
+        self.stack.enter_context(patch("ctl.backup.backups.snapshots", side_effect=lambda *_a, **_k: self.listing))
         self.snapshot = self.stack.enter_context(
-            patch("ctl.backups.snapshot", return_value={"snapshot_id": PRE_UPDATE, "files": 1})
+            patch("ctl.backup.backups.snapshot", return_value={"snapshot_id": PRE_UPDATE, "files": 1})
         )
         # Copying and loading databases runs containers; here it only notes what it would do.
         self.loads: list[str] = []
-        self.dump = self.stack.enter_context(patch("ctl.database_dumps.write", side_effect=self.write_dumps))
-        self.stack.enter_context(patch("ctl.database_dumps.prepare", side_effect=lambda *_a, **_k: list(self.loads)))
-        self.load = self.stack.enter_context(patch("ctl.database_dumps.load", side_effect=self.load_dumps))
+        self.dump = self.stack.enter_context(patch("ctl.backup.database_dumps.write", side_effect=self.write_dumps))
+        self.stack.enter_context(
+            patch("ctl.backup.database_dumps.prepare", side_effect=lambda *_a, **_k: list(self.loads))
+        )
+        self.load = self.stack.enter_context(patch("ctl.backup.database_dumps.load", side_effect=self.load_dumps))
 
     # --- fakes
 
@@ -230,7 +235,7 @@ class RestoreTests(_Workflow):
         self.assertEqual(job["state"], "succeeded", job["detail"])
         self.assertEqual(self.installed(), OLD)
         self.assertIn("back on v3.22.0", job["detail"])
-        self.download.assert_called_once_with(OLD.images, ANY)
+        self.download.assert_called_once_with(OLD.images, ANY, context="default")
 
     def test_a_backup_from_a_release_this_machine_never_ran_is_not_restored(self):
         self.backup("v3.10.0")

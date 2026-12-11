@@ -18,6 +18,7 @@ export const stateLabel: Record<Service['display_state'], string> = {
   not_installed: 'Not installed',
   needs_setup: 'Needs setup',
   needs_attention: 'Needs attention',
+  asleep: 'Asleep',
 };
 
 /** What a working app is doing, from the job that made it busy. */
@@ -55,6 +56,7 @@ export function stateTone(state: string): Tone {
         not_installed: 'gray',
         needs_setup: 'amber',
         needs_attention: 'red',
+        asleep: 'gray',
       } as Record<string, Tone>
     )[state] || 'gray'
   );
@@ -252,14 +254,13 @@ export const signInLabel: Record<string, string> = {
 export function signInSummary(service: Service) {
   const identity = service.identity;
   if (!identity) return { label: humanizeAuth(service.auth), tone: 'gray' as Tone };
+  // Tone Rule: an unavailable app (degraded) needs a look, so it is amber, not red.
   const tone: Tone =
     identity.state === 'ready'
       ? 'green'
-      : identity.state === 'degraded'
-        ? 'red'
-        : identity.state === 'unsupported' || identity.state === 'off'
-          ? 'gray'
-          : 'amber';
+      : identity.state === 'unsupported' || identity.state === 'off'
+        ? 'gray'
+        : 'amber';
   return { label: signInLabel[identity.mode] || identity.mode, tone };
 }
 
@@ -277,3 +278,8 @@ export function backupsOn(services: Service[]): boolean {
   const app = services.find((service) => service.id === BACKUP_APP_ID);
   return Boolean(app && isInstalled(app));
 }
+
+export const isAsleep = (service: Service) => service.display_state === 'asleep';
+/** An asleep app's tooltip: "Asleep: Power PC is asleep" (or "is waking up"). */
+export const asleepTitle = (service: Service) =>
+  `Asleep: ${(service.reason || `${service.machine_name} is asleep`).replace(/\.$/, '')}`;

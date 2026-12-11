@@ -18,6 +18,11 @@ widgets:
   start: [4, 4]
 version: v0.64.2
 upstream: navidrome/navidrome
+# A big library Settings > Storage can move to another drive (ctl/drives/libraries.py).
+libraries:
+- name: music
+  title: Music
+  path: music
 service:
   local_port: 4533
   health:
@@ -34,6 +39,9 @@ route:
     path: /rest/*
     header: ''
     header_prefix: ''
+# People outside the household an administrator gives this app (ctl/household/guests.py).
+guests:
+  sees: The music library, to play and make their own playlists, in the browser. Phone apps need a household login.
 sign_in:
   method: trusted_header
   note: Authentik protects the private address and tells Navidrome who you are. Phone apps sign in with the Navidrome

@@ -7,15 +7,15 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from ctl.control_state import ControlState
+from ctl.catalog.registry import load
 from ctl.engine.runtime import render_service as materialize
-from ctl.install_batches import InstallBatchStore
-from ctl.jobs import JobStore
-from ctl.registry import load
-from ctl.runtime import RuntimePaths
-from ctl.secrets import read_runtime_env
-from ctl.service_ops import reset_failed_application
+from ctl.engine.service_ops import reset_failed_application
+from ctl.host.runtime import RuntimePaths
 from ctl.store import workflows as workflow_secrets
+from ctl.store.control_state import ControlState
+from ctl.store.env_secrets import read_runtime_env
+from ctl.tasks.install_batches import InstallBatchStore
+from ctl.tasks.jobs import JobStore
 from tests.support import runtime_paths
 
 
@@ -79,8 +79,8 @@ class BatchPersistenceTests(unittest.TestCase):
                 "display_name": "Operator",
             }
             with (
-                patch("ctl.install_batches.workflow_secrets.save_job_identity"),
-                patch("ctl.install_batches.workflow_secrets.job_identity", return_value=identity),
+                patch("ctl.tasks.install_batches.workflow_secrets.save_job_identity"),
+                patch("ctl.tasks.install_batches.workflow_secrets.job_identity", return_value=identity),
             ):
                 batch = batches.create(
                     load(),
@@ -130,8 +130,8 @@ class BatchPersistenceTests(unittest.TestCase):
                 "display_name": "Operator",
             }
             with (
-                patch("ctl.install_batches.workflow_secrets.save_job_identity"),
-                patch("ctl.install_batches.workflow_secrets.job_identity", return_value=identity),
+                patch("ctl.tasks.install_batches.workflow_secrets.save_job_identity"),
+                patch("ctl.tasks.install_batches.workflow_secrets.job_identity", return_value=identity),
             ):
                 batch = batches.create(
                     load(),
@@ -175,8 +175,8 @@ class BatchPersistenceTests(unittest.TestCase):
                 "display_name": "Operator",
             }
             with (
-                patch("ctl.install_batches.workflow_secrets.save_job_identity"),
-                patch("ctl.install_batches.workflow_secrets.job_identity", return_value=identity),
+                patch("ctl.tasks.install_batches.workflow_secrets.save_job_identity"),
+                patch("ctl.tasks.install_batches.workflow_secrets.job_identity", return_value=identity),
             ):
                 batch = batches.create(
                     load(),
@@ -217,8 +217,8 @@ class BatchPersistenceTests(unittest.TestCase):
                 "display_name": "Operator",
             }
             with (
-                patch("ctl.install_batches.workflow_secrets.save_job_identity"),
-                patch("ctl.install_batches.workflow_secrets.job_identity", return_value=identity),
+                patch("ctl.tasks.install_batches.workflow_secrets.save_job_identity"),
+                patch("ctl.tasks.install_batches.workflow_secrets.job_identity", return_value=identity),
             ):
                 batch = batches.create(
                     load(),
@@ -256,8 +256,8 @@ class FailedApplicationResetTests(unittest.TestCase):
             )
             service = load().get("nextcloud")
             with (
-                patch("ctl.service_ops.project_path", return_value=project),
-                patch("ctl.service_ops.actions.compose_down", return_value=(0, "removed")) as down,
+                patch("ctl.engine.service_ops.project_path", return_value=project),
+                patch("ctl.engine.service_ops.actions.compose_down", return_value=(0, "removed")) as down,
             ):
                 ok, detail = reset_failed_application(service, Path(tmp), lambda _line: None)
             self.assertTrue(ok)

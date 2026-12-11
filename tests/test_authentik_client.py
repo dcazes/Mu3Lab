@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 from ctl.integrations.authentik import password_hash
-from ctl.secrets import clear_authentik_bootstrap, ensure_authentik_env, read_runtime_env
+from ctl.store.env_secrets import clear_authentik_bootstrap, ensure_authentik_env, read_runtime_env
 
 
 class AuthentikClientTests(unittest.TestCase):
@@ -21,7 +21,7 @@ class AuthentikClientTests(unittest.TestCase):
     def test_the_recovery_flow_is_set_on_authentiks_own_default_brand(self):
         import yaml
 
-        from ctl.authentik_blueprints import render_gate_blueprint
+        from ctl.household.authentik_blueprints import render_gate_blueprint
 
         document = yaml.safe_load(
             render_gate_blueprint("mu3lab.example.ts.net", 8443).replace("!KeyOf", "").replace("!Find", "")

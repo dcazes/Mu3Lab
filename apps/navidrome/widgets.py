@@ -1,4 +1,4 @@
-"""Home widgets for Navidrome (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for Navidrome (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 Music: how many songs the household library holds, when it was last scanned, and the newest albums,
 through Navidrome's Subsonic API as Mu3Lab's own account (the chat connector's).
@@ -10,7 +10,7 @@ import hashlib
 import secrets
 from typing import Any
 
-from ctl.app_widgets import WidgetContext, WidgetError, ago
+from ctl.home.app_widgets import WidgetContext, WidgetError, ago
 
 CONNECTOR = "navidrome-adapter"
 USERNAME = "mu3lab-service"

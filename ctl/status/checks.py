@@ -17,7 +17,7 @@ from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from typing import Any, Literal
 
-from ctl.registry import Service
+from ctl.catalog.registry import Service
 
 CheckState = Literal["pass", "checking", "fail", "pending", "stale", "not_required"]
 CHECK_STATES = frozenset({"pass", "checking", "fail", "pending", "stale", "not_required"})

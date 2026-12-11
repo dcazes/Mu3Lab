@@ -8,40 +8,59 @@ import {
   Gauge,
   Group,
   LayoutGrid,
+  ToggleRight,
+  Workflow,
+  Mic,
+  AudioLines,
   type LucideIcon,
   MessageCircle,
   Newspaper,
+  Server,
   Search,
   Thermometer,
+  Timer,
   TrendingUp,
   TrendingUpDown,
 } from 'lucide-react';
 import type { ComponentType } from 'react';
 import type { HomeWidget, HomeWidgetKind } from '../../../api';
 import { AppIcon } from '../../../components/AppIcon';
-import { AppWidget, AppWidgetSettings } from './AppWidget';
+import { AppWidget, KeySettings } from './AppWidget';
 import { AppsWidget } from './AppsWidget';
-import { GroupSettings } from './GroupSettings';
 import { AskWidget } from './AskWidget';
-import { CalendarSettings, CalendarWidget } from './CalendarWidget';
+import { CalendarWidget } from './CalendarWidget';
 import { CameraWidget, CameraWidgetSettings } from './CameraWidget';
 import { SearchWidget } from './SearchWidget';
-import { StocksSettings, StocksWidget } from './StocksWidget';
+import { StocksWidget } from './StocksWidget';
 import { ThermostatWidget } from './ThermostatWidget';
-import { WeatherSettings, WeatherWidget } from './WeatherWidget';
-import { ClockSettings, ClockWidget } from './ClockWidget';
-import { BookmarksSettings, BookmarksWidget } from './BookmarksWidget';
-import { ConvertSettings, ConvertWidget } from './ConvertWidget';
-import { RssSettings, RssWidget } from './RssWidget';
+import { WeatherWidget } from './WeatherWidget';
+import { ClockWidget } from './ClockWidget';
+import { BookmarksWidget } from './BookmarksWidget';
+import { ConvertWidget } from './ConvertWidget';
+import { RssWidget } from './RssWidget';
+import { MachineWidget } from './MachineWidget';
 import { ResourcesWidget } from './ResourcesWidget';
-import { MoversSettings, MoversWidget } from './MoversWidget';
+import { MoversWidget } from './MoversWidget';
 import { NotesSettings, NotesWidget } from './NotesWidget';
+import { JournalWidget } from './JournalWidget';
+import { DreamsWidget } from './DreamsWidget';
+import { BudgetWidget } from './BudgetWidget';
+import { PlayerWidget } from './PlayerWidget';
+import { PomodoroWidget } from './PomodoroWidget';
+import { AutomationsWidget } from './AutomationsWidget';
+import { AppSwitchesWidget, AppSwitchesSettings } from './AppSwitchesWidget';
+import { DictateWidget } from './DictateWidget';
+import { TalkWidget } from './TalkWidget';
 import { SlideshowSettings, SlideshowWidget } from './SlideshowWidget';
 
 export interface WidgetProps {
   widget: HomeWidget;
+  /** Its kind as the server describes it: sizes, settings fields, an app widget's details. */
+  kind?: HomeWidgetKind;
   /** Open this widget's settings (switching to edit mode), for a widget not set up yet. */
   onConfigure: () => void;
+  /** Save some of its settings outside edit mode (a quick choice on the widget itself). */
+  onSetting?: (patch: Record<string, unknown>) => void;
 }
 
 export interface SettingsProps {
@@ -54,6 +73,7 @@ export interface WidgetInfo {
   description: string;
   icon: LucideIcon | ComponentType<{ className?: string }>;
   Component: ComponentType<WidgetProps>;
+  /** Settings of its own, after the ones its kind declares (FieldsForm): a picker that needs the app. */
   Settings?: ComponentType<SettingsProps>;
   /** Open the settings as soon as it is added (default: whenever it has settings). */
   setUpOnAdd?: boolean;
@@ -71,14 +91,12 @@ export const WIDGETS: Record<string, WidgetInfo> = {
     description: 'Now and the next few days, for a place you choose.',
     icon: CloudSun,
     Component: WeatherWidget,
-    Settings: WeatherSettings,
   },
   calendar: {
     title: 'Calendar',
     description: 'Your upcoming events, from the same calendar as the Calendar page.',
     icon: CalendarDays,
     Component: CalendarWidget,
-    Settings: CalendarSettings,
     to: '/calendar',
   },
   ask: {
@@ -105,7 +123,6 @@ export const WIDGETS: Record<string, WidgetInfo> = {
     description: 'Prices and today’s change for the tickers you follow (Yahoo Finance).',
     icon: TrendingUp,
     Component: StocksWidget,
-    Settings: StocksSettings,
   },
   thermostat: {
     title: 'Thermostat',
@@ -113,19 +130,54 @@ export const WIDGETS: Record<string, WidgetInfo> = {
     icon: Thermometer,
     Component: ThermostatWidget,
   },
+  automations: {
+    title: 'Automations',
+    description: 'Send a photo to be filed in the right apps, and add or skip what your automations found.',
+    icon: Workflow,
+    Component: AutomationsWidget,
+    setUpOnAdd: false,
+    to: '/settings/automations',
+  },
+  'app-switches': {
+    title: 'App switches',
+    description: 'Start and stop apps from Home, with a switch for each (administrators only).',
+    icon: ToggleRight,
+    Component: AppSwitchesWidget,
+    Settings: AppSwitchesSettings,
+    setUpOnAdd: false,
+  },
+  dictate: {
+    title: 'Dictate',
+    description: 'Speak and it writes it down, to copy, add to your journal or a note, or ask the assistant.',
+    icon: Mic,
+    Component: DictateWidget,
+    setUpOnAdd: false,
+  },
+  talk: {
+    title: 'Talk',
+    description: 'A voice conversation with the assistant right here, with captions as you both speak.',
+    icon: AudioLines,
+    Component: TalkWidget,
+    setUpOnAdd: false,
+  },
+  pomodoro: {
+    title: 'Pomodoro',
+    description: 'A focus timer: work, then a short break, and a longer one every few rounds.',
+    icon: Timer,
+    Component: PomodoroWidget,
+    setUpOnAdd: false,
+  },
   group: {
     title: 'Group',
     description: 'A titled box that keeps several widgets together. Drag widgets into it; they move with it.',
     icon: Group,
     Component: () => null,
-    Settings: GroupSettings,
   },
   clock: {
     title: 'Clock',
     description: 'The time here, and in up to six other places.',
     icon: Clock,
     Component: ClockWidget,
-    Settings: ClockSettings,
     setUpOnAdd: false,
   },
   bookmarks: {
@@ -133,14 +185,12 @@ export const WIDGETS: Record<string, WidgetInfo> = {
     description: 'Your bookmarks as tiles or a list, a click away.',
     icon: Bookmark,
     Component: BookmarksWidget,
-    Settings: BookmarksSettings,
   },
   convert: {
     title: 'Convert',
     description: 'Quick conversions: length, weight, temperature, cooking, and currency at today’s rates.',
     icon: ArrowLeftRight,
     Component: ConvertWidget,
-    Settings: ConvertSettings,
     setUpOnAdd: false,
   },
   rss: {
@@ -148,7 +198,6 @@ export const WIDGETS: Record<string, WidgetInfo> = {
     description: 'The newest stories from the news feeds (RSS or Atom) you choose.',
     icon: Newspaper,
     Component: RssWidget,
-    Settings: RssSettings,
   },
   resources: {
     title: 'Server',
@@ -156,12 +205,17 @@ export const WIDGETS: Record<string, WidgetInfo> = {
     icon: Gauge,
     Component: ResourcesWidget,
   },
+  machine: {
+    title: 'Machine',
+    description: 'How this board’s machine is doing, with a button to wake it when it is asleep (administrators only).',
+    icon: Server,
+    Component: MachineWidget,
+  },
   movers: {
     title: 'Top movers',
     description: 'A ticker of today’s biggest stock gainers, losers or most traded, or your own tickers.',
     icon: TrendingUpDown,
     Component: MoversWidget,
-    Settings: MoversSettings,
     setUpOnAdd: false,
   },
   camera: {
@@ -174,6 +228,16 @@ export const WIDGETS: Record<string, WidgetInfo> = {
 };
 
 const fromApps = new Map<string, WidgetInfo>();
+
+// App widgets drawn their own way (manifest ``view``); the rest show figures and a list.
+const VIEWS: Partial<Record<string, ComponentType<WidgetProps & { kind?: HomeWidgetKind }>>> = {
+  notes: NotesWidget,
+  slideshow: SlideshowWidget,
+  journal: JournalWidget,
+  dreams: DreamsWidget,
+  budget: BudgetWidget,
+  player: PlayerWidget,
+};
 
 /**
  * What the board needs to draw any widget: Mu3Lab's own from ``WIDGETS``, an app's from what the
@@ -197,27 +261,26 @@ export function widgetInfo(kind: string, kinds: readonly HomeWidgetKind[]): Widg
         </span>
       );
     },
-    // Most app widgets show figures and a list; a few are drawn their own way (manifest ``view``).
-    Component:
-      entry?.view === 'notes'
+    Component: (() => {
+      const View = entry?.view ? VIEWS[entry.view] : undefined;
+      return View
         ? function Widget(props: WidgetProps) {
-            return <NotesWidget {...props} kind={entry} />;
+            return <View {...props} kind={entry} />;
           }
-        : entry?.view === 'slideshow'
-          ? function Widget(props: WidgetProps) {
-              return <SlideshowWidget {...props} kind={entry} />;
-            }
-          : function Widget(props: WidgetProps) {
-              return <AppWidget {...props} kind={entry} />;
-            },
+        : function Widget(props: WidgetProps) {
+            return <AppWidget {...props} kind={entry} />;
+          };
+    })(),
     Settings:
       entry?.view === 'notes'
         ? NotesSettings
         : entry?.view === 'slideshow'
           ? SlideshowSettings
-          : function Settings(props: SettingsProps) {
-              return <AppWidgetSettings {...props} kind={entry} />;
-            },
+          : entry?.key_label
+            ? function Settings(props: SettingsProps) {
+                return <KeySettings {...props} kind={entry} />;
+              }
+            : undefined,
     // A widget that takes a key, or a view that needs a choice (which document), opens its settings when added.
     setUpOnAdd: Boolean(entry?.key_label) || entry?.view === 'notes',
     appId,

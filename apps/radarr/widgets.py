@@ -1,8 +1,8 @@
-"""Home widgets for Radarr (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for Radarr (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 Upcoming films: the household's films released in the next month (in cinemas, digitally or on disc),
 and whether each is downloaded, with Radarr's queue. Read with Mu3Lab's Radarr client
-(``ctl.servarr``, the same one its setup uses) and Radarr's API key.
+(``ctl.engine.servarr``, the same one its setup uses) and Radarr's API key.
 """
 
 from __future__ import annotations
@@ -10,9 +10,9 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from ctl.app_widgets import WidgetContext, WidgetError
 from ctl.engine.loopback import LoopbackError
-from ctl.servarr import Servarr
+from ctl.engine.servarr import Servarr
+from ctl.home.app_widgets import WidgetContext, WidgetError
 
 KEY_ENV = "RADARR_API_KEY"
 DAYS = 30

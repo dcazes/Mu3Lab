@@ -1,0 +1,138 @@
+/* ---------- settings-data (Settings redesign) ---------- */
+.storage-drives {
+  display: grid;
+  gap: var(--space-4, 16px);
+}
+.storage-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  margin-right: 8px;
+}
+.storage-people {
+  display: inline-flex;
+  align-items: center;
+  font-size: 13px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.avatar-row {
+  display: inline-flex;
+}
+.avatar {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  margin-left: -6px;
+  border-radius: 50%;
+  border: 2px solid var(--surface, #fff);
+  background: var(--text-2);
+  color: var(--surface, #fff);
+  font-size: 10px;
+  font-weight: 600;
+}
+.avatar:first-child {
+  margin-left: 0;
+}
+.avatar.is-view {
+  background: var(--text-3);
+}
+.avatar.is-more {
+  background: var(--border, #ddd);
+  color: var(--text);
+}
+.row:focus-visible,
+.library-row:focus-visible {
+  outline: 2px solid var(--accent, #2a78d6);
+  outline-offset: -2px;
+}
+
+/* Backups: the three-step flow, and the one panel open under it */
+.backup-panel {
+  display: grid;
+  gap: var(--space-3, 12px);
+  margin-top: var(--space-4, 16px);
+}
+.backup-runs {
+  display: grid;
+  gap: var(--space-2, 8px);
+}
+.backup-runs small {
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+.backup-runs .viz-runs-label small {
+  display: block;
+  font-weight: 400;
+}
+
+/* Backups runs: dots with the date of the last and the next one under them */
+.dated-runs {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: var(--text-sm);
+}
+.dated-runs-label {
+  min-width: 9em;
+  padding-top: 0;
+  color: var(--text-2);
+}
+.dated-runs ol {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dated-runs li {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+}
+.dated-runs li i {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--chart-track);
+}
+.dated-runs li.is-ok i {
+  background: var(--green);
+}
+.dated-runs li.is-failed i {
+  background: var(--red);
+}
+.dated-runs li.is-next i {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+.dated-runs li.is-none i {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--border-strong);
+}
+.dated-runs li small {
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.dated-runs li.is-skipped i {
+  background: transparent;
+  box-shadow: inset 0 0 0 2px var(--amber);
+}
+/* Activity: each day's heading is an h2 under the page title; each day's count sits over its bar. */
+.activity-day h2 {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+.activity-week-count {
+  min-height: 1.2em;
+  color: var(--text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}

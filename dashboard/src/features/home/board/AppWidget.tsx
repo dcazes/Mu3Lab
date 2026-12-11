@@ -1,8 +1,7 @@
-import { AlertTriangle, CircleStop, ExternalLink, KeyRound, Loader2, Play, RefreshCw } from 'lucide-react';
+import { AlertTriangle, CircleStop, ExternalLink, KeyRound, Loader2, Moon, Play, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import {
-  api,
   type HomeWidgetData,
   type HomeWidgetItem,
   type HomeWidgetKeyStatus,
@@ -13,13 +12,15 @@ import {
 import { Button, LinkButton } from '../../../components/Button';
 import { errorText } from '../../../lib/format';
 import { useApi } from '../../../lib/useApi';
-import { launchTarget } from '../../../lib/services';
+import { asleepTitle, isAsleep, launchTarget } from '../../../lib/services';
 import { useDashboard, useIsAdmin } from '../../../state/dashboard';
 import { useLifecycle } from '../../apps/lifecycle';
+import { useWakeApp } from '../../machines/wake';
+import { refreshWidget, useWidgetData } from './boardData';
 import { FitList, useBox } from './size';
 import type { SettingsProps, WidgetProps } from './widgets';
 
-export const dataPath = (kind: string) => `/api/v1/home/widgets/${encodeURIComponent(kind)}/data`;
+export { dataPath, refreshWidget } from './boardData';
 
 /** "2 min ago", for when the figures were read. */
 export function since(seconds: number) {
@@ -27,11 +28,6 @@ export function since(seconds: number) {
   if (age < 60) return 'just now';
   if (age < 3600) return `${Math.floor(age / 60)} min ago`;
   return `${Math.floor(age / 3600)} h ago`;
-}
-
-/** Ask the app again now, skipping the figures Mu3Lab keeps between refreshes. */
-export async function refreshWidget(kind: string) {
-  await api<HomeWidgetData>(`${dataPath(kind)}?fresh=1`);
 }
 
 /** Placeholders shaped like the figures, while the first ones load. */
@@ -213,12 +209,14 @@ function Item({ item, onAct }: { item: HomeWidgetItem; onAct?: (action: string, 
  */
 export function AppWidget({ widget, kind, onConfigure }: WidgetProps & { kind?: HomeWidgetKind }) {
   const { width, height } = useBox();
+  const isAdmin = useIsAdmin();
   const measured = width > 0;
   const tiny = measured && height < 110;
   const service = useDashboard().data.services.services.find((item) => item.id === kind?.app_id);
   const open = service ? launchTarget(service) : null;
   const seconds = kind?.refresh_seconds ?? 300;
-  const { data, error, reload } = useApi<HomeWidgetData>(dataPath(widget.kind), { interval: seconds * 1000 });
+  const { data, error, reload } = useWidgetData(widget, seconds);
+  const wakeApp = useWakeApp();
   const retry = () =>
     void refreshWidget(widget.kind)
       .catch(() => undefined)
@@ -231,6 +229,18 @@ export function AppWidget({ widget, kind, onConfigure }: WidgetProps & { kind?: 
       toast.error(`${done ? 'Not ticked' : 'Not unticked'}: ${errorText(cause)}`);
     }
   };
+  // Its machine sleeps: no figures to fetch from it; the one thing to do is wake it (or ask).
+  if (service && isAsleep(service))
+    return (
+      <div className={`appw-state appw-stopped${tiny ? ' is-tiny' : ''}`}>
+        <p title={asleepTitle(service)}>
+          <Moon aria-hidden /> {asleepTitle(service)}
+        </p>
+        <Button variant="secondary" size="sm" onClick={() => void wakeApp(service)}>
+          {isAdmin ? 'Wake' : 'Ask to wake'}
+        </Button>
+      </div>
+    );
   if (!data) return error ? <p className="appw-state appw-error">{error}</p> : <Skeleton />;
   // The app cannot answer now; when Mu3Lab kept its last figures, they show (greyed, with their age).
   const saved = data.state !== 'ok' && Boolean(data.saved);
@@ -328,35 +338,6 @@ type Show = (typeof SHOWS)[number][0];
 function showOf(widget: WidgetProps['widget']): Show {
   const value = (widget.settings as { show?: string }).show;
   return SHOWS.find(([id]) => id === value)?.[0] ?? 'both';
-}
-
-/** Every app widget's settings: what it shows, then its key when it takes one. */
-export function AppWidgetSettings({ widget, kind, onChange }: SettingsProps & { kind?: HomeWidgetKind }) {
-  const show = showOf(widget);
-  return (
-    <>
-      <div className="widget-setting">
-        <span className="widget-setting-label">Show</span>
-        <div className="segmented" role="radiogroup" aria-label="What the widget shows">
-          {SHOWS.map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              role="radio"
-              aria-checked={show === id}
-              onClick={() => onChange({ ...widget.settings, show: id })}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <p className="muted widget-setting-hint">
-          The headline figures, the list under them, or both. A widget with only one of them always shows it.
-        </p>
-      </div>
-      {kind?.key_label && <KeySettings widget={widget} kind={kind} onChange={onChange} />}
-    </>
-  );
 }
 
 /** Settings for an app widget that needs a key Mu3Lab cannot make: pasted once, never shown again. */

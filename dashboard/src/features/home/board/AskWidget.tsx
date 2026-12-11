@@ -1,24 +1,17 @@
-import { ArrowRight, MessageCircle, Send } from 'lucide-react';
+import { ArrowRight, LogIn, MessageCircle, Send } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { toast } from 'sonner';
 import { type AskChats, type AskResponse, postJsonApi } from '../../../api';
+import { ApiError } from '../../../api/client';
+import { Segmented } from '../../../components/Segmented';
 import { Button } from '../../../components/Button';
 import { errorText, relativeTime } from '../../../lib/format';
 import { CHAT_QUESTION } from '../../../lib/chatQuestion';
 import { navigate } from '../../../lib/router';
 import { useApi } from '../../../lib/useApi';
+import { useWidgetSetting } from './cards';
 import { FitList, useBox } from './size';
 import type { WidgetProps } from './widgets';
-
-const storeKey = (id: string) => `mu3lab.ask.${id}`;
-
-const remembered = (id: string) => {
-  try {
-    return window.localStorage.getItem(storeKey(id)) ?? '';
-  } catch {
-    return '';
-  }
-};
 
 /** Opens a chat app with the question typed in (see ``prompt_url``). */
 const withQuestion = (url: string, question: string) =>
@@ -34,24 +27,19 @@ const withQuestion = (url: string, question: string) =>
 export function AskWidget({ widget }: WidgetProps) {
   const { width, height } = useBox();
   const measured = width > 0;
-  const [chosen, setChosen] = useState(() => remembered(widget.id));
+  // Which chat app the conversation goes on in, kept with the widget (every device).
+  const [chosen, choose] = useWidgetSetting(widget, 'chat', '');
   const { data: chats } = useApi<AskChats>(`/api/v1/home/ask/chats?app=${encodeURIComponent(chosen)}`, {
     interval: 60_000,
   });
   const appName = chats?.app_name || 'Chat';
-  const choose = (id: string) => {
-    setChosen(id);
-    try {
-      window.localStorage.setItem(storeKey(widget.id), id);
-    } catch {
-      /* Private browsing: the switch still works until the page reloads. */
-    }
-  };
   const [question, setQuestion] = useState('');
   const [asked, setAsked] = useState('');
   const [answer, setAnswer] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
+  // The server could not tell who is asking: only signing in again helps, so asking waits for it.
+  const [signedOut, setSignedOut] = useState(false);
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
@@ -67,6 +55,7 @@ export function AskWidget({ widget }: WidgetProps) {
       setQuestion('');
     } catch (cause) {
       setError(errorText(cause));
+      setSignedOut(cause instanceof ApiError && cause.body.code === 'member_required');
     } finally {
       setPending(false);
     }
@@ -120,10 +109,19 @@ export function AskWidget({ widget }: WidgetProps) {
           aria-label="Ask the Mu3Lab assistant"
           placeholder="Ask anything…"
           value={question}
+          disabled={signedOut}
           maxLength={2000}
           onChange={(event) => setQuestion(event.target.value)}
         />
-        <Button type="submit" variant="primary" size="sm" icon={Send} loading={pending} aria-label="Ask" />
+        <Button
+          type="submit"
+          variant="primary"
+          size="sm"
+          icon={Send}
+          loading={pending}
+          disabled={signedOut}
+          aria-label="Ask"
+        />
       </form>
       {(chats?.apps.length ?? 0) > 1 && (!measured || height >= 140) && (
         <AppSwitch chats={chats!} wide={!measured || width >= 380} onChoose={choose} />
@@ -141,7 +139,12 @@ export function AskWidget({ widget }: WidgetProps) {
         </div>
       )}
       {!pending && !answer && !error && (!measured || height >= 140) && <RecentChats chats={chats} />}
-      {(answer || error) && (
+      {signedOut && (
+        <Button size="sm" icon={LogIn} onClick={() => window.location.reload()}>
+          Sign in again
+        </Button>
+      )}
+      {(answer || error) && !signedOut && (
         <button type="button" className="widget-link ask-continue" onClick={() => void continueInChat()}>
           Continue in {appName}
           <ArrowRight />
@@ -169,19 +172,13 @@ function AppSwitch({ chats, wide, onChoose }: { chats: AskChats; wide: boolean; 
       </select>
     );
   return (
-    <div className="segmented ask-apps" role="radiogroup" aria-label="Chat app">
-      {chats.apps.map((app) => (
-        <button
-          key={app.id}
-          type="button"
-          role="radio"
-          aria-checked={chats.app_id === app.id}
-          onClick={() => onChoose(app.id)}
-        >
-          {app.name}
-        </button>
-      ))}
-    </div>
+    <Segmented
+      label="Chat app"
+      className="ask-apps"
+      value={chats.app_id ?? ''}
+      options={chats.apps.map((app) => ({ value: app.id, label: app.name }))}
+      onChange={onChoose}
+    />
   );
 }
 

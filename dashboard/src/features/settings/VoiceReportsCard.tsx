@@ -4,31 +4,24 @@ import { toast } from 'sonner';
 import {
   api,
   deleteApi,
-  putJsonApi,
   type VoicePage,
   type VoiceReport,
   type VoiceReportAudio,
   type VoiceReports,
   type VoiceReportSummary,
-  type VoiceSettingsRequest,
 } from '../../api';
 import { Button } from '../../components/Button';
 import { Dialog, useConfirm } from '../../components/Dialog';
 import { Card } from '../../components/Layout';
+import { Picker } from '../../components/Picker';
 import { errorText } from '../../lib/format';
-import { useAction } from '../../lib/useAction';
 import { type ApiState, useApi } from '../../lib/useApi';
+import { useVoiceSave } from './VoiceConversationCard';
 
 const KEEP_DAYS = [3, 7, 14, 30, 90];
 
 const when = (seconds: number) =>
-  new Date(seconds * 1000).toLocaleString(undefined, {
-    weekday: 'short',
-    month: 'short',
-    day: 'numeric',
-    hour: 'numeric',
-    minute: '2-digit',
-  });
+  new Date(seconds * 1000).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
 
 const length = (seconds: number) => {
   const minutes = Math.round(seconds / 60);
@@ -41,17 +34,13 @@ const length = (seconds: number) => {
  * what people said at home: administrators only, every opening noted in the activity log.
  */
 export function VoiceReportsCard({ api: page }: { api: ApiState<VoicePage> }) {
-  const { data, reload } = page;
+  const { data } = page;
   const reports = useApi<VoiceReports>('/api/v1/ai/voice/reports');
-  const { pending, run } = useAction();
+  const { pending, save: change } = useVoiceSave(page);
   const [open, setOpen] = useState<VoiceReportSummary | null>(null);
   if (!data) return null;
   const settings = data.settings;
   const on = settings.reports ?? true;
-  const change = async (key: string, body: VoiceSettingsRequest) => {
-    if (await run(key, () => putJsonApi<VoicePage>('/api/v1/ai/voice/settings', body), 'Saved; the next call uses it'))
-      void reload();
-  };
   const list = reports.data?.reports ?? [];
   return (
     <Card
@@ -91,22 +80,17 @@ export function VoiceReportsCard({ api: page }: { api: ApiState<VoicePage> }) {
                 onChange={(event) => void change('reports_audio', { reports_audio: event.target.checked })}
               />
             </label>
-            <label className="field">
-              <span>Keep them for</span>
-              <select
-                value={settings.reports_days ?? 14}
+            <div className="field">
+              <Picker
+                label="Keep them for"
+                value={String(settings.reports_days ?? 14)}
                 disabled={Boolean(pending)}
-                onChange={(event) => void change('reports_days', { reports_days: Number(event.target.value) })}
-              >
-                {[...new Set([...KEEP_DAYS, settings.reports_days ?? 14])]
+                options={[...new Set([...KEEP_DAYS, settings.reports_days ?? 14])]
                   .sort((a, b) => a - b)
-                  .map((days) => (
-                    <option key={days} value={days}>
-                      {days} days
-                    </option>
-                  ))}
-              </select>
-            </label>
+                  .map((days) => ({ value: String(days), label: `${days} days` }))}
+                onChange={(days) => void change('reports_days', { reports_days: Number(days) })}
+              />
+            </div>
           </>
         )}
       </div>

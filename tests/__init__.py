@@ -10,4 +10,9 @@ from pathlib import Path
 
 # Tests must never read or write the host's real /srv/mu3lab state. Point the
 # runtime root at a path that does not exist, matching a fresh CI machine.
-os.environ["MU3LAB_RUNTIME_ROOT"] = str(Path(tempfile.mkdtemp(prefix="mu3lab-tests-")) / "runtime-root")
+_TEST_HOME = Path(tempfile.mkdtemp(prefix="mu3lab-tests-"))
+os.environ["MU3LAB_RUNTIME_ROOT"] = str(_TEST_HOME / "runtime-root")
+# Mu3Lab's isolated Docker folder lives in the temp directory and shares its contexts with the
+# person's own Docker folder: keep both inside the test directory, away from the live ones.
+tempfile.tempdir = str(_TEST_HOME)
+os.environ["DOCKER_CONFIG"] = str(_TEST_HOME / "docker-config")

@@ -38,11 +38,11 @@ from typing import Any
 
 import httpx
 
-from ctl.image_fetch import FetchError, Registry, parse_ref, plan_image
+from ctl.catalog.registry import Service
+from ctl.engine.image_fetch import FetchError, Registry, parse_ref, plan_image
+from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_releases
 from ctl.lifecycle.app_releases import Release
-from ctl.registry import Service
-from ctl.runtime import RuntimePaths
 from ctl.store import records
 
 Log = Callable[[str], None]
@@ -212,7 +212,7 @@ def _shape(value: Any) -> Any:
 
 
 def _github(path: str) -> Any:
-    from ctl.releases import _fetch
+    from ctl.updates.releases import _fetch
 
     try:
         return _fetch(f"https://api.github.com/repos/{path}")
@@ -330,7 +330,7 @@ def check(
 
     Raises ``CheckFailed`` when GitHub or a registry could not answer; the earlier record stays.
     """
-    from ctl.releases import latest
+    from ctl.updates.releases import latest
 
     paths = paths or RuntimePaths()
     kept = record(service.id, paths)
@@ -472,6 +472,24 @@ def candidate(service: Service, root: Path, variant: str, paths: RuntimePaths | 
     if not app_releases.is_newer(version, approved.version):
         return None  # Mu3Lab has caught up; its own pins win.
     return Release(version, dict(images), variant, approved.definition)
+
+
+def same_release(service: Service, root: Path, installed: Release, variant: str) -> Release | None:
+    """The release this server runs, in another build (a move to a machine with another graphics card).
+
+    A release taken from the app's makers keeps no list of its other builds' images once installed,
+    so they are looked up again the way ``check`` found them. None when that build isn't published.
+    """
+    if installed.variant == variant:
+        return installed
+    try:
+        found = _images(
+            service, root, installed, app_releases.approved(service, root, "cpu"), bare(installed.version), []
+        )
+    except CheckFailed:
+        return None
+    images = found.get(variant)
+    return Release(installed.version, dict(images), variant, installed.definition) if images else None
 
 
 def mark_failed(service_id: str, version: str, reason: str, paths: RuntimePaths | None = None) -> None:

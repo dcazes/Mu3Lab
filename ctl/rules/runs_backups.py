@@ -4,17 +4,17 @@ The app is given the repository's password, where the backups are, and where
 its own cache and logs live. The repository is created first if no backup has
 been made yet, with Mu3Lab's policy (``backups.ensure_repository``), so the
 server always has one to open. Which folders it backs up, its schedule and
-its actions are kept in step by the worker (``ctl.backup_service``).
+its actions are kept in step by the worker (``ctl.backup.backup_service``).
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from ctl import backup_location, backups
+from ctl.backup import backup_location, backups
 from ctl.engine.hooks import HookContext
+from ctl.host.runtime import RuntimePaths
 from ctl.rules import Params, Rule, register
-from ctl.runtime import RuntimePaths
 from ctl.store.workflows import JobIdentity
 
 if TYPE_CHECKING:
@@ -44,7 +44,7 @@ class RunsBackups(Rule):
         env[self.params.state_env] = str(paths.state)
 
     def before_start(self, ctx: HookContext) -> None:
-        from ctl import platform_backup
+        from ctl.backup import platform_backup
 
         paths = ctx.facts.paths if ctx.facts else RuntimePaths()
         missing = backup_location.problem(paths)

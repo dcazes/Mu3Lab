@@ -18,23 +18,23 @@ from unittest.mock import patch
 
 import yaml
 
-from ctl import hostinfo
-from ctl.authentik_blueprints import OidcApp, render_oidc_blueprint
-from ctl.control_state import ControlState
-from ctl.core_wiring import RoutingParams, speech_models
+from ctl.catalog.registry import load as load_registry
 from ctl.engine import rewire
 from ctl.engine.compose import Compose, ScriptResult
+from ctl.engine.core_wiring import RoutingParams, speech_models
 from ctl.engine.hooks import HookContext
 from ctl.engine.launch import caddy_handler
 from ctl.engine.project import Facts, build_env, render
+from ctl.engine.routes import _block
+from ctl.host import hostinfo
+from ctl.host.runtime import RuntimePaths
+from ctl.household.authentik_blueprints import OidcApp, render_oidc_blueprint
 from ctl.manifest.catalog import load
 from ctl.manifest.models import Oidc
-from ctl.registry import load as load_registry
-from ctl.routes import _block
 from ctl.rules import rules_for
 from ctl.rules.per_person_accounts import DIGEST_ENV, PerPersonAccounts, digest, household
-from ctl.runtime import RuntimePaths
-from ctl.secrets import read_runtime_env
+from ctl.store.control_state import ControlState
+from ctl.store.env_secrets import read_runtime_env
 
 OWNER = {"owner_uid": "u-owner", "email": "owner@example.com", "username": "owner", "display_name": "Owner"}
 

@@ -8,13 +8,13 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from ctl import bootstrap_state
 from ctl.api import create_app
-from ctl.control_state import ControlState
-from ctl.registry import load
+from ctl.catalog.registry import load
+from ctl.host import bootstrap_state
 from ctl.status import snapshots
 from ctl.status.display import projection
 from ctl.store import checklist, db
+from ctl.store.control_state import ControlState
 from tests.test_app_security import OPERATOR, PROXY_TOKEN
 from tests.test_household_roles import MEMBER, MUTATION
 
@@ -69,7 +69,7 @@ class SnapshotTests(unittest.TestCase):
         self.assertFalse(bootstrap_state.dashboard_ready_since(0))
 
     def test_readiness_from_a_previous_install_does_not_complete_a_new_attempt(self):
-        with patch("ctl.bootstrap_state.time.time", return_value=100):
+        with patch("ctl.host.bootstrap_state.time.time", return_value=100):
             bootstrap_state.confirm_dashboard_ready()
         self.assertTrue(bootstrap_state.dashboard_ready_since(99))
         self.assertFalse(bootstrap_state.dashboard_ready_since(101))
@@ -109,6 +109,16 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(response.status_code, 422)
         checklist.update("subject", {"devices": False})
         self.assertEqual(checklist.read("subject"), {"extension": True})
+
+    def test_a_second_browser_ticks_the_devices_step(self):
+        def seen(device):
+            return self.client.post("/api/v1/me/checklist/seen", headers=OPERATOR | MUTATION, json={"device": device})
+
+        first = "0f3c2a1b-aaaa-4bbb-8ccc-1234567890ab"
+        self.assertEqual(seen(first).json()["items"], {})
+        self.assertEqual(seen(first).json()["items"], {})  # the same browser again
+        self.assertEqual(seen("9e8d7c6b-aaaa-4bbb-8ccc-1234567890ab").json()["items"], {"devices": True})
+        self.assertEqual(seen("not a device id!").status_code, 422)
 
     def test_validation_does_not_echo_secret_inputs(self):
         secret = "do-not-return-this-master-password"

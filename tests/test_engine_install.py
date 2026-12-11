@@ -2,26 +2,30 @@
 
 from __future__ import annotations
 
+import shutil
 import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import yaml
 
-from ctl.control_state import ControlState
+from ctl.catalog.registry import Registry, load, service_from
+from ctl.drives.transfer import TransferError
 from ctl.engine import install
 from ctl.engine.compose import ScriptResult
+from ctl.host.runtime import RuntimePaths
 from ctl.integrations.authentik import AuthentikError
-from ctl.jobs import JobStore
 from ctl.manifest.catalog import Catalog
-from ctl.registry import Registry, load, service_from
 from ctl.rules import Params, Rule, rules_for
-from ctl.runtime import RuntimePaths
-from ctl.secrets import read_runtime_env
-from ctl.setup_checks import waiting
+from ctl.rules.first_admin_from_env import FirstAdminFromEnv, FirstAdminParams
+from ctl.status.setup_checks import waiting
 from ctl.store import onboarding as onboarding_state
+from ctl.store.control_state import ControlState
+from ctl.store.env_secrets import read_runtime_env
+from ctl.tasks.jobs import JobStore
 
 OWNER = {"owner_uid": "owner", "username": "owner@test", "email": "owner@test", "display_name": "Owner"}
 
@@ -472,6 +476,74 @@ class InstallTests(unittest.TestCase):
             self.assertFalse(rule.periodic(ctx))
         self.mocks["sync_sign_in"].assert_called_once()
         self.assertEqual(self.mocks["sync_sign_in"].call_args.kwargs["app_id"], "actual-budget")
+
+    def other_machine(self, state: str = "on"):
+        return SimpleNamespace(id="box", name="Box", is_home=False, state=state, context="mu3lab-box")
+
+    def test_owner_guard_on_another_machine_reads_a_copy_of_the_database_made_here_and_removes_it(self):
+        ctx, rule, database = self.guard_context()
+        with sqlite3.connect(database) as conn:
+            conn.execute("UPDATE sessions SET auth_method='openid'")
+        box = self.other_machine()
+        ctx.facts = install.Facts("host.test", self.paths, Catalog((ctx.app,)), box)
+        scratch = self.paths.state / "owner-check-actual-budget"
+        seen: dict[str, object] = {}
+
+        def copy(source, target, _log, *, final):
+            seen["copy"] = (source, target, final)
+            shutil.copytree(source.place, target.place)
+
+        def delete(endpoint, _log):
+            seen["delete"] = endpoint
+            shutil.rmtree(endpoint.place)
+
+        with (
+            patch("ctl.rules.initial_owner_guard.transfer.copy", copy),
+            patch("ctl.rules.initial_owner_guard.transfer.mover") as mover,
+            patch("ctl.rules.initial_owner_guard.transfer.delete", delete),
+        ):
+            # The "other machine" is this computer's folder, which is all the fake copy needs.
+            self.assertIn("whole household", rule.periodic(ctx))
+        source, target, final = seen["copy"]
+        self.assertEqual(
+            (source.machine, source.place, target.machine, target.place), (box, database.parent, None, scratch)
+        )
+        self.assertFalse(final)
+        self.assertEqual(mover.call_args.args[1], [(scratch, "/copy", False)])
+        self.assertEqual((seen["delete"].machine, seen["delete"].place), (None, scratch))
+        self.assertFalse(scratch.exists())
+
+    def test_owner_guard_waits_for_a_machine_that_is_off_and_a_failed_copy_changes_nothing(self):
+        ctx, rule, _database = self.guard_context()
+        ctx.facts = install.Facts("host.test", self.paths, Catalog((ctx.app,)), self.other_machine("asleep"))
+        with patch("ctl.rules.initial_owner_guard.transfer.copy") as copy:
+            self.assertEqual(rule.periodic(ctx), "")
+        copy.assert_not_called()
+        ctx.facts = install.Facts("host.test", self.paths, Catalog((ctx.app,)), self.other_machine())
+        with (
+            patch("ctl.rules.initial_owner_guard.transfer.copy", side_effect=TransferError("no")),
+            patch("ctl.rules.initial_owner_guard.transfer.delete") as delete,
+        ):
+            self.assertEqual(rule.periodic(ctx), "")
+        delete.assert_called_once()  # whatever was half copied is removed
+        self.assertEqual(ctx.env()["MU3LAB_INITIAL_OWNER_USERNAME"], "owner")
+
+    def test_a_fresh_data_folder_on_another_machine_is_read_there(self):
+        rule = FirstAdminFromEnv(FirstAdminParams(override="o.yml", fresh_when_empty="db"))
+        folder = self.paths.data / "paperless" / "db"
+        ctx = SimpleNamespace(
+            facts=SimpleNamespace(paths=self.paths, elsewhere=self.other_machine()),
+            app=SimpleNamespace(manifest=SimpleNamespace(data_folder="paperless")),
+            log=lambda _line: None,
+        )
+        with patch("ctl.rules.first_admin_from_env.transfer.listing", return_value=[]) as listing:
+            self.assertTrue(rule._fresh(ctx))
+        self.assertEqual(listing.call_args.args[:2], (folder, 1))
+        self.assertEqual(listing.call_args.kwargs, {"context": "mu3lab-box"})
+        with patch("ctl.rules.first_admin_from_env.transfer.listing", return_value=["base"]):
+            self.assertFalse(rule._fresh(ctx))
+        with patch("ctl.rules.first_admin_from_env.transfer.listing", side_effect=TransferError("down")):
+            self.assertFalse(rule._fresh(ctx))  # when in doubt, keep the account that may be there
 
     def test_owner_guard_restores_restriction_if_authentik_update_fails(self):
         ctx, rule, database = self.guard_context()

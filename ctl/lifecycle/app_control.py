@@ -11,11 +11,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from ctl import actions
-from ctl.control_state import ControlState
+from ctl.catalog.registry import Service
+from ctl.host import actions
 from ctl.lifecycle import compose_settings
 from ctl.lifecycle.health import wait_healthy
-from ctl.registry import Service
+from ctl.store.control_state import ControlState
 
 # Releases can migrate large databases on first start.
 START_TIMEOUT = 900
@@ -28,13 +28,13 @@ class StopFailed(RuntimeError):
 
 
 def project(service: Service, root: Path) -> Path:
-    from ctl.service_ops import project_path
+    from ctl.engine.service_ops import project_path
 
     return project_path(service, root)
 
 
 def stop(service: Service, root: Path, log: Log) -> None:
-    from ctl.mcp_ops import sync_application
+    from ctl.chat.mcp_ops import sync_application
 
     if not sync_application(service.id, running=False, root=root, log=log):
         raise StopFailed(f"A chat connector for {service.name} could not stop safely.")
@@ -49,14 +49,26 @@ def stop(service: Service, root: Path, log: Log) -> None:
     refresh_chat(service, root, log, running=False)
 
 
+def create(service: Service, root: Path, log: Log) -> None:
+    """Make the app's containers without starting them: a stopped app shows as stopped, not as missing."""
+    folder = project(service, root)
+    try:
+        env, extra = compose_settings.settings(service, folder)
+    except RuntimeError as exc:
+        raise StopFailed(f"{service.name} could not be prepared: {exc}") from exc
+    rc, output = actions.compose_action(folder, "create", log, env=env, extra_files=extra)
+    if rc:
+        raise StopFailed(f"{service.name} could not be prepared: {output[-300:]}")
+
+
 def start(service: Service, root: Path, log: Log, *, build: bool = False) -> tuple[bool, str]:
     """Start the app and wait for its health check; returns (healthy, why not).
 
     ``build`` rebuilds the images Mu3Lab builds from source, for an update that brought new files;
     only when those files differ from what the images were last built from (``ctl.lifecycle.builds``).
     """
+    from ctl.chat.mcp_ops import sync_application
     from ctl.lifecycle import builds
-    from ctl.mcp_ops import sync_application
 
     folder = project(service, root)
     try:
@@ -107,11 +119,11 @@ def refresh_chat(service: Service, root: Path, log: Log, *, running: bool) -> No
     capabilities = set(service.manifest.capabilities)
     if "tool_gateway" not in capabilities and not ("chat" in capabilities and running):
         return
-    from ctl.chat_ops import sync_agents
+    from ctl.chat.chat_ops import sync_agents
 
     try:
         if running and "tool_gateway" in capabilities:
-            from ctl.mcp_ops import reconcile_lifecycle
+            from ctl.chat.mcp_ops import reconcile_lifecycle
 
             reconcile_lifecycle(root, log)
         ok, detail = sync_agents(log)

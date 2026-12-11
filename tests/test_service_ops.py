@@ -7,13 +7,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from ctl.control_state import ControlState
+from ctl.catalog.registry import load
 from ctl.engine.hooks import SetupNeeded
-from ctl.jobs import JobStore
-from ctl.registry import load
-from ctl.runtime import RuntimePaths
-from ctl.service_ops import allowed_actions, execute_claimed, project_path
-from ctl.setup_checks import waiting
+from ctl.engine.service_ops import allowed_actions, execute_claimed, project_path
+from ctl.host.runtime import RuntimePaths
+from ctl.status.setup_checks import waiting
+from ctl.store.control_state import ControlState
+from ctl.tasks.jobs import JobStore
 from tests.support import runtime_paths
 
 
@@ -54,10 +54,10 @@ class ServiceOperationTests(unittest.TestCase):
                 assert claimed is not None
                 with (
                     runtime_paths(paths),
-                    patch("ctl.service_ops.tailnet_dns_name", return_value="host.test"),
-                    patch("ctl.service_ops.setup_checks.first_missing", return_value=missing),
-                    patch("ctl.service_ops.actions.compose_action", return_value=(0, "started")) as action,
-                    patch("ctl.service_ops.wait_healthy", return_value=(True, "HTTP 200")),
+                    patch("ctl.engine.service_ops.tailnet_dns_name", return_value="host.test"),
+                    patch("ctl.engine.service_ops.setup_checks.first_missing", return_value=missing),
+                    patch("ctl.engine.service_ops.actions.compose_action", return_value=(0, "started")) as action,
+                    patch("ctl.engine.service_ops.wait_healthy", return_value=(True, "HTTP 200")),
                 ):
                     execute_claimed(store, claimed, "worker", Path(__file__).resolve().parents[1])
                 return store.get(created["id"]), action
@@ -116,8 +116,8 @@ class ServiceOperationTests(unittest.TestCase):
             (project / "docker-compose.yml").write_text("services: {}")
             with (
                 runtime_paths(paths),
-                patch("ctl.service_ops.actions.compose_action", return_value=(0, "started")) as action,
-                patch("ctl.service_ops.wait_healthy", return_value=(True, "HTTP 200")),
+                patch("ctl.engine.service_ops.actions.compose_action", return_value=(0, "started")) as action,
+                patch("ctl.engine.service_ops.wait_healthy", return_value=(True, "HTTP 200")),
             ):
                 execute_claimed(store, claimed, "worker", Path(__file__).resolve().parents[1])
             project, verb, _logger = action.call_args.args
@@ -146,12 +146,12 @@ class ServiceOperationTests(unittest.TestCase):
                 assert claimed is not None
                 with (
                     runtime_paths(paths),
-                    patch("ctl.service_ops.ControlState.runtime", return_value=state),
-                    patch("ctl.service_ops.tailnet_dns_name", return_value="host.test"),
-                    patch("ctl.service_ops.setup_checks.first_missing", return_value=None),
-                    patch("ctl.service_ops.sync_application", return_value=True),
-                    patch("ctl.service_ops.actions.compose_action", return_value=(0, "started")) as action,
-                    patch("ctl.service_ops.wait_healthy", side_effect=healthy),
+                    patch("ctl.engine.service_ops.ControlState.runtime", return_value=state),
+                    patch("ctl.engine.service_ops.tailnet_dns_name", return_value="host.test"),
+                    patch("ctl.engine.service_ops.setup_checks.first_missing", return_value=None),
+                    patch("ctl.engine.service_ops.sync_application", return_value=True),
+                    patch("ctl.engine.service_ops.actions.compose_action", return_value=(0, "started")) as action,
+                    patch("ctl.engine.service_ops.wait_healthy", side_effect=healthy),
                 ):
                     execute_claimed(store, claimed, "worker", Path(__file__).resolve().parents[1])
                 return store.get(created["id"]), [call.args[0].name for call in action.call_args_list]
@@ -196,9 +196,9 @@ class ServiceOperationTests(unittest.TestCase):
             (project / "docker-compose.yml").write_text("services: {}")
             with (
                 runtime_paths(paths),
-                patch("ctl.service_ops.ControlState.runtime", return_value=None),
-                patch("ctl.service_ops.actions.compose_action", return_value=(0, "restarted")) as action,
-                patch("ctl.service_ops.wait_healthy", return_value=(True, "HTTP 200")),
+                patch("ctl.engine.service_ops.ControlState.runtime", return_value=None),
+                patch("ctl.engine.service_ops.actions.compose_action", return_value=(0, "restarted")) as action,
+                patch("ctl.engine.service_ops.wait_healthy", return_value=(True, "HTTP 200")),
             ):
                 execute_claimed(store, claimed, "worker", Path(__file__).resolve().parents[1])
             self.assertEqual(store.get(created["id"])["state"], "succeeded")

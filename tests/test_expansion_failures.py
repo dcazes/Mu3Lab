@@ -9,12 +9,13 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from ctl import actions, image_fetch, service_state
+from ctl.catalog.registry import load
+from ctl.engine import image_fetch, service_state
 from ctl.engine.compose import Compose
 from ctl.engine.install import download_images
+from ctl.host import actions
+from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import app_releases, health
-from ctl.registry import load
-from ctl.runtime import RuntimePaths
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -64,8 +65,8 @@ class SpeechImagesTests(unittest.TestCase):
                     return 0, ""
 
                 with (
-                    patch("ctl.actions.docker_cmd", side_effect=command),
-                    patch("ctl.actions.docker_cmd_stream", side_effect=command),
+                    patch("ctl.host.actions.docker_cmd", side_effect=command),
+                    patch("ctl.host.actions.docker_cmd_stream", side_effect=command),
                     patch("ctl.engine.install.ImageDownloadStore.runtime", return_value=None),
                     patch("ctl.engine.install.RuntimePaths", return_value=self.paths),
                     patch(
@@ -92,6 +93,6 @@ class SpeechImagesTests(unittest.TestCase):
     def test_download_uses_retained_release_record(self):
         old = {name: image.replace("0.9.0-rc.3-cpu", "0.8.3-cpu") for name, image in self.cpu.items()}
         app_releases.write("speaches", app_releases.Release("v0.8.3", old), self.paths)
-        with patch("ctl.actions.docker_cmd", return_value=(0, json.dumps({"services": {}}))) as command:
+        with patch("ctl.host.actions.docker_cmd", return_value=(0, json.dumps({"services": {}}))) as command:
             actions.compose_image_list(self.project, lambda _: None)
         self.assertIn(str(self.project / "docker-compose.digest.yml"), command.call_args.args[0])

@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ctl.ports import _container_ports, _https
+from ctl.status.ports import _container_ports, _https
 
 
 class ContainerPortTests(unittest.TestCase):

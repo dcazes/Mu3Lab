@@ -1,4 +1,4 @@
-"""Home widgets for Grocy (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for Grocy (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 * Pantry: what has expired, is past its date or due soon, what has run out, and the shopping list.
 * Chores: what is due today or overdue, ticked off right in the widget (Grocy records it as done).
@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Any
 
-from ctl.app_widgets import WidgetContext, WidgetError
+from ctl.home.app_widgets import WidgetContext, WidgetError
 
 CONNECTOR = "grocy-community"
 KEY_ENV = "GROCY_API_KEY"

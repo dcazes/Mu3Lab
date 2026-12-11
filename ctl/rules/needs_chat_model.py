@@ -8,7 +8,7 @@ saying what to open; the check runs again when the owner presses Start.
 
 from __future__ import annotations
 
-from ctl import local_models
+from ctl.ai import local_models
 from ctl.engine.hooks import HookContext
 from ctl.rules import Rule, model_ready, register
 

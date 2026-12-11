@@ -1,4 +1,4 @@
-"""Home widgets for Dawarich (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for Dawarich (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 Places: the viewer's own places today, with their all-time distance, countries and cities, through
 Dawarich's API with their own API key (the one their phone uses, kept for their chat connector).
@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
-from ctl.app_widgets import WidgetContext
+from ctl.home.app_widgets import WidgetContext
 
 CONNECTOR = "dawarich-builtin"
 KEY_ENV = "MCP_AUTH_TOKEN"

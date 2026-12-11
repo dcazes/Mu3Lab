@@ -3,12 +3,25 @@ import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom';
 import type { HomeWidget } from '../../../api';
 import { Button } from '../../../components/Button';
-import { type Board, isGroup } from './useBoard';
-import { groupTitle } from './GroupSettings';
+import { Segmented } from '../../../components/Segmented';
+import { type Board, groupTitle, isGroup } from './useBoard';
+import { FieldsForm, SwitchRow } from './fields';
 import { widgetInfo } from './widgets';
 
 /** The gear that opens a widget's settings, found on the page (it is drawn by the grid, not here). */
 export const gearOf = (id: string) => document.querySelector<HTMLElement>(`[data-settings-for="${CSS.escape(id)}"]`);
+
+// A widget's own tint: the same colours a group takes.
+const TINTS: [NonNullable<HomeWidget['tint']>, string][] = [
+  ['', 'None'],
+  ['blue', 'Blue'],
+  ['green', 'Green'],
+  ['amber', 'Amber'],
+  ['red', 'Red'],
+  ['violet', 'Violet'],
+  ['teal', 'Teal'],
+  ['pink', 'Pink'],
+];
 
 const WIDTH = 300;
 const MARGIN = 8;
@@ -83,7 +96,9 @@ export function SettingsPopover({ board, widget, onClose }: { board: Board; widg
   const card = useRef<HTMLElement>(null);
   const { style, above } = usePlace(widget.id, card);
   const info = widgetInfo(widget.kind, board.kinds);
+  const kind = board.kindOf(widget.kind);
   const Settings = isGroup(widget) ? undefined : info.Settings;
+  const change = (settings: object) => board.update(widget.id, { settings: settings as HomeWidget['settings'] });
   const group = isGroup(widget);
   const name = group ? groupTitle(widget) : widget.title || info.title;
 
@@ -97,7 +112,8 @@ export function SettingsPopover({ board, widget, onClose }: { board: Board; widg
       onClose();
     };
     const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      // An open list inside (a picker) closes on its own first.
+      if (event.key === 'Escape' && !(event.target as Element).closest?.('.picker-list')) {
         event.stopPropagation();
         onClose();
         gearOf(widget.id)?.focus();
@@ -148,36 +164,53 @@ export function SettingsPopover({ board, widget, onClose }: { board: Board; widg
                 onChange={(event) => board.update(widget.id, { title: event.target.value })}
               />
             </label>
-            <label className="board-panel-switch">
-              <input
-                type="checkbox"
-                checked={!widget.hide_title}
-                onChange={(event) => board.update(widget.id, { hide_title: !event.target.checked })}
+            <SwitchRow
+              label="Show the title bar"
+              hint="Off: outside edit mode the widget shows only its contents."
+              checked={!widget.hide_title}
+              onChange={(checked) => board.update(widget.id, { hide_title: !checked })}
+            />
+            <div className="widget-setting">
+              <span className="widget-setting-label">Colour</span>
+              <div className="tint-choices" role="radiogroup" aria-label="Colour">
+                {TINTS.map(([value, label]) => (
+                  <button
+                    key={value || 'none'}
+                    type="button"
+                    role="radio"
+                    aria-checked={(widget.tint ?? '') === value}
+                    aria-label={label}
+                    title={label}
+                    data-colour={value || undefined}
+                    className="tint-choice"
+                    onClick={() => board.update(widget.id, { tint: value })}
+                  />
+                ))}
+              </div>
+            </div>
+            <div className="widget-setting">
+              <span className="widget-setting-label">Style</span>
+              <Segmented
+                label="Style"
+                value={widget.style ?? ''}
+                options={[
+                  { value: '', label: 'Card' },
+                  { value: 'tinted', label: 'Tinted' },
+                  { value: 'plain', label: 'Plain' },
+                ]}
+                onChange={(style) => board.update(widget.id, { style })}
               />
-              <span>
-                Show the title bar
-                <small>Off: outside edit mode the widget shows only its contents.</small>
-              </span>
-            </label>
+            </div>
           </>
         )}
-        {Settings && (
-          <Settings
-            widget={widget}
-            onChange={(settings) => board.update(widget.id, { settings: settings as HomeWidget['settings'] })}
-          />
-        )}
-        <label className="board-panel-switch">
-          <input
-            type="checkbox"
-            checked={widget.hide_on_phone ?? false}
-            onChange={(event) => board.update(widget.id, { hide_on_phone: event.target.checked })}
-          />
-          <span>
-            Hide on phone
-            <small>A phone shows the board as one column; leave out widgets that are only worth a big screen.</small>
-          </span>
-        </label>
+        <FieldsForm widget={widget} kind={kind} onChange={change} />
+        {Settings && <Settings widget={widget} onChange={change} />}
+        <SwitchRow
+          label="Hide on phone"
+          hint="A phone shows the board as one column; leave out widgets that are only worth a big screen."
+          checked={widget.hide_on_phone ?? false}
+          onChange={(checked) => board.update(widget.id, { hide_on_phone: checked })}
+        />
         <Button
           variant="ghost"
           size="sm"

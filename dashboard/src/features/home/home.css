@@ -5,42 +5,51 @@
   gap: 32px;
 }
 
+/* Greeting, then the System chip and Edit on one line; the chip and Edit wrap below the greeting
+   together when there isn't room beside it. The chip's charts open full width below. */
 .home-header {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
   gap: 16px 24px;
 }
 
-/* The System chip sits beside the greeting (it describes the same moment); its charts open full width below. */
+.home-header > :first-child {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
 .home-header .status-strip {
   display: contents;
 }
 
 .home-header .status-chips {
-  grid-column: 2;
-  grid-row: 1;
-  justify-content: flex-end;
+  min-width: 0;
 }
 
 .home-header .status-panel-system {
-  grid-column: 1 / -1;
+  flex-basis: 100%;
+  order: 1;
 }
 
+/* A phone: the greeting on its own line, then the chip (shortened to fit) with Edit beside it. */
 @media (max-width: 640px) {
-  .home-header {
-    grid-template-columns: minmax(0, 1fr);
+  .home-header > :first-child {
+    flex-basis: 100%;
   }
 
   .home-header .status-chips {
-    grid-column: 1;
-    grid-row: auto;
-    justify-content: flex-start;
+    flex: 1 1 0;
   }
 }
 
+/* Focus moves here on opening (so Escape and Tab work from it); the chip's own ring already shows where it came from. */
+.status-panel-system:focus {
+  outline: none;
+}
+
 .home-header h1 {
-  font-size: 26px;
+  font-size: var(--text-3xl);
   font-weight: 600;
   letter-spacing: -0.02em;
 }
@@ -86,17 +95,51 @@
   border-color: var(--border-strong);
 }
 
-/* A calm card with an amber mark, so a warning is easy to spot without tinting the whole page. */
+/* A soft amber card with an amber icon, like the status bands on other pages: easy to spot, still calm. */
 .attention-warning {
   border-color: color-mix(in srgb, var(--amber) 35%, var(--border));
-  box-shadow: inset 3px 0 0 var(--amber);
+  background: var(--amber-soft);
 }
 
 .attention-more {
   color: var(--text-3);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 400;
   white-space: nowrap;
+}
+
+/* The notices past the first two, folded. */
+.attention-fold {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.attention-fold:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.attention-fold svg {
+  width: 14px;
+  height: 14px;
+}
+
+@media (pointer: coarse) {
+  .attention-fold {
+    min-height: 44px;
+  }
 }
 
 .attention-row {
@@ -122,7 +165,7 @@
   align-items: center;
   gap: 12px;
   color: var(--text-3);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .get-started-progress {
@@ -161,7 +204,7 @@
 
 .get-started-fold small {
   color: var(--text-3);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .get-started-fold:hover small {
@@ -228,12 +271,12 @@
   display: block;
   margin-top: 2px;
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .guide-note {
   color: var(--text-3);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .get-started-item:hover {
@@ -259,7 +302,7 @@
   background: none;
   color: var(--text-3);
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   cursor: pointer;
 }
 
@@ -271,6 +314,38 @@
 
 .get-started-hide:hover {
   color: var(--text);
+}
+
+@media (pointer: coarse) {
+  .get-started-hide {
+    min-height: 44px;
+    padding: 0 8px;
+  }
+}
+
+/* The dashboard's address as a code to scan beside the one to copy. */
+.devices-address {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+
+.devices-address .qr {
+  width: 120px;
+  height: 120px;
+  flex: none;
+  background: #fff;
+}
+
+.devices-address .qr svg {
+  width: 100%;
+  height: 100%;
+}
+
+.devices-address > :last-child {
+  flex: 1 1 220px;
+  min-width: 0;
 }
 
 /* A hidden Get started list leaves this small way back. */
@@ -285,7 +360,7 @@
   background: none;
   color: var(--text-2);
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   cursor: pointer;
 }
 
@@ -302,7 +377,7 @@
 
 .get-started-list.is-compact .get-started-item {
   padding: 7px 12px;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .guide-steps {
@@ -401,7 +476,7 @@
 
 .tile-name {
   font-weight: 500;
-  font-size: 13px;
+  font-size: var(--text-sm);
   line-height: 1.3;
 }
 
@@ -423,6 +498,19 @@
 /* The hollow "stopped" ring needs a solid centre where it overlaps an icon. */
 .tile-icon .dot-gray {
   background: var(--surface);
+}
+
+/* Asleep: a moon in the same corner, on a disc so it reads against the icon. */
+.tile-icon .state-moon {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  width: 13px;
+  height: 13px;
+  padding: 1px;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--surface);
 }
 
 /* Stopped: greyed, same size, so running apps stand out at a glance. */
@@ -468,20 +556,9 @@
   color: var(--accent-text);
 }
 
-.launcher-group h3 {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 10px;
-  min-height: 28px;
-  margin: 0 0 8px;
-  font-size: inherit;
-  font-weight: 400;
-}
-
 .launcher-summary {
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .launcher-summary.tone-amber .launcher-count {
@@ -502,15 +579,6 @@
 
 /* On a phone: name and button on one line, what is running on the next. */
 @media (max-width: 640px) {
-  .launcher-group h3 .launcher-toggle {
-    order: 1;
-  }
-
-  .launcher-group h3 .launcher-action,
-  .launcher-group h3 .launcher-pick {
-    order: 2;
-  }
-
   .launcher-summary {
     order: 3;
     flex-basis: 100%;
@@ -535,10 +603,6 @@
   padding-bottom: 10px;
 }
 
-:root:not([data-sections='open']) .launcher-group.is-folded h3 {
-  margin-bottom: 0;
-}
-
 .launcher-toggle {
   display: inline-flex;
   align-items: center;
@@ -548,7 +612,7 @@
   background: none;
   color: var(--text-2);
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 600;
   cursor: pointer;
 }
@@ -595,14 +659,14 @@
   background: var(--surface);
   color: var(--text-2);
   font: inherit;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   cursor: pointer;
   transition:
     border-color 0.12s,
     background 0.12s;
 }
 
-.status-chip:hover {
+button.status-chip:hover {
   border-color: var(--border-strong);
   background: var(--surface-hover);
 }
@@ -624,8 +688,10 @@
 }
 
 .status-chip-name {
+  flex: none;
   color: var(--text);
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .status-chip svg {
@@ -669,13 +735,13 @@
 
 .details-card-title h3 {
   margin: 2px 0 2px;
-  font-size: 15px;
+  font-size: var(--text-lg);
 }
 
 .details-card-title p {
   margin: 0;
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   line-height: 1.4;
 }
 
@@ -692,7 +758,7 @@
   gap: 8px;
   margin: 0;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .details-card-busy svg {
@@ -736,7 +802,7 @@
 
 .details-card-stats dt {
   color: var(--text-3);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 
 .details-card-stats dd {
@@ -771,7 +837,7 @@
   background: none;
   color: inherit;
   font: inherit;
-  font-size: 13px;
+  font-size: var(--text-sm);
   text-align: left;
   cursor: pointer;
 }
@@ -782,7 +848,7 @@
 
 .details-summary p {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 /* The tile whose details the card shows. */
@@ -916,7 +982,7 @@
 
 .donut-centre b {
   color: var(--text);
-  font-size: 15px;
+  font-size: var(--text-lg);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
@@ -925,14 +991,14 @@
   overflow: hidden;
   max-width: 100%;
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .donut figcaption {
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
   font-weight: 500;
 }
 
@@ -940,13 +1006,13 @@
   min-height: 18px;
   margin: 0;
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .resource-legend {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .resource-legend th,
@@ -958,9 +1024,20 @@
   color: var(--text-2);
 }
 
+/* The names take the spare width; figures keep a gap so their headings never run together. */
+.resource-legend thead th:first-child {
+  width: 100%;
+}
+
+.resource-legend th + th,
+.resource-legend td {
+  padding-left: 16px;
+  white-space: nowrap;
+}
+
 .resource-legend thead th {
   color: var(--text-3);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
 }
 
 .resource-legend tbody th {
@@ -980,7 +1057,6 @@
 }
 
 .resource-legend td {
-  width: 96px;
   vertical-align: top;
 }
 
@@ -992,7 +1068,7 @@
 .legend-split {
   display: block;
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   white-space: nowrap;
 }
 
@@ -1023,7 +1099,7 @@
   border-radius: var(--radius);
   background: var(--surface-2);
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .resources-free b {
@@ -1042,6 +1118,10 @@
   color: inherit;
   font: inherit;
   cursor: pointer;
+}
+
+.legend-toggle {
+  text-align: left;
 }
 
 .legend-sort:hover,
@@ -1065,6 +1145,12 @@
   color: var(--text-3);
 }
 
+.legend-gpu {
+  display: none;
+  color: var(--text-3);
+  font-size: var(--text-2xs);
+}
+
 /* Little room (phones, narrow panes): the donuts side by side, smaller, above the list. */
 @container (max-width: 640px) {
   .resources {
@@ -1085,20 +1171,25 @@
   }
 
   .donut-centre b {
-    font-size: 13px;
+    font-size: var(--text-sm);
   }
 
+  .resource-legend th + th,
   .resource-legend td {
-    width: 76px;
+    padding-left: 10px;
   }
 
-  /* Four columns with graphics memory: the data and program split stays in the hover title. */
-  .resource-legend:has(th:nth-child(4)) td {
-    width: 60px;
-    font-size: 12px;
+  /* No room for a Graphics column: its figure goes under the memory one. */
+  .resource-legend th:nth-child(4),
+  .resource-legend td:nth-child(4) {
+    display: none;
   }
 
-  .resource-legend:has(th:nth-child(4)) .legend-split {
+  .legend-gpu {
+    display: block;
+  }
+
+  .legend-split {
     display: none;
   }
 }
@@ -1106,7 +1197,7 @@
 .core-setup-note {
   margin: 0 0 10px;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: var(--text-sm);
 }
 
 .core-setup-list {
@@ -1145,7 +1236,7 @@
 .legend-drive {
   display: block;
   color: var(--text-3);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   white-space: nowrap;
 }
 
@@ -1153,7 +1244,7 @@
 .launcher-group .launcher-pick {
   margin-left: auto;
   color: var(--text-3);
-  font-size: 12px;
+  font-size: var(--text-xs);
 }
 
 .launcher-group .launcher-pick:hover {

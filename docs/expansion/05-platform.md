@@ -5,9 +5,9 @@ Shared features the new apps need. Each section is one task branch (see
 in `ctl/` (`tools/check_no_app_ids.py`). Apps opt in through `app.yaml`.
 
 Before starting, read `ctl/manifest/models.py`, `ctl/manifest/catalog.py`,
-`ctl/routes.py`, `ctl/engine/install.py`, `ctl/engine/project.py`,
-`ctl/engine/hooks.py`, `ctl/rules/__init__.py`, `ctl/authentik_blueprints.py`,
-`ctl/compute.py` and `ctl/status/host.py`.
+`ctl/engine/routes.py`, `ctl/engine/install.py`, `ctl/engine/project.py`,
+`ctl/engine/hooks.py`, `ctl/rules/__init__.py`, `ctl/household/authentik_blueprints.py`,
+`ctl/host/compute.py` and `ctl/status/host.py`.
 
 For every new manifest field: add it to the Pydantic model (`extra="forbid"`
 stays), give it a safe default so existing manifests still load, add
@@ -32,7 +32,7 @@ validation tests, and document it in a one-line comment.
 3. A test that the **compose file's** published host ports equal
    `{local_port} ∪ extra_ports` for every app. This catches a port added to
    compose but not to the manifest.
-4. Preflight (`ctl/preflight.py`) checks that an app's ports are free on the
+4. Preflight (`ctl/host/preflight.py`) checks that an app's ports are free on the
    host before install, with a clear message naming the process if possible.
 
 **Allocation table.** Use exactly these. If one is taken when you start
@@ -85,7 +85,7 @@ Acceptance: tests for 1–3; `make verify`.
 safely, and are never deleted by uninstall.
 
 1. Runtime path: `MU3LAB_MEDIA_ROOT`, default `/srv/mu3lab/media`, added to
-   `ctl/runtime.py` `RuntimePaths` next to the data root. VERIFY how the data
+   `ctl/host/runtime.py` `RuntimePaths` next to the data root. VERIFY how the data
    root is defined and mirror it. The installer creates the folder owned by
    the owner's user (the same user that owns `/srv/mu3lab/data`; VERIFY),
    mode `0775`.
@@ -129,7 +129,7 @@ Acceptance: tests for model validation, env rendering, uninstall preservation;
 
 **Facts:** RTX 3060, 12 GB. GPU users after this plan: Ollama (embeddings
 only), Speaches (Whisper, Kokoro), ComfyUI (image generation), Frigate
-(object detection, later). `ctl/compute.py` detects the GPU and selects
+(object detection, later). `ctl/host/compute.py` detects the GPU and selects
 `docker-compose.nvidia.yml` overlays (see `apps/ollama/`).
 
 **Owner decision:** auto-yield; no chat models in Ollama.
@@ -198,7 +198,7 @@ not touch the running stack); give them the steps.
 
 ## §5. Task 1-4: Route features
 
-Read `ctl/routes.py` `_block()` first. Add, each with tests of the rendered
+Read `ctl/engine/routes.py` `_block()` first. Add, each with tests of the rendered
 Caddy text **and** a `caddy validate` run using the pinned Caddy image (as
 the Grocy validation did):
 
@@ -313,7 +313,7 @@ restart only on change; `make verify`.
    using the app's official API. The rule owns everything else.
 2. **When it runs:** `after_healthy` at install (for every current person
    with access), and in `periodic` (every worker cycle, cheap when nothing
-   changed). It diffs Authentik people (`ctl/people.py`) against a stored
+   changed). It diffs Authentik people (`ctl/household/people.py`) against a stored
    mapping `{authentik_uid → app_user_id, role}` in the encrypted onboarding
    state (`ctl/onboarding_state.py`; VERIFY its API for adding a record
    type).
@@ -401,7 +401,7 @@ Acceptance: API and UI tests; `make api-schema`; `make verify`.
 
 ## §10. Task 1-9: OIDC extras
 
-Read `ctl/authentik_blueprints.py` `render_oidc_blueprint` first.
+Read `ctl/household/authentik_blueprints.py` `render_oidc_blueprint` first.
 
 1. **Custom-scheme redirect URIs** for phone apps. Today `redirect_paths`
    must start with `/` and are joined to the app's origin. Add

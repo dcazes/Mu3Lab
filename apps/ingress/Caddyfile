@@ -19,6 +19,8 @@
 		route {
 			request_header -X-Authentik-*
 			request_header -X-Mu3Lab-Proxy-Token
+			# Only home's link control port may vouch for a join request (ctl/machines/link.py).
+			request_header -X-Mu3Lab-Join-Token
 			respond "Mu3Lab setup is in progress." 503
 		}
 	}

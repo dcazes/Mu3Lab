@@ -1,29 +1,158 @@
-import { AlertTriangle, CheckCircle2, Copy, Network, RefreshCw, Rocket, Sparkles } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Copy, Network, Power, RefreshCw, Rocket, RotateCw, Sparkles } from 'lucide-react';
 import { useState } from 'react';
-import { api, postApi, postJsonApi, type Mu3LabUpdate, type SystemResponse, type TailscaleStatus } from '../../api';
+import {
+  api,
+  postApi,
+  postJsonApi,
+  type MachinesResponse,
+  type Mu3LabUpdate,
+  type OkResponse,
+  type SystemResponse,
+  type TailscaleStatus,
+} from '../../api';
 import { Button, ExternalButton, LinkButton } from '../../components/Button';
 import { copyText } from '../../components/CopyField';
 import { useConfirm } from '../../components/Dialog';
 import { Callout, Card, Facts, PageHeader } from '../../components/Layout';
 import { Badge, Dot, StateBadge } from '../../components/Status';
-import { bytes } from '../../lib/format';
+import { driveTone, Summary } from '../../components/Viz';
+import type { Tone } from '../../lib/services';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
-import { useDashboard } from '../../state/dashboard';
-import { JobDialog, JobRow } from '../activity/JobDialog';
+import { useDashboard, useIsAdmin } from '../../state/dashboard';
+import { TurnOffDialog } from '../machines/TurnOffDialog';
+import { showTurningOff } from '../../shell/PowerOverlay';
+import { displayName, notAnswering, STATE, lastSeenText } from '../machines/machineText';
+import { useMachineSystem } from '../machines/useMachineSystem';
+import { Link } from '../../lib/router';
 import { ResourceCharts } from '../home/ResourceCharts';
 
-/** One line for the Server card's header, so it says something useful while folded. */
-function serverSummary(system: SystemResponse): string {
-  const part = (label: string, used: number, total: number) => `${label} ${bytes(used)} of ${bytes(total)}`;
-  return [
-    part('Memory', system.memory.used, system.memory.total),
-    part('Disk', system.disk.used, system.disk.total),
-    system.gpu ? part('Graphics', system.gpu.used, system.gpu.total) : '',
-    `CPU ${Math.round(system.cpu_percent)}%`,
-  ]
-    .filter(Boolean)
-    .join(' · ');
+// A release is a tag or a 40-character commit; people only need the first 7 of a commit.
+const short = (version = '') => (/^[0-9a-f]{40}$/.test(version) ? version.slice(0, 7) : version);
+
+type Machine = MachinesResponse['machines'][number];
+
+/** A machine's Mu3Lab version in words: up to date, waiting for it to wake, or being brought up to date. */
+const versionText = (machine: Machine) =>
+  machine.up_to_date
+    ? `${short(machine.version)}, up to date`
+    : machine.state === 'asleep'
+      ? `${short(machine.version)}, updates when it next wakes`
+      : notAnswering(machine)
+        ? `Waiting: not answering since ${lastSeenText(machine).replace('Last seen ', '')}`
+        : 'Being brought up to date';
+
+/** One line of the picture: a dot, what it is, its state in words, and where to look closer. */
+function Line({ tone, name, text, to }: { tone: Tone; name: string; text: string; to?: string }) {
+  return (
+    <div className="machine-row">
+      <div className="machine-row-head">
+        <Dot tone={tone} />
+        <b>{name}</b>
+        <span className="muted">{text}</span>
+        {to && (
+          <Link to={to} aria-label={`Details of ${name}`}>
+            Details →
+          </Link>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The sentence the page opens with, and its picture: Mu3Lab's version on each machine and whether the
+ * private network reaches it. Memory and drives are Machines' picture; only a drive getting full is named.
+ */
+function ServerSummary({
+  system,
+  name,
+  tailscale,
+}: {
+  system: SystemResponse;
+  name: string;
+  tailscale: TailscaleStatus;
+}) {
+  const many = (useDashboard().data.machines?.length ?? 0) > 1;
+  const list = useApi<MachinesResponse>(many ? '/api/v1/machines' : null);
+  const update = useApi<Mu3LabUpdate>('/api/v1/system/update').data;
+  const rows = (list.data?.machines ?? []).filter((machine) => machine.state !== 'joining' && machine.version);
+  const silent = rows.find(notAnswering);
+  const drives = [{ mount: '/', name: 'Main drive', ...system.disk }, ...(system.drives ?? [])].map((drive) => ({
+    name: drive.name,
+    // The machine's own figure (it counts space only the system may use), as Home and Machines show it.
+    percent: drive.percent,
+  }));
+  const fullest = [...drives].sort((a, b) => b.percent - a.percent)[0];
+  const full = fullest ? driveTone(fullest.percent) : 'green';
+  const network = tailscale.state === 'connected';
+  const updateTrouble = update?.last_update?.state === 'needs_attention';
+  const tone: Tone =
+    !system.docker_ready || tailscale.state === 'disconnected' || full === 'red'
+      ? 'red'
+      : silent || updateTrouble || full === 'amber'
+        ? 'amber'
+        : update?.available
+          ? 'gray'
+          : 'green';
+  const sentence = !system.docker_ready
+    ? `${name} isn’t running its apps: Docker isn’t ready.`
+    : tailscale.state === 'disconnected'
+      ? 'The private network is disconnected, so your devices can’t reach Mu3Lab.'
+      : updateTrouble
+        ? 'The last update needs your attention.'
+        : silent
+          ? `${displayName(silent.name)} isn’t answering, so it can’t be brought up to date.`
+          : update?.available
+            ? 'An update to Mu3Lab is ready to install.'
+            : update
+              ? 'Mu3Lab is up to date and reachable from your devices.'
+              : 'Mu3Lab is reachable from your devices.';
+  const fullText =
+    full !== 'green' && fullest ? ` ${fullest.name} on ${name} is ${Math.round(fullest.percent)}% full.` : '';
+  return (
+    <Summary
+      tone={tone}
+      picture={
+        <div>
+          {rows.length > 1 ? (
+            rows.map((machine) => (
+              <Line
+                key={machine.id}
+                tone={machine.up_to_date ? STATE[machine.state].tone : notAnswering(machine) ? 'amber' : 'gray'}
+                name={displayName(machine.name)}
+                text={versionText(machine)}
+                to={`/settings/machine/${encodeURIComponent(machine.id)}`}
+              />
+            ))
+          ) : (
+            <Line
+              tone={update?.available ? 'gray' : 'green'}
+              name={name}
+              text={update ? `${update.version}, ${update.available ? 'update ready' : 'up to date'}` : 'Checking…'}
+            />
+          )}
+          <Line
+            tone={network ? 'green' : tailscale.state === 'disconnected' ? 'red' : 'gray'}
+            name="Private network"
+            text={
+              network
+                ? `Connected${tailscale.dns_name ? ` · ${tailscale.dns_name}` : ''}`
+                : tailscale.state === 'disconnected'
+                  ? 'Disconnected'
+                  : 'Unavailable'
+            }
+          />
+          <p className="muted">
+            Memory, drives and apps of each computer: <Link to="/settings/machines">Machines</Link>
+          </p>
+        </div>
+      }
+    >
+      {sentence}
+      {fullText}
+    </Summary>
+  );
 }
 
 /** Setup normally finishes in the installer; this shows only when a setup step has failed. */
@@ -165,7 +294,9 @@ export function Mu3LabUpdates() {
     <Card
       title="Mu3Lab updates"
       description={
-        update ? `Version ${update.version} · ${update.commit} (${update.date})` : 'Checking the installed version…'
+        update
+          ? `Version ${update.version} · ${(update.commit ?? '').slice(0, 7)} (${update.date})`
+          : 'Checking the installed version…'
       }
       actions={
         <>
@@ -241,10 +372,80 @@ export function Mu3LabUpdates() {
   );
 }
 
+const TURN_OFF_TEXT =
+  'Every app, the chat assistants, sign-in and this dashboard stop, for everyone in the household. Only a small page stays on at this address, with a button to turn Mu3Lab back on. Turning off takes about a minute and turning on a few minutes. A backup that falls due while it is off runs once it is back on.';
+
+/** Restart and Turn off, for administrators: each asks first. With several machines Turn off chooses machine by machine. */
+export function PowerActions() {
+  const { data } = useDashboard();
+  const admin = useIsAdmin();
+  const confirm = useConfirm();
+  const { pending, run } = useAction();
+  const [choosing, setChoosing] = useState(false);
+  if (!admin) return null;
+  const machines = data.machines ?? [];
+  const restart = async () => {
+    // Asked now: the dashboard's code may have changed since this page loaded.
+    const rebuild = await api<Mu3LabUpdate>('/api/v1/system/update').then(
+      (current) => Boolean(current.dashboard_outdated),
+      () => false,
+    );
+    if (
+      !(await confirm({
+        title: 'Restart Mu3Lab?',
+        description: rebuild
+          ? 'The dashboard’s code has changed since its page was built, so the page is rebuilt first. Then the dashboard and its background worker restart. Your apps keep running. The dashboard is back in about a minute.'
+          : 'The dashboard and its background worker restart, which clears anything stuck in them. Your apps keep running. The dashboard is back in a few seconds.',
+        confirmLabel: rebuild ? 'Rebuild and restart' : 'Restart Mu3Lab',
+      }))
+    )
+      return;
+    await run(
+      'restart',
+      () => postJsonApi<OkResponse>('/api/v1/system/restart', {}),
+      (result) => result.message ?? '',
+    );
+  };
+  const turnOff = async () => {
+    if (machines.length > 1) return setChoosing(true);
+    if (
+      !(await confirm({
+        title: 'Turn off Mu3Lab?',
+        description: TURN_OFF_TEXT,
+        confirmLabel: 'Turn off',
+        tone: 'danger',
+      }))
+    )
+      return;
+    const result = await run('power-off', () => postJsonApi<OkResponse>('/api/v1/power/off', {}));
+    if (result?.ok) showTurningOff();
+  };
+  return (
+    <>
+      <Card
+        title="Restart or turn off"
+        description="Restart clears anything stuck in the dashboard; your apps keep running. Turn off stops Mu3Lab for everyone."
+        actions={
+          <>
+            <Button size="sm" icon={RotateCw} loading={pending === 'restart'} onClick={() => void restart()}>
+              Restart Mu3Lab
+            </Button>
+            <Button size="sm" icon={Power} loading={pending === 'power-off'} onClick={() => void turnOff()}>
+              Turn off Mu3Lab
+            </Button>
+          </>
+        }
+      />
+      {choosing && <TurnOffDialog machines={machines} onClose={() => setChoosing(false)} />}
+    </>
+  );
+}
+
 export function SystemSettings() {
   const { data } = useDashboard();
-  const { system } = data;
-  const [jobId, setJobId] = useState<string | null>(null);
+  // The Server card is the selected machine's; updates and the private network stay global.
+  const { machine, system: shown, error } = useMachineSystem();
+  const system = shown ?? data.system;
   const tailscale: TailscaleStatus = system.tailscale || {
     state: system.tailnet_dns_name ? 'connected' : 'unavailable',
     backend_state: '',
@@ -255,12 +456,35 @@ export function SystemSettings() {
   };
   return (
     <>
-      <PageHeader title="System" description="Keep Mu3Lab up to date, and monitor server health and network access." />
+      <PageHeader
+        title="System"
+        description="Keep Mu3Lab up to date, and monitor server health and network access."
+        help={
+          <>
+            <p>This page shows how healthy the server is and keeps Mu3Lab itself up to date.</p>
+            <p>
+              With several machines, each gets a row; open one for its power settings and apps. Checking for updates
+              changes nothing until you choose Update Mu3Lab.
+            </p>
+          </>
+        }
+      />
       <SetupProblem />
+      {shown ? (
+        <ServerSummary system={system} name={displayName(machine.name)} tailscale={tailscale} />
+      ) : (
+        error && <p className="error-text">{error}</p>
+      )}
       <Mu3LabUpdates />
+      <PowerActions />
       {/* Its one-line summary says enough most days; the per-app table opens on demand. */}
-      <Card title="Server" description={serverSummary(system)} collapsible defaultOpen={false}>
-        <ResourceCharts detailed />
+      <Card
+        title={data.machines && data.machines.length > 1 ? `Server: ${displayName(machine.name)}` : 'Server'}
+        description={shown ? 'Memory and disk, app by app' : 'Loading…'}
+        collapsible
+        defaultOpen={false}
+      >
+        <ResourceCharts detailed system={system} />
         <Facts
           items={[
             {
@@ -273,23 +497,26 @@ export function SystemSettings() {
       </Card>
       <Tailnet status={tailscale} />
       <Card
-        title="Activity"
-        description="Recent installation, maintenance, and configuration jobs."
-        flush
+        title="Advanced"
+        description="For finding your way around the server itself."
         collapsible
         defaultOpen={false}
       >
-        {data.jobs.jobs.length ? (
-          <div className="rows">
-            {data.jobs.jobs.slice(0, 15).map((job) => (
-              <JobRow key={job.id} job={job} onOpen={() => setJobId(job.id)} />
-            ))}
-          </div>
-        ) : (
-          <p className="muted card-pad">No activity yet.</p>
-        )}
+        <div className="rows">
+          <Link to="/settings/ports" className="row">
+            <span className="row-text">
+              <b>Ports</b>
+              <small>Every port each installed app uses on this server, and how to reach it.</small>
+            </span>
+          </Link>
+          <Link to="/settings/activity" className="row">
+            <span className="row-text">
+              <b>Activity</b>
+              <small>Installs, updates and changes, newest first.</small>
+            </span>
+          </Link>
+        </div>
       </Card>
-      <JobDialog jobId={jobId} onClose={() => setJobId(null)} />
     </>
   );
 }

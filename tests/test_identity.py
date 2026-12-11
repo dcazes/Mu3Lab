@@ -5,10 +5,10 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from ctl.control_state import ControlState
-from ctl.identity import launch_path, mode_for, projection
-from ctl.registry import load
-from ctl.runtime import RuntimePaths
+from ctl.catalog.registry import load
+from ctl.host.runtime import RuntimePaths
+from ctl.household.identity import launch_path, mode_for, projection
+from ctl.store.control_state import ControlState
 
 
 class IdentityContractTests(unittest.TestCase):
@@ -100,7 +100,7 @@ class IdentityContractTests(unittest.TestCase):
         # A consent page left open loses its place when another app starts a
         # sign-in in the same browser, and Authentik drops the person on its
         # own library instead of the app.
-        from ctl.authentik_blueprints import GatedApp, OidcApp, render_gate_blueprint, render_oidc_blueprint
+        from ctl.household.authentik_blueprints import GatedApp, OidcApp, render_gate_blueprint, render_oidc_blueprint
 
         gated = render_gate_blueprint(
             "mu3lab.example.ts.net", 8446, (GatedApp("surfsense", "SurfSense", 8447, "household"),)
@@ -116,7 +116,7 @@ class IdentityContractTests(unittest.TestCase):
         # Review C-L1: an Authentik account outside both groups is refused, like at the OIDC apps.
         import re
 
-        from ctl.authentik_blueprints import GatedApp, render_gate_blueprint
+        from ctl.household.authentik_blueprints import GatedApp, render_gate_blueprint
 
         content = render_gate_blueprint(
             "mu3lab.example.ts.net",
@@ -132,7 +132,7 @@ class IdentityContractTests(unittest.TestCase):
         self.assertEqual(groups["mu3lab-litellm-application"], ["authentik Admins", "mu3lab-operators"])
 
     def test_admitted_people_carry_the_group_names_apps_gate_on(self):
-        from ctl.authentik_blueprints import OidcApp, render_oidc_blueprint
+        from ctl.household.authentik_blueprints import OidcApp, render_oidc_blueprint
 
         content = render_oidc_blueprint(
             "mu3lab.example.ts.net", OidcApp("mealie", "Mealie", 8450, "mu3lab-mealie", "secret", ("/login",))

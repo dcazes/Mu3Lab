@@ -9,11 +9,13 @@ from unittest.mock import patch
 
 import yaml
 
-from ctl import install, tailnet_relay
-from ctl.app_settings import fixed_names
+from ctl.catalog.app_settings import fixed_names
 from ctl.engine.project import TAILNET_HOST, Facts, build_env
+from ctl.host.runtime import RuntimePaths
+from ctl.install import dispatch as install_dispatch
+from ctl.install import steps as install_steps
 from ctl.manifest.catalog import load
-from ctl.runtime import RuntimePaths
+from ctl.sharing import tailnet_relay
 
 ROOT = Path(__file__).resolve().parents[1]
 HOST = "mu3lab.example.ts.net"
@@ -74,10 +76,10 @@ class RelayConfigTests(unittest.TestCase):
             self.assertEqual(up.call_args.kwargs["env"], {"MU3LAB_RELAY_CONFIG": str(tailnet_relay.config_path(paths))})
 
     def test_the_installer_starts_it_once_authentik_has_its_private_address(self):
-        order = [step["id"] for step in install.STEPS]
+        order = [step["id"] for step in install_steps.STEPS]
         self.assertLess(order.index("authentik_serve"), order.index("tailnet_relay"))
-        self.assertEqual(install.fix_for_state("tailnet_relay", "missing"), "start_relay")
-        self.assertEqual(install.PHASE_OF["tailnet_relay"], "Set up sign-in")
+        self.assertEqual(install_dispatch.fix_for_state("tailnet_relay", "missing"), "start_relay")
+        self.assertEqual(install_steps.PHASE_OF["tailnet_relay"], "Set up sign-in")
 
 
 class AppMappingTests(unittest.TestCase):

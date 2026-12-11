@@ -1,6 +1,6 @@
 """Mu3Lab :: tests/test_install.py
 
-WHAT: Tests for ctl/install.py dispatch WITHOUT touching the host: the pure
+WHAT: Tests for ctl/install/ dispatch WITHOUT touching the host: the pure
       state→fix mapping, plus fix functions with mocked actions asserting
       that each state triggers EXACTLY its remedy (daemon_down starts but
       never reinstalls; ready touches nothing).
@@ -20,7 +20,17 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from ctl import install
+from ctl.host.runtime import RuntimePaths
+from ctl.install import common as install_common
+from ctl.install import dispatch as install_dispatch
+from ctl.install import host as install_host
+from ctl.install import identity as install_identity
+from ctl.install import images as install_images
+from ctl.install import ingress as install_ingress
+from ctl.install import runner as install_runner
+from ctl.install import services as install_services
+from ctl.install import steps as install_steps
+from ctl.install import tailscale as install_tailscale
 
 
 def _ctx(log=None, inputs=None):
@@ -41,73 +51,73 @@ def _ok(*args, **kwargs):
 
 class DispatchTests(unittest.TestCase):
     def test_serve_check_accepts_standard_https_without_explicit_port(self):
-        with patch("ctl.install.subprocess.run") as run:
+        with patch("subprocess.run") as run:
             run.return_value.returncode = 0
             run.return_value.stdout = "https://mu3lab.example.ts.net (tailnet only)\n"
-            result = install._serve_port_check("443")
+            result = install_tailscale._serve_port_check("443")
         self.assertEqual(result["state"], "ready")
 
     def test_serve_check_requires_explicit_nonstandard_port(self):
-        with patch("ctl.install.subprocess.run") as run:
+        with patch("subprocess.run") as run:
             run.return_value.returncode = 0
             run.return_value.stdout = "https://mu3lab.example.ts.net (tailnet only)\n"
-            result = install._serve_port_check("8444")
+            result = install_tailscale._serve_port_check("8444")
         self.assertEqual(result["state"], "unshared")
 
     def test_every_state_maps(self):
         # Every dispatchable (step, state) pair resolves; typos surface as
         # "unknown" instead of silently skipping.
-        for (step, state), fix in install.DISPATCH.items():
-            self.assertEqual(install.fix_for_state(step, state), fix)
+        for (step, state), fix in install_dispatch.DISPATCH.items():
+            self.assertEqual(install_dispatch.fix_for_state(step, state), fix)
 
     def test_unknown_state(self):
-        self.assertEqual(install.fix_for_state("docker", "nope"), "unknown")
+        self.assertEqual(install_dispatch.fix_for_state("docker", "nope"), "unknown")
 
     def test_ready_always_skips(self):
         for step in ("host_base", "docker", "tailscale_pkg", "caddy"):
-            self.assertEqual(install.fix_for_state(step, "ready"), "skip")
+            self.assertEqual(install_dispatch.fix_for_state(step, "ready"), "skip")
 
     def test_steps_have_check_and_fix(self):
         # Every STEPS entry is runnable by run_job: id unique, check+fix set.
-        ids = [meta["id"] for meta in install.STEPS]
+        ids = [meta["id"] for meta in install_steps.STEPS]
         self.assertEqual(len(ids), len(set(ids)))
-        for meta in install.STEPS:
+        for meta in install_steps.STEPS:
             self.assertTrue(callable(meta["check"]), meta["id"])
             self.assertTrue(callable(meta["fix"]), meta["id"])
 
     def test_job_matches_steps(self):
-        job = install.new_job()
-        self.assertEqual([s["id"] for s in job["steps"]], [m["id"] for m in install.STEPS])
+        job = install_runner.new_job()
+        self.assertEqual([s["id"] for s in job["steps"]], [m["id"] for m in install_steps.STEPS])
         for step in job["steps"]:
             self.assertEqual(step["status"], "pending")
 
     def test_runtime_layout_check_uses_persistent_root_not_checkout(self):
-        step = next(meta for meta in install.STEPS if meta["id"] == "runtime_layout")
-        with patch("ctl.install._runtime_layout_check", return_value={"state": "ready"}) as check:
+        step = next(meta for meta in install_steps.STEPS if meta["id"] == "runtime_layout")
+        with patch("ctl.install.host._runtime_layout_check", return_value={"state": "ready"}) as check:
             step["check"](_ctx())
-        self.assertEqual(check.call_args.args[0], install.RuntimePaths().root)
+        self.assertEqual(check.call_args.args[0], RuntimePaths().root)
 
     def test_tailscale_serve_uses_privilege_boundary(self):
-        with patch("ctl.install.actions.tailscale_serve", return_value={"ok": True}) as run:
-            result = install.fix_serve({}, _ctx())
+        with patch("ctl.host.actions.tailscale_serve", return_value={"ok": True}) as run:
+            result = install_tailscale.fix_serve({}, _ctx())
         self.assertTrue(result["ok"])
         run.assert_called_once_with(8446, 19460, unittest.mock.ANY)
 
     def test_tailscale_operator_check_skips_when_persisted(self):
         output = '{"OperatorUser":"dak"}'
         with (
-            patch("ctl.install.getpass.getuser", return_value="dak"),
-            patch("ctl.install.actions.privilege._exec", return_value=(0, output)),
+            patch("getpass.getuser", return_value="dak"),
+            patch("ctl.host.actions.privilege._exec", return_value=(0, output)),
         ):
-            result = install._tailscale_operator_check(_ctx())
+            result = install_tailscale._tailscale_operator_check(_ctx())
         self.assertEqual(result["state"], "ready")
 
     def test_tailscale_operator_fix_sets_user_once(self):
         with (
-            patch("ctl.install.getpass.getuser", return_value="dak"),
-            patch("ctl.install.privilege.run_privileged", return_value={"ok": True}) as run,
+            patch("getpass.getuser", return_value="dak"),
+            patch("ctl.host.privilege.run_privileged", return_value={"ok": True}) as run,
         ):
-            result = install.fix_tailscale_operator({}, _ctx())
+            result = install_tailscale.fix_tailscale_operator({}, _ctx())
         self.assertTrue(result["ok"])
         self.assertEqual(run.call_args.args[0], ["tailscale", "set", "--operator=dak"])
         self.assertEqual(run.call_args.kwargs["timeout"], 60)
@@ -117,16 +127,16 @@ class DispatchTests(unittest.TestCase):
             home = Path(tmp)
             unit_dir = home / ".config" / "systemd" / "user"
             unit_dir.mkdir(parents=True)
-            for unit in install.RENDERED_UNITS:
+            for unit in install_services.RENDERED_UNITS:
                 (unit_dir / unit).touch()
             with (
-                patch("ctl.install.Path.home", return_value=home),
-                patch("ctl.install._rendered_unit", return_value=""),
-                patch("ctl.install.stamps.read", return_value="current"),
-                patch("ctl.install.stamps.control_plane_digest", return_value="current"),
-                patch("ctl.install._user_service_active", side_effect=(True, False)),
+                patch("pathlib.Path.home", return_value=home),
+                patch("ctl.install.services._rendered_unit", return_value=""),
+                patch("ctl.bootstrap.stamps.read", return_value="current"),
+                patch("ctl.bootstrap.stamps.control_plane_digest", return_value="current"),
+                patch("ctl.install.services._user_service_active", side_effect=(True, False)),
             ):
-                check = install._service_check(Path("/unused"))
+                check = install_services._service_check(Path("/unused"))
         self.assertEqual(check["state"], "inactive")
         self.assertIn("dashboard is running", check["detail"])
         self.assertIn("workflow worker", check["detail"])
@@ -136,17 +146,17 @@ class DispatchTests(unittest.TestCase):
             home = Path(tmp)
             unit_dir = home / ".config" / "systemd" / "user"
             unit_dir.mkdir(parents=True)
-            for unit in install.RENDERED_UNITS:
+            for unit in install_services.RENDERED_UNITS:
                 (unit_dir / unit).touch()
             with (
-                patch("ctl.install.Path.home", return_value=home),
-                patch("ctl.install._rendered_unit", return_value=""),
-                patch("ctl.install.stamps.read", return_value="old"),
-                patch("ctl.install.stamps.control_plane_digest", return_value="new"),
+                patch("pathlib.Path.home", return_value=home),
+                patch("ctl.install.services._rendered_unit", return_value=""),
+                patch("ctl.bootstrap.stamps.read", return_value="old"),
+                patch("ctl.bootstrap.stamps.control_plane_digest", return_value="new"),
             ):
-                check = install._service_check(Path("/unused"))
+                check = install_services._service_check(Path("/unused"))
         self.assertEqual(check["state"], "outdated")
-        self.assertEqual(install.fix_for_state("service", "outdated"), "restart_service")
+        self.assertEqual(install_dispatch.fix_for_state("service", "outdated"), "restart_service")
 
 
 class VaultwardenDomainTests(unittest.TestCase):
@@ -158,19 +168,20 @@ class VaultwardenDomainTests(unittest.TestCase):
 
     def test_tailnet_domain_requires_magicdns_and_https(self):
         self.assertEqual(
-            install.vaultwarden_tailnet_domain("mu3lab-1.example.ts.net."), "https://mu3lab-1.example.ts.net:8443"
+            install_identity.vaultwarden_tailnet_domain("mu3lab-1.example.ts.net."),
+            "https://mu3lab-1.example.ts.net:8443",
         )
-        self.assertEqual(install.vaultwarden_tailnet_domain("mu3lab.local"), "")
-        self.assertEqual(install.vaultwarden_tailnet_domain("https://bad.ts.net"), "")
+        self.assertEqual(install_identity.vaultwarden_tailnet_domain("mu3lab.local"), "")
+        self.assertEqual(install_identity.vaultwarden_tailnet_domain("https://bad.ts.net"), "")
 
     def test_private_route_applies_tailnet_override(self):
         ctx = _ctx()
         with (
-            patch("ctl.install._tailscale_dns_name_for_install", return_value="mu3lab-1.example.ts.net"),
-            patch("ctl.install.actions.compose_up", return_value=(0, "started")) as up,
-            patch("ctl.install.privilege.run_privileged", return_value={"ok": True}),
+            patch("ctl.install.identity._tailscale_dns_name_for_install", return_value="mu3lab-1.example.ts.net"),
+            patch("ctl.host.actions.compose_up", return_value=(0, "started")) as up,
+            patch("ctl.host.privilege.run_privileged", return_value={"ok": True}),
         ):
-            result = install.fix_vaultwarden_serve({}, ctx)
+            result = install_tailscale.fix_vaultwarden_serve({}, ctx)
         self.assertTrue(result["ok"])
         self.assertEqual(up.call_args.kwargs["env"]["VAULTWARDEN_DOMAIN"], "https://mu3lab-1.example.ts.net:8443")
         self.assertEqual(
@@ -184,12 +195,12 @@ class DockerFixTests(unittest.TestCase):
 
     def test_down_starts_never_reinstalls(self):
         with (
-            patch("ctl.install.actions.systemctl_enable_now", return_value=_ok()) as start,
-            patch("ctl.install.actions.apt_install") as apt,
-            patch("ctl.install.actions.ensure_system_group", return_value=_ok(changed=False)),
-            patch("ctl.install.actions.usermod_add_group", return_value=_ok()),
+            patch("ctl.host.actions.systemctl_enable_now", return_value=_ok()) as start,
+            patch("ctl.host.actions.apt_install") as apt,
+            patch("ctl.host.actions.ensure_system_group", return_value=_ok(changed=False)),
+            patch("ctl.host.actions.usermod_add_group", return_value=_ok()),
         ):
-            result = install.fix_docker(self._check("daemon_down"), _ctx())
+            result = install_host.fix_docker(self._check("daemon_down"), _ctx())
         self.assertTrue(result.get("ok"))
         start.assert_called_once()
         apt.assert_not_called()
@@ -208,16 +219,16 @@ class DockerFixTests(unittest.TestCase):
 
         fake_grp = _types.SimpleNamespace(gr_name="docker")
         with (
-            patch("ctl.install.actions.docker_network_create", side_effect=fake_net),
-            patch("ctl.install.actions.privilege") as priv,
-            patch("ctl.install.preflight") as _pre,
+            patch("ctl.host.actions.docker_network_create", side_effect=fake_net),
+            patch("ctl.host.actions.privilege") as priv,
+            patch("ctl.install.host.preflight") as _pre,
             patch("os.getgroups", return_value=[999]),
             patch("grp.getgrgid", return_value=fake_grp),
         ):
             _pre.MU3LAB_NETWORKS = ["mu3lab_frontend", "mu3lab_backend"]
             # frontend present, backend missing: only backend gets created.
             priv._exec.side_effect = lambda argv, **kw: (0, "") if argv[-1] == "mu3lab_frontend" else (1, "")
-            result = install.fix_networks_router(self._check("missing"), _ctx())
+            result = install_host.fix_networks_router(self._check("missing"), _ctx())
         self.assertTrue(result.get("ok"))
         self.assertEqual(created, ["mu3lab_backend"])
 
@@ -225,11 +236,11 @@ class DockerFixTests(unittest.TestCase):
         # fix_docker ensures membership but NEVER judges liveness (that's the
         # checkpoint's job): no waiting here, just ok.
         with (
-            patch("ctl.install.actions.ensure_system_group", return_value=_ok(changed=False)),
-            patch("ctl.install.actions.systemctl_restart") as restart,
-            patch("ctl.install.actions.usermod_add_group", return_value=_ok()) as mod,
+            patch("ctl.host.actions.ensure_system_group", return_value=_ok(changed=False)),
+            patch("ctl.host.actions.systemctl_restart") as restart,
+            patch("ctl.host.actions.usermod_add_group", return_value=_ok()) as mod,
         ):
-            result = install.fix_docker(self._check("no_group"), _ctx())
+            result = install_host.fix_docker(self._check("no_group"), _ctx())
         self.assertTrue(result.get("ok"))
         self.assertIsNone(result.get("waiting"))
         mod.assert_called_once()
@@ -242,19 +253,19 @@ class DockerFixTests(unittest.TestCase):
         calls: list[str] = []
         with (
             patch(
-                "ctl.install.actions.ensure_system_group",
+                "ctl.host.actions.ensure_system_group",
                 side_effect=lambda g, log: calls.append("groupadd") or _ok(changed=True),
             ),
             patch(
-                "ctl.install.actions.systemctl_restart",
+                "ctl.host.actions.systemctl_restart",
                 side_effect=lambda units, log: calls.append("restart") or _ok(),
             ) as restart,
             patch(
-                "ctl.install.actions.usermod_add_group",
+                "ctl.host.actions.usermod_add_group",
                 side_effect=lambda u, g, log: calls.append("usermod") or _ok(),
             ),
         ):
-            result = install.fix_docker(self._check("no_group"), _ctx())
+            result = install_host.fix_docker(self._check("no_group"), _ctx())
         self.assertTrue(result.get("ok"))
         self.assertEqual(calls, ["groupadd", "restart", "usermod"])
         self.assertEqual(restart.call_args[0][0], ["docker.socket", "docker.service"])
@@ -274,16 +285,16 @@ class DockerFixTests(unittest.TestCase):
         import shutil as _sh
 
         with (
-            patch("ctl.install.actions.privilege") as priv,
+            patch("ctl.host.actions.privilege") as priv,
             patch.object(_sh, "which", return_value="/usr/bin/docker"),
-            patch("ctl.preflight._db_has_group", return_value=False),
+            patch("ctl.host.preflight._db_has_group", return_value=False),
         ):
             priv._exec.side_effect = fake_exec
-            check = install._docker_check(_ctx())
+            check = install_host._docker_check(_ctx())
         self.assertEqual(check["state"], "no_access")
 
     def test_verify_tolerates_downstream_states(self):
-        meta = next(m for m in install.STEPS if m["id"] == "docker")
+        meta = next(m for m in install_steps.STEPS if m["id"] == "docker")
         for state in ("ready", "no_group", "no_networks", "no_access"):
             self.assertIn(state, meta["verify_ok_states"])
         self.assertNotIn("daemon_down", meta["verify_ok_states"])
@@ -309,7 +320,7 @@ class CaddyFixTests(unittest.TestCase):
         source = Path(__file__).resolve().parents[1] / "apps/ingress"
         for name in ("Caddyfile", "Caddyfile.authenticated"):
             (projdir / name).write_text((source / name).read_text())
-        from ctl.secrets import ensure_platform_tokens
+        from ctl.store.env_secrets import ensure_platform_tokens
 
         ensure_platform_tokens(token_factory=lambda: "test-only-token")
         return projdir
@@ -339,17 +350,17 @@ class CaddyFixTests(unittest.TestCase):
                     return FakeResp()
 
             with (
-                patch("ctl.install.actions.compose_up", return_value=(0, "up")),
+                patch("ctl.host.actions.compose_up", return_value=(0, "up")),
                 patch(
-                    "ctl.install._tcp_open",
+                    "ctl.install.common._tcp_open",
                     side_effect=lambda port: calls.__setitem__("n", calls["n"] + 1) or calls["n"] >= 2,
                 ),
                 patch.object(_url, "build_opener", return_value=FakeOpener()),
             ):
-                result = install.fix_caddy({"state": "down"}, self._ctx(root))
+                result = install_ingress.fix_caddy({"state": "down"}, self._ctx(root))
             self.assertTrue(result.get("ok"))
             self.assertGreaterEqual(calls["n"], 2)
-            self.assertTrue(requests[0].full_url.endswith(install.CADDY_HEALTH_PATH))
+            self.assertTrue(requests[0].full_url.endswith(install_common.CADDY_HEALTH_PATH))
 
     def test_times_out_honestly(self):
         import tempfile
@@ -358,11 +369,11 @@ class CaddyFixTests(unittest.TestCase):
             root = Path(tmp)
             self._projdir(root)
             with (
-                patch("ctl.install.actions.compose_up", return_value=(0, "up")),
-                patch("ctl.install._tcp_open", return_value=False),
+                patch("ctl.host.actions.compose_up", return_value=(0, "up")),
+                patch("ctl.install.common._tcp_open", return_value=False),
                 patch("time.sleep", return_value=None),
             ):
-                result = install.fix_caddy({"state": "down"}, self._ctx(root))
+                result = install_ingress.fix_caddy({"state": "down"}, self._ctx(root))
             self.assertFalse(result.get("ok"))
             self.assertIn("19460", result.get("error", ""))
 
@@ -388,21 +399,21 @@ class AuthentikReadinessTests(unittest.TestCase):
             ]
         ]
         with (
-            patch("ctl.install._authentik_check", side_effect=lambda ctx: next(checks)),
-            patch("ctl.install._authentik_containers", side_effect=containers * 3),
+            patch("ctl.install.identity._authentik_check", side_effect=lambda ctx: next(checks)),
+            patch("ctl.install.identity._authentik_containers", side_effect=containers * 3),
             patch("time.sleep", return_value=None),
         ):
-            result = install._authentik_readiness(ctx, {"id": "authentik"})
+            result = install_identity._authentik_readiness(ctx, {"id": "authentik"})
         self.assertTrue(result["ok"])
         self.assertTrue(any(e["phase"] == "ready" for e in events))
         self.assertTrue(any("Connection reset" in e["activity"] for e in events))
 
     def test_exited_container_fails_with_actionable_reason(self):
         with patch(
-            "ctl.install._authentik_containers",
+            "ctl.install.identity._authentik_containers",
             return_value=[{"name": "mu3lab-authentik-server-1", "status": "Exited (1)"}],
         ):
-            result = install._authentik_readiness(_ctx(), {"id": "authentik"})
+            result = install_identity._authentik_readiness(_ctx(), {"id": "authentik"})
         self.assertFalse(result["ok"])
         self.assertIn("exited", result["error"].lower())
 
@@ -412,27 +423,33 @@ class AuthentikReadinessTests(unittest.TestCase):
         ctx["account"] = lambda: {"email": "owner@example.test", "name": "Owner", "password": "test-password"}
         env_file = Path("/tmp/authentik.env")
         with (
-            patch("ctl.install._tailscale_dns_name_for_install", return_value="mu3lab.example.ts.net"),
-            patch("ctl.install._authentik_containers", return_value=[]),
-            patch("ctl.install.actions.compose_up", return_value=(0, "started")) as up,
-            patch("ctl.install.time.sleep", return_value=None),
+            patch("ctl.install.identity._tailscale_dns_name_for_install", return_value="mu3lab.example.ts.net"),
+            patch("ctl.install.identity._authentik_containers", return_value=[]),
+            patch("ctl.host.actions.compose_up", return_value=(0, "started")) as up,
+            patch("time.sleep", return_value=None),
             # fix_authentik imports secrets and the blueprint writer locally
             # to avoid bootstrap-time dependency cycles.
-            patch("ctl.install.ensure_authentik_env", return_value=(env_file, [])),
+            patch("ctl.install.identity.ensure_authentik_env", return_value=(env_file, [])),
             patch(
                 "ctl.lifecycle.compose_settings.read_runtime_env",
                 return_value={"AUTHENTIK_POSTGRESQL__PASSWORD": "test-db"},
             ),
         ):
-            result = install.fix_authentik({"state": "down"}, ctx)
+            result = install_identity.fix_authentik({"state": "down"}, ctx)
         self.assertTrue(result["ok"])
-        self.assertEqual(up.call_args.kwargs["wait_timeout"], install.AUTHENTIK_READINESS_TIMEOUT)
+        self.assertEqual(up.call_args.kwargs["wait_timeout"], install_common.AUTHENTIK_READINESS_TIMEOUT)
 
     def test_dashboard_probe_rejects_localhost_auth_redirect(self):
         host = "mu3lab.example.ts.net"
-        self.assertTrue(install._authentik_redirect_is_expected(f"https://{host}/application/o/authorize/", host))
-        self.assertFalse(install._authentik_redirect_is_expected("http://localhost/application/o/authorize/", host))
-        self.assertFalse(install._authentik_redirect_is_expected(f"https://{host}:8444/application/o/authorize/", host))
+        self.assertTrue(
+            install_ingress._authentik_redirect_is_expected(f"https://{host}/application/o/authorize/", host)
+        )
+        self.assertFalse(
+            install_ingress._authentik_redirect_is_expected("http://localhost/application/o/authorize/", host)
+        )
+        self.assertFalse(
+            install_ingress._authentik_redirect_is_expected(f"https://{host}:8444/application/o/authorize/", host)
+        )
 
 
 class VaultwardenReadinessTests(unittest.TestCase):
@@ -449,11 +466,11 @@ class VaultwardenReadinessTests(unittest.TestCase):
             ]
         )
         with (
-            patch("ctl.install._vaultwarden_check", side_effect=lambda ctx: next(checks)),
-            patch("ctl.install.time.sleep", return_value=None),
+            patch("ctl.install.identity._vaultwarden_check", side_effect=lambda ctx: next(checks)),
+            patch("time.sleep", return_value=None),
         ):
-            result = install._compose_readiness(
-                ctx, {"id": "vaultwarden"}, lambda: install._vaultwarden_check(ctx), "Vaultwarden", 60
+            result = install_common._compose_readiness(
+                ctx, {"id": "vaultwarden"}, lambda: install_identity._vaultwarden_check(ctx), "Vaultwarden", 60
             )
         self.assertTrue(result["ok"])
         self.assertTrue(any("Connection reset" in e["activity"] for e in events))
@@ -473,16 +490,16 @@ class VaultwardenReadinessTests(unittest.TestCase):
         ctx = {**_ctx(), "root": Path(".")}
         healthy = {"status": "ok", "state": "ready", "detail": "healthy"}
         with (
-            patch("ctl.install._compose_health", return_value=healthy),
-            patch("ctl.install.actions.docker_cmd", side_effect=docker),
+            patch("ctl.install.common._compose_health", return_value=healthy),
+            patch("ctl.host.actions.docker_cmd", side_effect=docker),
         ):
-            self.assertEqual(install._vaultwarden_check(ctx)["state"], "outdated")
+            self.assertEqual(install_identity._vaultwarden_check(ctx)["state"], "outdated")
             answers["inspect"] = (0, wanted + "\n")
-            self.assertEqual(install._vaultwarden_check(ctx)["state"], "ready")
+            self.assertEqual(install_identity._vaultwarden_check(ctx)["state"], "ready")
             # If Docker cannot answer, a healthy vault is left alone.
             answers["ps"] = (1, "permission denied")
-            self.assertEqual(install._vaultwarden_check(ctx)["state"], "ready")
-        self.assertEqual(install.DISPATCH[("vaultwarden", "outdated")], "vaultwarden_up")
+            self.assertEqual(install_identity._vaultwarden_check(ctx)["state"], "ready")
+        self.assertEqual(install_dispatch.DISPATCH[("vaultwarden", "outdated")], "vaultwarden_up")
 
     def test_account_check_requires_a_real_local_user(self):
         import sqlite3
@@ -497,13 +514,13 @@ class VaultwardenReadinessTests(unittest.TestCase):
             connection.commit()
             connection.close()
             fake_paths = type("Paths", (), {"data": Path(tmp) / "data"})()
-            with patch("ctl.install.RuntimePaths", return_value=fake_paths):
-                self.assertFalse(install._vaultwarden_account_exists())
+            with patch("ctl.install.identity.RuntimePaths", return_value=fake_paths):
+                self.assertFalse(install_identity._vaultwarden_account_exists())
                 connection = sqlite3.connect(database)
                 connection.execute("INSERT INTO users VALUES (1)")
                 connection.commit()
                 connection.close()
-                self.assertTrue(install._vaultwarden_account_exists())
+                self.assertTrue(install_identity._vaultwarden_account_exists())
 
 
 class WorkspaceStepTests(unittest.TestCase):
@@ -533,10 +550,10 @@ class WorkspaceStepTests(unittest.TestCase):
             import os as _os
 
             _os.utime(dash / "dist" / "index.html", (now - 100, now - 100))
-            check = install._build_check(root)
+            check = install_services._build_check(root)
             self.assertEqual(check["state"], "stale")
-            with _patch("ctl.dashboard_build.actions.docker_cmd_stream", return_value=(0, "built")) as run:
-                result = install.fix_dashboard_build(check, self._ctx(root))
+            with _patch("ctl.updates.dashboard_build.actions.docker_cmd_stream", return_value=(0, "built")) as run:
+                result = install_services.fix_dashboard_build(check, self._ctx(root))
             self.assertTrue(result.get("ok"))
             run.assert_called_once()  # build only, no npm ci
 
@@ -544,15 +561,15 @@ class WorkspaceStepTests(unittest.TestCase):
         import tempfile
 
         with tempfile.TemporaryDirectory() as tmp:
-            check = install._src_check(Path(tmp))
+            check = install_services._src_check(Path(tmp))
             self.assertEqual(check["status"], "fail")
-            result = install.fix_dashboard_src(check, self._ctx(Path(tmp)))
+            result = install_services.fix_dashboard_src(check, self._ctx(Path(tmp)))
             self.assertFalse(result.get("ok"))
 
     def test_step_order(self):
         # Questions first: the Tailscale approval happens before the long
         # downloads; Vaultwarden is published only after its owner exists.
-        ids = [m["id"] for m in install.STEPS]
+        ids = [m["id"] for m in install_steps.STEPS]
         self.assertLess(ids.index("host_base"), ids.index("tailscale_pkg"))
         self.assertLess(ids.index("tailscale_join"), ids.index("docker"))
         self.assertLess(ids.index("tailscale_join"), ids.index("dashboard_build"))
@@ -573,13 +590,13 @@ class WorkspaceStepTests(unittest.TestCase):
 
     def test_pkg_verify_tolerates_unjoined(self):
         # Installing must not flunk itself on the NEXT step's job.
-        meta = next(m for m in install.STEPS if m["id"] == "tailscale_pkg")
+        meta = next(m for m in install_steps.STEPS if m["id"] == "tailscale_pkg")
         self.assertIn("unjoined", meta["verify_ok_states"])
-        meta = next(m for m in install.STEPS if m["id"] == "docker")
+        meta = next(m for m in install_steps.STEPS if m["id"] == "docker")
         self.assertIn("no_access", meta["verify_ok_states"])
 
     def test_join_prompt_guides(self):
-        prompt = install._join_prompt("https://login.example/abc")
+        prompt = install_tailscale._join_prompt("https://login.example/abc")
         self.assertEqual(prompt["kind"], "tailscale_login")
         for needle in ("approve this computer", "https://login.example/abc", "open_tailscale_login.sh"):
             self.assertIn(needle, prompt["body"] + prompt.get("login_url", "") + prompt.get("terminal_command", ""))
@@ -587,20 +604,20 @@ class WorkspaceStepTests(unittest.TestCase):
         self.assertEqual(prompt["login_url"], "https://login.example/abc")
 
     def test_join_prompt_keeps_copyable_fallback_command(self):
-        prompt = install._join_prompt("")
+        prompt = install_tailscale._join_prompt("")
         self.assertFalse(prompt["login_url"])
         self.assertEqual(prompt["terminal_command"], "./tools/open_tailscale_login.sh")
 
     def test_tailscale_join_uses_elevation_worker_and_opens_url(self):
         with (
             patch(
-                "ctl.install.privilege.run_privileged",
+                "ctl.host.privilege.run_privileged",
                 return_value={"ok": True, "output": "To authenticate, visit: https://login.tailscale.com/a/abc123"},
             ) as run,
-            patch("ctl.install.webbrowser.open", return_value=True) as opened,
-            patch("ctl.install.getpass.getuser", return_value="dak"),
+            patch("webbrowser.open", return_value=True) as opened,
+            patch("getpass.getuser", return_value="dak"),
         ):
-            result = install.fix_tailscale_join({"state": "unjoined"}, self._ctx(Path("/nonexistent")))
+            result = install_tailscale.fix_tailscale_join({"state": "unjoined"}, self._ctx(Path("/nonexistent")))
         run.assert_called_once_with(
             ["tailscale", "up", "--hostname=mu3lab", "--operator=dak", "--timeout=1200s"],
             unittest.mock.ANY,
@@ -620,11 +637,11 @@ class WorkspaceStepTests(unittest.TestCase):
             },
         )()
         with (
-            patch("ctl.install.privilege.run_privileged", return_value={"ok": False, "output": "timeout waiting"}),
-            patch("ctl.install.subprocess.run", return_value=status) as status_run,
-            patch("ctl.install.webbrowser.open", return_value=True),
+            patch("ctl.host.privilege.run_privileged", return_value={"ok": False, "output": "timeout waiting"}),
+            patch("subprocess.run", return_value=status) as status_run,
+            patch("webbrowser.open", return_value=True),
         ):
-            result = install.fix_tailscale_join({"state": "unjoined"}, self._ctx(Path("/nonexistent")))
+            result = install_tailscale.fix_tailscale_join({"state": "unjoined"}, self._ctx(Path("/nonexistent")))
         status_run.assert_called_once_with(
             ["tailscale", "status", "--json"], capture_output=True, text=True, timeout=10
         )
@@ -649,11 +666,11 @@ class WorkspaceStepTests(unittest.TestCase):
                 return self._alive
 
         with (
-            patch("ctl.install.threading.Thread", PendingThread),
-            patch("ctl.install._tailscale_auth_url", return_value="https://login.tailscale.com/a/live"),
-            patch("ctl.install.webbrowser.open", return_value=True) as opened,
+            patch("threading.Thread", PendingThread),
+            patch("ctl.install.tailscale._tailscale_auth_url", return_value="https://login.tailscale.com/a/live"),
+            patch("webbrowser.open", return_value=True) as opened,
         ):
-            result = install.fix_tailscale_join({"state": "unjoined"}, self._ctx(Path("/nonexistent")))
+            result = install_tailscale.fix_tailscale_join({"state": "unjoined"}, self._ctx(Path("/nonexistent")))
         self.assertTrue(result["waiting"])
         self.assertEqual(result["prompt"]["login_url"], "https://login.tailscale.com/a/live")
         opened.assert_called_once_with("https://login.tailscale.com/a/live", new=2)
@@ -662,13 +679,14 @@ class WorkspaceStepTests(unittest.TestCase):
         # Slash-separated or it 404s (verified live against pkgs.tailscale.com
         # after the dotted form failed a real install). Never trust memory.
         self.assertEqual(
-            install.tailscale_key_url("ubuntu", "noble"), "https://pkgs.tailscale.com/stable/ubuntu/noble.gpg"
+            install_common.tailscale_key_url("ubuntu", "noble"), "https://pkgs.tailscale.com/stable/ubuntu/noble.gpg"
         )
         self.assertEqual(
-            install.tailscale_key_url("linuxmint", "noble"), "https://pkgs.tailscale.com/stable/ubuntu/noble.gpg"
+            install_common.tailscale_key_url("linuxmint", "noble"), "https://pkgs.tailscale.com/stable/ubuntu/noble.gpg"
         )
         self.assertEqual(
-            install.tailscale_key_url("debian", "bookworm"), "https://pkgs.tailscale.com/stable/debian/bookworm.gpg"
+            install_common.tailscale_key_url("debian", "bookworm"),
+            "https://pkgs.tailscale.com/stable/debian/bookworm.gpg",
         )
 
 
@@ -685,9 +703,9 @@ class DockerSessionTests(unittest.TestCase):
         }
 
     def test_stale_bootstrap_has_no_wait_step(self):
-        ids = [m["id"] for m in install.STEPS]
+        ids = [m["id"] for m in install_steps.STEPS]
         self.assertNotIn("docker_session", ids)
-        self.assertEqual(install.fix_for_state("docker", "stale_login"), "docker_group")
+        self.assertEqual(install_dispatch.fix_for_state("docker", "stale_login"), "docker_group")
 
     def test_networks_denied_proceeds(self):
         # denied probes no longer fail: fix_networks runs through docker_cmd
@@ -708,11 +726,11 @@ class DockerSessionTests(unittest.TestCase):
             return 0, "created"
 
         with (
-            unittest.mock.patch("ctl.install.actions.docker_cmd", side_effect=fake_cmd),
-            unittest.mock.patch("ctl.install.preflight") as _pre,
+            unittest.mock.patch("ctl.host.actions.docker_cmd", side_effect=fake_cmd),
+            unittest.mock.patch("ctl.install.host.preflight") as _pre,
         ):
             _pre.MU3LAB_NETWORKS = ["mu3lab_backend"]
-            result = install.fix_networks_router(check, self._ctx())
+            result = install_host.fix_networks_router(check, self._ctx())
         self.assertTrue(result.get("ok"))
         self.assertTrue(any("mu3lab_backend" in cmd for cmd in created))
 
@@ -728,8 +746,8 @@ class DockerSessionTests(unittest.TestCase):
                 return 0, "ok"
             return 0, ""
 
-        with unittest.mock.patch("ctl.install.actions.docker_cmd", side_effect=fake_cmd):
-            check = install._networks_check(self._ctx())
+        with unittest.mock.patch("ctl.host.actions.docker_cmd", side_effect=fake_cmd):
+            check = install_host._networks_check(self._ctx())
         self.assertEqual((check["status"], check["state"]), ("ok", "ready"))
 
     def test_full_dispatch_coverage(self):  # Every state any step check can emit must map to a real fix.
@@ -773,24 +791,26 @@ class DockerSessionTests(unittest.TestCase):
             "lobehub_serve": ["unshared", "ready"],
             "authentik_setup": ["needs_user", "ready"],
             "dashboard_protection": ["needs_apply", "needs_attention", "ready"],
+            "suspend_permission": ["missing", "ready"],
+            "wake_switch": ["missing", "ready"],
         }
-        step_ids = {m["id"] for m in install.STEPS}
+        step_ids = {m["id"] for m in install_steps.STEPS}
         self.assertEqual(set(states), step_ids)
         for step, lst in states.items():
             for state in lst:
-                self.assertNotEqual(install.fix_for_state(step, state), "unknown", f"{step}/{state}")
+                self.assertNotEqual(install_dispatch.fix_for_state(step, state), "unknown", f"{step}/{state}")
 
 
 class PropagateTests(unittest.TestCase):
     def test_expired_session_is_a_clear_failure(self):
-        result = install._propagate(
+        result = install_common._propagate(
             {"ok": False, "log": [], "need_terminal": True, "terminal_command": "sudo apt-get update"}
         )
         self.assertFalse(result["ok"])
         self.assertIn("./install.sh", result["error"])
 
     def test_failure_passes_error(self):
-        result = install._propagate({"ok": False, "changed": False, "log": ["boom"]})
+        result = install_common._propagate({"ok": False, "changed": False, "log": ["boom"]})
         self.assertFalse(result.get("ok"))
         self.assertIn("boom", result.get("error", ""))
 
@@ -810,10 +830,10 @@ class PropagateTests(unittest.TestCase):
             "detail": "",
         }
         job = {"status": "running", "steps": [step], "events": []}
-        install._finish_step(job, ctx, step, {"ok": False, "error": "port never answered"})
+        install_runner._finish_step(job, ctx, step, {"ok": False, "error": "port never answered"})
         self.assertEqual(step["status"], "failed")
         self.assertTrue(step["error"])
-        install._finish_step(job, ctx, step, {"ok": True, "skipped": True})
+        install_runner._finish_step(job, ctx, step, {"ok": True, "skipped": True})
         self.assertEqual(step["status"], "ready")
         self.assertEqual(step["error"], "")
         self.assertIsNone(step["prompt"])
@@ -833,7 +853,7 @@ class PropagateTests(unittest.TestCase):
             "detail": "",
         }
         job = {"status": "running", "steps": [step], "events": []}
-        install._finish_step(
+        install_runner._finish_step(
             job,
             ctx,
             step,
@@ -890,10 +910,10 @@ class RunnerTests(unittest.TestCase):
         events = []
         ctx = {"emit": events.append, "stopped": lambda: False, "wait_input": wait_input}
         with (
-            patch.object(install, "STEPS", [meta]),
-            patch("ctl.install.privilege.has_fresh_sudo", return_value=True),
+            patch.object(install_steps, "STEPS", [meta]),
+            patch("ctl.host.privilege.has_fresh_sudo", return_value=True),
         ):
-            worker = threading.Thread(target=install.run_job, args=(job, ctx))
+            worker = threading.Thread(target=install_runner.run_job, args=(job, ctx))
             worker.start()
             self.assertTrue(entered_wait.wait(timeout=2))
             release_wait.set()
@@ -910,7 +930,7 @@ class PullProgressTests(unittest.TestCase):
     def make(self, sizes=None):
         shown: list[str] = []
         clock = [100.0]
-        progress = install._PullProgress(shown.append, "Open WebUI (1 of 2)", sizes, clock=lambda: clock[0])
+        progress = install_images._PullProgress(shown.append, "Open WebUI (1 of 2)", sizes, clock=lambda: clock[0])
         return progress, shown, clock
 
     def test_reports_mb_done_of_total_speed_and_time_left(self):
@@ -934,9 +954,9 @@ class PullProgressTests(unittest.TestCase):
         self.assertEqual(shown[-1], "Open WebUI (1 of 2) · 1,500 of 3,000 MB")
 
     def test_time_left_reads_naturally(self):
-        self.assertEqual(install._time_left(30), "under a minute left")
-        self.assertEqual(install._time_left(600), "about 10 min left")
-        self.assertEqual(install._time_left(3900), "about 1 h 5 min left")
+        self.assertEqual(install_images._time_left(30), "under a minute left")
+        self.assertEqual(install_images._time_left(600), "about 10 min left")
+        self.assertEqual(install_images._time_left(3900), "about 1 h 5 min left")
 
     def test_ignores_lines_without_a_layer(self):
         progress, shown, _clock = self.make()

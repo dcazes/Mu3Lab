@@ -34,9 +34,11 @@ sign_in:
     launch_path: /__mu3lab/login
     launch: json_post
     json_launch:
-      path: /api/auth/sign-in/oauth2
+      # LobeChat 2.3 signs in through Authentik as a built-in provider (better-auth's social sign-in);
+      # 2.2's generic OAuth path (/api/auth/sign-in/oauth2, providerId) answers 404 since.
+      path: /api/auth/sign-in/social
       body:
-        providerId: authentik
+        provider: authentik
         callbackURL: '{origin}/'
         newUserCallbackURL: '{origin}/'
         disableRedirect: true
@@ -47,7 +49,8 @@ sign_in:
     env:
       client_id: AUTH_AUTHENTIK_ID
       client_secret: AUTH_AUTHENTIK_SECRET
-  note: LobeChat uses its own Authentik OIDC session and persists conversations in its private database.
+  # LobeChat keeps its own Authentik OIDC session and stores conversations in its private database.
+  note: Signs you in with your Mu3Lab login and keeps your chats private to you.
 account:
   mode: oidc_first_login
   user_action: Use the existing Authentik session; local email/password registration is disabled.

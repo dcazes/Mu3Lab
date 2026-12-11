@@ -29,6 +29,8 @@ backup:
   ignore:
   - prowlarr/config/logs
   - prowlarr/config/Backups
+placement:
+  with_apps: [sonarr, radarr]
 service:
   local_port: 9696
   health:
@@ -40,8 +42,8 @@ route:
   audience: operators
 sign_in:
   method: gate
-  note: Authentik admits administrators only, and Prowlarr then opens without a login of its own (its "External"
-    sign-in, made for this).
+  # Prowlarr's "External" authentication, made for a sign-in in front of it.
+  note: Only administrators can open it, and it needs no extra password.
 secrets:
 # Prowlarr's own key format: 32 hexadecimal characters.
 - env: PROWLARR_API_KEY

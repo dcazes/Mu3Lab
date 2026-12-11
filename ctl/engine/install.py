@@ -7,35 +7,39 @@ from pathlib import Path
 
 import yaml
 
-from ctl import actions, image_fetch, setup_checks
-from ctl.chat_ops import sync_agents
-from ctl.compute import app_mode
-from ctl.control_state import ControlState
+from ctl.catalog.registry import Registry, Service, load
+from ctl.catalog.service_config import missing_required
+from ctl.chat.chat_ops import sync_agents
+from ctl.chat.mcp_ops import preenable, sync_application
+from ctl.engine import image_fetch, machine_layout
 from ctl.engine.compose import Compose
 from ctl.engine.hooks import HookContext, StartPlan, StepFailed, load_app_hooks
+from ctl.engine.image_downloads import ImageDownloadStore
 from ctl.engine.jobs import _append_runtime_diagnostics, _event, _fail, _failure_code, _job_log, _start_failure_message
 from ctl.engine.project import Facts
 from ctl.engine.rewire import rewire_consumers
+from ctl.engine.routes import apply as apply_route
 from ctl.engine.runtime import render_rules
-from ctl.identity import installed, mode_for, sync_sign_in
-from ctl.image_downloads import ImageDownloadStore
-from ctl.install_batches import NAMESPACE as BATCH_NAMESPACE
+from ctl.engine.service_state import tailnet_dns_name
+from ctl.host import actions
+from ctl.host.compute import app_mode
+from ctl.host.runtime import RuntimePaths
+from ctl.household.identity import installed, mode_for, sync_sign_in
 from ctl.integrations.authentik import Authentik, AuthentikError
-from ctl.jobs import JobStore, redact
 from ctl.lifecycle import app_control, app_releases
 from ctl.lifecycle.health import wait_healthy
 from ctl.lifecycle.signin_check import SignInError, verify_sign_in, wait_for_provider
+from ctl.machines import link
+from ctl.machines import registry as machines
 from ctl.manifest.catalog import App
-from ctl.mcp_ops import preenable, sync_application
-from ctl.registry import Registry, Service, load
-from ctl.routes import apply as apply_route
 from ctl.rules import Rule, rules_for
-from ctl.runtime import RuntimePaths
-from ctl.service_config import missing_required
-from ctl.service_state import tailnet_dns_name
+from ctl.status import setup_checks
 from ctl.store import onboarding as onboarding_state
 from ctl.store import workflows as workflow_secrets
+from ctl.store.control_state import ControlState
 from ctl.store.workflows import JobIdentity
+from ctl.tasks.install_batches import NAMESPACE as BATCH_NAMESPACE
+from ctl.tasks.jobs import JobStore, job_params, redact
 
 
 def context(
@@ -46,6 +50,7 @@ def context(
     log: Callable[[str], None],
     stage: Callable[[str, str], None],
 ) -> HookContext:
+    facts = facts.for_app(app)  # callers share one Facts across apps; each app's own machine answers its settings
     project = facts.paths.projects / app.id
 
     def rerender() -> None:
@@ -57,7 +62,7 @@ def context(
     return HookContext(
         app,
         project,
-        Compose(project, gpu_mode=app_mode(project, app.manifest.service.uses_gpu)),
+        Compose(project, gpu_mode=app_mode(project, app.manifest.service.uses_gpu, facts.card)),
         log,
         stage,
         owner,
@@ -65,6 +70,37 @@ def context(
         rerender=rerender,
         reregister_sign_in=reregister,
     )
+
+
+def _settle_machine(
+    service: Service, state: ControlState | None, job: dict, paths: RuntimePaths
+) -> machines.Machine | None:
+    """The machine a catalog app installs on, with the placement recorded.
+
+    The job names the machine (the person's choice, or the suggestion settled when it was queued).
+    Without one the app goes back to the machine it is still placed on (its install failed, or it was
+    removed with its data kept), else to the suggestion; a retry of setup with no placement stays on
+    home. The placement is kept when the install fails, so a retry finds the same machine. The rules
+    are checked again now, since a machine may have gone to sleep since the request was made.
+    Core apps and a computer with no machines recorded are home's, and nothing is recorded for them.
+    """
+    if state is None or service.stage != "optional":
+        return None
+    picked = job_params(job).get("machine", "")
+    if not picked and job.get("action") == "retry_setup" and state.placed_on(service.id) is None:
+        return None
+    try:
+        machine_id = machine_layout.chooser(paths)(service.id, picked)
+    except ValueError as exc:
+        raise StepFailed("choose_machine", "machine_not_allowed", str(exc)) from exc
+    if not machine_id:
+        return None
+    machine = machines.get(machine_id, paths)
+    if machine.is_home:
+        state.unplace_app(service.id)  # chosen home over the machine it was placed on before
+    else:
+        state.place_app(service.id, machine.id, None)
+    return machine
 
 
 def run_install(
@@ -83,6 +119,7 @@ def run_install(
     stage_name, failure_code = "validate_service", "manifest_invalid"
     log = _job_log(store, job_id)
     project: Path | None = None
+    machine: machines.Machine | None = None
 
     def stage(name: str, detail: str) -> None:
         nonlocal stage_name
@@ -130,6 +167,7 @@ def run_install(
             state.set_initialization(app.id, account_mode, initialization, job_id=job_id, owner_uid=owner_uid)
             state.set_installation(app.id, "installing", job_id=job_id)
         stage("validate_service", "Curated service contract accepted.")
+        machine = _settle_machine(service, state, job, paths)
         failure_code = "materialize_failed"
         stage("materialize_runtime", "Preparing the curated runtime project.")
         facts = Facts(tailnet_dns_name(), paths, registry.catalog)
@@ -188,6 +226,15 @@ def run_install(
             rc, output = start(False)
         if rc:
             raise StepFailed(stage_name, _failure_code(failure_code, output), _start_failure_message(output))
+        if machine is not None and (not machine.is_home or (state and state.placements())):
+            # Its networks exist now, and everything after this (set-up calls, the health check) reaches the app through the link.
+            failure_code = "machine_link_failed"
+            stage("link_machine", f"Connecting {machine.name} to this computer.")
+            try:
+                link.refresh_all(log, paths)
+            except link.LinkError as exc:
+                raise StepFailed(stage_name, failure_code, f"The connection to {machine.name} failed: {exc}") from exc
+            failure_code = "compose_start_failed"
 
         def finish_start() -> None:
             stage(
@@ -352,9 +399,19 @@ def run_periodic(
 
 
 def download_images(
-    project: Path, service_id: str, job_id: str, log: Callable[[str], None], *, compose: Compose | None = None
+    project: Path,
+    service_id: str,
+    job_id: str,
+    log: Callable[[str], None],
+    *,
+    compose: Compose | None = None,
+    into: str | None = None,
 ) -> tuple[int, str]:
-    """Download images with Mu3Lab's verified parallel fetcher, else Docker's pull."""
+    """Download images with Mu3Lab's verified parallel fetcher, else Docker's pull.
+
+    The images go into the Docker of the machine the project runs on, or of ``into`` (a Docker
+    context) when a move prepares a project for a machine it is not placed on yet.
+    """
     downloads = ImageDownloadStore.runtime()
 
     def report(snapshot: dict) -> None:
@@ -365,10 +422,20 @@ def download_images(
     rc, images = actions.compose_image_list(project, log, extra_files=compose.overrides())
     if rc == 0 and images:
         try:
-            image_fetch.fetch_images(images, RuntimePaths().runtime / "image-cache", log, report=report)
+            # Into the app's own machine's Docker, which is the one that runs it.
+            context = into or actions.project_context(project)
+            image_fetch.fetch_images(
+                images, RuntimePaths().runtime / "image-cache", log, report=report, context=context
+            )
             return 0, ""
         except image_fetch.FetchError as exc:
             log(f"Fast download unavailable ({exc}); using Docker's own download instead.")
     # Docker's pull reports no totals, so the dashboard shows it without a percentage.
     report({"state": "docker"})
+    if into:
+        for image in images:
+            rc, output = actions.docker_pull(image, log, context=into)
+            if rc:
+                return rc, output
+        return 0, ""
     return actions.compose_pull(project, log, extra_files=compose.overrides())

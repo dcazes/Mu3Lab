@@ -15,14 +15,14 @@ from unittest import mock
 
 from pydantic import ValidationError
 
+from ctl.catalog.registry import load as load_registry
 from ctl.engine.project import Facts, lookup_for
-from ctl.identity import gate_blueprint
+from ctl.engine.routes import _block, render, upstream_auth_name
+from ctl.engine.service_state import tailnet_ip
+from ctl.host.runtime import RuntimePaths
+from ctl.household.identity import gate_blueprint
 from ctl.manifest import catalog
 from ctl.manifest.models import AppManifest
-from ctl.registry import load as load_registry
-from ctl.routes import _block, render, upstream_auth_name
-from ctl.runtime import RuntimePaths
-from ctl.service_state import tailnet_ip
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -147,6 +147,17 @@ class RouteTests(unittest.TestCase):
     def test_the_main_route_block_is_unchanged_by_default(self):
         self.assertEqual(_block(self.service), _block(self.service, self.service.route_targets[0]))
 
+    def test_every_route_of_an_app_on_another_machine_shows_the_asleep_page_when_it_fails(self):
+        text = render("", [self.service], frozenset({"livekit"}))
+        self.assertEqual(text.count("handle_errors 502 503 504 {"), len(self.service.route_targets))
+        self.assertIn("rewrite * /machine-asleep?app=livekit", text)
+        # Only page loads: an app's own POST keeps its 502, as the page refuses POSTs (LobeChat's sign-in).
+        self.assertIn("@page method GET HEAD\n\t\thandle @page {\n\t\t\trewrite * /machine-asleep", text)
+        self.assertIn("header_up X-Mu3Lab-Proxy-Token {env.MU3LAB_INGRESS_TOKEN}", text)
+        self.assertIn("header_up X-Mu3Lab-Return https://{http.request.hostport}{http.request.orig_uri}", text)
+        self.assertNotIn("handle_errors", render("", [self.service]))
+        self.assertNotIn("handle_errors", render("", [self.service], frozenset({"other"})))
+
     def test_the_dashboard_lists_only_linked_extra_addresses(self):
         public = self.service.public()["extra_routes"]
         self.assertEqual([item["name"] for item in public], ["signal", "admin"])
@@ -168,7 +179,7 @@ class FactTests(unittest.TestCase):
         cat = catalog.cached()
         with tempfile.TemporaryDirectory() as temp:
             facts = Facts("box.tail1234.ts.net", RuntimePaths(Path(temp)), cat)
-            with mock.patch("ctl.service_state.tailnet_ip", return_value="100.64.1.2"):
+            with mock.patch("ctl.engine.service_state.tailnet_ip", return_value="100.64.1.2"):
                 lookup = lookup_for(cat.get("livekit"), facts, {})
                 self.assertEqual(lookup("tailnet_ip"), "100.64.1.2")
             self.assertEqual(lookup("route_url:signal"), "https://box.tail1234.ts.net:8477")

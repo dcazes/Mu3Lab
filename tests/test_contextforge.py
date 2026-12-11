@@ -9,8 +9,8 @@ from types import SimpleNamespace
 
 import yaml
 
-from ctl import service_state
-from ctl.authentik_blueprints import OidcApp, render_oidc_blueprint
+from ctl.engine import service_state
+from ctl.household.authentik_blueprints import OidcApp, render_oidc_blueprint
 from ctl.manifest.catalog import load as load_catalog
 
 ROOT = Path(__file__).resolve().parents[1]

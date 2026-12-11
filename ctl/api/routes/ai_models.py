@@ -9,14 +9,15 @@ from typing import Any
 from fastapi import APIRouter, Request
 from starlette.concurrency import run_in_threadpool
 
-from ctl import chat_ops, local_models, model_runners, voice_reports, voice_settings, voice_tools
+from ctl.ai import local_models, model_runners, voice_reports, voice_settings, voice_tools
 from ctl.api import models, runtime
 from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
 from ctl.api.security import Member, MemberMutation, Operator, OperatorMutation
-from ctl.jobs import JobConflict, JobStore
-from ctl.registry import load
-from ctl.runtime import RuntimePaths
+from ctl.catalog.registry import load
+from ctl.chat import chat_ops
+from ctl.host.runtime import RuntimePaths
+from ctl.tasks.jobs import JobConflict, JobStore
 
 router = APIRouter(prefix="/api/v1/ai", tags=["ai"], route_class=ContractRoute)
 NAMESPACE = "ai.models"
@@ -279,8 +280,8 @@ def change_speech_models(payload: models.VoiceSpeechRequest, request: Request, o
 
     Setting up downloads and checks the new models, and points the AI gateway's speech names at them.
     """
-    from ctl import service_config
-    from ctl.control_state import ControlState
+    from ctl.catalog import service_config
+    from ctl.store.control_state import ControlState
 
     speech = voice_settings.speech_models()
     if not speech["installed"]:

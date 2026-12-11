@@ -1,0 +1,84 @@
+#!/bin/bash
+# Written by Mu3Lab (ctl/install/join.py, docs/multi-machine-plan.md 16.9): switches waking this
+# computer over the network on or off. Mu3Lab's program may run it as root with exactly these
+# arguments (/etc/sudoers.d/mu3lab-wake): status | lan on | lan off | wifi on | wifi off.
+set -euo pipefail
+export PATH=/usr/sbin:/usr/bin:/sbin:/bin
+
+wired() {
+    # The first wired network card that is up, else the first wired one.
+    local first="" dev name
+    for dev in /sys/class/net/*; do
+        name=${dev##*/}
+        [ -e "$dev/device" ] && [ ! -d "$dev/wireless" ] || continue
+        [ -n "$first" ] || first=$name
+        if [ "$(cat "$dev/operstate" 2>/dev/null)" = up ]; then echo "$name"; return; fi
+    done
+    echo "$first"
+}
+
+wireless() {
+    # "<phy> <interface>" of the first Wi-Fi card.
+    iw dev 2>/dev/null | awk '/^phy#/ {p = "phy" substr($1, 5)} /Interface/ {print p, $2; exit}'
+}
+
+state() {
+    # supported|enabled|none
+    if [ "$2" = yes ]; then [ "$3" = yes ] && echo enabled || echo supported; else echo none; fi
+}
+
+status() {
+    local lan wifi phy wdev lan_ok=no lan_on=no wifi_ok=no wifi_on=no
+    lan=$(wired)
+    if [ -n "$lan" ] && command -v ethtool >/dev/null; then
+        ethtool "$lan" | grep -q "Supports Wake-on:.*g" && lan_ok=yes
+        ethtool "$lan" | grep -E "^\s*Wake-on:" | grep -q g && lan_on=yes
+    fi
+    read -r phy wdev <<<"$(wireless)" || true
+    if [ -n "${phy:-}" ]; then
+        iw phy "$phy" info | grep -qi "magic packet" && wifi_ok=yes
+        iw phy "$phy" wowlan show | grep -qi "magic packet" && wifi_on=yes
+    fi
+    printf '{"lan": "%s", "lan_iface": "%s", "wifi": "%s", "wifi_iface": "%s"}\n' \
+        "$(state x $lan_ok $lan_on)" "$lan" "$(state x $wifi_ok $wifi_on)" "${wdev:-}"
+}
+
+lan() {
+    local iface unit=/etc/systemd/system/mu3lab-wol@.service
+    iface=$(wired)
+    [ -n "$iface" ] || { echo "This computer has no wired network card." >&2; exit 2; }
+    if [ "$1" = on ]; then
+        ethtool -s "$iface" wol g
+        if [ ! -f "$unit" ]; then
+            printf '%s\n' "[Unit]" "Description=Mu3Lab: turn on Wake-on-LAN for %i" "After=network.target" "" \
+                "[Service]" "Type=oneshot" "RemainAfterExit=yes" "ExecStart=/usr/sbin/ethtool -s %i wol g" "" \
+                "[Install]" "WantedBy=multi-user.target" >"$unit"
+            systemctl daemon-reload
+        fi
+        systemctl enable "mu3lab-wol@$iface.service" >/dev/null 2>&1
+    else
+        ethtool -s "$iface" wol d
+        systemctl disable "mu3lab-wol@$iface.service" >/dev/null 2>&1 || true
+    fi
+}
+
+wifi() {
+    local phy wdev connection
+    read -r phy wdev <<<"$(wireless)" || true
+    [ -n "${phy:-}" ] || { echo "This computer has no Wi-Fi card." >&2; exit 2; }
+    connection=$(nmcli -t -f NAME,DEVICE connection show --active 2>/dev/null | awk -F: -v d="$wdev" '$2 == d {print $1; exit}')
+    if [ "$1" = on ]; then
+        iw phy "$phy" wowlan enable magic-packet
+        [ -z "$connection" ] || nmcli connection modify "$connection" 802-11-wireless.wake-on-wlan magic
+    else
+        iw phy "$phy" wowlan disable
+        [ -z "$connection" ] || nmcli connection modify "$connection" 802-11-wireless.wake-on-wlan default
+    fi
+}
+
+case "${1:-} ${2:-}" in
+    "status ") status ;;
+    "lan on" | "lan off") lan "$2" ;;
+    "wifi on" | "wifi off") wifi "$2" ;;
+    *) echo "usage: mu3lab-wake status | lan on|off | wifi on|off" >&2; exit 2 ;;
+esac

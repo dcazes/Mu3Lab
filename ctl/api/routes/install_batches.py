@@ -20,13 +20,16 @@ from ctl.api.security import (
     VerifiedAccount,
     job_identity,
 )
-from ctl.app_sizes import AppSizeStore, summarize
-from ctl.download_manager import progress_key
-from ctl.image_downloads import ImageDownloadStore
-from ctl.install_batches import DEFAULT_PARALLEL_DOWNLOADS, InstallBatchStore
-from ctl.jobs import JobStore
-from ctl.registry import RegistryError
-from ctl.registry import load as load_registry
+from ctl.catalog.registry import RegistryError
+from ctl.catalog.registry import load as load_registry
+from ctl.engine import machine_layout
+from ctl.engine.app_sizes import AppSizeStore, summarize
+from ctl.engine.download_manager import progress_key
+from ctl.engine.image_downloads import ImageDownloadStore
+from ctl.machines import placement
+from ctl.manifest.catalog import CatalogError
+from ctl.tasks.install_batches import DEFAULT_PARALLEL_DOWNLOADS, InstallBatchStore
+from ctl.tasks.jobs import JobStore
 
 router = APIRouter(prefix="/api/v1", tags=["install-batches"], route_class=ContractRoute)
 
@@ -92,13 +95,14 @@ async def create_install_batch(
     payload = payload_model.model_dump()
     service_ids = payload.get("service_ids", [])
     parallel = payload.get("parallel_downloads", DEFAULT_PARALLEL_DOWNLOADS)
+    machines = payload.get("machines", {})
     return models.InstallBatchResponse.model_validate(
-        await run_in_threadpool(_create_batch, service_ids, parallel, request, operator)
+        await run_in_threadpool(_create_batch, service_ids, parallel, machines, request, operator)
     )
 
 
 def _create_batch(
-    service_ids: list[str], parallel: int, request: Request, operator: IdentityData
+    service_ids: list[str], parallel: int, machines: dict[str, str], request: Request, operator: IdentityData
 ) -> models.InstallBatchResponse:
     batches, jobs_store, control = _batch_store(), runtime.job_store(), runtime.control_state()
     try:
@@ -112,6 +116,8 @@ def _create_batch(
             jobs=jobs_store,
             control=control,
             parallel_downloads=parallel,
+            machines=machines,
+            choose_machine=machine_layout.chooser(),
         )
     except (ValueError, RegistryError) as exc:
         raise ApiError(409, str(exc)) from exc
@@ -126,6 +132,24 @@ def _free_bytes() -> int:
         except OSError:
             continue
     return 0
+
+
+@router.get("/install-plan", response_model=models.InstallPlanResponse, response_model_exclude_none=True)
+def install_plan(operator: Member, ids: str = "") -> models.InstallPlanResponse:
+    """For each app about to be installed: the machine it starts on, and every machine with whether it may go there."""
+    try:
+        layout = machine_layout.gather()
+    except LookupError:
+        return models.InstallPlanResponse(apps=[])
+    apps = []
+    for app_id in dict.fromkeys(item for item in ids.split(",") if item):
+        try:
+            suggested = placement.suggest_machine(app_id, layout, selected=layout.home.id)
+            choices = machine_layout.machine_choices(app_id, layout)
+        except CatalogError:
+            raise ApiError(404, f"There is no app {app_id!r}.", code="app_not_found") from None
+        apps.append({"id": app_id, "machine": suggested, "machines": choices})
+    return models.InstallPlanResponse.model_validate({"apps": apps})
 
 
 @router.get("/app-sizes", response_model=models.AppSizesResponse, response_model_exclude_none=True)

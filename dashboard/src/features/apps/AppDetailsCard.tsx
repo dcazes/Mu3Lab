@@ -1,4 +1,5 @@
 import { ArrowRight, Loader2, X } from 'lucide-react';
+import { useEffect, useRef } from 'react';
 import type { Service } from '../../api';
 import { AppIcon } from '../../components/AppIcon';
 import { Button, ExternalButton, LinkButton } from '../../components/Button';
@@ -18,6 +19,8 @@ const CONTROLS: ServiceAction[] = ['start', 'stop', 'restart'];
 export function AppDetailsCard({ service, onClose }: { service: Service; onClose: () => void }) {
   const { data } = useDashboard();
   const { pending, perform, actions } = useServiceActions(service);
+  const card = useRef<HTMLElement>(null);
+  useEffect(() => card.current?.focus({ preventScroll: true }), []);
   const target = launchTarget(service);
   const summary = data.catalog.services[service.id]?.tagline || '';
   const busy = isWorking(service) || Boolean(service.backing_up);
@@ -32,7 +35,7 @@ export function AppDetailsCard({ service, onClose }: { service: Service; onClose
       ? service.reason || service.detail
       : '';
   return (
-    <aside className="details-card" aria-label={`${service.name} details`}>
+    <aside className="details-card" aria-label={`${service.name} details`} tabIndex={-1} ref={card}>
       <header className="details-card-head">
         <AppIcon id={service.id} size="lg" />
         <div className="details-card-title">
@@ -104,9 +107,8 @@ export function AppDetailsCard({ service, onClose }: { service: Service; onClose
   );
 }
 
-/** Before an app is picked: how the installed apps are doing, with anything that needs a look. */
+/** Before an app is picked: the apps that need a look (the page's picture above has the counts). */
 export function AppsSummaryCard({ services, onPick }: { services: Service[]; onPick: (id: string) => void }) {
-  const running = services.filter(isRunning).length;
   const updates = services.filter((service) => service.update?.update_available);
   const broken = services.filter(needsAttention);
   const busy = services.filter((service) => isWorking(service) || service.backing_up);
@@ -116,17 +118,7 @@ export function AppsSummaryCard({ services, onPick }: { services: Service[]; onP
     ...updates.map((service) => ({ service, note: 'Update ready', tone: 'blue' as const })),
   ];
   return (
-    <aside className="details-card details-summary" aria-label="Apps at a glance">
-      <dl className="details-card-stats">
-        <div>
-          <dt>Running</dt>
-          <dd>{running}</dd>
-        </div>
-        <div>
-          <dt>Stopped</dt>
-          <dd>{services.length - running}</dd>
-        </div>
-      </dl>
+    <aside className="details-card details-summary" aria-label="Apps that need a look">
       {flagged.length ? (
         <ul className="details-summary-list">
           {flagged.map(({ service, note, tone }) => (
@@ -140,7 +132,7 @@ export function AppsSummaryCard({ services, onPick }: { services: Service[]; onP
           ))}
         </ul>
       ) : (
-        <p className="muted">Nothing needs a look. Pick an app to see its details.</p>
+        <p className="muted">Pick an app to see its details and start, stop or open it.</p>
       )}
     </aside>
   );

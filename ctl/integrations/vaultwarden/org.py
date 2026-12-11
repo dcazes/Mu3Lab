@@ -5,12 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+from ctl.catalog.platform_apps import by_capability
+from ctl.host.runtime import RuntimePaths
 from ctl.integrations.vaultwarden import admin
 from ctl.integrations.vaultwarden.cli import VaultSession
 from ctl.integrations.vaultwarden.organization import invite_member, organization_bootstrap
-from ctl.platform_apps import by_capability
-from ctl.runtime import RuntimePaths
-from ctl.secrets import read_runtime_env
+from ctl.store.env_secrets import read_runtime_env
 
 STATUS_ACCEPTED, STATUS_CONFIRMED = 1, 2
 

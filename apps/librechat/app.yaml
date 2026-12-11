@@ -27,7 +27,7 @@ route:
   # LibreChat forbids framing; it is the household chat inside the dashboard's Chat page.
   dashboard_frame: true
   # Mu3Lab's own administrator account signs in with a password from this server only
-  # (ctl/librechat_ops.py); on the private address, Authentik is the only way in.
+  # (ctl/chat/librechat_ops.py); on the private address, Authentik is the only way in.
   blocked_paths:
   - path: /api/auth/login
     message: LibreChat signs in with Mu3Lab.

@@ -15,11 +15,11 @@ from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
 from starlette.concurrency import run_in_threadpool
 
-from ctl import camera
 from ctl.api import models, runtime
 from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
 from ctl.api.security import IdentityData, Operator, OperatorMutation, resolve_identity
+from ctl.home import camera
 
 router = APIRouter(prefix="/api/v1/home", tags=["home"], route_class=ContractRoute)
 # The relay is a plain route: a WebSocket cannot go through the JSON contract wrapper.
@@ -78,6 +78,7 @@ async def camera_hls(path: str, request: Request, _admin: Operator) -> Response:
     try:
         if path == "api/stream.m3u8":
             await run_in_threadpool(camera.wake, runtime.job_store())
+            await run_in_threadpool(camera.follow, runtime.job_store())
             await run_in_threadpool(camera.ensure_streams)
         async with httpx.AsyncClient(timeout=20) as client:
             upstream = await client.get(f"{camera.go2rtc_url()}/{path}", params=params)
@@ -119,6 +120,8 @@ async def _relay(websocket: WebSocket, quality: str) -> None:
         # The first viewer starts go2rtc; the page says so while it waits.
         await websocket.send_json({"type": "status", "value": "starting"})
         await run_in_threadpool(camera.wake, runtime.job_store())
+        # A camera the router moved is found again by its hardware address before go2rtc dials it.
+        await run_in_threadpool(camera.follow, runtime.job_store())
         await run_in_threadpool(camera.ensure_streams)
         # go2rtc would only hang up when the camera refuses; say why instead.
         reason = await run_in_threadpool(camera.problem)

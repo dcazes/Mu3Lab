@@ -14,7 +14,6 @@ dependencies = [
     "cryptography==50.0.1",
     "icalendar==7.3.0",
     "recurring-ical-events==3.8.2",
-    "jsonschema==4.26.0",
     "aiohomekit==4.0.1",
     "python-overseerr==0.10.1",
     "aiomealie==2.1.4",
@@ -22,6 +21,7 @@ dependencies = [
     "pypaperless==5.2.3",
     "aioimmich==0.18.0",
     "actualpy==0.22.4",
+    "pywebpush==2.5.0",
 ]
 
 [dependency-groups]
@@ -55,7 +55,7 @@ ignore = [
 ]
 
 [tool.ruff.lint.flake8-bugbear]
-extend-immutable-calls = ["ctl.runtime.RuntimePaths", "ctl.backups.Retention", "fastapi.Depends"]
+extend-immutable-calls = ["ctl.host.runtime.RuntimePaths", "ctl.backup.backups.Retention", "fastapi.Depends"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["ctl", "tests", "tools"]

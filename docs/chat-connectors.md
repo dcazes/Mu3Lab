@@ -21,7 +21,7 @@ Open WebUI / LobeChat ──► ContextForge ──► connector (one per app) �
 
 ## Connectors and virtual servers
 
-When a connector goes live, Mu3Lab (`ctl/contextforge_ops.py`):
+When a connector goes live, Mu3Lab (`ctl/chat/contextforge_ops.py`):
 
 1. registers it in ContextForge as a gateway named after the connector, with its bearer token;
 2. the first time only, creates its virtual server, "<App> (<Connector>)", visible to everyone signed
@@ -66,7 +66,7 @@ sends people to an app's assistant for anything that needs their data there.
 
 ## What each app assistant is told
 
-`ctl/agent_context.py` assembles every app assistant's instructions, so they stay right when apps,
+`ctl/ai/agent_context.py` assembles every app assistant's instructions, so they stay right when apps,
 tools or the household change:
 - its role among the assistants, and whose data it acts on (a private app's acts as the caller);
 - what the app is for (the manifest's `summary`);
@@ -105,7 +105,7 @@ RomM's token can only read the library.
 Some apps keep each person's data private: Paperless-ngx, Immich, Nextcloud, Outline, AdventureLog,
 Actual Budget, Dawarich, Beaver Habits and Jellyfin (watch history). One connector holding the owner's key would show
 the owner's data to anyone who asked chat. Their connectors say `per_person: true`, and
-`ctl/person_connectors.py` gives everyone their own:
+`ctl/chat/person_connectors.py` gives everyone their own:
 
 - **A key minted for them in the app.** The provision script takes their username or email
   (`owner_username` / `owner_email`), never "the only administrator".
@@ -134,7 +134,7 @@ Revoked keys keep their names, so each new key gets a fresh suffix.
 ## Calendar: one per person, shared with the dashboard and phone
 
 Chat reads and changes each person's own Mu3Lab calendar, the one the dashboard's Calendar page,
-Nextcloud and their phone show (`ctl/calendar_tools.py`). Open WebUI's own calendar is switched off
+Nextcloud and their phone show (`ctl/calendars/calendar_tools.py`). Open WebUI's own calendar is switched off
 (`ENABLE_CALENDAR: "false"`), since nothing else would see it.
 
 - Each person has a calendar key (`mu3cal_…`) that reaches only their calendar, through
@@ -156,7 +156,7 @@ else. Both start switched off (`preferred: false`).
 
 | App | Tools | Credential |
 |---|---|---|
-| Authentik (`authentik-reader`) | People, groups, recent sign-in events | A `mu3lab-mcp` service account whose only role views users, groups and events (blueprint in `ctl/authentik_blueprints.py`) |
+| Authentik (`authentik-reader`) | People, groups, recent sign-in events | A `mu3lab-mcp` service account whose only role views users, groups and events (blueprint in `ctl/household/authentik_blueprints.py`) |
 | Kopia (`kopia-reader`) | Each app's backup status, the backup storage | Mu3Lab's `mu3lab-control` login; the adapter calls only the two read routes |
 
 Open WebUI keeps them to its administrators: a tool connection with no grants is admin-only, and the

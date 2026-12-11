@@ -64,9 +64,12 @@ verify: lint typecheck test contract
 
 # verify-security: checks that ask the network: dependency advisories (Python, dashboard,
 # connectors), committed secrets, and that every pinned image exists for x86-64.
+# shortcut: orjson 3.13.0 (via aiohomekit, aiomealie, python-overseerr) has four advisories and no fixed
+# release yet (2026-12-11); drop these --ignore-vuln flags once pip-audit shows a fix version.
+PIP_AUDIT_WAIVED := PYSEC-2026-4403 PYSEC-2026-4404 PYSEC-2026-4405 PYSEC-2026-4406
 verify-security:
 	$(UV) export --frozen --no-dev --no-hashes --format requirements.txt --output-file .tools/requirements.lock.txt
-	$(UV) tool run --from pip-audit==2.9.0 pip-audit --disable-pip --no-deps -r .tools/requirements.lock.txt
+	$(UV) tool run --from pip-audit==2.9.0 pip-audit --disable-pip --no-deps -r .tools/requirements.lock.txt $(foreach id,$(PIP_AUDIT_WAIVED),--ignore-vuln $(id))
 	$(RUN) python -m tools.audit
 	$(RUN) python -m tools.check_images
 
@@ -85,7 +88,7 @@ approve:
 
 # check: read-only report of this computer's readiness (changes nothing).
 check:
-	python3 -m ctl.preflight
+	python3 -m ctl.host.preflight
 
 # vm-test: boot a throwaway Ubuntu VM with this checkout for installer testing.
 vm-test:
@@ -118,3 +121,24 @@ ui-dev:
 api-schema:
 	$(RUN) python -m tools.api_schema
 	$(RUN) python -m tools.dashboard api-schema
+
+# Architecture model (docs/architecture/workspace.dsl) and graphify's code map.
+# graphify is a developer tool installed outside the repo:
+#   uv tool install "graphifyy[sql]==0.9.123"
+STRUCTURIZR_IMAGE := structurizr/structurizr:2026.10.26
+ARCHITECTURE_PORT ?= 5180
+
+.PHONY: architecture architecture-check graph
+# Serves the diagrams at http://localhost:5180; edits to the DSL show on reload.
+architecture:
+	docker run --rm --name mu3lab-architecture --user "$$(id -u):$$(id -g)" \
+	  -p 127.0.0.1:$(ARCHITECTURE_PORT):8080 \
+	  -v "$(CURDIR)/docs/architecture:/usr/local/structurizr" $(STRUCTURIZR_IMAGE) local
+
+# Rebuilds graphify's map of the code (no AI model, a few seconds).
+graph:
+	graphify update .
+
+# Compares the model's parts and arrows with the real imports and calls.
+architecture-check: graph
+	$(RUN) python -m tools.architecture_check

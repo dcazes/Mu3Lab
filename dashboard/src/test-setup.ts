@@ -1,4 +1,9 @@
 import '@testing-library/jest-dom/vitest';
+import { afterEach } from 'vitest';
+import { forgetApiAnswers } from './lib/useApi';
+
+// Each test starts without answers another test left behind.
+afterEach(forgetApiAnswers);
 
 // jsdom lacks a few browser APIs that cmdk and the theme code rely on.
 class ResizeObserverStub {

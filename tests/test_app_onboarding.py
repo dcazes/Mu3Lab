@@ -8,8 +8,8 @@ from pathlib import Path
 
 import yaml
 
-from ctl.authentik_blueprints import OidcApp, render_oidc_blueprint
-from ctl.runtime import RuntimePaths
+from ctl.host.runtime import RuntimePaths
+from ctl.household.authentik_blueprints import OidcApp, render_oidc_blueprint
 from ctl.store import onboarding as onboarding_state
 from ctl.store.workflows import WorkflowSecretError
 
@@ -49,8 +49,8 @@ class OnboardingTests(unittest.TestCase):
         )
         entries = yaml.load(content, Loader=yaml.BaseLoader)["entries"]
         bindings = [e for e in entries if e["model"] == "authentik_policies.policybinding"]
-        # Every group binding (admins, operators, household) is withdrawn; only the owner rule admits.
-        self.assertEqual([e["state"] for e in bindings], ["absent", "absent", "absent", "present"])
+        # Every group binding (admins, operators, household, guests) is withdrawn; only the owner rule admits.
+        self.assertEqual([e["state"] for e in bindings], ["absent", "absent", "absent", "absent", "present"])
         policy = next(e for e in entries if e["model"] == "authentik_policies_expression.expressionpolicy")
         self.assertIn("request.user.username == 'owner'", policy["attrs"]["expression"])
         self.assertIn("default-provider-authorization-implicit-consent", content)

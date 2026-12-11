@@ -1,10 +1,10 @@
-import { CalendarClock } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { type BackupSchedule, type BackupScheduleRequest, putJsonApi } from '../../api';
-import { Button } from '../../components/Button';
-import { Callout, Facts } from '../../components/Layout';
+import { Callout } from '../../components/Layout';
+import { Picker } from '../../components/Picker';
+import { SaveBar } from '../../components/SaveBar';
 import { useAction } from '../../lib/useAction';
-import { useApi } from '../../lib/useApi';
+import { type ApiState, useApi } from '../../lib/useApi';
 
 const FREQUENCIES: { value: BackupScheduleRequest['frequency']; label: string }[] = [
   { value: 'weekly', label: 'Weekly' },
@@ -15,12 +15,12 @@ const FREQUENCIES: { value: BackupScheduleRequest['frequency']; label: string }[
 ];
 // The server counts Monday as 0; the list starts on Sunday, as most calendars here do.
 const DAYS = [6, 0, 1, 2, 3, 4, 5].map((value) => ({
-  value,
+  value: String(value),
   label: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][value],
 }));
 
 export function describe(schedule: Pick<BackupSchedule, 'frequency' | 'weekday' | 'time'>): string {
-  const day = DAYS.find((item) => item.value === schedule.weekday)?.label ?? '';
+  const day = DAYS.find((item) => item.value === String(schedule.weekday))?.label ?? '';
   switch (schedule.frequency) {
     case 'weekly':
       return `Every ${day} at ${schedule.time}`;
@@ -39,8 +39,22 @@ export function describe(schedule: Pick<BackupSchedule, 'frequency' | 'weekday' 
  * How often Kopia's backup service backs up everything, in this server's local time.
  * A section of the Backups card; ``disabled`` while Kopia backups isn't installed.
  */
-export function BackupScheduleSection({ disabled = false }: { disabled?: boolean }) {
-  const { data, reload } = useApi<BackupSchedule>('/api/v1/system/backups/schedule');
+export const SCHEDULE_PATH = '/api/v1/system/backups/schedule';
+
+/** A moment as "Dec 7, 10:52 PM": one format on the whole page, no seconds. */
+export const formatWhen = (value: string) =>
+  new Date(value).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+export function BackupScheduleSection({
+  disabled = false,
+  source,
+}: {
+  disabled?: boolean;
+  /** The page's own copy of the schedule, so its summary follows a save; otherwise this fetches its own. */
+  source?: ApiState<BackupSchedule>;
+}) {
+  const own = useApi<BackupSchedule>(source ? null : SCHEDULE_PATH);
+  const { data, reload } = source ?? own;
   const { pending, run } = useAction();
   // Unsaved edits; until someone edits, the form shows the saved schedule.
   const [edits, setEdits] = useState<BackupScheduleRequest | null>(null);
@@ -61,11 +75,8 @@ export function BackupScheduleSection({ disabled = false }: { disabled?: boolean
   };
   return (
     <section className="card-section" aria-labelledby="backup-schedule">
-      <h3 id="backup-schedule">Schedule</h3>
-      <p className="muted">
-        Kopia backs up Mu3Lab and every installed app on its own, one at a time. Each app pauses for a moment while its
-        data is copied, so choose a quiet time.
-      </p>
+      <h2 id="backup-schedule">Schedule</h2>
+      <p className="muted">Each app pauses for a moment while its data is copied, so choose a quiet time.</p>
       {!disabled && data.frequency === 'off' && (
         <Callout tone="warning" title="Scheduled backups are off">
           Apps are still backed up before every update, but nothing else protects new data.
@@ -78,35 +89,21 @@ export function BackupScheduleSection({ disabled = false }: { disabled?: boolean
       )}
       <form className="form schedule-form" onSubmit={(event) => void save(event)}>
         <fieldset disabled={disabled} className="plain-fieldset">
-          <label className="field">
-            <span>How often</span>
-            <select
-              value={draft.frequency}
-              onChange={(event) =>
-                setEdits({ ...draft, frequency: event.target.value as BackupScheduleRequest['frequency'] })
-              }
-            >
-              {FREQUENCIES.map((item) => (
-                <option key={item.value} value={item.value}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Picker
+            label="How often"
+            value={draft.frequency}
+            options={FREQUENCIES}
+            onChange={(frequency) => setEdits({ ...draft, frequency })}
+            disabled={disabled}
+          />
           {draft.frequency === 'weekly' && (
-            <label className="field">
-              <span>Day</span>
-              <select
-                value={draft.weekday}
-                onChange={(event) => setEdits({ ...draft, weekday: Number(event.target.value) })}
-              >
-                {DAYS.map((item) => (
-                  <option key={item.value} value={item.value}>
-                    {item.label}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <Picker
+              label="Day"
+              value={String(draft.weekday)}
+              options={DAYS}
+              onChange={(weekday) => setEdits({ ...draft, weekday: Number(weekday) })}
+              disabled={disabled}
+            />
           )}
           {draft.frequency !== 'off' && (
             <label className="field">
@@ -119,22 +116,14 @@ export function BackupScheduleSection({ disabled = false }: { disabled?: boolean
               />
             </label>
           )}
-          <div className="button-row">
-            <Button type="submit" icon={CalendarClock} loading={pending === 'schedule'} disabled={!changed}>
-              Save schedule
-            </Button>
-          </div>
+          <SaveBar
+            show={changed}
+            saving={pending === 'schedule'}
+            label="Save schedule"
+            onCancel={() => setEdits(null)}
+          />
         </fieldset>
       </form>
-      {/* The form above already shows the schedule; only the next run is new information. */}
-      <Facts
-        items={[
-          {
-            label: 'Next backup',
-            value: !disabled && data.next_run_at ? new Date(data.next_run_at).toLocaleString() : '—',
-          },
-        ]}
-      />
       {data.problems.length > 0 && (
         <>
           <p className="warning-text">These backups did not finish last time:</p>

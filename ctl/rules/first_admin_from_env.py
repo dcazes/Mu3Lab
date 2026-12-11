@@ -23,10 +23,11 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import Field
 
+from ctl.drives import transfer
 from ctl.engine.hooks import HookContext, StartPlan
 from ctl.engine.project import token
+from ctl.host.runtime import RuntimePaths
 from ctl.rules import Params, Rule, RuleError, register
-from ctl.runtime import RuntimePaths
 
 if TYPE_CHECKING:
     from ctl.manifest.catalog import App
@@ -102,6 +103,11 @@ class FirstAdminFromEnv(Rule):
             return not (isinstance(status, dict) and status.get(check.field) is True)
         assert ctx.facts is not None
         folder = ctx.facts.paths.data / ctx.app.manifest.data_folder / self.params.fresh_when_empty
+        if other := ctx.facts.elsewhere:  # the data folder is on that machine's disk
+            try:
+                return not transfer.listing(folder, 1, ctx.log, context=other.context)
+            except transfer.TransferError:
+                return False
         try:
             return not folder.exists() or not any(folder.iterdir())
         except OSError:

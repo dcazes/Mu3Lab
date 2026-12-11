@@ -5,24 +5,26 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from ctl import __version__, backup_service, service_config, setup_checks
-from ctl.api import models
+from ctl import __version__
+from ctl.api import machine_view, models
 from ctl.api.security import IdentityData
-from ctl.control_state import ControlState
-from ctl.identity import projection as identity_projection
-from ctl.jobs import JobStore
+from ctl.backup import backup_service
+from ctl.catalog import service_config
+from ctl.catalog.registry import RegistryError, Service
+from ctl.catalog.registry import load as load_registry
+from ctl.engine.service_ops import allowed_actions
+from ctl.host.runtime import RuntimePaths
+from ctl.household.identity import projection as identity_projection
 from ctl.lifecycle import in_progress
-from ctl.registry import RegistryError, Service
-from ctl.registry import load as load_registry
-from ctl.runtime import RuntimePaths
-from ctl.service_ops import allowed_actions
-from ctl.status import snapshots
+from ctl.status import setup_checks, snapshots
 from ctl.status.checks import STATUS_MAX_AGE_SECONDS, Check, epoch, sign_in_check, stale
 from ctl.status.display import projection as display_projection
 from ctl.store import db, records
+from ctl.store.control_state import ControlState
+from ctl.tasks.jobs import JobStore
 
 ROOT = Path(__file__).resolve().parents[2]
-# "setup_required": installed and stopped until the owner makes a choice its rules wait on (ctl.setup_checks).
+# "setup_required": installed and stopped until the owner makes a choice its rules wait on (ctl.status.setup_checks).
 INSTALLED_STATES = frozenset(
     {"ready", "running", "starting", "stopped", "setup_required", "needs_setup", "checking", "stale"}
 )
@@ -55,6 +57,7 @@ def _service_snapshot(identity: IdentityData | None = None) -> object:
     queued = [job for job in reversed(jobs) if job["state"] == "queued"]
     turns = {str(job["id"]): turn for turn, job in enumerate(sorted(queued, key=lambda job: job["created_at"]), 1)}
     control_state = ControlState.runtime()
+    placements = machine_view.placements(control_state)
     active = {str(job["id"]) for job in jobs if job["state"] in {"queued", "running", "waiting_for_confirmation"}}
     interrupted = in_progress.all_interrupted(active)
     held = set(records.names(backup_service.HOLDS))
@@ -178,7 +181,24 @@ def _service_snapshot(identity: IdentityData | None = None) -> object:
         if latest and latest["state"] in {"queued", "running"}:
             item["state"] = "queued" if latest["state"] == "queued" else "verifying"
             item["detail"] = str(latest.get("detail") or "An operation is in progress.")
+        if placements:
+            # Before the display state: an app on a machine that is away shows that instead.
+            machine = placements.machine_of(service.id)
+            lost = machine.forgotten
+            item |= {
+                "machine": machine.id,
+                "machine_state": "lost" if lost else machine.state,
+                "machine_name": machine.name,
+            }
+            if lost:
+                item["allowed_actions"] = []  # nothing runs until it is restored onto a machine
+            item["old_copy"] = placements.old_copy_of(service.id)
         item.update(display_projection(item))
+        if item["display_state"] != "not_installed":
+            # An app that exists is never offered a second install, even while its machine is away.
+            item["allowed_actions"] = [action for action in item["allowed_actions"] if action != "install"]
+            if item["recommended_action"] == "install":
+                item["recommended_action"] = "none"
         for legacy in (
             "state",
             "installation_state",

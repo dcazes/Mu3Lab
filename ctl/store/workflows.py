@@ -12,7 +12,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, TypedDict
 from uuid import uuid4
 
-from ctl.runtime import RuntimePaths
+from ctl.host.runtime import RuntimePaths
 from ctl.store import db
 from ctl.store.secrets import SecretError as WorkflowSecretError
 from ctl.store.secrets import SecretStore

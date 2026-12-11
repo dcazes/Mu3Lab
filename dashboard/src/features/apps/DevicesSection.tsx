@@ -3,7 +3,7 @@ import { useState } from 'react';
 import type { MobileClient, Service } from '../../api';
 import { Button, ExternalButton } from '../../components/Button';
 import { CopyField } from '../../components/CopyField';
-import { Card } from '../../components/Layout';
+import { Card, Collapsible } from '../../components/Layout';
 import { QrCode } from '../../components/QrCode';
 import { Badge } from '../../components/Status';
 
@@ -53,7 +53,9 @@ function StoreLinks({ client, platform }: { client: MobileClient; platform: Plat
                 icon={QrIcon}
                 aria-label={`Show a QR code for ${client.name} on ${STORE[target]}`}
                 onClick={() => setShown(shown === url ? '' : url)}
-              />
+              >
+                QR
+              </Button>
             )}
           </span>
         ))}
@@ -87,12 +89,10 @@ function ClientCard({ client, platform }: { client: MobileClient; platform: Plat
   );
 }
 
+/** The same for every app, so it stays folded to one line. */
 function BrowserShortcuts({ service }: { service: Service }) {
   return (
-    <Card
-      title="Browser shortcuts"
-      description={`Add a shortcut to ${service.name} for convenient access. Browser installation and window behavior depend on the app, browser, and device.`}
-    >
+    <Collapsible title={`Add ${service.name} to your home screen`}>
       <ul className="steps">
         <li>
           <Laptop />
@@ -114,7 +114,7 @@ function BrowserShortcuts({ service }: { service: Service }) {
           </span>
         </li>
       </ul>
-    </Card>
+    </Collapsible>
   );
 }
 

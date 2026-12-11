@@ -1,19 +1,12 @@
-import {
-  Check,
-  CheckSquare,
-  ChevronDown,
-  MessageCircle,
-  MessageCircleOff,
-  Play,
-  RefreshCw,
-  Square,
-} from 'lucide-react';
-import { type CSSProperties, type ReactNode, useEffect, useState } from 'react';
+import { Check, CheckSquare, ChevronDown, MessageCircle, Play, RefreshCw, Square } from 'lucide-react';
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react';
 import type { ChatAssistant, Service } from '../../api';
 import { AppIcon } from '../../components/AppIcon';
 import { Button } from '../../components/Button';
-import { Dot } from '../../components/Status';
+import { StateMark } from '../../components/Status';
 import {
+  asleepTitle,
+  isAsleep,
   isRunning,
   isWorking,
   type LauncherSection,
@@ -25,12 +18,17 @@ import {
 } from '../../lib/services';
 import { useSectionWidth } from '../../lib/theme';
 import { useDashboard, useIsAdmin } from '../../state/dashboard';
+import { useWakeApp } from '../machines/wake';
 import { AppDetailsCard, AppsSummaryCard } from './AppDetailsCard';
 import { can, type Lifecycle, useLifecycle } from './lifecycle';
 
 const FOLDED_KEY = 'mu3lab.homeFolded';
-// Stored for a section that starts folded (AI, System) once someone opens it.
+// Stored for a section that starts folded (AI, System, or one where nothing runs) once someone opens it.
 const opened = (id: string) => `${id}:open`;
+
+/** The Fold Rule: a section opens by itself only while one of its apps runs or needs someone. */
+export const startsFolded = (section: LauncherSection) =>
+  section.foldedByDefault || section.apps.every((service) => ['stopped', 'asleep'].includes(service.display_state));
 
 /** Sections folded to a row of icons, remembered in this browser. */
 function useFolded() {
@@ -43,9 +41,9 @@ function useFolded() {
     }
   });
   const isFolded = (section: LauncherSection) =>
-    section.foldedByDefault ? !stored.includes(opened(section.id)) : stored.includes(section.id);
+    startsFolded(section) ? !stored.includes(opened(section.id)) : stored.includes(section.id);
   const toggle = (section: LauncherSection) => {
-    const item = section.foldedByDefault ? opened(section.id) : section.id;
+    const item = startsFolded(section) ? opened(section.id) : section.id;
     const next = stored.includes(item) ? stored.filter((value) => value !== item) : [...stored, item];
     setStored(next);
     try {
@@ -68,16 +66,13 @@ const BULK_LOOK = {
 export const pickable = (service: Service) =>
   !isWorking(service) && !service.backing_up && BULK.some((action) => can(service, action));
 
-/** This person's chat assistant for an app, if it has one: ready, or there but unavailable. */
+/** Marks an app chat can use now; an assistant that can't is said once, on Settings > Integrations, not on every tile. */
 function ChatMark({ assistant }: { assistant?: ChatAssistant }) {
-  if (!assistant) return null;
-  const ready = assistant.status === 'ready';
-  const Icon = ready ? MessageCircle : MessageCircleOff;
-  const label = ready ? 'Chat assistant works' : 'Chat assistant unavailable';
+  if (assistant?.status !== 'ready') return null;
   return (
-    <span className={`tile-chat${ready ? ' is-ready' : ''}`} title={`${label}. ${assistant.detail}`}>
-      <Icon aria-hidden="true" />
-      <span className="sr-only">{label}</span>
+    <span className="tile-chat is-ready" title="Chat can use this app">
+      <MessageCircle aria-hidden="true" />
+      <span className="sr-only">Chat can use this app</span>
     </span>
   );
 }
@@ -95,14 +90,17 @@ interface TileProps {
 
 function tileClass(base: string, { service, selecting, selected, current }: TileProps) {
   const muted = selecting ? !pickable(service) : !launchTarget(service);
-  const off = !isRunning(service) && !isWorking(service) && !service.backing_up;
+  // In select mode only what can't be picked is dimmed, so a stopped app you can start looks pickable.
+  const off = !selecting && !isRunning(service) && !isWorking(service) && !service.backing_up;
   return `${base}${muted ? ' tile-muted' : ''}${off ? ' is-off' : ''}${selecting ? ' is-selecting' : ''}${selected ? ' is-selected' : ''}${current ? ' is-current' : ''}`;
 }
 
 /** Running needs no mark; anything else shows as a dot on the icon's corner, so every tile is the same size. */
 function StateDot({ service }: { service: Service }) {
   if (isRunning(service) && !service.backing_up) return null;
-  return <Dot tone={service.backing_up ? 'blue' : stateTone(service.display_state)} />;
+  return (
+    <StateMark state={service.display_state} tone={service.backing_up ? 'blue' : stateTone(service.display_state)} />
+  );
 }
 
 /** A tile opens the app's quick panel; the panel's Open button opens the app itself. */
@@ -113,7 +111,7 @@ function LauncherTile(props: TileProps) {
       type="button"
       className={tileClass('tile', props)}
       aria-label={`${service.name}: ${statusText(service)}`}
-      title={isRunning(service) ? undefined : statusText(service)}
+      title={isRunning(service) ? undefined : isAsleep(service) ? asleepTitle(service) : statusText(service)}
       aria-pressed={selecting ? selected : props.current}
       disabled={selecting && !pickable(service)}
       onClick={onOpen}
@@ -179,16 +177,11 @@ export type AppSelection = ReturnType<typeof useAppSelection>;
 /** Turns select mode on and off; only administrators, and only when some app can be picked. */
 export function SelectToggle({ selection, services }: { selection: AppSelection; services: Service[] }) {
   const isAdmin = useIsAdmin();
-  if (!isAdmin || !(selection.selecting || services.some(pickable))) return null;
+  // While selecting, the selection bar's Done ends it: one Done on the page.
+  if (!isAdmin || selection.selecting || !services.some(pickable)) return null;
   return (
-    <Button
-      size="sm"
-      variant={selection.selecting ? 'primary' : 'secondary'}
-      icon={selection.selecting ? Check : CheckSquare}
-      aria-pressed={selection.selecting}
-      onClick={selection.selecting ? selection.finish : selection.start}
-    >
-      {selection.selecting ? 'Done' : 'Select'}
+    <Button size="sm" variant="secondary" icon={CheckSquare} onClick={selection.start}>
+      Select
     </Button>
   );
 }
@@ -310,15 +303,29 @@ export function AppStacks({
   const { width } = useSectionWidth();
   const [panel, setPanel] = useState('');
   const isAdmin = useIsAdmin();
+  const wakeApp = useWakeApp();
   const own = useAppSelection(services);
   const selection = shared || own;
-  const open = (id: string) =>
-    selection.selecting ? selection.toggle(id) : setPanel((current) => (current === id ? '' : id));
+  // The card opens after every tile, so keyboard focus goes to it and comes back to the tile on close.
+  const opener = useRef<HTMLElement | null>(null);
+  const open = (id: string) => {
+    if (selection.selecting) return selection.toggle(id);
+    opener.current = document.activeElement as HTMLElement | null;
+    setPanel((current) => (current === id ? '' : id));
+  };
+  const close = () => {
+    setPanel('');
+    opener.current?.focus({ preventScroll: true });
+  };
   // Look the app up each render so the card follows its live state.
   const selected = all.find((service) => service.id === panel);
   useEffect(() => {
     if (!panel) return;
-    const onKey = (event: KeyboardEvent) => event.key === 'Escape' && setPanel('');
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setPanel('');
+      opener.current?.focus({ preventScroll: true });
+    };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [panel]);
@@ -341,10 +348,12 @@ export function AppStacks({
         <div className={`launcher-groups${selection.selecting ? ' is-selecting' : ''}${listRow ? ' is-list' : ''}`}>
           {sections.map((section) => {
             const { id, label, apps, stack } = section;
-            const unfolded = !isFolded(section);
+            // Select mode is mostly for starting stopped apps, so every section shows its apps meanwhile.
+            const unfolded = selection.selecting || !isFolded(section);
             const choices = apps.filter(pickable).map((service) => service.id);
             const allPicked = choices.length > 0 && choices.every((app) => selection.picked.some((s) => s.id === app));
             const summary = sectionSummary(section);
+            const stopped = apps.filter((service) => service.display_state === 'stopped').length;
             // Every section gets a row of its own, unless Settings > Appearance chose Compact: then a
             // small category can share one (lists, stacks and backstage sections still never do).
             const wide = width === 'full' || Boolean(listRow) || stack || section.foldedByDefault || apps.length > 4;
@@ -355,21 +364,24 @@ export function AppStacks({
                 style={{ '--tiles': apps.length } as CSSProperties}
                 aria-label={label}
               >
-                <h3>
-                  <button
-                    type="button"
-                    className="launcher-toggle"
-                    aria-expanded={unfolded}
-                    onClick={() => toggleFolded(section)}
-                  >
-                    <ChevronDown />
-                    {label}
-                  </button>
-                  {(summary.count || summary.detail) && (
+                <div className="launcher-head">
+                  <h2>
+                    <button
+                      type="button"
+                      className="launcher-toggle"
+                      aria-expanded={unfolded}
+                      onClick={() => toggleFolded(section)}
+                    >
+                      <ChevronDown />
+                      {label}
+                    </button>
+                  </h2>
+                  {(summary.count || summary.detail || stopped > 0) && (
                     <span className={`launcher-summary tone-${summary.tone}`}>
                       {summary.count && <span className="launcher-count">{summary.count}</span>}
                       {summary.count && summary.detail && ' · '}
                       {summary.detail && <span className="launcher-detail">{summary.detail}</span>}
+                      {!summary.count && !summary.detail && `${stopped} stopped`}
                     </span>
                   )}
                   {selection.selecting
@@ -383,7 +395,7 @@ export function AppStacks({
                         </button>
                       )
                     : isAdmin && <SectionAction section={section} />}
-                </h3>
+                </div>
                 {unfolded && listRow ? (
                   <div className="card card-flush rows">
                     {apps.map((service) =>
@@ -406,7 +418,10 @@ export function AppStacks({
                         key={service.id}
                         service={service}
                         assistant={assistants.get(service.id)}
-                        onOpen={() => open(service.id)}
+                        // An asleep app has nothing to show yet: the click offers to wake its machine.
+                        onOpen={() =>
+                          isAsleep(service) && !selection.selecting ? void wakeApp(service) : open(service.id)
+                        }
                         selecting={selection.selecting}
                         selected={selection.picked.some((item) => item.id === service.id)}
                         current={showCard && service.id === panel}
@@ -420,7 +435,7 @@ export function AppStacks({
         </div>
         {showCard &&
           (selected ? (
-            <AppDetailsCard key={selected.id} service={selected} onClose={() => setPanel('')} />
+            <AppDetailsCard key={selected.id} service={selected} onClose={close} />
           ) : (
             <AppsSummaryCard services={services} onPick={setPanel} />
           ))}

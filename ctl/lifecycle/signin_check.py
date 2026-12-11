@@ -28,10 +28,10 @@ from urllib.parse import parse_qs, urljoin, urlsplit
 
 import httpx
 
-from ctl.identity import launch_path
-from ctl.registry import load
-from ctl.runtime import RuntimePaths
-from ctl.secrets import read_runtime_env
+from ctl.catalog.registry import load
+from ctl.host.runtime import RuntimePaths
+from ctl.household.identity import launch_path
+from ctl.store.env_secrets import read_runtime_env
 
 Log = Callable[[str], None]
 AUTHORIZE_PATH = "/application/o/authorize/"
@@ -121,6 +121,9 @@ def _authorize_target(url: str) -> dict[str, str]:
     return {key: values[0] for key, values in query.items() if values}
 
 
+LAUNCH_TRIES, LAUNCH_WAIT = 12, 5.0
+
+
 def _json_launch(service_id: str, client: httpx.Client, origin: str) -> httpx.Response:
     manifest = load().get(service_id).manifest
     oidc = manifest.sign_in.oidc
@@ -130,16 +133,27 @@ def _json_launch(service_id: str, client: httpx.Client, origin: str) -> httpx.Re
         key: value.replace("{origin}", origin) if isinstance(value, str) else value
         for key, value in launch.body.items()
     }
-    if launch.method == "GET":
-        response = client.get(origin + launch.path, params=body)
-    else:
-        response = client.post(origin + launch.path, json=body)
+    # A server error is often an app still warming up after a start or a move (Next.js compiles its
+    # routes on first use): asked again for up to a minute before it counts.
+    for attempt in range(LAUNCH_TRIES):
+        if launch.method == "GET":
+            response = client.get(origin + launch.path, params=body)
+        else:
+            response = client.post(origin + launch.path, json=body)
+        if response.status_code < 500 or attempt == LAUNCH_TRIES - 1:
+            break
+        time.sleep(LAUNCH_WAIT)
     _check_cookies(response, urlsplit(origin).hostname or "")
     target: object = response.json() if response.content else {}
     for key in launch.url_key:
         target = target.get(key, "") if isinstance(target, dict) else ""
     if response.status_code not in (200, 201) or not isinstance(target, str) or not target:
-        raise SignInError(f"{manifest.name} did not start an Authentik sign-in.")
+        said = " ".join(response.text.split())[:160]
+        raise SignInError(
+            f"{manifest.name} did not start an Authentik sign-in (HTTP {response.status_code}"
+            + (f": {said}" if said else "")
+            + ")."
+        )
     return httpx.Response(302, headers={"location": target}, request=response.request)
 
 

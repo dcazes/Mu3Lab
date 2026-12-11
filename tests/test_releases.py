@@ -8,7 +8,7 @@ import unittest
 import urllib.error
 from unittest.mock import patch
 
-from ctl import releases
+from ctl.updates import releases
 
 
 class _Response(io.BytesIO):

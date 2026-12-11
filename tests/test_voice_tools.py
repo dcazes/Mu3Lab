@@ -1,4 +1,4 @@
-"""The voice assistant's app tools: each person's own, with read-only tools named (ctl/voice_tools.py)."""
+"""The voice assistant's app tools: each person's own, with read-only tools named (ctl/ai/voice_tools.py)."""
 
 from __future__ import annotations
 
@@ -9,8 +9,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from ctl import voice_tools
-from ctl.runtime import RuntimePaths
+from ctl.ai import voice_tools
+from ctl.host.runtime import RuntimePaths
 
 PEOPLE = [
     {"uid": "1", "email": "Owner@Example.com", "name": "Owner", "role": "admin", "active": True},
@@ -43,13 +43,14 @@ class VoiceToolsTests(unittest.TestCase):
         self.paths = RuntimePaths(Path(tmp.name))
         self.paths.state.mkdir(parents=True)
         for patcher in (
-            patch("ctl.people.list_people", return_value=PEOPLE),
-            patch("ctl.chat_ops.desired_assistants", side_effect=desired),
-            patch("ctl.openwebui_ops._guide", return_value="- Beaver Habits: habits."),
+            patch("ctl.household.people.list_people", return_value=PEOPLE),
+            patch("ctl.chat.chat_ops.desired_assistants", side_effect=desired),
+            patch("ctl.chat.openwebui_ops._guide", return_value="- Beaver Habits: habits."),
             patch(
-                "ctl.voice_tools._reads", return_value={"calendar": ["list_events"], "beaver-habits": ["list_habits"]}
+                "ctl.ai.voice_tools._reads",
+                return_value={"calendar": ["list_events"], "beaver-habits": ["list_habits"]},
             ),
-            patch("ctl.voice_tools.RuntimePaths", return_value=self.paths),
+            patch("ctl.ai.voice_tools.RuntimePaths", return_value=self.paths),
         ):
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -78,7 +79,7 @@ class VoiceToolsTests(unittest.TestCase):
         self.assertEqual(voice_tools.switches(self.paths), {})
 
     def test_one_persons_failed_key_leaves_everyone_else_their_tools(self):
-        from ctl.contextforge import ContextForgeError
+        from ctl.chat.contextforge import ContextForgeError
 
         def failing(uid: str = "", email: str = "", *, operator: bool = False):
             if uid == "1":
@@ -86,7 +87,7 @@ class VoiceToolsTests(unittest.TestCase):
             return desired(uid, email, operator=operator)
 
         lines: list[str] = []
-        with patch("ctl.chat_ops.desired_assistants", side_effect=failing):
+        with patch("ctl.chat.chat_ops.desired_assistants", side_effect=failing):
             people = voice_tools.build(lines.append)["people"]
         self.assertEqual(people["owner@example.com"]["agents"], [])
         self.assertEqual(len(people["kid@example.com"]["agents"]), 2)
@@ -95,10 +96,13 @@ class VoiceToolsTests(unittest.TestCase):
     def test_the_file_is_written_for_the_agent_only_when_the_voice_app_is_installed(self):
         project = self.paths.projects / "livekit"
         app = SimpleNamespace(id="livekit")
-        with patch("ctl.voice_tools.app", return_value=app), patch("ctl.chat_ops.installed", return_value=False):
+        with (
+            patch("ctl.ai.voice_tools.app", return_value=app),
+            patch("ctl.chat.chat_ops.installed", return_value=False),
+        ):
             self.assertFalse(voice_tools.sync(lambda _line: None))
         project.mkdir(parents=True)
-        with patch("ctl.voice_tools.app", return_value=app), patch("ctl.chat_ops.installed", return_value=True):
+        with patch("ctl.ai.voice_tools.app", return_value=app), patch("ctl.chat.chat_ops.installed", return_value=True):
             self.assertTrue(voice_tools.sync(lambda _line: None))
             # Unchanged settings leave the file alone.
             self.assertFalse(voice_tools.sync(lambda _line: None))

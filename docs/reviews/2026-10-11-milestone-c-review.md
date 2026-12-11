@@ -72,14 +72,14 @@ Until it is fixed, **turn the backup schedule off** or expect a manual Authentik
 
 ### Reviewed as code (not live)
 
-- **R07 revocation** (`ctl/access.py`):
+- **R07 revocation** (`ctl/household/access.py`):
   - an immediate local hold;
   - durable per-target tasks with backoff;
   - a username reused by someone else is never touched;
   - demotion removes the admin groups.
 
   Not exercised live: the reviewer does not create Authentik accounts. 23 tests cover it.
-- **R14 `./install.sh --restore`** (`ctl/rebuild.py`):
+- **R14 `./install.sh --restore`** (`ctl/backup/rebuild.py`):
   - refuses a machine with existing data;
   - checks the password before any change;
   - restores Mu3Lab's state, then each app;

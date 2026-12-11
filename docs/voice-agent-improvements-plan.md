@@ -20,7 +20,7 @@ in Mu3Lab, **what to do**, and **done when**.
 - Look up every LiveKit API in the docs (`lk docs …` or the LiveKit docs MCP server) before
   writing LiveKit code. Names marked *check in docs* below are from memory or from 1.8.10, and
   Mu3Lab pins 1.8.8.
-- Keep Mu3Lab's conventions: settings flow `ctl/voice_settings.py` → `voice-tools/settings.json`
+- Keep Mu3Lab's conventions: settings flow `ctl/ai/voice_settings.py` → `voice-tools/settings.json`
   → the agent reads it at each call's start (no restart). Plain-English UI text. `make verify`
   must pass.
 - Measure before and after. Mu3Lab already logs one `Reply after …` line per turn
@@ -80,7 +80,7 @@ in Mu3Lab, **what to do**, and **done when**.
   there: it races the stream's first chunk against a timer and yields the phrase first if
   the timer wins, then cancels cleanly.
 - **Settings:** add `wait_phrase` (text, empty = off) and `wait_after` (seconds, default 1.5)
-  to `ctl/voice_settings.py` → `settings.json` → `load_settings()`.
+  to `ctl/ai/voice_settings.py` → `settings.json` → `load_settings()`.
 - **Watch for:** the phrase becomes part of the reply's text in the history. That is fine,
   but check that tool fillers (`with_filler`) don't stack with it: both might speak on a
   tool turn.
@@ -157,7 +157,7 @@ in Mu3Lab, **what to do**, and **done when**.
      under a community licence, so ask the owner before adding it as a choice. Browser audio is wideband, so Whisper's accuracy edge may matter more
      here than on 8 kHz phone audio: compare both on household speech before choosing a
      default.
-- **Where:** a new engine choice in `ctl/voice_settings.py`; the agent builds the STT from it
+- **Where:** a new engine choice in `ctl/ai/voice_settings.py`; the agent builds the STT from it
   per call. Option 2 would be a new service in `apps/livekit/docker-compose.yml` (needs the
   owner's OK; see the manifest's one-port rule in `docs/expansion/notes/livekit-voice.md`
   for internal-only services).
@@ -362,7 +362,7 @@ Copy `save_call_report` and the `record=` option from VoiceAgent's `agent.py`.
   Mu3Lab's handoff per app already gives each phase its own tools. Use a `TaskGroup` only if
   a future flow collects several fields in order.
 - VoiceAgent's stdlib settings page and SSH tunnel: Mu3Lab has its dashboard and
-  `ctl/voice_settings.py`.
+  `ctl/ai/voice_settings.py`.
 - The `FallbackAdapter` provider chain inside the agent: LiteLLM already does this for
   Mu3Lab. Keep only 1.1.
 - Kroko STT, unless the owner accepts its licence.

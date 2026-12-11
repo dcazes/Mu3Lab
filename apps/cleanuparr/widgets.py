@@ -1,4 +1,4 @@
-"""Home widgets for Cleanuparr (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for Cleanuparr (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 Stuck downloads (administrators): the downloads Cleanuparr is counting strikes against, closest to
 removal first (with how near they are and roughly when), then the ones it removed this week and why,
@@ -11,7 +11,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from ctl.app_widgets import WidgetContext, ago
+from ctl.home.app_widgets import WidgetContext, ago
 
 # Cleanuparr checks downloads every 15 minutes (apps/cleanuparr/hooks.py): one strike a check.
 CHECK_MINUTES = 15

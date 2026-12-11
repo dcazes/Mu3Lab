@@ -1,0 +1,9 @@
+# Built and published with Mu3Lab's releases; Mu3Lab runs it with `docker run`, one step at a time,
+# seeing only the two folders of the library being moved (ctl/drives/libraries.py).
+name: mu3lab-file-mover
+
+services:
+  mover:
+    build: .
+    image: ghcr.io/dcazes/mu3lab-file-mover:development
+    network_mode: none

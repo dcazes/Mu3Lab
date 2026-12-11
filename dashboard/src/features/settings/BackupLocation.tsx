@@ -4,25 +4,32 @@ import type { BackupDrive, BackupLocation, JobResponse } from '../../api';
 import { postJsonApi } from '../../api/client';
 import { Button } from '../../components/Button';
 import { useConfirm } from '../../components/Dialog';
-import { Callout, Facts } from '../../components/Layout';
+import { Callout } from '../../components/Layout';
+import { Picker } from '../../components/Picker';
 import { bytes } from '../../lib/format';
 import { JOB_POLL_MS, jobActive } from '../../lib/jobs';
 import { useAction } from '../../lib/useAction';
-import { useApi } from '../../lib/useApi';
+import { type ApiState, useApi } from '../../lib/useApi';
+import { driveLabel } from './StorageLibraries';
 
+// The drive's model code is on hover (title), not in the list: "WDC WDS100T2B0A" means nothing to most people.
 function label(drive: BackupDrive) {
-  const model = drive.detail && drive.detail !== drive.name ? ` (${drive.detail})` : '';
-  return `${drive.name}${model}: ${bytes(drive.free_bytes)} free`;
+  return `${driveLabel(drive.id, drive.name)}: ${bytes(drive.free_bytes)} free of ${bytes(drive.size_bytes)}`;
 }
 
 /**
  * Which drive keeps the backups. Moving them is a job: backups pause while Mu3Lab copies and
  * checks them, and the old copy goes only once the new one has passed Kopia's check.
  */
-export function BackupLocationSection() {
-  const { data, reload } = useApi<BackupLocation>('/api/v1/system/backups/location', {
+export function useBackupLocation() {
+  return useApi<BackupLocation>('/api/v1/system/backups/location', {
     interval: (latest) => (latest?.move && jobActive(latest.move.state) ? JOB_POLL_MS : 0),
   });
+}
+
+export function BackupLocationSection({ source }: { source?: ApiState<BackupLocation> }) {
+  const own = useBackupLocation();
+  const { data, reload } = source ?? own;
   const confirm = useConfirm();
   const { pending, run } = useAction();
   const [picked, setPicked] = useState('');
@@ -34,7 +41,7 @@ export function BackupLocationSection() {
   const move = async () => {
     if (!target || target.current) return;
     const ok = await confirm({
-      title: `Move the backups to ${target.name}?`,
+      title: `Move the backups to ${driveLabel(target.id, target.name)}?`,
       description:
         `Mu3Lab pauses backups, copies ${bytes(data.used_bytes)} to ${target.path}, checks every backup there, ` +
         'and only then removes the old copy. Large backups take a while; nothing is lost if it stops halfway.',
@@ -53,7 +60,7 @@ export function BackupLocationSection() {
   };
   return (
     <section className="card-section" aria-labelledby="backup-location">
-      <h3 id="backup-location">Backup drive</h3>
+      <h2 id="backup-location">Backup drive</h2>
       <p className="muted">
         Keep backups on a different drive from your apps’ data, so one failing drive can’t take both.
       </p>
@@ -77,26 +84,20 @@ export function BackupLocationSection() {
           If this drive fails, the backups go with it. Choose another drive below.
         </Callout>
       )}
-      <Facts
-        items={[
-          { label: 'Kept in', value: data.path },
-          { label: 'Size', value: data.used_bytes ? bytes(data.used_bytes) : '—' },
-          { label: 'Free on that drive', value: current ? bytes(current.free_bytes) : '—' },
-        ]}
-      />
       <div className="form schedule-form">
         <fieldset disabled={moving} className="plain-fieldset">
-          <label className="field">
-            <span>Drive</span>
-            <select value={target?.id ?? ''} onChange={(event) => setPicked(event.target.value)}>
-              {data.drives.map((drive) => (
-                <option key={drive.id} value={drive.id} disabled={Boolean(drive.problem)}>
-                  {label(drive)}
-                  {drive.current ? ' (in use)' : ''}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Picker
+            label="Drive"
+            value={target?.id ?? ''}
+            options={data.drives.map((drive) => ({
+              value: drive.id,
+              label: `${label(drive)}${drive.current ? ' (in use)' : ''}`,
+              detail: drive.problem,
+              disabled: Boolean(drive.problem),
+            }))}
+            onChange={setPicked}
+            disabled={moving}
+          />
           {target && !target.current && target.problem && <p className="warning-text">{target.problem}</p>}
           {target && !target.current && target.desktop_only && (
             <p className="warning-text">

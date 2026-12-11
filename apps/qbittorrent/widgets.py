@@ -1,4 +1,4 @@
-"""Home widgets for qBittorrent (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for qBittorrent (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 Downloads (administrators): speeds, what is downloading with its progress and time left, and how many
 are seeding, through qbittorrent-api (the client Home Assistant uses). qBittorrent lets this server
@@ -11,7 +11,7 @@ from typing import Any
 
 import qbittorrentapi
 
-from ctl.app_widgets import WidgetContext, WidgetError
+from ctl.home.app_widgets import WidgetContext, WidgetError
 
 STALLED = ("stalledDL", "metaDL", "queuedDL", "pausedDL", "stoppedDL")
 

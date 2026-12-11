@@ -30,6 +30,9 @@ route:
   https_port: 8462
   caddy_port: 19479
   access: open
+# People outside the household an administrator gives this app (ctl/household/guests.py).
+guests:
+  sees: The audiobook and podcast libraries, to listen and keep their own progress.
 sign_in:
   method: oidc
   oidc:

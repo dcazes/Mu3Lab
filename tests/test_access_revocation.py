@@ -9,9 +9,9 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from ctl import access
 from ctl.api import create_app
-from ctl.runtime import RuntimePaths
+from ctl.host.runtime import RuntimePaths
+from ctl.household import access
 from tests.test_app_security import OPERATOR, PROXY_TOKEN
 
 
@@ -20,7 +20,7 @@ class ApiDenialTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         paths = RuntimePaths(Path(temporary.name))
-        patcher = patch("ctl.access.RuntimePaths", return_value=paths)
+        patcher = patch("ctl.household.access.RuntimePaths", return_value=paths)
         patcher.start()
         self.addCleanup(patcher.stop)
         for target, value in (
@@ -43,7 +43,7 @@ class ApiDenialTests(unittest.TestCase):
 
     def test_unreadable_access_store_fails_closed(self):
         access.record("someone", "someone", "demoted", "admin")
-        with patch("ctl.access.db.connect", side_effect=__import__("sqlite3").OperationalError("locked")):
+        with patch("ctl.household.access.db.connect", side_effect=__import__("sqlite3").OperationalError("locked")):
             self.assertEqual(access.hold("anyone")["kind"], "deactivated")
 
 

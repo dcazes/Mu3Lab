@@ -7,7 +7,7 @@ import time
 import urllib.error
 import urllib.request
 
-from ctl.registry import Service
+from ctl.catalog.registry import Service
 
 
 def wait_healthy(service: Service, timeout: int = 180) -> tuple[bool, str]:

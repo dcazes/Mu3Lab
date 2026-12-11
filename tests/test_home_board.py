@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import ipaddress
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from ctl import camera, thermostat
-from ctl.home_board import STARTER, BoardError, _upgrade, clean, placement_of
-from ctl.runtime import RuntimePaths
+from ctl.home import camera, thermostat
+from ctl.home.home_board import STARTER, BoardError, _upgrade, clean, look_of, placement_of
+from ctl.host.runtime import RuntimePaths
 from ctl.store.secrets import SecretStore
 
 
@@ -74,7 +76,7 @@ class BoardTests(unittest.TestCase):
             is_admin=False,
         )
         group = board[0]
-        self.assertEqual(group["settings"], {"title": "Media shelf", "collapsed": False})
+        self.assertEqual(group["settings"], {"title": "Media shelf", "colour": "", "collapsed": False})
         # Groups do not nest; ids stay unique across the whole board.
         children = group["children"]
         self.assertEqual([c["kind"] for c in children], ["weather", "weather"])
@@ -119,7 +121,7 @@ class BoardTests(unittest.TestCase):
         # An impossible place is dropped, and unknown units fall back to Celsius.
         self.assertEqual(board[1]["settings"], {"units": "celsius", "days": 7})
         self.assertEqual(board[2]["settings"]["place"], {"name": "Toronto", "latitude": 43.7, "longitude": -79.4})
-        self.assertEqual(board[3]["settings"], {"view": "auto", "week_start": "sunday"})
+        self.assertEqual(board[3]["settings"], {"view": "upcoming", "week_start": "sunday"})
 
     def test_ids_are_made_unique_and_safe(self):
         board = clean(
@@ -144,6 +146,16 @@ class BoardTests(unittest.TestCase):
         widgets = [{"id": "c", "kind": "camera"}, {"id": "t", "kind": "thermostat"}]
         self.assertEqual([w["kind"] for w in clean(widgets, is_admin=False)], ["thermostat"])
         self.assertEqual([w["kind"] for w in clean(widgets, is_admin=True)], ["camera", "thermostat"])
+
+
+class LookTests(unittest.TestCase):
+    def test_a_board_saved_with_the_photo_apps_name_keeps_its_album_photo(self):
+        # Before the album background had its own name it was called after Immich, the app with a slideshow.
+        self.assertEqual(look_of({"background": "immich", "album": "a1b2"})["background"], "album")
+
+    def test_other_unknown_backgrounds_fall_back_to_the_theme(self):
+        self.assertEqual(look_of({"background": "nextcloud"})["background"], "theme")
+        self.assertEqual(look_of({"background": "album"})["background"], "album")
 
 
 class CameraSettingsTests(unittest.TestCase):
@@ -172,6 +184,39 @@ class CameraSettingsTests(unittest.TestCase):
         ):
             with self.subTest(values=values), self.assertRaises(camera.CameraError):
                 camera.save(values, self.store)
+
+
+class CameraSweepTests(unittest.TestCase):
+    """The network is asked a few addresses at a time, and the search stops once the camera answers."""
+
+    def test_the_sweep_goes_in_small_batches_and_stops_at_the_camera(self):
+        sent: list[str] = []
+        table: dict[str, str] = {}
+
+        class Probe:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_):
+                return False
+
+            def setblocking(self, _flag):
+                pass
+
+            def sendto(self, _data, address):
+                sent.append(address[0])
+                if address[0] == "10.0.0.40":
+                    table["10.0.0.40"] = "aa:bb:cc:dd:ee:ff"
+
+        with (
+            patch("ctl.home.camera.socket.socket", return_value=Probe()),
+            patch("ctl.home.camera._neighbours", side_effect=lambda: dict(table)),
+            patch("ctl.home.camera.time.sleep") as sleep,
+        ):
+            found = camera._sweep(ipaddress.IPv4Network("10.0.0.0/24"), want="aa:bb:cc:dd:ee:ff")
+        self.assertEqual(found, {"10.0.0.40": "aa:bb:cc:dd:ee:ff"})
+        self.assertEqual(len(sent), 3 * camera.SWEEP_BATCH)  # stopped after the batch holding .40
+        self.assertEqual(sleep.call_count, 3)
 
 
 class ThermostatCodeTests(unittest.TestCase):

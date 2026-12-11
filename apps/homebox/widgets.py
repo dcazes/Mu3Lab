@@ -1,4 +1,4 @@
-"""Home widgets for HomeBox (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for HomeBox (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 Inventory: how many things the household has recorded, what they are worth, what is under warranty,
 and the locations holding the most, with Mu3Lab's HomeBox key.
@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ctl.app_widgets import WidgetContext, WidgetError
+from ctl.home.app_widgets import WidgetContext, WidgetError
 
 KEY_ENV = "HOMEBOX_MU3LAB_KEY"
 

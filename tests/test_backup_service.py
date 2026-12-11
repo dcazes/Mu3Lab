@@ -13,12 +13,12 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from ctl import backup_service, backups, platform_backup
 from ctl.api import create_app
-from ctl.jobs import JobConflict, JobStore
+from ctl.backup import backup_service, backups, platform_backup
+from ctl.host.runtime import RuntimePaths
 from ctl.lifecycle import in_progress
-from ctl.runtime import RuntimePaths
 from ctl.store import records
+from ctl.tasks.jobs import JobConflict, JobStore
 
 ROOT = Path(__file__).resolve().parents[1]
 TOKEN = "t" * 48
@@ -233,6 +233,13 @@ class ReconcileTests(_Paths):
         self.assertEqual(targets, ["--global", "/data/mu3lab", "/data/mealie"])
         self.assertEqual(records.get("backup-apps", "mealie", self.paths)["completed_at"], "2026-10-11T03:31:00Z")
         self.recreate.assert_not_called()
+
+    def test_each_new_backup_run_is_one_line_in_activity(self):
+        self.status.return_value = {"mu3lab": {"status": "IDLE", "lastSnapshot": {"endTime": "2026-10-11T03:31:00Z"}}}
+        self.reconcile()
+        self.reconcile()
+        events = [event["event"] for event in self.store.audit()]
+        self.assertEqual(events.count("backup.finished"), 1)
 
     def test_live_database_folders_are_left_out_in_a_call_after_the_clear(self):
         # Kopia applies --clear-ignore after --add-ignore within one call.

@@ -1,16 +1,19 @@
 import type { DatesSetArg, EventClickArg, EventInput } from '@fullcalendar/core';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import interactionPlugin, { type DateClickArg } from '@fullcalendar/interaction';
+import listPlugin from '@fullcalendar/list';
 import FullCalendar from '@fullcalendar/react';
 import { CalendarDays, ChevronLeft, ChevronRight, Trash2 } from 'lucide-react';
-import { type FormEvent, type ReactNode, useRef, useState } from 'react';
+import { type FormEvent, type KeyboardEvent, type ReactNode, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { type CalendarEvent, type CalendarEvents, deleteApi, postJsonApi, putJsonApi, type Service } from '../../api';
-import { Button, LinkButton } from '../../components/Button';
+import { Button } from '../../components/Button';
 import { Dialog, useConfirm } from '../../components/Dialog';
 import { Callout, EmptyState } from '../../components/Layout';
+import { Segmented } from '../../components/Segmented';
 import { errorText } from '../../lib/format';
 import { Link } from '../../lib/router';
+import { StartApp } from '../settings/StartApp';
 import { type CalendarRange, useCalendarEvents } from './useCalendarEvents';
 
 interface Draft {
@@ -38,7 +41,6 @@ export interface CalendarControls {
 const pad = (value: number) => String(value).padStart(2, '0');
 const localInput = (date: Date) =>
   `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-const inputTime = (value: string, allDay: boolean) => (allDay ? value.slice(0, 10) : localInput(new Date(value)));
 
 function monthRange(): CalendarRange {
   const now = new Date();
@@ -58,6 +60,24 @@ const eventDate = (value: string, allDay: boolean) =>
   allDay ? new Date(`${value.slice(0, 10)}T00:00`) : new Date(value);
 const clock = (date: Date) => date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 
+/**
+ * Saved all-day events end on the day after their last one (as in iCalendar and FullCalendar);
+ * the form's "Ends" is the last day itself, so a one-day event starts and ends on the same date.
+ */
+const addDays = (value: string, days: number) => {
+  const date = eventDate(value, true);
+  date.setDate(date.getDate() + days);
+  return dayKey(date);
+};
+
+function formTimes({ start, end, all_day }: CalendarEvent) {
+  if (!all_day) return { start: localInput(new Date(start)), end: localInput(new Date(end)) };
+  const first = start.slice(0, 10);
+  const last = addDays(end, -1);
+  // An event saved without an end reports its start as the end.
+  return { start: first, end: last < first ? first : last };
+}
+
 function dayLabel(date: Date) {
   const today = new Date();
   const tomorrow = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
@@ -67,6 +87,8 @@ function dayLabel(date: Date) {
 }
 
 const UPCOMING = 8;
+const VIEW_KEY = 'mu3lab.calendar.view';
+type CalendarLayout = 'month' | 'list';
 
 /** The next few events from now, by day: what most people open a calendar to see. */
 function ComingUp({
@@ -99,7 +121,7 @@ function ComingUp({
     else days.push({ key, label: dayLabel(shown), events: [event] });
   }
   return (
-    <aside className="card coming-up" aria-labelledby="coming-up-heading">
+    <aside className={`card coming-up${days.length ? '' : ' is-empty'}`} aria-labelledby="coming-up-heading">
       <h2 id="coming-up-heading">Coming up</h2>
       {days.length ? (
         days.map((day) => (
@@ -123,7 +145,9 @@ function ComingUp({
           </section>
         ))
       ) : (
-        <p className="muted">Nothing else this month.{ready ? ' Click a day on the calendar to add something.' : ''}</p>
+        <p className="muted">
+          Nothing else this month.{ready ? ' Choose a day on the calendar to add something.' : ''}
+        </p>
       )}
     </aside>
   );
@@ -153,6 +177,15 @@ export function CalendarView({
   const calendar = useRef<FullCalendar>(null);
   // The month shown, from the calendar itself ("October 2026").
   const [title, setTitle] = useState('');
+  // Month, or the month as a list by day (easier on a phone); each device keeps its own.
+  const [view, setView] = useState<CalendarLayout>(() =>
+    localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'month',
+  );
+  const showView = (next: CalendarLayout) => {
+    setView(next);
+    localStorage.setItem(VIEW_KEY, next);
+    api()?.changeView(next === 'list' ? 'listMonth' : 'dayGridMonth');
+  };
   const confirm = useConfirm();
   const local = state === 'local';
   const stale = state === 'stale';
@@ -183,8 +216,7 @@ export function CalendarView({
       revision: event.revision || undefined,
       conflict: event.conflict || undefined,
       title: event.title,
-      start: inputTime(event.start, event.all_day),
-      end: inputTime(event.end, event.all_day),
+      ...formTimes(event),
       all_day: event.all_day,
     });
   };
@@ -196,7 +228,7 @@ export function CalendarView({
       const payload = {
         title: draft.title,
         start: draft.all_day ? draft.start : new Date(draft.start).toISOString(),
-        end: draft.all_day ? draft.end : new Date(draft.end).toISOString(),
+        end: draft.all_day ? addDays(draft.end, 1) : new Date(draft.end).toISOString(),
         all_day: draft.all_day,
         revision: draft.revision,
       };
@@ -250,27 +282,47 @@ export function CalendarView({
     extendedProps: { calendarEvent: event },
   }));
 
-  const syncHint = nextcloudInstalled(nextcloud) ? (
+  const syncHint = !nextcloudInstalled(nextcloud) ? null : nextcloud?.display_state === 'stopped' ? (
+    <>
+      Nextcloud is stopped, so they don’t sync to your phone. <Link to="/apps/nextcloud">Open Nextcloud</Link>.
+    </>
+  ) : (
     <>
       <button type="button" className="link-button" onClick={openSettings}>
         Connect Nextcloud
       </button>{' '}
       to sync them to your phone.
     </>
-  ) : (
+  );
+  const installHint = (
     <>
       <Link to="/apps/nextcloud">Install Nextcloud</Link> to sync them to your phone.
     </>
   );
   // Where events live, said once, in the page's description.
   const status = local ? (
-    <>Kept privately on Mu3Lab. {syncHint}</>
+    <>Your events are kept privately on Mu3Lab. {syncHint ?? installHint}</>
   ) : stale ? (
     'Showing your last sync from Nextcloud.'
   ) : (
     'Synced privately with Nextcloud.'
   );
   const api = () => calendar.current?.getApi();
+  // Days by keyboard: one tab stop in the month, arrows move between days, Enter adds an event.
+  const dayKeys = (event: KeyboardEvent<HTMLDivElement>) => {
+    const cell = event.target as HTMLElement;
+    if (!cell.matches('.fc-daygrid-day')) return;
+    const cells = [...event.currentTarget.querySelectorAll<HTMLElement>('.fc-daygrid-day')];
+    const move = ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 } as Record<string, number>)[event.key];
+    const next = move ? cells[cells.indexOf(cell) + move] : undefined;
+    if (next) {
+      cell.tabIndex = -1;
+      next.tabIndex = 0;
+      next.focus();
+    } else if (event.key === 'Enter' && ready && cell.dataset.date) draftAt(new Date(`${cell.dataset.date}T00:00`));
+    else return;
+    event.preventDefault();
+  };
 
   let content;
   if (['authentication_expired', 'sso_not_ready', 'service_stopped'].includes(state))
@@ -280,9 +332,7 @@ export function CalendarView({
         title={state === 'service_stopped' ? 'Nextcloud is stopped' : 'Reconnect your calendar'}
         action={
           state === 'service_stopped' ? (
-            <LinkButton variant="primary" to="/apps/nextcloud">
-              Start Nextcloud
-            </LinkButton>
+            <StartApp id="nextcloud" label="Start Nextcloud" />
           ) : (
             <Button variant="primary" onClick={openSettings}>
               Connect calendar
@@ -301,10 +351,19 @@ export function CalendarView({
     content = (
       <div className="calendar-frame">
         <div className="calendar-layout">
-          <div className="card calendar-card">
+          <div className="card calendar-card" onKeyDown={dayKeys}>
             <div className="calendar-toolbar">
               <h2>{title}</h2>
               <div className="button-row">
+                <Segmented
+                  label="Show as"
+                  value={view}
+                  options={[
+                    { value: 'month', label: 'Month' },
+                    { value: 'list', label: 'List' },
+                  ]}
+                  onChange={showView}
+                />
                 <Button size="sm" onClick={() => api()?.today()}>
                   Today
                 </Button>
@@ -334,8 +393,9 @@ export function CalendarView({
             )}
             <FullCalendar
               ref={calendar}
-              plugins={[dayGridPlugin, interactionPlugin]}
-              initialView="dayGridMonth"
+              plugins={[dayGridPlugin, listPlugin, interactionPlugin]}
+              initialView={view === 'list' ? 'listMonth' : 'dayGridMonth'}
+              noEventsContent="Nothing this month."
               headerToolbar={false}
               height="auto"
               fixedWeekCount={false}
@@ -343,6 +403,14 @@ export function CalendarView({
               // Times as this browser writes them ("15:00" or "3:00 PM"), the same as Coming up.
               eventTimeFormat={({ date }) => clock(new Date(date.year, date.month, date.day, date.hour, date.minute))}
               events={events}
+              // Events open with Enter as well as a click.
+              eventInteractive
+              dayCellDidMount={({ el, date, isToday, isOther }) => {
+                // The tab stop is today, or the 1st when another month is shown.
+                const shown = new Date();
+                const thisMonth = date.getFullYear() === shown.getFullYear() && date.getMonth() === shown.getMonth();
+                el.tabIndex = isToday || (!isOther && !thisMonth && date.getDate() === 1) ? 0 : -1;
+              }}
               datesSet={(info: DatesSetArg) => {
                 setRange({ start: info.startStr, end: info.endStr });
                 setTitle(info.view.title);
@@ -363,9 +431,35 @@ export function CalendarView({
     <>
       {header?.({ result, loading, ready, reload, newEvent: () => draftAt(new Date(), true), status })}
       {content}
-      <Dialog open={Boolean(draft)} onClose={() => setDraft(null)} title={draft?.id ? 'Edit event' : 'New event'}>
+      <Dialog
+        open={Boolean(draft)}
+        onClose={() => setDraft(null)}
+        title={draft?.id ? 'Edit event' : 'New event'}
+        footer={
+          draft && (
+            <>
+              {draft.id && (
+                <Button
+                  variant="ghost"
+                  icon={Trash2}
+                  className="danger-text"
+                  disabled={saving}
+                  onClick={() => void remove()}
+                >
+                  Delete
+                </Button>
+              )}
+              <span className="spacer" />
+              <Button onClick={() => setDraft(null)}>Cancel</Button>
+              <Button variant="primary" type="submit" form="event-form" loading={saving}>
+                {draft.id ? 'Save' : 'Add event'}
+              </Button>
+            </>
+          )
+        }
+      >
         {draft && (
-          <form className="form" onSubmit={save}>
+          <form className="form" id="event-form" onSubmit={save}>
             {draft.conflict && (
               <Callout
                 tone="warning"
@@ -429,24 +523,6 @@ export function CalendarView({
                 />
               </label>
             </div>
-            <footer className="form-footer">
-              {draft.id && (
-                <Button
-                  variant="ghost"
-                  icon={Trash2}
-                  className="danger-text"
-                  disabled={saving}
-                  onClick={() => void remove()}
-                >
-                  Delete
-                </Button>
-              )}
-              <span className="spacer" />
-              <Button onClick={() => setDraft(null)}>Cancel</Button>
-              <Button variant="primary" type="submit" loading={saving}>
-                {draft.id ? 'Save' : 'Add event'}
-              </Button>
-            </footer>
           </form>
         )}
       </Dialog>

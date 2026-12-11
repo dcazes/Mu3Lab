@@ -16,7 +16,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from ctl.dashboard_build import NODE_IMAGE
+from ctl.updates.dashboard_build import NODE_IMAGE
 
 ROOT = Path(__file__).resolve().parents[1]
 GITLEAKS_IMAGE = (

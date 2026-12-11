@@ -13,6 +13,8 @@
 .sidebar {
   position: sticky;
   top: 0;
+  /* Sticky makes the menu its own layer: above the page, so the alerts and user menus open over it. */
+  z-index: 30;
   height: 100vh;
   display: flex;
   flex-direction: column;
@@ -51,10 +53,10 @@
   width: 28px;
   height: 28px;
   border-radius: 8px;
-  background: linear-gradient(145deg, var(--accent), #8b5cf6);
+  background: linear-gradient(145deg, var(--accent), #7a4fd8);
   color: #fff;
   font-weight: 700;
-  font-size: 15px;
+  font-size: var(--text-lg);
   box-shadow:
     0 1px 2px rgba(0, 0, 0, 0.15),
     inset 0 1px 0 rgba(255, 255, 255, 0.2);
@@ -64,7 +66,7 @@
   width: 48px;
   height: 48px;
   border-radius: 14px;
-  font-size: 24px;
+  font-size: var(--text-2xl);
 }
 
 .brand-text {
@@ -75,13 +77,13 @@
 }
 
 .brand-text b {
-  font-size: 14px;
+  font-size: var(--text-md);
   font-weight: 600;
 }
 
 .brand-text small {
   color: var(--text-3);
-  font-size: 11.5px;
+  font-size: var(--text-xs);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -119,7 +121,7 @@
 
 kbd {
   font-family: var(--font);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   padding: 1px 5px;
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -180,7 +182,7 @@ kbd {
   border-radius: 9px;
   background: var(--amber-soft);
   color: var(--amber);
-  font-size: 11px;
+  font-size: var(--text-2xs);
   font-weight: 600;
   display: grid;
   place-items: center;
@@ -200,7 +202,7 @@ kbd {
   padding: 6px 8px;
   border-radius: var(--radius-sm);
   color: var(--text-2);
-  font-size: 12.5px;
+  font-size: var(--text-sm);
 }
 
 .system-pill:hover {
@@ -216,15 +218,15 @@ kbd {
   font-weight: 500;
 }
 
-.avatar {
+.user-avatar {
   display: grid;
   place-items: center;
   width: 22px;
   height: 22px;
   border-radius: 50%;
   background: var(--accent-soft);
-  color: var(--accent-text);
-  font-size: 11px;
+  color: var(--text);
+  font-size: var(--text-2xs);
   font-weight: 600;
 }
 
@@ -285,6 +287,8 @@ kbd {
 
 /* Two classes, so this wins over the generic .menu-list placement below a button. */
 .user-menu .user-menu-list {
+  /* This list stays under its own button, so the page's fixed menu placement does not apply. */
+  position: absolute;
   top: auto;
   bottom: calc(100% + 6px);
   left: 0;
@@ -324,8 +328,15 @@ kbd {
 
 .mobile-top-actions {
   display: flex;
+  flex: none;
   align-items: center;
   gap: 2px;
+  margin-left: 8px;
+}
+
+.user-menu-name {
+  padding: 6px 10px 8px;
+  font-weight: 600;
 }
 
 .main {
@@ -342,10 +353,31 @@ kbd {
   max-width: none;
 }
 
+/* Settings on a wide screen: the pages get room for a picture beside its sentence. */
+@media (min-width: 1400px) {
+  .main-inner:has(.settings) {
+    max-width: 1320px;
+  }
+}
+
 .main-full .main-inner {
   max-width: none;
+  display: flex;
+  flex-direction: column;
   padding: 0;
   height: 100vh;
+  height: 100dvh;
+}
+
+/* The chat takes what a note above it leaves. */
+.main-full .chat {
+  flex: 1;
+  height: auto;
+  min-height: 0;
+}
+
+.main-full .stale-note {
+  margin: 8px 12px;
 }
 
 .mobile-top,
@@ -360,8 +392,6 @@ kbd {
 }
 
 .sidebar.is-collapsed {
-  /* Above the page, so the user menu can open over it. */
-  z-index: 20;
   padding: 14px 10px;
 }
 
@@ -404,7 +434,7 @@ kbd {
   min-width: 15px;
   height: 15px;
   padding: 0 3px;
-  font-size: 10px;
+  font-size: var(--text-2xs);
 }
 
 .sidebar.is-collapsed .user-menu {
@@ -418,4 +448,276 @@ kbd {
   bottom: calc(100% + 6px);
   left: 0;
   right: auto;
+}
+
+/* The health line and the alerts bell share a row at the bottom of the sidebar. */
+.sidebar-status {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.sidebar-status .system-pill {
+  flex: 1;
+  min-width: 0;
+}
+
+.sidebar.is-collapsed .sidebar-status {
+  flex-direction: column;
+}
+
+/* Stacked, "flex: 1" would shrink the health link to the height of its dot. */
+.sidebar.is-collapsed .sidebar-status .system-pill {
+  flex: none;
+}
+
+.alerts-bell {
+  position: relative;
+}
+
+.alerts-trigger {
+  position: relative;
+}
+
+.alerts-count {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--red);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+
+.alerts-panel {
+  position: absolute;
+  z-index: 40;
+  width: min(360px, calc(100vw - 24px));
+  max-height: min(70vh, 520px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  animation: pop 0.12s ease-out;
+}
+
+/* From the sidebar's bottom it opens upward, into the page; from the phone's top bar, downward. */
+.alerts-bell.is-up .alerts-panel {
+  bottom: calc(100% + 6px);
+  left: 0;
+}
+
+.alerts-bell.is-down .alerts-panel {
+  top: calc(100% + 6px);
+  right: -60px;
+}
+
+.alerts-panel header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 8px 8px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.alerts-panel h3 {
+  font-size: var(--text-md, 14px);
+  font-weight: 600;
+}
+
+.alerts-scroll {
+  overflow-y: auto;
+}
+
+.alerts-list {
+  padding: 4px;
+  list-style: none;
+}
+
+.alerts-item button {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  padding: 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.alerts-item button:hover:not(:disabled) {
+  background: var(--surface-hover);
+}
+
+.alerts-item button:disabled {
+  cursor: default;
+}
+
+.alerts-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+}
+
+.alerts-item.is-problem .alerts-icon {
+  color: var(--amber);
+}
+
+.alerts-item.is-info .alerts-icon {
+  color: var(--text-3);
+}
+
+.alerts-item.is-cleared b,
+.alerts-item.is-cleared .alerts-text span {
+  color: var(--text-3);
+}
+
+.alerts-item.is-cleared .alerts-icon {
+  color: var(--green);
+}
+
+.alerts-item.is-unread b::after {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  vertical-align: middle;
+}
+
+.alerts-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.alerts-text span {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.alerts-text small {
+  color: var(--text-3);
+  font-size: var(--text-2xs);
+}
+
+.alerts-empty {
+  padding: 18px 14px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.device-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  list-style: none;
+}
+
+.device-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.device-list li > svg {
+  width: 16px;
+  height: 16px;
+  color: var(--text-3);
+}
+
+.device-list li > span {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.device-list small {
+  color: var(--text-3);
+  font-size: var(--text-2xs);
+}
+
+/* ---------- Machine switcher ---------- */
+.machine-switcher {
+  margin-bottom: 8px;
+}
+
+.machine-switch {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-2);
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+}
+
+.machine-switch:hover {
+  border-color: var(--border-strong);
+}
+
+.machine-switch svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: var(--text-3);
+}
+
+.machine-switch .state-moon {
+  color: var(--gray);
+}
+
+.machine-switch-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Two classes, so this wins over the generic .menu-list placement. */
+.machine-switcher .menu-list {
+  left: 0;
+  right: auto;
+  min-width: 260px;
+}
+
+.machine-switcher.is-compact .machine-switch {
+  justify-content: center;
+  width: 36px;
+  padding: 0;
+  margin-inline: auto;
+}
+
+.mobile-top .machine-switcher {
+  flex: 1;
+  min-width: 0;
+  margin: 0 0 0 8px;
+}
+
+.mobile-top .machine-switch {
+  width: auto;
+  max-width: 160px;
 }

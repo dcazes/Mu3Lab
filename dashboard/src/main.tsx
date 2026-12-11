@@ -3,10 +3,9 @@ import React from 'react';
 import ReactDOM from 'react-dom/client';
 import './index.css';
 import App from './App';
-import { applySectionStyle, applyTheme, storedPreference, storedSectionStyle } from './lib/theme';
+import { applyStoredAppearance } from './lib/theme';
 
-applyTheme(storedPreference());
-applySectionStyle(storedSectionStyle());
+applyStoredAppearance();
 
 if ('serviceWorker' in navigator && import.meta.env.PROD) {
   window.addEventListener('load', () => {

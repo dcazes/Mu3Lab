@@ -6,7 +6,10 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
-DisplayState = Literal["running", "stopped", "working", "checking", "not_installed", "needs_setup", "needs_attention"]
+# Keep in step with ctl.status.display.DisplayState.
+DisplayState = Literal[
+    "running", "stopped", "working", "checking", "not_installed", "needs_setup", "needs_attention", "asleep"
+]
 
 
 class ApiModel(BaseModel):
@@ -107,7 +110,7 @@ class PortsResponse(ApiModel):
 
 class HomeWidget(ApiModel):
     id: str
-    # Mu3Lab's own (weather, calendar…) or an app's, as "<app>:<widget>" (ctl/app_widgets.py).
+    # Mu3Lab's own (weather, calendar…) or an app's, as "<app>:<widget>" (ctl/home/app_widgets.py).
     kind: str
     # Column and row of its top-left corner, and how many columns and rows it takes.
     x: int
@@ -119,15 +122,53 @@ class HomeWidget(ApiModel):
     # The person's own name for the widget ("" = its kind's name), and no title bar outside edit mode.
     title: str = ""
     hide_title: bool = False
-    # Each kind's own settings (ctl/home_board.py checks them): weather {units, days, place}, stocks
+    # Its own look: a tint ("" none, or a group colour) and how it sits on the board.
+    tint: Literal["", "blue", "green", "amber", "red", "violet", "teal", "pink"] = ""
+    style: Literal["", "plain", "tinted"] = ""
+    # Each kind's own settings (ctl/home/home_board.py checks them): weather {units, days, place}, stocks
     # {symbols, range}, calendar {view, week_start}, an app's {show}, a group's {title, collapsed}.
     settings: dict[str, JsonValue] = {}
     # A group's widgets, placed on its own grid (columns and rows from the group's top-left).
     children: list[HomeWidget] = []
 
 
+class HomeWidgetFieldOption(ApiModel):
+    value: JsonValue
+    label: str
+
+
+class HomeWidgetFieldWhen(ApiModel):
+    key: str
+    value: JsonValue
+
+
+class HomeWidgetField(ApiModel):
+    """One setting a widget takes (ctl/home/widget_fields.py): the dashboard draws its settings from these."""
+
+    key: str
+    type: Literal["choice", "switch", "text", "list", "place", "zones", "links", "unit"]
+    label: str = ""
+    hint: str = ""
+    placeholder: str = ""
+    default: JsonValue = None
+    options: list[HomeWidgetFieldOption] = []
+    max_items: int = 0
+    max_length: int = 40
+    pattern: str = ""
+    upper: bool = False
+    url: bool = False
+    # Shown only while another setting has this value.
+    when: HomeWidgetFieldWhen | None = None
+    # Changing this setting clears these, so their defaults follow it.
+    resets: list[str] = []
+
+
 class HomeWidgetKind(ApiModel):
     kind: str
+    # Its settings, as the dashboard draws them.
+    fields: list[HomeWidgetField] = []
+    # Its data comes from the board's data (``/home/board/data``), app widgets and Mu3Lab's own alike.
+    reads: bool = False
     min_w: int
     min_h: int
     max_w: int
@@ -191,7 +232,7 @@ class HomeWidgetKeyStatus(ApiModel):
 
 
 class HomeWidgetData(ApiModel):
-    """An app widget's figures, or why there are none (ctl/app_widgets.py)."""
+    """An app widget's figures, or why there are none (ctl/home/app_widgets.py)."""
 
     ok: bool = True
     state: Literal["ok", "not_installed", "starting", "stopped", "setup", "error"]
@@ -210,16 +251,51 @@ class HomeWidgetData(ApiModel):
     note: str = ""
     # A view's own data (manifest ``view``): a note's text, a slideshow's photos.
     view: dict[str, JsonValue] = {}
+    # Mu3Lab's own widgets' data (``app_id`` "mu3lab"), under the widget's name.
+    own: HomeWidgetOwn | None = None
+
+
+class HomeBoardData(ApiModel):
+    """Every widget's data on one board, by widget id, read together (each still kept for its own time)."""
+
+    ok: bool = True
+    widgets: dict[str, HomeWidgetData] = {}
 
 
 class HomeBoardTab(ApiModel):
     # Empty in a request: a new board.
     id: str = Field(default="", max_length=40)
     name: str = Field(max_length=60)
+    # A ready-made board (media, money, focus, household, system); in a request with no id, it is added back.
+    preset: str = Field(default="", max_length=20)
+    # It fills itself (a ready-made board) or follows the household board, until changed by hand.
+    auto: bool = False
+
+
+class HomeBoardPreset(ApiModel):
+    id: str
+    name: str
+
+
+class HomeBoardLook(ApiModel):
+    """What a board shows behind its widgets, and how the widgets sit on it (ctl/home/home_board.py ``look_of``)."""
+
+    background: Literal["theme", "none", "gradient", "picture", "album"] = "theme"
+    gradient: str = "aurora"
+    # An uploaded picture (``/home/board/pictures``), or an Immich album to take a photo from.
+    picture: str = ""
+    album: str = ""
+    blur: int = Field(default=0, ge=0, le=24)
+    dim: int = Field(default=20, ge=0, le=80)
+    see_through: int = Field(default=0, ge=0, le=70)
+    tile: Literal["theme", "filled", "outlined", "frosted"] = "theme"
 
 
 class HomeBoard(ApiModel):
     ok: bool = True
+    look: HomeBoardLook = HomeBoardLook()
+    # An administrator shared a household board: where new people start, and anyone can go back to.
+    household: bool = False
     widgets: list[HomeWidget]
     # False until the person changes their board: they see the starter set.
     customized: bool
@@ -233,14 +309,27 @@ class HomeBoard(ApiModel):
     # Which of the person's boards this is, and all of them (tabs), in their order.
     tab: str = "home"
     tabs: list[HomeBoardTab] = []
+    # Ready-made boards "+" can add (removed earlier, or no room).
+    addable: list[HomeBoardPreset] = []
 
 
 class HomeBoardRequest(ApiModel):
     widgets: list[dict[str, JsonValue]]
+    # Left out: the board keeps its look.
+    look: dict[str, JsonValue] | None = None
     columns: int = 12
     placement: Literal["free", "gravity"] = "free"
     # The board (tab) saved; empty = the first.
     tab: str = Field(default="", max_length=40)
+
+
+class HomeBoardShown(ApiModel):
+    tab: str = Field(max_length=40)
+
+
+class HomeBoardPicture(ApiModel):
+    ok: bool = True
+    picture: str
 
 
 class HomeBoardTabsRequest(ApiModel):
@@ -252,6 +341,7 @@ class HomeBoardTabsRequest(ApiModel):
 class HomeBoardTabs(ApiModel):
     ok: bool = True
     tabs: list[HomeBoardTab]
+    addable: list[HomeBoardPreset] = []
 
 
 class WeatherDay(ApiModel):
@@ -345,6 +435,21 @@ class FeedsResponse(ApiModel):
     feeds: list[Feed]
 
 
+class HomeWidgetOwn(ApiModel):
+    """Mu3Lab's own widgets' data, one of these set: what each one draws."""
+
+    weather: WeatherResponse | None = None
+    stocks: StocksResponse | None = None
+    movers: MoversResponse | None = None
+    feeds: FeedsResponse | None = None
+
+
+class ThermostatComfort(ApiModel):
+    name: Literal["home", "sleep", "away"]
+    heat_to: float | None = Field(default=None, ge=0, le=50)
+    cool_to: float | None = Field(default=None, ge=0, le=50)
+
+
 class ThermostatStatus(ApiModel):
     ok: bool = True
     paired: bool
@@ -362,6 +467,14 @@ class ThermostatStatus(ApiModel):
     minimum: float = 10
     maximum: float = 33
     step: float = 0.5
+    # An ecobee's own comfort settings (none for other thermostats): which one it follows now, and each
+    # one's temperatures.
+    comfort: Literal["home", "sleep", "away"] | None = None
+    comforts: list[ThermostatComfort] = []
+    can_choose_comfort: bool = False
+    can_resume: bool = False
+    fan_speed: int | None = None
+    aux_heat: bool | None = None
 
 
 class ThermostatChange(ApiModel):
@@ -369,6 +482,10 @@ class ThermostatChange(ApiModel):
     target: float | None = Field(default=None, ge=0, le=50)
     heat_to: float | None = Field(default=None, ge=0, le=50)
     cool_to: float | None = Field(default=None, ge=0, le=50)
+    comfort: Literal["home", "sleep", "away"] | None = None
+    comfort_temps: ThermostatComfort | None = None
+    # Drop any hold and go back to the thermostat's own schedule.
+    resume: bool = False
 
 
 class HomeKitDevice(ApiModel):
@@ -430,7 +547,7 @@ class AskChat(ApiModel):
 
 class AskChats(ApiModel):
     """The Ask widget's chat switch: the installed chat apps (the household's first) and, for the one
-    chosen, the person's own newest chats there (ctl/chat_recent.py)."""
+    chosen, the person's own newest chats there (ctl/chat/chat_recent.py)."""
 
     ok: bool = True
     apps: list[AskChatApp]
@@ -448,7 +565,7 @@ class AskChats(ApiModel):
 class SearchRequest(ApiModel):
     query: str = Field(min_length=1, max_length=500)
     # web: the web search app (SearXNG). fetch: the page reader (Firecrawl): a web address is read,
-    # words are a deep search (ctl/home_search.py).
+    # words are a deep search (ctl/home/home_search.py).
     mode: Literal["web", "fetch"] = "web"
 
 
@@ -490,6 +607,19 @@ class AskResponse(ApiModel):
     answer: str
 
 
+class TranscriptResponse(ApiModel):
+    ok: bool = True
+    text: str
+
+
+class TalkResponse(ApiModel):
+    ok: bool = True
+    # Where the browser joins (LiveKit's address on the tailnet), and a token for a new room.
+    server_url: str
+    token: str
+    room: str
+
+
 class ServiceCheck(ApiModel):
     state: Literal["pass", "checking", "fail", "pending", "stale", "not_required"]
     detail: str
@@ -524,6 +654,8 @@ class ServiceUpdate(ApiModel):
     supporting_only: bool
     # Same release and images; Mu3Lab changed the app's own files since they were installed.
     files_only: bool = False
+    # Why an update that exists is not offered (an app on another machine); empty when nothing blocks it.
+    blocked_reason: str = ""
     # "mu3lab": the release Mu3Lab approves. "upstream": newer, from the app's makers, passed the checks here.
     source: Literal["mu3lab", "upstream"] = "mu3lab"
 
@@ -633,11 +765,26 @@ class Service(ApiModel):
     # Kopia's backup service is backing the app up right now (it keeps running).
     backing_up: bool = False
     blocking_check: Literal["process", "route", "sign_in"] | None = None
+    # The machine it runs on (MachineSummary.id) and that machine's state; both "" before Mu3Lab
+    # has recorded its home machine. "lost" is the state of an app whose machine was removed or
+    # forgotten: it is restored from a backup onto another machine (``GET /machines/lost-apps/{app}``).
+    machine: str = ""
+    machine_state: str = ""
+    machine_name: str = ""
+    # What a move left on the machine the app came from, until an administrator deletes it.
+    old_copy: ServiceOldCopy | None = None
 
     display_state: DisplayState
     reason: str
     installed: bool
     observed_at: str
+
+
+class ServiceOldCopy(ApiModel):
+    machine: str
+    machine_name: str
+    bytes: int
+    moved_at: str
 
 
 class ServiceIdentity(ApiModel):
@@ -713,6 +860,8 @@ class Metric(ApiModel):
     total: float
     used: float
     percent: float
+    # A drive's space people can still use; less than total - used by what the filesystem keeps for itself.
+    free: float | None = None
 
 
 class BackupReadiness(ApiModel):
@@ -728,6 +877,10 @@ class BackupReadiness(ApiModel):
     snapshot_present: bool | None = None
     off_device: bool | None = None
     last_verified_at: str | None = None
+    # When the newest backup of any app finished (last_verified_at is the repository check, not a backup).
+    newest_backup_at: str | None = None
+    # When the recent backups of Mu3Lab's own state finished, oldest first (one per scheduled run, plus any by hand).
+    recent_backups: list[str] = Field(default_factory=list)
     # Folder of an older restic repository Mu3Lab no longer uses; kept untouched.
     legacy_repository: str | None = None
 
@@ -773,6 +926,8 @@ class Drive(ApiModel):
     total: float
     used: float
     percent: float
+    # Space people can still use (see Metric.free).
+    free: float | None = None
 
 
 class CleanupRequest(ApiModel):
@@ -813,6 +968,8 @@ class SystemResponse(ApiModel):
     disk: Metric
     drives: list[Drive] = Field(default_factory=list)
     backup: BackupReadiness
+    # Percent full at which drives turn amber and raise an alert (Settings > Notifications).
+    drive_warning: int = 85
 
 
 class IntegrationsResponseIntegrationsItem(ApiModel):
@@ -1153,6 +1310,8 @@ class BackupSnapshot(ApiModel):
     release_id: str = ""
     paths: list[str]
     complete: bool = True
+    # The machine that made it ("" is the home machine); the app may have run on several.
+    machine_id: str = ""
 
 
 class BackupProtection(ApiModel):
@@ -1243,6 +1402,108 @@ class BackupLocation(ApiModel):
     move: Job | None = None
 
 
+class BackupCopyDrive(ApiModel):
+    id: str
+    name: str
+    free_bytes: int
+    # Why the copy can't go there; empty when it can.
+    problem: str
+
+
+class BackupCopyMachine(ApiModel):
+    """A machine the copy of the backups may go on, with its drives."""
+
+    id: str
+    name: str
+    drives: list[BackupCopyDrive]
+
+
+class BackupCopy(ApiModel):
+    """The copy of the backups kept on another machine (ctl/backup/second_copy.py)."""
+
+    ok: bool = True
+    # Empty: no copy is kept.
+    machine_id: str = ""
+    machine: str = ""
+    drive: str = ""
+    path: str = ""
+    copied_at: str = ""
+    bytes: int = 0
+    backups: int = 0
+    # Whether the last try worked, and what it said when it didn't.
+    last_ok: bool = True
+    detail: str = ""
+    # More than a week older than the newest backups.
+    behind: bool = False
+    choices: list[BackupCopyMachine] = Field(default_factory=list)
+    job: Job | None = None
+
+
+StorageLevel = Literal["none", "view", "edit"]
+
+
+class StorageDrive(ApiModel):
+    """A drive Settings > Storage can share folders from (Windows-formatted drives are left out)."""
+
+    id: str
+    name: str
+    detail: str
+    mount: str
+    # Where its shared folders are: the drive's top, or Mu3Lab's own folder on the main drive.
+    path: str
+    size_bytes: int
+    free_bytes: int
+    state: Literal["ok", "problem", "missing"]
+    problem: str
+    # Found since an administrator last looked at the Storage page.
+    new: bool
+
+
+class StorageAccess(ApiModel):
+    """Who sees a folder: everyone's level, and people who differ from it."""
+
+    everyone: StorageLevel
+    people: dict[str, StorageLevel] = Field(default_factory=dict)
+
+
+class StorageFolder(ApiModel):
+    id: str
+    kind: Literal["folder", "media", "backups"]
+    name: str
+    drive: str
+    path: str
+    state: Literal["ok", "missing"]
+    # The backups can only be viewed.
+    max_level: Literal["view", "edit"]
+    access: StorageAccess
+
+
+class StoragePerson(ApiModel):
+    username: str
+    name: str
+    role: Literal["admin", "member", ""]
+
+
+class StorageStatus(ApiModel):
+    """Settings > Storage: drives, shared folders and who sees each in Nextcloud."""
+
+    ok: bool
+    drives: list[StorageDrive]
+    folders: list[StorageFolder]
+    people: list[StoragePerson]
+    # The files app (Nextcloud) is installed: folders show in people's files there.
+    files_app: bool
+    # The latest change being applied (or the last one, if it failed).
+    job: Job | None = None
+
+
+class StorageAttention(ApiModel):
+    """One storage problem Home shows administrators: a new drive, or a drive in use that is missing."""
+
+    key: str
+    message: str
+
+
 class BackupStarted(ApiModel):
     """Kopia's backup service was asked to back up now; progress shows on the app."""
 
@@ -1279,7 +1540,7 @@ class LocalModel(ApiModel):
     # medium (10 to 18) or large (18 and over).
     params_b: float = 0.0
     size_group: Literal["xsmall", "small", "medium", "large"] = "xsmall"
-    # How it fits this computer beside the other apps (ctl/model_fit.py): good, slow or too_big; gpu or cpu.
+    # How it fits this computer beside the other apps (ctl/ai/model_fit.py): good, slow or too_big; gpu or cpu.
     fit: str = ""
     fit_where: str = ""
 
@@ -1322,6 +1583,9 @@ class AiModels(ApiModel):
     runner_reachable: bool
     # Stopped from Home: trying, removing or switching a model starts it for that and stops it again.
     runner_stopped: bool
+    # The runner on another machine: that machine's name ("" on home), and whether it is asleep.
+    runner_machine: str = ""
+    runner_asleep: bool = False
     # Installed apps whose search index blocks changing the embedding model.
     embedding_locked_by: list[str]
     active_job_id: str
@@ -1379,7 +1643,7 @@ VoiceResponsiveness = Literal["fast", "balanced", "patient"]
 
 
 class VoiceSettings(ApiModel):
-    """The household's voice assistant choices (ctl/voice_settings.py)."""
+    """The household's voice assistant choices (ctl/ai/voice_settings.py)."""
 
     # How long the assistant waits when someone sounds unfinished.
     responsiveness: VoiceResponsiveness
@@ -1443,7 +1707,7 @@ class VoiceReportSummary(ApiModel):
 
 
 class VoiceReports(ApiModel):
-    """Kept call reports, newest first (ctl/voice_reports.py); administrators only."""
+    """Kept call reports, newest first (ctl/ai/voice_reports.py); administrators only."""
 
     ok: bool = True
     reports: list[VoiceReportSummary]
@@ -1501,6 +1765,9 @@ class VoiceSpeech(ApiModel):
 
     app_id: str
     installed: bool
+    # Speaches on another machine: that machine's name ("" on home), and whether it is asleep.
+    machine: str = ""
+    asleep: bool = False
     # Speech recognition (Whisper) and the voice model (Kokoro).
     stt: SpeechModelChoice
     tts: SpeechModelChoice
@@ -1574,6 +1841,9 @@ class BackupsResponse(ApiModel):
     backups: list[BackupSnapshot]
     protection: BackupProtection | None = None
     readiness: BackupReadiness
+    # The machine the app runs on, said only when Mu3Lab has several machines (Settings > Backups labels each row).
+    machine_id: str = ""
+    machine: str = ""
 
 
 class Mu3LabUpdateResult(ApiModel):
@@ -1776,6 +2046,8 @@ class InstallBatchItem(ApiModel):
     download_state: Literal[""] | Literal["downloading"] | Literal["paused"] | Literal["ready"]
     download_error: str | None = None
     download: ImageDownload | None = None
+    # The machine id the app installs on; empty on a batch made before machines were recorded (home).
+    machine: str = ""
 
 
 class ImageDownload(ApiModel):
@@ -1859,8 +2131,300 @@ class AppSizesResponse(ApiModel):
     free_bytes: float
 
 
+class InstallPlanMachine(ApiModel):
+    id: str
+    name: str
+    allowed: bool
+    # Why a new install can't go there, as a sentence; empty when it can.
+    reason: str
+
+
+class InstallPlanApp(ApiModel):
+    id: str
+    # The machine the install starts on unless someone picks another.
+    machine: str
+    machines: list[InstallPlanMachine]
+
+
+class InstallPlanResponse(ApiModel):
+    ok: bool = True
+    apps: list[InstallPlanApp]
+
+
 class RequestModel(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class MoveDataItem(ApiModel):
+    """One folder or named volume that moves with an app."""
+
+    app: str
+    kind: Literal["folder", "volume"]
+    # The folder's path, or the volume's name.
+    place: str
+    label: str
+    bytes: int
+
+
+class MoveDriveChoice(ApiModel):
+    """A drive on the target machine a library can be sent to."""
+
+    id: str
+    name: str
+    free_bytes: int | None = None
+    allowed: bool
+    # Why it can't be picked; empty when it can.
+    reason: str
+
+
+class MoveLibrary(ApiModel):
+    """A library that moves with the app, and where on the target machine it can go."""
+
+    id: str
+    title: str
+    bytes: int
+    # The machine and drive it is on now.
+    machine: str
+    machine_name: str
+    drive_name: str
+    choices: list[MoveDriveChoice]
+    # The drive the plan suggests, why, and the drive this plan has it going to.
+    default_drive: str
+    default_reason: str
+    drive: str
+
+
+class MovePlanResponse(ApiModel):
+    """What moving an app to another machine would do, before an administrator confirms it."""
+
+    ok: bool = True
+    app: str
+    target: str
+    # The app and the apps that move with it, in the order they start.
+    group: list[str]
+    # Sentences; while there are any the Move button stays disabled.
+    blockers: list[str]
+    warnings: list[str]
+    data: list[MoveDataItem]
+    total_bytes: int
+    target_free_bytes: int
+    # The build the app runs on the target when it changes: "" (it keeps its build), "cpu", "nvidia" or "amd".
+    gpu_switch: Literal["", "cpu", "nvidia", "amd"]
+    home_port_changes: list[str]
+    downtime_seconds: int
+    libraries: list[MoveLibrary]
+
+
+class MoveRequest(RequestModel):
+    machine: str = Field(min_length=1, max_length=60)
+    # The drive on that machine for each library that moves with the app (library id to drive id);
+    # a library left out goes to the drive the move plan suggests.
+    libraries: dict[str, str] = Field(default_factory=dict, max_length=50)
+
+
+class StorageAccessRequest(RequestModel):
+    everyone: StorageLevel
+    people: dict[str, StorageLevel] = Field(default_factory=dict, max_length=500)
+
+
+class StorageFolderRequest(RequestModel):
+    drive: str = Field(min_length=1, max_length=512)
+    name: str = Field(min_length=1, max_length=120)
+
+
+class StoragePersonRequest(RequestModel):
+    """One person's level for several folders (Settings > People)."""
+
+    folders: dict[str, StorageLevel] = Field(max_length=500)
+
+
+AlertCategory = Literal["backups", "storage", "apps", "updates", "network", "machines", "personal"]
+
+
+class AlertItem(ApiModel):
+    key: str
+    category: AlertCategory
+    severity: Literal["problem", "info"]
+    title: str
+    body: str
+    link: str
+    raised_at: str
+    # Empty while it lasts; when it cleared otherwise.
+    resolved_at: str
+    read: bool
+
+
+class AlertsResponse(ApiModel):
+    ok: bool = True
+    alerts: list[AlertItem]
+    unread: int
+
+
+class AlertKind(ApiModel):
+    id: AlertCategory
+    label: str
+    muted: bool
+
+
+class AlertDevice(ApiModel):
+    # A short fingerprint of the push address, so a device can be named without revealing it.
+    id: str
+    device: str
+    created_at: str
+    last_sent_at: str
+
+
+class AlertSettingsResponse(ApiModel):
+    ok: bool = True
+    kinds: list[AlertKind]
+    # False until ./install.sh has added what sending to phones needs.
+    push_available: bool
+    public_key: str
+    devices: list[AlertDevice]
+    drive_warning: int
+
+
+class AlertsReadRequest(RequestModel):
+    # None marks every alert read.
+    keys: list[str] | None = Field(default=None, max_length=500)
+
+
+class AlertSettingsRequest(RequestModel):
+    muted: list[AlertCategory] = Field(max_length=10)
+    # Administrators only: the household's drive warning level.
+    drive_warning: Literal[75, 85, 90] | None = None
+
+
+class PushKeys(RequestModel):
+    p256dh: str = Field(min_length=20, max_length=200)
+    auth: str = Field(min_length=10, max_length=100)
+
+
+class PushSubscribeRequest(RequestModel):
+    endpoint: str = Field(pattern=r"^https://", max_length=2048)
+    keys: PushKeys
+    device: str = Field(default="", max_length=120)
+
+
+class PushUnsubscribeRequest(RequestModel):
+    endpoint: str = Field(default="", max_length=2048)
+    # A device listed in the settings, by its fingerprint.
+    id: str = Field(default="", max_length=40)
+
+
+class PersonChatApp(ApiModel):
+    id: str
+    name: str
+    # Whether this person's chat may change the app's shared data (always, for an administrator).
+    changes: bool
+
+
+class PersonChatResponse(ApiModel):
+    ok: bool = True
+    admin: bool
+    apps: list[PersonChatApp]
+
+
+class PersonChatRequest(RequestModel):
+    # The shared apps this member's chat may change; everything else it only looks up.
+    apps: list[str] = Field(max_length=200)
+
+
+class LibraryOldCopy(ApiModel):
+    path: str
+    drive_name: str
+    moved_at: str
+
+
+class StorageLibrary(ApiModel):
+    """A big library (Immich's photos, a media library, Nextcloud's files) and where it is."""
+
+    id: str
+    title: str
+    # The drive it is on ("main" or another drive's mount point) and that drive's name ("" for main).
+    drive: str
+    drive_name: str
+    path: str
+    # Its drive is not connected, so its apps can't start.
+    missing: bool
+    # 0 until measured.
+    bytes: int
+    apps: list[str]
+    # Copies left behind by moves, kept until an administrator deletes them.
+    old: list[LibraryOldCopy]
+    # A sentence when the library's machine was forgotten and it waits for a restore ("" otherwise).
+    attention: str = ""
+
+
+class StorageLibraryDrive(ApiModel):
+    id: str
+    name: str
+    free_bytes: int
+    size_bytes: int
+
+
+class StorageLibraries(ApiModel):
+    ok: bool = True
+    libraries: list[StorageLibrary]
+    drives: list[StorageLibraryDrive]
+    # Sizes are being counted now; ask again in a minute.
+    measuring: bool = False
+    # The latest move or deletion, with its progress.
+    job: Job | None = None
+
+
+class LibraryMoveRequest(RequestModel):
+    drive: str = Field(min_length=1, max_length=512)
+
+
+class LibraryDeleteRequest(RequestModel):
+    path: str = Field(min_length=1, max_length=4096)
+
+
+class ImportKind(ApiModel):
+    """Something a person can bring in from another service."""
+
+    app: str
+    app_name: str
+    id: str
+    title: str
+    summary: str
+    # How to make the export there, one step each.
+    how: list[str]
+
+
+class ImportRun(ApiModel):
+    id: str
+    app: str
+    # Which of the app's imports (its id in app.yaml).
+    importer: str
+    state: str
+    detail: str
+    created_at: str
+    files: list[str]
+
+
+class ImportsResponse(ApiModel):
+    ok: bool = True
+    # Nextcloud is installed: imports read the export from the person's own files there.
+    files_app: bool
+    imports: list[ImportKind]
+    recent: list[ImportRun]
+
+
+class ImportRequest(RequestModel):
+    app: str = Field(min_length=1, max_length=64)
+    importer: str = Field(min_length=1, max_length=40)
+    # The export's files, as paths in the person's Nextcloud.
+    files: list[str] = Field(min_length=1, max_length=100)
+
+
+class ClientErrorRequest(RequestModel):
+    """A dashboard page that failed to show, for the server log (the error screen sends it once)."""
+
+    page: str = Field(max_length=200)
+    message: str = Field(max_length=1000)
+    stack: str = Field(default="", max_length=8000)
 
 
 class BackupScheduleRequest(RequestModel):
@@ -1872,6 +2436,12 @@ class BackupScheduleRequest(RequestModel):
 class BackupLocationRequest(RequestModel):
     # A drive's id from GET /system/backups/location: "default" or its mount point.
     target: str = Field(min_length=1, max_length=4096)
+
+
+class BackupCopyRequest(RequestModel):
+    # A machine's id, or "" to keep no copy; the drive is one of its drives ("main" when left out).
+    machine: str = Field(default="", max_length=60)
+    drive: str = Field(default="", max_length=4096)
 
 
 class BackupHookRequest(RequestModel):
@@ -1902,6 +2472,8 @@ class ServiceActionRequest(RequestModel):
     # Start and restart: which of the stopped apps this one needs start with it. Left out, all of them;
     # the dashboard asks first and the person may leave some stopped.
     dependencies: list[str] | None = Field(default=None, max_length=50)
+    # Install: the machine to install on (its id). Left out, the app goes where it is best placed.
+    machine: str = ""
 
 
 class ConfigurationRequest(RequestModel):
@@ -1959,6 +2531,8 @@ class CalendarDeleteRequest(RequestModel):
 class InstallBatchRequest(RequestModel):
     service_ids: list[str] = Field(min_length=1, max_length=100)
     parallel_downloads: int = Field(default=3, ge=1, le=8)
+    # The machine to install each app on, by app id. An app left out goes where it is best placed.
+    machines: dict[str, str] = Field(default_factory=dict, max_length=100)
 
 
 class BatchOrderRequest(RequestModel):
@@ -2004,6 +2578,29 @@ class ChecklistRequest(RequestModel):
     items: dict[Literal["devices", "extension", "chat", "hidden"], bool] = Field(default_factory=dict)
 
 
+class Appearance(ApiModel):
+    """How Mu3Lab looks for the signed-in person, on every device (ctl/home/appearance.py)."""
+
+    mode: Literal["system", "light", "dark"] = "system"
+    theme: str = Field(default="mu3lab", max_length=24)
+    # "" uses the theme's own accent colour.
+    accent: str = Field(default="", max_length=7)
+    roundness: Literal["theme", "sharp", "soft", "round"] = "theme"
+    density: Literal["theme", "compact", "comfortable", "spacious"] = "theme"
+    text: Literal["small", "default", "large"] = "default"
+    # App icons on a tinted tile, the glyph alone, or one quiet colour.
+    icons: Literal["tiles", "plain", "mono"] = "tiles"
+    # Cards as the theme draws them, or filled, outlined or frosted on any theme; and how much of the
+    # backdrop shows through them.
+    cards: Literal["theme", "filled", "outlined", "frosted"] = "theme"
+    see_through: int = Field(default=0, ge=0, le=60)
+
+
+class ChecklistSeenRequest(RequestModel):
+    # A random id this browser keeps for itself; it tells one device from another, nothing more.
+    device: str = Field(pattern=r"^[a-f0-9-]{8,40}$")
+
+
 class ChecklistResponse(ApiModel):
     ok: bool
     items: dict[str, bool]
@@ -2014,6 +2611,441 @@ class BackupAttention(ApiModel):
 
     key: str
     message: str
+
+
+# Keep in step with ctl.store.control_state (MACHINE_ICONS, MACHINE_POWER, MACHINE_STATES and the
+# role CHECK in migrations/0011_machines.sql).
+MachineIcon = Literal["server", "desktop", "laptop", "box", "cpu", "drive", "games", "power"]
+MachineRole = Literal["home", "helper"]
+MachinePower = Literal["always_on", "sleeps"]
+MachineState = Literal["joining", "on", "going_to_sleep", "asleep", "waking", "offline", "updating", "leaving"]
+
+
+class MachineSummary(ApiModel):
+    """One computer Mu3Lab runs on, as the dashboard lists it (docs/multi-machine-plan.md)."""
+
+    id: str
+    name: str
+    icon: MachineIcon
+    role: MachineRole
+    power: MachinePower
+    state: MachineState
+    state_since: str
+    # Installed apps placed on it.
+    apps: int
+    is_home: bool
+    # How long its last wake took ("wakes in ~12 s"); None until it has woken once.
+    wake_seconds: float | None = None
+    # The usual home: home goes back to it after another machine stood in (plan 16.4).
+    preferred_home: bool = False
+
+
+class MachineFacts(ApiModel):
+    """What a computer reported about its hardware; empty values when it didn't report them."""
+
+    cpu_model: str = ""
+    cores: int = 0
+    memory_bytes: int = 0
+    gpu_kind: Literal["cpu", "nvidia", "amd"] = "cpu"
+    gpu_name: str = ""
+    gpu_memory_bytes: int = 0
+    drives: list[dict[str, JsonValue]] = []
+    timezone: str = ""
+    wol: Literal["supported", "enabled", "none"] = "none"
+    # Wake-on-Wi-Fi, and whether the wake switches may be used on it (plan 16.9).
+    wowlan: Literal["supported", "enabled", "none"] = "none"
+    wake_switch: bool = False
+    os: str = ""
+    kernel: str = ""
+
+
+class MachineSetup(ApiModel):
+    """The latest set-up or removal job of a computer still being added."""
+
+    job_id: str
+    action: Literal["setup", "remove"]
+    # queued, running, failed, cancelled or succeeded.
+    state: str
+    # What it is doing, or for a failed job why it stopped (a sentence).
+    detail: str = ""
+
+
+class MachineView(MachineSummary):
+    """A machine as Settings lists it: the summary plus hardware and power settings."""
+
+    facts: MachineFacts
+    # Only while the machine is still joining.
+    setup: MachineSetup | None = None
+    idle_minutes: int
+    wake_for_backups: bool
+    keep_awake_until: str | None = None
+    last_seen: str | None = None
+    # The home network it is on ("192.168.1.0/24"), "" when unknown.
+    lan_cidr: str = ""
+    # The Mu3Lab version it runs, and whether that is the home machine's (a machine that differs is
+    # being brought up to date, and no work is sent to it until it matches).
+    version: str = ""
+    up_to_date: bool = True
+    # Set up to stand in for the home machine, and when its copy of the core is from (plan 16.5).
+    can_stand_in: bool = False
+    standby_copy_at: str | None = None
+    # Turn off stopped Mu3Lab on it (the computer stays on): Start Mu3Lab starts it again.
+    mu3lab_stopped: bool = False
+
+
+class MachinesResponse(ApiModel):
+    machines: list[MachineView]
+    # The home machine's id.
+    home: str
+
+
+class MachineApp(ApiModel):
+    id: str
+    name: str
+    state: str
+
+
+class MachineOldCopy(ApiModel):
+    """Data a move left on a machine until an administrator deletes it."""
+
+    # "app": an app's data after a move (``app`` names it). "home": Mu3Lab's own old settings, kept on
+    # the old home machine after Make home (``app`` is empty); deleted through ``/previous-home/delete``.
+    kind: Literal["app", "home"] = "app"
+    app: str
+    bytes: int = 0
+    moved_at: str = ""
+
+
+class MachineDetail(MachineView):
+    """One machine's page: apps placed on it, the agent's version and old copies kept on it."""
+
+    # The installed apps placed on it (the view's ``apps`` is their number).
+    app_list: list[MachineApp] = []
+    agent_version: str = ""
+    old_copies: list[MachineOldCopy] = []
+    # Its private (tailnet) name and address, and its address on the home network.
+    dns_name: str = ""
+    tailnet_ip: str = ""
+    lan_ip: str = ""
+    # Why it can't be removed (or forgotten) now, as a sentence; empty when it can. Removing needs it to
+    # be on and empty; forgetting needs it to be unreachable.
+    cannot_remove: str = ""
+    cannot_forget: str = ""
+    # The apps whose old copy on this machine Remove deletes first, by name.
+    remove_deletes: list[str] = []
+
+
+class LostAppBackup(ApiModel):
+    """The backup a lost app would be restored from: its newest complete one, from any machine."""
+
+    id: str
+    time: str
+    version: str = ""
+    size: int = 0
+
+
+class LostAppChoice(ApiModel):
+    id: str
+    name: str
+    allowed: bool
+    # Why it can't go there now; empty when it can.
+    reason: str = ""
+
+
+class LostAppPlan(ApiModel):
+    """Where an app whose machine was removed or forgotten can be restored, and from which backup."""
+
+    app: str
+    name: str
+    machines: list[LostAppChoice]
+    # None when no complete backup of it exists.
+    backup: LostAppBackup | None = None
+
+
+class LostAppRestoreRequest(RequestModel):
+    machine: str = Field(min_length=1, max_length=80)
+
+
+class LostAppRemoveRequest(RequestModel):
+    # The app's name, repeated to confirm.
+    confirm: str = Field(max_length=200)
+
+
+class MakeHomeMove(ApiModel):
+    """Something that moves to the new home machine."""
+
+    kind: Literal["state", "folder", "volume", "project", "repository"]
+    label: str
+    app_id: str = ""
+    bytes: int
+
+
+class MakeHomeStays(ApiModel):
+    id: str
+    name: str
+
+
+class MakeHomeDrive(ApiModel):
+    """A drive on the new home machine, for the backups."""
+
+    id: str
+    name: str
+    mount: str
+    free_bytes: int | None = None
+    # Why the backups can't go there; empty when they can.
+    problem: str = ""
+
+
+class MakeHomeBackup(ApiModel):
+    installed: bool
+    folder: str
+    # The drive the backups are on now; empty for the main drive.
+    drive_name: str = ""
+    # On a drive of their own: they only move when the person picks "copy".
+    separate: bool
+    bytes: int
+    choice: Literal["", "copy", "new"] = ""
+    drive: str = ""
+
+
+class MakeHomeAddress(ApiModel):
+    id: Literal["keep", "target"]
+    title: str
+    detail: str
+    problem: str = ""
+
+
+class MakeHomePlanResponse(ApiModel):
+    """What making a machine the home machine would move, leave and need (docs/multi-machine-plan.md, 14.6)."""
+
+    target: str
+    target_name: str
+    old_home: str
+    old_name: str
+    moves: list[MakeHomeMove]
+    total_bytes: int
+    # Installed apps that stay on the old home and run there as apps on another machine.
+    stays: list[MakeHomeStays]
+    drives: list[MakeHomeDrive]
+    target_free_bytes: int
+    backup: MakeHomeBackup
+    addresses: list[MakeHomeAddress]
+    address: Literal["keep", "target"]
+    # What the old home is called when the name is kept: the new home's own name now.
+    keep_name_default: str
+    # Whether Mu3Lab may rename machines in Tailscale itself; otherwise the person is walked through it.
+    can_rename: bool
+    # Sentences; any at all means it can't start.
+    blockers: list[str]
+    # One blocker is that nothing was backed up in the last 24 hours: "Back up now" fixes it.
+    backup_stale: bool
+    downtime_seconds: int
+
+
+class MakeHomeRequest(RequestModel):
+    """What the person chose in the "Make this the home machine" dialog."""
+
+    address: Literal["keep", "target"] = "keep"
+    # What the old home is called when the address is kept (lowercase letters, digits and dashes).
+    keep_name: str = Field(default="", max_length=63)
+    backup: Literal["", "copy", "new"] = ""
+    backup_drive: str = Field(default="", max_length=300)
+    # For good: the target becomes the usual home and the backups may come along (plan 16.6).
+    usual: bool = False
+
+
+class MakeHomeStatus(ApiModel):
+    """How the move of Mu3Lab's home is going; ``state`` is empty while none has been asked for."""
+
+    state: Literal["", "running", "done", "failed", "rolled_back"] = ""
+    step: str = ""
+    # What it is doing, in a sentence.
+    detail: str = ""
+    target: str = ""
+    target_name: str = ""
+    old_name: str = ""
+    # Why it failed or was undone, in a sentence.
+    error: str = ""
+    # Where people open Mu3Lab once it has moved.
+    address: str = ""
+    # What the person does in Tailscale while the job waits; empty when nothing is asked of them.
+    steps: list[str] = []
+    # About how long Mu3Lab is unavailable.
+    minutes: int = 0
+    started_at: str = ""
+    updated_at: str = ""
+
+
+class MakeHomeRenameResult(ApiModel):
+    allowed: bool
+    message: str = ""
+
+
+HomeCopyEvery = Literal["daily", "move_only", "weekly", "6h", "hourly", "15m"]
+HandBack = Literal["ask", "auto"]
+StandInAfter = Literal[5, 15, 30, 60]
+MoveBeforeTurnOff = Literal["always", "ask", "never"]
+
+
+class HomeSettings(ApiModel):
+    """Settings > Machines > Home and standby (docs/multi-machine-plan.md, 16.4)."""
+
+    copy_every: HomeCopyEvery
+    hand_back: HandBack
+    stand_in_after_minutes: StandInAfter
+    move_before_turn_off: MoveBeforeTurnOff
+
+
+class HomeSettingsPatch(RequestModel):
+    copy_every: HomeCopyEvery | None = None
+    hand_back: HandBack | None = None
+    stand_in_after_minutes: StandInAfter | None = None
+    move_before_turn_off: MoveBeforeTurnOff | None = None
+    # Settings > Home and standby: which machine is the usual home.
+    preferred_home: str | None = Field(default=None, min_length=1, max_length=60)
+
+
+class StandInMachine(ApiModel):
+    machine: str
+    # When its copy of the core is from; "" before the first copy.
+    copy_at: str = ""
+    # Something changed since that copy (as of the last look); it is copied once the machine is on.
+    waiting: bool = False
+
+
+class HomeStatus(ApiModel):
+    """Which machine serves the core, which is the usual home, and how the address follows (plan 16.8)."""
+
+    home: str
+    preferred_home: str = ""
+    generation: int = 0
+    since: str = ""
+    reason: str = ""
+    # "swap": Tailscale names swap so one address follows the home; "own": the home serves at its own name.
+    address_mode: Literal["swap", "own"]
+    # Every address the dashboard may be at, the current home's first ("https://name.tailnet.ts.net").
+    addresses: list[str]
+    stand_ins: list[StandInMachine]
+    # Administrators only.
+    settings: HomeSettings | None = None
+    # The usual home is back while another machine serves: the banner asks to move home back to it.
+    hand_back_offer: str = ""
+    # Kopia stayed with its repository on this machine while another serves: backups wait for it.
+    backups_on: str = ""
+
+
+class HomeGeneration(ApiModel):
+    """Which home generation this machine serves (plan 16.7): asked by a home that comes back."""
+
+    generation: int
+    machine_id: str
+
+
+PowerChoice = Literal["keep", "stop", "sleep", "shutdown"]
+
+
+class PowerChoices(RequestModel):
+    """Turn off, machine by machine (plan 16.11): what to do with each machine that is on."""
+
+    choices: dict[str, PowerChoice]
+    # With "Before turning off the home: Ask": the person said yes to moving home first.
+    move_home: bool = False
+
+
+class PowerPlan(ApiModel):
+    steps: list[str]
+    warnings: list[str]
+    # As they will be carried out (a machine that wakes only by Wi-Fi sleeps instead of shutting down).
+    choices: dict[str, PowerChoice]
+    # Home moves to this machine first; "" when it doesn't.
+    move_to: str = ""
+    # With "Ask": the machine home could move to first, if the person says so.
+    ask_move: str = ""
+
+
+class WakeSwitch(RequestModel):
+    """Wake the computer by cable (``lan``) or Wi-Fi (``wifi``): on or off."""
+
+    kind: Literal["lan", "wifi"]
+    on: bool
+
+
+class Mu3LabRunning(RequestModel):
+    running: bool
+
+
+class StandInRequest(RequestModel):
+    """Switch standing in on (with the takeover passphrase) or off for a machine."""
+
+    enabled: bool
+    passphrase: str | None = Field(default=None, max_length=200)
+
+
+class MachinePatch(RequestModel):
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    icon: MachineIcon | None = None
+    power: MachinePower | None = None
+    idle_minutes: int | None = Field(default=None, ge=10, le=1440)
+    wake_for_backups: bool | None = None
+
+
+class WakeRequest(RequestModel):
+    """A member asking the administrators to wake a machine, for an app when that is why."""
+
+    app: str = Field(default="", max_length=60)
+
+
+class WakeRequestResult(ApiModel):
+    ok: bool = True
+    # False when the same person already asked recently and nobody has answered: no new alert.
+    asked: bool
+    already: bool
+
+
+class KeepAwakeRequest(RequestModel):
+    """Keep a machine awake until a time (ISO 8601), with no end (``"always"``), or stop keeping it awake (null)."""
+
+    until: str | None = Field(default=None, max_length=40)
+
+
+class KeepAwakeResult(ApiModel):
+    ok: bool = True
+    until: str | None = None
+
+
+class JoinCode(ApiModel):
+    """A code that lets one computer join, with the command to run on it."""
+
+    id: str
+    code: str
+    command: str
+    expires_at: str
+
+
+class JoinStatus(ApiModel):
+    state: Literal["waiting", "joined", "expired"]
+    machine: MachineView | None = None
+
+
+class JoinRequest(RequestModel):
+    """What a computer sends home to join (``ctl.machines.join.accept``)."""
+
+    code: str = Field(max_length=64)
+    protocol: int
+    version: str = Field(max_length=128)
+    node_id: str = Field(max_length=64)
+    hostname: str = Field(default="", max_length=253)
+    agent_token: str = Field(max_length=128)
+    # The agent's /v1/facts answer, which also carries addresses, user name and SSH host key.
+    facts: dict[str, JsonValue]
+
+
+class JoinAccepted(ApiModel):
+    machine_id: str
+    home_ssh_key: str
+    link_token: str
+    home_tailnet_ip: str
+    home_dns_name: str
 
 
 class SnapshotResponse(ApiModel):
@@ -2027,10 +3059,14 @@ class SnapshotResponse(ApiModel):
     provisioning: ProvisioningResponse
     audit: AuditResponse
     backup_attention: list[BackupAttention] = []
+    # Administrators only: a new drive found, or a shared drive missing (ctl/drives/storage.py).
+    storage_attention: list[StorageAttention] = []
     # The app that runs local models now (Settings, AI): Ollama.
     model_runner: str = ""
-    # Home warnings this person dismissed (ctl/dismissals.py), on every device.
+    # Home warnings this person dismissed (ctl/status/dismissals.py), on every device.
     dismissed: list[str] = []
+    # The machines this person may switch to, the home machine first (ctl/api/machine_view.py).
+    machines: list[MachineSummary] = []
 
 
 class DismissRequest(RequestModel):
@@ -2084,6 +3120,8 @@ class Person(ApiModel):
     active: bool
     last_login: str
     access: PersonAccess | None = None
+    # Their devices on the private network, when Tailscale is connected under People (else absent).
+    devices: int | None = None
 
 
 class PeopleResponse(ApiModel):
@@ -2194,3 +3232,316 @@ class PersonInvite(ApiModel):
 
 
 PersonResponse.model_rebuild()
+
+
+# --------------------------------------------------------------------------- sharing outside
+
+
+class SharingPerson(ApiModel):
+    """Someone outside the household who can open links sent from this Mu3Lab."""
+
+    id: str
+    name: str
+    # needs_invite: no Tailscale share link found yet; waiting: not accepted; connected.
+    state: Literal["needs_invite", "waiting", "connected"]
+    # The Tailscale account that accepted the share.
+    accepted_by: str
+    # The share link to send them, until they accept it.
+    invite_url: str
+    days: int
+    # "" means no end date.
+    expires_at: str
+    created: str
+    # The apps they may sign in to as a guest (none: links only).
+    apps: list[str] = []
+    # The email their app sign-in uses (administrators only).
+    email: str | None = None
+    links_from_you: int
+    # Administrators only: every link sent to them, from anyone (counted, not named).
+    links_total: int | None = None
+
+
+class SharingLink(ApiModel):
+    """One Nextcloud link you sent to someone outside the household."""
+
+    id: str
+    person_id: str
+    person_name: str
+    name: str
+    path: str
+    kind: Literal["file", "folder"]
+    # download: they download it; collect: they add files to the folder, without seeing it.
+    mode: Literal["download", "collect"]
+    url: str
+    created: str
+    # The day Nextcloud stops the link (YYYY-MM-DD), or "".
+    expires: str
+
+
+class TailscalePolicy(ApiModel):
+    # limited: shared users reach only Nextcloud here; open: more; missing: not Nextcloud; unknown.
+    state: Literal["limited", "open", "missing", "unknown"]
+    missing: list[str]
+    address: str
+    rule: str
+
+
+class SharingTailscale(ApiModel):
+    """The limited Tailscale OAuth client that finds and withdraws share links. Administrators only."""
+
+    connected: bool
+    machine_page: str
+    scopes: list[str]
+    clients_page: str
+    ports: list[str]
+    policy: TailscalePolicy | None = None
+    error: str | None = None
+
+
+class SharingOverview(ApiModel):
+    ok: bool
+    # Nextcloud is installed, so files can be shared.
+    files_app: bool
+    # Tailscale is connected for sharing, so administrators can add outside people.
+    tailscale_connected: bool
+    # This server's page in Tailscale's admin console, where Share makes a link.
+    machine_page: str
+    days: list[int]
+    default_days: int
+    people: list[SharingPerson]
+    links: list[SharingLink]
+
+
+class SharingFile(ApiModel):
+    name: str
+    path: str
+    kind: Literal["file", "folder"]
+    size: int
+    modified: str
+    type: str
+    shareable: bool
+
+
+class SharingFilesResponse(ApiModel):
+    ok: bool
+    path: str
+    items: list[SharingFile]
+
+
+class SharingUploadResponse(ApiModel):
+    ok: bool
+    item: SharingFile
+
+
+class SharingPersonRequest(RequestModel):
+    name: str = Field(min_length=1, max_length=80)
+    days: int = 7
+
+
+class SharingDaysRequest(RequestModel):
+    days: int
+
+
+class SharingPersonResponse(ApiModel):
+    ok: bool
+    person: SharingPerson
+
+
+class GuestApp(ApiModel):
+    """An installed app an administrator can give someone outside the household."""
+
+    id: str
+    name: str
+    # What a guest sees there once signed in.
+    sees: str
+    url: str
+
+
+class GuestAppsResponse(ApiModel):
+    ok: bool = True
+    apps: list[GuestApp]
+
+
+class GuestAppsRequest(RequestModel):
+    # The email they sign in with; needed the first time they get an app.
+    email: str = Field(default="", max_length=254)
+    apps: list[str] = Field(max_length=50)
+
+
+class GuestInvite(ApiModel):
+    url: str
+    valid_hours: int
+
+
+class GuestAppsSaved(ApiModel):
+    ok: bool = True
+    person: SharingPerson
+    # The first time: the link that lets them choose a password, then sign in to their apps.
+    invite: GuestInvite | None = None
+
+
+class SharingItem(RequestModel):
+    path: str = Field(min_length=1, max_length=4096)
+    kind: Literal["file", "folder"]
+
+
+class SharingLinksRequest(RequestModel):
+    person_id: str = Field(min_length=1, max_length=64)
+    items: list[SharingItem] = Field(min_length=1, max_length=20)
+    mode: Literal["download", "collect"] = "download"
+
+
+class SharingLinksResponse(ApiModel):
+    ok: bool
+    links: list[SharingLink]
+    person: SharingPerson
+
+
+class TailscaleConnectRequest(RequestModel):
+    client_id: str = Field(min_length=1, max_length=256)
+    client_secret: str = Field(min_length=1, max_length=512)
+
+
+class SharingTailscaleResponse(ApiModel):
+    ok: bool
+    tailscale: SharingTailscale
+
+
+class AutomationCard(ApiModel):
+    id: str
+    title: str
+    sentence: str
+    household: bool = False
+    # Its proposals can wait for an OK (a brief is simply sent).
+    asks: bool = True
+    # Apps it needs that are not installed, by name.
+    missing: list[str] = []
+    fields: list[HomeWidgetField] = []
+    # on, ask and its own settings.
+    settings: dict[str, JsonValue] = {}
+
+
+class AutomationPending(ApiModel):
+    id: str
+    automation: str
+    title: str
+    detail: str = ""
+    at: str
+
+
+class AutomationRun(ApiModel):
+    automation: str
+    at: str
+    ok: bool
+    message: str
+    done: int = 0
+
+
+class N8nFlow(ApiModel):
+    id: str
+    name: str
+    active: bool
+    url: str = ""
+
+
+class N8nFlows(ApiModel):
+    # False: n8n is not installed, or its key was not pasted yet (``note`` says which).
+    ready: bool = False
+    note: str = ""
+    flows: list[N8nFlow] = []
+    # n8n's own editor and its gallery of ready-made workflows.
+    editor_url: str = ""
+    templates_url: str = ""
+
+
+class AutomationsResponse(ApiModel):
+    ok: bool = True
+    automations: list[AutomationCard]
+    pending: list[AutomationPending] = []
+    runs: list[AutomationRun] = []
+
+
+class AutomationSettingsRequest(RequestModel):
+    settings: dict[str, JsonValue]
+
+
+class AutomationDecision(RequestModel):
+    add: bool
+
+
+class AutomationResult(ApiModel):
+    ok: bool = True
+    message: str
+
+
+class N8nSwitchRequest(RequestModel):
+    active: bool
+
+
+class PhotoResult(ApiModel):
+    ok: bool = True
+    # What the photo showed: receipt, groceries, product or other.
+    kind: str
+    message: str
+
+
+# ---------------------------------------------------------------- leaving for good (ctl/household/departures.py)
+
+
+class DeparturePart(ApiModel):
+    app: str
+    name: str
+    # done, or failed with why
+    state: str
+    detail: str = ""
+
+
+class DeparturePerson(ApiModel):
+    uid: str = ""
+    username: str = ""
+    name: str = ""
+    email: str = ""
+    role: str = ""
+
+
+class DepartureExport(ApiModel):
+    id: str
+    person: DeparturePerson
+    created_at: str
+    # running, complete (every part) or partial
+    state: Literal["running", "complete", "partial"]
+    size: int = 0
+    deleted_at: str = ""
+    restored_at: str = ""
+    apps: list[DeparturePart] = Field(default_factory=list)
+    # Set when someone's passwords can't be exported: what to ask them to do.
+    passwords: str = ""
+
+
+class DepartureApp(ApiModel):
+    app: str
+    name: str
+    what: str
+
+
+class DeparturesResponse(ApiModel):
+    ok: bool
+    exports: list[DepartureExport]
+    # What an export covers here, what stays with the household, and the passwords note.
+    exported: list[DepartureApp]
+    shared: list[DepartureApp]
+    # Apps where people have their own accounts that leaving for good doesn't cover yet: the account
+    # and what is in it stay there (they can no longer sign in to it).
+    uncovered: list[DepartureApp] = Field(default_factory=list)
+    passwords: str = ""
+
+
+class DepartureExportRequest(RequestModel):
+    username: str = Field(min_length=1, max_length=150)
+
+
+class DepartureDeleteRequest(RequestModel):
+    username: str = Field(min_length=1, max_length=150)
+    export: str = Field(min_length=1, max_length=200)
+    # Delete even though part of the export didn't finish (the administrator saw which).
+    accept_missing: bool = False

@@ -8,9 +8,9 @@ from typing import Any
 
 from cryptography.fernet import Fernet, InvalidToken
 
-from ctl.runtime import RuntimePaths
-from ctl.secret_file import locked, read_or_create_key
+from ctl.host.runtime import RuntimePaths
 from ctl.store import db
+from ctl.store.secret_file import locked, read_or_create_key
 
 
 class SecretError(ValueError):

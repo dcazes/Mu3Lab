@@ -39,12 +39,12 @@ from typing import Any
 
 import yaml
 
-from ctl import actions
+from ctl.catalog.registry import Service
 from ctl.engine.compose import Compose
-from ctl.registry import Service
-from ctl.runtime import RuntimePaths
-from ctl.secret_file import write_atomic
+from ctl.host import actions
+from ctl.host.runtime import RuntimePaths
 from ctl.store import records
+from ctl.store.secret_file import write_atomic
 
 RECORD = "docker-compose.digest.yml"
 _EXTENSION = "x-mu3lab-release"
@@ -346,8 +346,9 @@ def remember(service_id: str, release: Release, paths: RuntimePaths | None = Non
     return release.id
 
 
-def write(service_id: str, release: Release, paths: RuntimePaths | None = None) -> None:
-    project = _project(service_id, paths)
+def write(service_id: str, release: Release, paths: RuntimePaths | None = None, *, folder: Path | None = None) -> None:
+    """Write the app's release record: in its project, or in ``folder`` (a copy a move is preparing)."""
+    project = folder or _project(service_id, paths)
     document: dict[str, Any] = {"services": {name: {"image": image} for name, image in release.images.items()}}
     if release.version:
         document[_EXTENSION] = {
@@ -409,9 +410,11 @@ def pin(
     if not images:
         raise RuntimeError("the curated deployment did not declare any images")
     pinned = {}
+    # Docker records the digest of an image it pulled; the app's own machine pulled it.
+    context = actions.project_context(project)
     for name, image in images.items():
         if "@sha256:" not in image:
-            rc, output = actions.docker_image_digest(image)
+            rc, output = actions.docker_image_digest(image, context=context)
             image = output.strip()
             if rc or "@sha256:" not in image:
                 raise RuntimeError(f"image {name} did not resolve to an immutable digest")
@@ -420,16 +423,19 @@ def pin(
     return pinned
 
 
-def download(images: dict[str, str], log: Callable[[str], None]) -> None:
+def download(images: dict[str, str], log: Callable[[str], None], *, context: str | None = None) -> None:
     """Pull every image of a release not already here, before anything is stopped. Raises RuntimeError.
 
     Images are pinned by digest, so one already present is exactly the one
     needed: a restore then works offline, even after upstream removed it.
+    "Here" is the ``context`` machine, the app's (None is this computer).
     """
     for image in images.values():
-        present, _output = actions.docker_cmd(["docker", "image", "inspect", image], lambda _line: None, timeout=60)
+        present, _output = actions.docker_cmd(
+            ["docker", "image", "inspect", image], lambda _line: None, timeout=60, context=context
+        )
         if present == 0 and "@sha256:" in image:
             continue
-        rc, output = actions.docker_cmd(["docker", "pull", image], log, timeout=3600)
+        rc, output = actions.docker_cmd(["docker", "pull", image], log, timeout=3600, context=context)
         if rc:
             raise RuntimeError(f"{image} could not be downloaded: {output[-300:]}")

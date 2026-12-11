@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import logging
+import threading
+import time
+from collections import deque
 from pathlib import Path
 from typing import Any
 
@@ -11,29 +14,27 @@ from fastapi.responses import JSONResponse
 from pydantic import JsonValue
 from starlette.concurrency import run_in_threadpool
 
-from ctl import (
-    __version__,
-    backup_location,
-    backup_service,
-    disk_cleanup,
-    platform_backup,
-    power,
-    recovery_sheet,
-    self_update,
-)
+from ctl import __version__, power, self_update
+from ctl.alerts import store as alert_store
 from ctl.api import models, runtime
 from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
-from ctl.api.security import IdentityData, Member, Operator, OperatorMutation
-from ctl.backups import readiness as backup_readiness
-from ctl.compute import detect
-from ctl.control_state import COMPUTE_MODES, ControlState
-from ctl.provisioning import ProvisioningStore
-from ctl.registry import RegistryError
-from ctl.registry import load as load_registry
-from ctl.runtime import RuntimePaths
-from ctl.service_state import tailnet_dns_name
+from ctl.api.security import IdentityData, Member, MemberMutation, Operator, OperatorMutation
+from ctl.backup import backup_location, backup_service, platform_backup, second_copy
+from ctl.backup.backups import readiness as backup_readiness
+from ctl.catalog.registry import RegistryError
+from ctl.catalog.registry import load as load_registry
+from ctl.drives import disk_cleanup
+from ctl.engine.provisioning import ProvisioningStore
+from ctl.engine.service_state import tailnet_dns_name
+from ctl.host.compute import detect
+from ctl.host.runtime import RuntimePaths
+from ctl.household import recovery_sheet
+from ctl.machines import drive_list
+from ctl.machines import registry as machine_registry
 from ctl.store import records
+from ctl.store.control_state import COMPUTE_MODES, ControlState
+from ctl.tasks.jobs import JobConflict, redact
 
 ROOT = Path(__file__).resolve().parents[3]
 
@@ -45,6 +46,40 @@ router = APIRouter(prefix="/api/v1", tags=["system"], route_class=ContractRoute)
 def health() -> models.Health:
     """Liveness probe used by Caddy, systemd, and the installer."""
     return models.Health.model_validate({"ok": True, "version": __version__})
+
+
+# A page that keeps failing re-renders; the log keeps the first few reports per person, not a flood.
+CLIENT_ERRORS_PER_PERSON = 10
+CLIENT_ERROR_WINDOW_S = 600
+_client_errors: dict[str, deque[float]] = {}
+_client_errors_lock = threading.Lock()
+client_log = logging.getLogger("mu3lab.dashboard")
+
+
+def _client_error_allowed(person: str, now: float) -> bool:
+    with _client_errors_lock:
+        recent = _client_errors.setdefault(person, deque())
+        while recent and now - recent[0] > CLIENT_ERROR_WINDOW_S:
+            recent.popleft()
+        if len(recent) >= CLIENT_ERRORS_PER_PERSON:
+            return False
+        recent.append(now)
+        return True
+
+
+@router.post("/client-errors", response_model=models.OkResponse, response_model_exclude_none=True)
+def client_error(payload: models.ClientErrorRequest, identity: MemberMutation) -> models.OkResponse:
+    """Record a dashboard page that failed to show, so the problem is in the server log, not only one browser."""
+    person = str(identity.get("username") or "someone")
+    if _client_error_allowed(person, time.monotonic()):
+        client_log.warning(
+            "Dashboard page %s failed for %s: %s\n%s",
+            redact(payload.page),
+            person,
+            redact(payload.message),
+            redact(payload.stack),
+        )
+    return models.OkResponse(ok=True)
 
 
 @router.get("/catalog", response_model=models.CatalogResponse, response_model_exclude_none=True)
@@ -78,18 +113,21 @@ def catalog(_member: Member) -> models.CatalogResponse:
 @router.get("/system", response_model=models.SystemResponse, response_model_exclude_none=True)
 def system(_member: Member) -> models.SystemResponse:
     return models.SystemResponse.model_validate(
-        records.get("status", "system")
-        or {
-            "ok": True,
-            "cpu_percent": 0,
-            "docker_ready": False,
-            "tailnet_dns_name": "",
-            "runtime_root": str(RuntimePaths().root),
-            "memory": {"total": 0, "used": 0, "percent": 0},
-            "disk": {"total": 0, "used": 0, "percent": 0},
-            "backup": {},
-            "observed_at": "",
-        }
+        (
+            records.get("status", "system")
+            or {
+                "ok": True,
+                "cpu_percent": 0,
+                "docker_ready": False,
+                "tailnet_dns_name": "",
+                "runtime_root": str(RuntimePaths().root),
+                "memory": {"total": 0, "used": 0, "percent": 0},
+                "disk": {"total": 0, "used": 0, "percent": 0},
+                "backup": {},
+                "observed_at": "",
+            }
+        )
+        | {"drive_warning": alert_store.drive_warning()}
     )
 
 
@@ -260,6 +298,44 @@ def power_off(operator: OperatorMutation) -> models.OkResponse:
     return models.OkResponse(ok=True, message="Mu3Lab is turning off.")
 
 
+def _turn_off_plan(payload: models.PowerChoices) -> models.PowerPlan:
+    from ctl.machines import registry, turn_off
+
+    try:
+        found = turn_off.plan(
+            payload.choices,
+            registry.all_machines(),
+            runtime.control_state().home_settings(),
+            move_home=payload.move_home,
+        )
+    except turn_off.TurnOffError as exc:
+        raise ApiError(422, str(exc), code="turn_off_refused") from exc
+    return models.PowerPlan.model_validate(found.__dict__)
+
+
+@router.post("/power/plan", response_model=models.PowerPlan, response_model_exclude_none=True)
+def power_plan(payload: models.PowerChoices, _operator: OperatorMutation) -> models.PowerPlan:
+    """What turning off these machines would do, with its warnings; nothing is done (plan 16.11)."""
+    return _turn_off_plan(payload)
+
+
+@router.post("/power/turn-off", response_model=models.PowerPlan, response_model_exclude_none=True)
+def power_turn_off(payload: models.PowerChoices, operator: OperatorMutation) -> models.PowerPlan:
+    """Turn off machine by machine: home moves first when it is going off and another can stand in."""
+    from ctl.machines import turn_off
+
+    if power.read() is not None:
+        raise ApiError(409, "Mu3Lab is already turning off.")
+    try:
+        found = turn_off.request(payload.choices, operator["username"], move_home=payload.move_home)
+    except (turn_off.TurnOffError, power.PowerError) as exc:
+        raise ApiError(409, str(exc), code="turn_off_refused") from exc
+    runtime.job_store().record_audit(
+        actor=operator["username"], event="system.turned_off", detail="; ".join(found.steps)
+    )
+    return models.PowerPlan.model_validate(found.__dict__)
+
+
 @router.post("/system/cleanup", response_model=models.JobResponse, response_model_exclude_none=True)
 def free_up_space(payload: models.CleanupRequest, request: Request, operator: OperatorMutation) -> models.JobResponse:
     """Remove removed apps' leftovers and old app versions; their data only when asked."""
@@ -353,6 +429,68 @@ def backup_location_status(_operator: Operator) -> models.BackupLocation:
             "move": moves[0] if moves else None,
         }
     )
+
+
+def _backup_copy() -> models.BackupCopy:
+    paths = RuntimePaths()
+    choices = [
+        {
+            "id": machine.id,
+            "name": machine.name,
+            "drives": [
+                {"id": drive.id, "name": drive.name, "free_bytes": drive.free_bytes or 0, "problem": drive.problem}
+                for drive in drive_list.of_machine(machine, paths, live=False)
+            ],
+        }
+        for machine in machine_registry.all_machines(paths)
+        if not machine.is_home
+    ]
+    jobs = runtime.job_store().jobs_for_service(second_copy.SERVICE_ID, limit=1)
+    return models.BackupCopy.model_validate(
+        {"ok": True, **second_copy.status(paths), "choices": choices, "job": jobs[0] if jobs else None}
+    )
+
+
+@router.get("/system/backups/copy", response_model=models.BackupCopy, response_model_exclude_none=True)
+def backup_copy_status(_operator: Operator) -> models.BackupCopy:
+    """The copy of the backups on another machine: where, when it was last made, and where it could go."""
+    return _backup_copy()
+
+
+@router.put("/system/backups/copy", response_model=models.BackupCopy, response_model_exclude_none=True)
+def choose_backup_copy(payload: models.BackupCopyRequest, operator: OperatorMutation) -> models.BackupCopy:
+    """Keep a copy of the backups on this machine's drive, or none; it is made after the next backups."""
+    try:
+        second_copy.choose(payload.machine, payload.drive)
+    except second_copy.CopyError as exc:
+        raise ApiError(422, str(exc)) from exc
+    runtime.job_store().record_audit(
+        actor=str(operator["username"]),
+        event="backup.copy",
+        detail=f"Copy of the backups: {payload.machine or 'none'}.",
+    )
+    return _backup_copy()
+
+
+@router.post("/system/backups/copy/run", response_model=models.JobResponse, response_model_exclude_none=True)
+def run_backup_copy(request: Request, operator: OperatorMutation) -> models.JobResponse:
+    """Copy the backups to the chosen machine now."""
+    if not second_copy.settings().get("machine"):
+        raise ApiError(409, "Choose a machine for the copy first.")
+    try:
+        job = runtime.job_store().create(
+            kind="lifecycle",
+            service_id=second_copy.SERVICE_ID,
+            action=second_copy.ACTION,
+            actor=str(operator["username"]),
+            actor_subject=runtime.mutation_subject(operator),
+            namespace="system.backup-copy",
+            idempotency_key=runtime.idempotency_key(request),
+            detail="Copying the backups to another machine.",
+        )
+    except JobConflict as exc:
+        raise ApiError(409, "The backups are being copied already.") from exc
+    return models.JobResponse.model_validate({"ok": True, "job": job})
 
 
 @router.post("/system/backups/location", response_model=models.JobResponse, response_model_exclude_none=True)

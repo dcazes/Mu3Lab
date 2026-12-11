@@ -16,10 +16,10 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import Field
 
-from ctl.control_state import ControlState
 from ctl.engine.hooks import HookContext
-from ctl.people import PeopleError, list_people, people_for_upkeep
+from ctl.household.people import PeopleError, list_people, people_for_upkeep
 from ctl.rules import Params, Rule, RuleError, register
+from ctl.store.control_state import ControlState
 
 if TYPE_CHECKING:
     from ctl.manifest.catalog import App

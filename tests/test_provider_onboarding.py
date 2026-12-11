@@ -11,9 +11,11 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from ctl import browser_extension, install
+from ctl.ai.provider_catalog import catalog, detect, key_problem
 from ctl.api import create_app
-from ctl.provider_catalog import catalog, detect, key_problem
+from ctl.household import browser_extension
+from ctl.install import dispatch as install_dispatch
+from ctl.install import identity as install_identity
 
 SERVER = "https://mu3lab.example.ts.net:8443"
 OPERATOR_WITH_CSRF = {
@@ -116,25 +118,27 @@ class BrowserPolicyTests(unittest.TestCase):
     def test_install_step_is_skipped_without_a_browser_and_never_blocks(self):
         empty = {"ready": [], "to_write": [], "conflict": []}
         with (
-            patch("ctl.install._tailscale_dns_name_for_install", return_value="mu3lab.example.ts.net"),
-            patch("ctl.browser_extension.plan", return_value=empty),
+            patch("ctl.install.identity._tailscale_dns_name_for_install", return_value="mu3lab.example.ts.net"),
+            patch("ctl.household.browser_extension.plan", return_value=empty),
         ):
-            check = install._browser_extension_check({})
+            check = install_identity._browser_extension_check({})
         self.assertEqual(check["state"], "not_needed")
-        self.assertEqual(install.fix_for_state("browser_extension", "not_needed"), "skip")
-        with patch("ctl.install._tailscale_dns_name_for_install", return_value=""):
-            self.assertEqual(install._browser_extension_check({})["state"], "no_address")
-        self.assertEqual(install.fix_for_state("browser_extension", "no_address"), "skip")
+        self.assertEqual(install_dispatch.fix_for_state("browser_extension", "not_needed"), "skip")
+        with patch("ctl.install.identity._tailscale_dns_name_for_install", return_value=""):
+            self.assertEqual(install_identity._browser_extension_check({})["state"], "no_address")
+        self.assertEqual(install_dispatch.fix_for_state("browser_extension", "no_address"), "skip")
 
     def test_install_step_writes_policy_through_the_privilege_boundary(self):
         chrome = browser_extension.BROWSERS[0]
         with (
-            patch("ctl.install._tailscale_dns_name_for_install", return_value="mu3lab.example.ts.net"),
-            patch("ctl.browser_extension.plan", return_value={"ready": [], "to_write": [chrome], "conflict": []}),
-            patch("ctl.install.actions.privilege.run_privileged", return_value={"ok": True}) as mkdir,
-            patch("ctl.install.actions.write_root_file", return_value={"ok": True}) as write,
+            patch("ctl.install.identity._tailscale_dns_name_for_install", return_value="mu3lab.example.ts.net"),
+            patch(
+                "ctl.household.browser_extension.plan", return_value={"ready": [], "to_write": [chrome], "conflict": []}
+            ),
+            patch("ctl.host.actions.privilege.run_privileged", return_value={"ok": True}) as mkdir,
+            patch("ctl.host.actions.write_root_file", return_value={"ok": True}) as write,
         ):
-            result = install.fix_browser_extension({}, {"log_fn": lambda _step: lambda _line: None})
+            result = install_identity.fix_browser_extension({}, {"log_fn": lambda _step: lambda _line: None})
         self.assertTrue(result["ok"])
         self.assertEqual(mkdir.call_args.args[0], ["mkdir", "-p", chrome.policy_dir])
         path, content = write.call_args.args[:2]

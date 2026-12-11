@@ -1,4 +1,4 @@
-"""Home widgets for Seerr (manifest ``widgets``; ctl/app_widgets.py runs them).
+"""Home widgets for Seerr (manifest ``widgets``; ctl/home/app_widgets.py runs them).
 
 Requests: how many requests wait, are on their way or are ready to watch, and the newest ones with
 their titles, through python-overseerr (the client Home Assistant uses), with Seerr's API key.
@@ -11,7 +11,7 @@ from typing import Any
 from python_overseerr import OverseerrClient, OverseerrError
 from python_overseerr.models import MediaStatus, MediaType, RequestSortStatus, RequestStatus
 
-from ctl.app_widgets import WidgetContext, WidgetError, ago, run
+from ctl.home.app_widgets import WidgetContext, WidgetError, ago, run
 
 KEY_ENV = "SEERR_API_KEY"
 NEWEST = 6

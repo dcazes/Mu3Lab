@@ -13,12 +13,13 @@ from unittest.mock import patch
 
 from fastapi.testclient import TestClient
 
-from ctl import platform_backup, recovery_sheet
 from ctl.api import create_app
-from ctl.jobs import JobStore
-from ctl.registry import load
-from ctl.runtime import RuntimePaths
+from ctl.backup import platform_backup
+from ctl.catalog.registry import load
+from ctl.host.runtime import RuntimePaths
+from ctl.household import recovery_sheet
 from ctl.store.secrets import SecretStore
+from ctl.tasks.jobs import JobStore
 from tests import test_maintenance
 
 ROOT = Path(__file__).resolve().parents[1]

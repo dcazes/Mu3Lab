@@ -20,10 +20,10 @@ from typing import Any
 
 import httpx
 
-from ctl.jobs import redact_data
-from ctl.platform_apps import by_capability
-from ctl.runtime import RuntimePaths
-from ctl.secrets import read_runtime_env
+from ctl.catalog.platform_apps import by_capability
+from ctl.host.runtime import RuntimePaths
+from ctl.store.env_secrets import read_runtime_env
+from ctl.tasks.jobs import redact_data
 
 TOKEN_ENV = "AUTHENTIK_BOOTSTRAP_TOKEN"
 DEFAULT_URL = "http://127.0.0.1:9001"
@@ -215,6 +215,9 @@ class Authentik:
 
     def update_user(self, pk: int, **fields: Any) -> dict[str, Any]:
         return self.request("PATCH", f"/core/users/{pk}/", json=fields)
+
+    def delete_user(self, pk: int) -> None:
+        self.request("DELETE", f"/core/users/{pk}/")
 
     def set_password(self, pk: int, password: str) -> None:
         self.request("POST", f"/core/users/{pk}/set_password/", json={"password": password})

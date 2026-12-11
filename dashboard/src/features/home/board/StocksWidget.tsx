@@ -1,13 +1,10 @@
-import { Plus, X } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
-import type { StockQuote, StocksResponse } from '../../../api';
+import { Plus } from 'lucide-react';
+import type { StockQuote } from '../../../api';
+import { Segmented } from '../../../components/Segmented';
 import { Button } from '../../../components/Button';
-import { useApi } from '../../../lib/useApi';
+import { useOwnData } from './boardData';
 import { FitList, useBox } from './size';
-import type { SettingsProps, WidgetProps } from './widgets';
-
-const SYMBOL = /^[A-Za-z0-9.^=-]{1,15}$/;
-const MAX = 12;
+import type { WidgetProps } from './widgets';
 
 function symbolsOf(widget: WidgetProps['widget']) {
   return ((widget.settings as { symbols?: string[] }).symbols || []).filter((item) => typeof item === 'string');
@@ -15,13 +12,13 @@ function symbolsOf(widget: WidgetProps['widget']) {
 
 /** How far back the change and the line look: Yahoo's range, and what it is compared with. */
 const RANGES = [
-  ['1d', 'Yesterday’s close'],
-  ['5d', '5 days ago'],
-  ['1mo', '1 month ago'],
-  ['6mo', '6 months ago'],
-  ['ytd', 'January 1'],
-  ['1y', '1 year ago'],
-  ['5y', '5 years ago'],
+  ['1d', 'Yesterday’s close', '1D'],
+  ['5d', '5 days ago', '5D'],
+  ['1mo', '1 month ago', '1M'],
+  ['6mo', '6 months ago', '6M'],
+  ['ytd', 'January 1', 'YTD'],
+  ['1y', '1 year ago', '1Y'],
+  ['5y', '5 years ago', '5Y'],
 ] as const;
 type Range = (typeof RANGES)[number][0];
 
@@ -97,84 +94,12 @@ function Row({
   );
 }
 
-export function StocksSettings({ widget, onChange }: SettingsProps) {
-  const symbols = symbolsOf(widget);
-  const [value, setValue] = useState('');
-  const term = value.trim().toUpperCase();
-  const valid = SYMBOL.test(term) && !symbols.includes(term) && symbols.length < MAX;
-  const submit = (event: FormEvent) => {
-    event.preventDefault();
-    if (!valid) return;
-    onChange({ ...widget.settings, symbols: [...symbols, term] });
-    setValue('');
-  };
-  const range = rangeOf(widget);
-  return (
-    <>
-      <div className="widget-setting">
-        <span className="widget-setting-label">Compare with</span>
-        <select
-          className="widget-input"
-          aria-label="Compare with"
-          value={range}
-          onChange={(event) => onChange({ ...widget.settings, range: event.target.value })}
-        >
-          {RANGES.map(([id, label]) => (
-            <option key={id} value={id}>
-              {label}
-            </option>
-          ))}
-        </select>
-        <p className="muted widget-setting-hint">The change and the line cover this stretch.</p>
-      </div>
-      <div className="widget-setting">
-        <span className="widget-setting-label">Tickers</span>
-        {symbols.length > 0 && (
-          <ul className="chip-list">
-            {symbols.map((symbol) => (
-              <li key={symbol}>
-                {symbol}
-                <button
-                  type="button"
-                  aria-label={`Remove ${symbol}`}
-                  onClick={() => onChange({ ...widget.settings, symbols: symbols.filter((item) => item !== symbol) })}
-                >
-                  <X />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <form className="inline-form" onSubmit={submit}>
-          <input
-            className="widget-input"
-            aria-label="Ticker symbol"
-            placeholder="AAPL, VFV.TO, BTC-USD"
-            value={value}
-            onChange={(event) => setValue(event.target.value)}
-          />
-          <Button type="submit" variant="secondary" size="sm" icon={Plus} disabled={!valid}>
-            Add
-          </Button>
-        </form>
-        <p className="muted widget-setting-hint">
-          Yahoo Finance symbols: add the exchange for stocks outside the US (.TO for Toronto, .L for London). Prices
-          update every minute while Home is open and may be delayed.
-        </p>
-      </div>
-    </>
-  );
-}
-
 /** A watchlist from Yahoo Finance: price, the change over the chosen range, and its line. */
-export function StocksWidget({ widget, onConfigure }: WidgetProps) {
+export function StocksWidget({ widget, onConfigure, onSetting }: WidgetProps) {
   const { width } = useBox();
   const symbols = symbolsOf(widget);
   const range = rangeOf(widget);
-  const { data, error } = useApi<StocksResponse>(
-    symbols.length ? `/api/v1/home/stocks?symbols=${encodeURIComponent(symbols.join(','))}&range=${range}` : null,
-    { interval: range === '1d' ? 60_000 : 5 * 60_000 },
-  );
+  const { data, error } = useOwnData(widget, 'stocks', range === '1d' ? 60 : 300, symbols.length > 0);
   if (!symbols.length)
     return (
       <div className="widget-empty">
@@ -192,14 +117,29 @@ export function StocksWidget({ widget, onConfigure }: WidgetProps) {
   const showLine = !measured || width >= 140;
   const since = RANGES.find(([id]) => id === range)?.[1] ?? '';
   return (
-    <FitList
-      className={`stocks${wide ? ' is-wide' : showPrice ? '' : ' is-narrow'}${showLine ? '' : ' no-line'}`}
-      label={`Watchlist, compared with ${since.toLowerCase()}`}
-      more={(hidden) => `+${hidden} more`}
-    >
-      {(data.quotes ?? []).map((quote) => (
-        <Row key={quote.symbol} quote={quote} wide={wide} showPrice={showPrice} showLine={showLine} since={since} />
-      ))}
-    </FitList>
+    <div className="stocks-box">
+      {onSetting && (
+        <Segmented
+          label="Compare with"
+          className="stocks-range"
+          value={range}
+          options={RANGES.map(([id, long, short]) => ({
+            value: id,
+            label: short,
+            title: `Compared with ${long.toLowerCase()}`,
+          }))}
+          onChange={(id) => onSetting({ range: id })}
+        />
+      )}
+      <FitList
+        className={`stocks${wide ? ' is-wide' : showPrice ? '' : ' is-narrow'}${showLine ? '' : ' no-line'}`}
+        label={`Watchlist, compared with ${since.toLowerCase()}`}
+        more={(hidden) => `+${hidden} more`}
+      >
+        {(data.quotes ?? []).map((quote) => (
+          <Row key={quote.symbol} quote={quote} wide={wide} showPrice={showPrice} showLine={showLine} since={since} />
+        ))}
+      </FitList>
+    </div>
   );
 }

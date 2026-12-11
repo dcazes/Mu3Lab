@@ -15,10 +15,10 @@ from pathlib import Path
 from ctl.engine.compose import option_env
 from ctl.engine.project import Facts
 from ctl.engine.runtime import render_rules
+from ctl.host.runtime import RuntimePaths
 from ctl.manifest.catalog import load
 from ctl.rules import rules_for
-from ctl.runtime import RuntimePaths
-from ctl.secrets import runtime_env_text
+from ctl.store.env_secrets import runtime_env_text
 from ctl.store.workflows import JobIdentity
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -37,13 +37,28 @@ def main() -> int:
             "MU3LAB_INGRESS_TOKEN": "test-only",
             "AUTHENTIK_ENV_FILE": "/dev/null",
             "MU3LAB_VAULT_ENV_FILE": "/dev/null",
-            "MU3LAB_RELAY_CONFIG": "/dev/null",  # written by ctl.tailnet_relay when the relay starts
+            "MU3LAB_RELAY_CONFIG": "/dev/null",  # written by ctl.sharing.tailnet_relay when the relay starts
             # Asked of Tailscale at install; a checker without Tailscale gets a placeholder tailnet address.
             "MU3LAB_TAILNET_IP": "100.64.0.1",
             # Asked of Docker for ContextForge; a checker without Mu3Lab's networks gets a placeholder.
             "CONTEXTFORGE_CONNECTOR_NETWORKS": '["172.30.0.0/16"]',
+            # A machine's backup client gets both from the start command (ctl/backup/remote.py).
+            "KOPIA_PASSWORD": "test-only",
+            "MU3LAB_BACKUP_HOOK_TOKEN": "test-only",
+            # The machine link gets its keys, its two Caddyfiles and its logs folder from the start command
+            # (ctl/machines/link.py).
+            "MU3LAB_JOIN_TOKEN": "test-only",
+            "MU3LAB_LINK_TOKEN": "test-only",
+            "MU3LAB_LINK_CADDYFILE": "/dev/null",
+            "MU3LAB_ALIASES_CADDYFILE": "/dev/null",
+            "MU3LAB_LINK_LOGS": str(Path(folder) / "link-logs"),
+            # A photo import gets its one-time Immich key and the export's folder when it runs (apps/immich/hooks.py).
+            "IMMICH_KEY": "test-only",
+            "MU3LAB_IMPORT_FOLDER": str(Path(folder) / "import"),
             "MU3LAB_UID": str(os.getuid()),
             "MU3LAB_GID": str(os.getgid()),
+            # The media share gets its one login line when it starts (ctl/machines/media_share.py).
+            "MU3LAB_SHARE_USER": "mu3lab:test-only:e:33:33",
         }
         # Explicit manifest defaults for first-start rules and required settings.
         projects = []

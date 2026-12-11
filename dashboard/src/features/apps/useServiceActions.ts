@@ -44,7 +44,8 @@ export function useServiceActions(service: Service) {
   const { refresh } = useDashboard();
   const { pending, run } = useAction();
   const [deciding, setDeciding] = useState('');
-  const perform = async (action: ServiceAction) => {
+  /** ``chosen`` skips the confirmation (a dialog already asked) and adds its fields, such as the machine. */
+  const perform = async (action: ServiceAction, chosen?: Record<string, string>) => {
     if (action === 'start' || action === 'stop' || action === 'restart') {
       setDeciding(action);
       try {
@@ -56,6 +57,7 @@ export function useServiceActions(service: Service) {
     }
     const meta = ACTIONS[action];
     if (
+      !chosen &&
       meta.confirm &&
       !(await confirm({
         title: `${meta.label} ${service.name}?`,
@@ -67,10 +69,12 @@ export function useServiceActions(service: Service) {
       return;
     await run(
       action,
-      () => postJsonApi(`/api/v1/services/${service.id}/actions`, { action }),
+      () => postJsonApi(`/api/v1/services/${service.id}/actions`, { action, ...chosen }),
       meta.doing ? `${meta.doing} ${service.name}…` : `${meta.label} started for ${service.name}`,
     );
     void refresh();
   };
-  return { pending: pending || deciding, perform, actions: service.allowed_actions || [] };
+  // Whatever the server offers, an installed app never gets a second, empty install.
+  const actions = (service.allowed_actions || []).filter((action) => action !== 'install' || !service.installed);
+  return { pending: pending || deciding, perform, actions };
 }

@@ -7,10 +7,10 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from ctl import compute
-from ctl.lifecycle import app_releases, compute_switch
-from ctl.registry import load
-from ctl.runtime import RuntimePaths
+from ctl.catalog.registry import load
+from ctl.host import compute
+from ctl.host.runtime import RuntimePaths
+from ctl.lifecycle import app_releases, compose_settings, compute_switch
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -26,7 +26,7 @@ class ComputeSwitchTests(unittest.TestCase):
         app_releases.write("immich", app_releases.approved(self.immich, ROOT, "cpu"), self.paths)
         self.stack = [
             patch("ctl.lifecycle.compute_switch.resolved_mode", return_value="nvidia"),
-            patch("ctl.compute.resolved_mode", return_value="nvidia"),
+            patch("ctl.host.compute.resolved_mode", return_value="nvidia"),
             patch("ctl.lifecycle.app_releases.download"),
         ]
         for item in self.stack:
@@ -43,7 +43,7 @@ class ComputeSwitchTests(unittest.TestCase):
     def test_a_new_compute_mode_is_offered_not_applied(self):
         project = self.paths.projects / "immich"
         self.assertEqual(compute.app_mode(project, True), "cpu")
-        self.assertEqual(compute.compose_overrides("immich", project), [])
+        self.assertEqual(compose_settings.compose_overrides("immich", project), [])
         self.assertEqual(compute_switch.info(self.immich, ROOT, self.paths), {"running": "cpu", "wanted": "nvidia"})
 
     def test_switching_records_the_gpu_build_and_restarts(self):

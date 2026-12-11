@@ -169,6 +169,34 @@ Enter the exact app address provided, including any number at the end. You may n
 
 Adding the dashboard to a phone's home screen makes it easier to open. It does not make the server work offline. Tailscale normally needs to be connected when syncing or reaching the apps away from home.
 
+### Add a second computer to run apps
+
+A second computer can run some apps, for example movies and shows on a computer with a big drive. It needs a 64-bit Intel or AMD processor and Ubuntu 22.04 or newer, or Debian 12 or newer. Keep it on the same home network as the first one, preferably by network cable: the cable is what lets Mu3Lab wake it later. Every Mu3Lab administrator controls that computer's apps.
+
+1. On the first computer, open **Settings → Machines** and choose **Add a machine**, then **Get the command**.
+2. On the new computer, open **Terminal**, paste the command and press Enter. It downloads the same Mu3Lab version and joins it to your home with a one-time code. It may ask for that computer's password.
+3. Back on the first computer, the dialog shows what it found. Give the computer a name and an icon.
+4. Choose how it runs: **Always on**, or **Sleeps when idle** to save power (it then needs waking, below).
+
+The code expires after a short while; choose **New code** if it does. To move an app onto the new computer, open the app and choose **Move**.
+
+### Let Mu3Lab wake a computer
+
+A sleeping or switched-off computer can be woken by a message over the network, but only if the computer allows it. Mu3Lab checks this for you and shows a switch under **Waking over the network** on the computer's page in **Settings → Machines**.
+
+1. Turn the computer on with its power button.
+2. If the switch says the computer's settings must allow it: restart the computer and open its startup settings, the screen before the system starts (usually by pressing Del or F2 straight away). Turn on the option for waking from the network and turn off the deep power-saving option, then save and restart.
+3. If the page asks for a one-time permission, open **Terminal** on that computer, go to its Mu3Lab folder and run `./install.sh` again.
+4. Turn on **Wake by network cable**, or **Wake by Wi-Fi** if that is all it has.
+
+Wi-Fi can wake a sleeping computer but not one that is switched off, so a computer woken only by Wi-Fi is put to sleep instead of being shut down.
+
+<details><summary>What the startup settings call these options</summary>
+
+Waking from the network is usually called **Wake on LAN**, **Power On by PCI-E** or **Resume by LAN**. The deep power-saving option is usually called **ErP** or **EuP**; while it is on, the network card has no power when the computer is off.
+
+</details>
+
 ## 10. Invite your household
 
 An administrator opens **Settings → People**, adds a person's name and email, and selects member or administrator. Mu3Lab shows an invitation link for you to send; it does not send the message for you. The link works once and has an expiry time. The recipient opens it on an authorized device, signs in, and chooses a password in Authentik's **Settings → Change password**.
@@ -180,6 +208,18 @@ A new person's password vault needs its own account with the matching email. Do 
 Apps have their own sharing rules. Some provide separate private information; others are shared household tools. Chat assistants are available to household members too, and may use shared app access that reaches more than the person's own private records. Review that before inviting someone.
 
 Deactivating someone starts removal of the access Mu3Lab manages. Previously downloaded files, an offline password-vault copy and access codes issued directly by another app are not all erased by this action. Review those apps and Tailscale access as well when removing someone from the household.
+
+### Share files with people outside the household
+
+Nextcloud's own share links point at your private tailnet address, so people outside it can't open them. Use **Sharing** in the dashboard's sidebar instead:
+
+1. **Once, an administrator connects Tailscale** under **Settings → People → Sharing outside the household**: create an OAuth client in Tailscale's trust credentials with the scopes shown and paste its ID and secret. Mu3Lab then checks that people you share with can reach only Nextcloud, and shows the access rule to add if they can reach more.
+2. **Once per outside person, an administrator adds them**: **Add person**, their name and how long (1, 7 or 30 days, or no end date), then **Open this server in Tailscale → Share… → Copy share link**. Mu3Lab finds the link by itself. Tailscale lets only a person's own key create share links, so this one click stays manual.
+3. **Anyone in the household sends files**: **Share files**, tick files or folders from your Nextcloud, pick the person, and send the message Mu3Lab writes by text, email or chat (**Send…** on a phone opens its share menu). A folder can also collect files: they upload into it without seeing what's inside.
+
+The first message includes the one-time Tailscale steps: accept the invite with an account they already use, or sign in with Google, Apple, Microsoft or GitHub, and install the Tailscale app. A work-only Tailscale account may not be allowed to accept; they add a personal account in the app instead. After that, every link opens while Tailscale is on, at full speed, with no size limit.
+
+When their time is up (checked every hour), or when an administrator removes them, Mu3Lab withdraws their Tailscale access and stops every link sent to them. Removing a household member stops the links they sent. Administrators see how many links each outside person has, not the file names.
 
 ## 11. Use chat, calendars and voice
 
@@ -193,6 +233,15 @@ Deactivating someone starts removal of the access Mu3Lab manages. Previously dow
 
 **Voice on another device or program:** after Speech is installed, **Settings → Voice key** lets you create your own private access code. Copy it when shown; it is shown only once. Enter it and the displayed address in a compatible program, following that program's setup. Keep it private, and replace or remove it if lost. This does not automatically configure a microphone or another home-automation product.
 
+### Move in: photos and files from Google or Dropbox
+
+**Settings → Move in** brings your own data over. Mu3Lab never signs in to Google or Dropbox: you make an export there, and it brings the export into your apps here.
+
+- **Google Photos → Immich:** make a Google Takeout of Google Photos only, as .zip files. It keeps each photo's date, place and albums, and everything lands in your own Immich library. Sign in to Immich once first.
+- **Google Drive or Dropbox → Nextcloud:** make a Google Takeout of Drive, or download everything from Dropbox, as .zip files. The files arrive in a new folder, Imported, in your Nextcloud, with their folders as they were.
+
+Put the zip files in your Nextcloud (or upload them on the Move in page), choose them, and press Import. A large export takes hours; the page shows how it goes, and Mu3Lab tells you (in the bell, and on your phone if notifications are on) when it is done. Delete the zip files afterwards to free the space. Each import is yours alone: nobody else's files are read, and nothing lands in anyone else's library.
+
 ## 12. Protect your information
 
 Install **Kopia backups** from Discover to get scheduled backups. In **Settings → Security & backups**, choose a schedule: off, every six or twelve hours, daily or weekly. The default is Sunday at 03:30 in the server's local time. Confirm that the server clock and time zone are correct.
@@ -204,6 +253,18 @@ Backups include Mu3Lab's settings and passwords needed for recovery, the support
 Open the **recovery sheet**, save or print it, and keep it away from the server. Its backup password is different from your sign-in password. A copy is also saved to administrator vaults, but a vault available only on the failed server will not help after that server is lost.
 
 The encrypted backup folder starts as `/srv/mu3lab/backups/kopia`, **on the same drive as your data**. If the computer has a second internal drive formatted as ext4 and mounted when it starts (for example in `/etc/fstab`), choose it under **Backup drive** in **Settings → Security & backups** and press **Move backups**. Backups pause while Mu3Lab copies them, compares every file, and checks each backup in the new place; only then is the old copy removed. If that drive is later missing, Home says so and nothing is backed up until it is back: Mu3Lab never starts a new, empty backup in its place. Backups moved to another drive are kept when Mu3Lab is uninstalled. A second drive in the same computer still does not protect against losing the computer: copy the backup folder to another device as well and refresh that copy regularly. The recovery sheet alone contains no backup data; a copied backup folder without its password cannot be opened. The project does not currently automate off-device backups.
+
+### Drives and shared folders
+
+**Settings → Storage** (administrators) lists this computer's drives and the folders people see in Nextcloud. Each top-level folder on another drive (formatted ext4, xfs or btrfs, and mounted when the computer starts) can be shared, as can folders made with **New folder** (on the main drive they live in `/srv/mu3lab/shared`). Press **Choose people** to give everyone, or each person, **No access**, **View** or **Edit**. View lets someone open, download and make share links; Edit also lets them add, change and delete files. The same choices are under each person in **Settings → People → Shared folders**. Nothing is copied: Nextcloud shows each folder where it already is, so it takes no extra space, and changing who sees a folder keeps share links made from it working.
+
+The media libraries (Movies, Shows, Audiobooks and the others) are listed too: everyone can edit them until you change it, except **Add torrents**, which only administrators see. The **Backups** folder shows the encrypted backups read-only (administrators by default), so they can be downloaded or synced to another device as an off-site copy; nobody can change or delete them from Nextcloud or the desktop, and Kopia's own page remains where backups are browsed and restored. Folders on other drives are not part of Mu3Lab's backups.
+
+The computer's own desktop login can always open these folders, and files either side adds stay usable by the other. Windows-formatted drives (NTFS, exFAT) are not offered. When a new drive appears, Home says so. If a drive with shared folders is unplugged, Home says so and those folders show as unavailable in Nextcloud until it is back; Nextcloud keeps working and never saves into the empty spot left behind. The first time a drive is used, Nextcloud restarts once (a minute or two) to reach it.
+
+### Moving a big library to another drive
+
+Under **Where your libraries are**, Settings → Storage lists the big libraries: Immich's photos and videos, Nextcloud's people's files, Navidrome's music and each media library, with the drive each is on, its size and the apps that use it. **Move** copies one to another drive while its apps keep working (a large library takes hours), stops those apps for a few minutes to copy the last changes, compares every file of the copy with the original, and then starts the apps again from the new drive. If anything fails, nothing is switched and the library stays where it was. The old copy is kept, listed under the library, until you press **Delete old copy**. A library on another drive is still backed up as before, under the same name. If that drive is missing when the computer starts, the apps that use the library stay stopped and Home says so, rather than starting with an empty library; connect the drive and start them again.
 
 Older backups are eventually removed according to the backup service's retention rules: the newest ten, plus daily, weekly and monthly history. They are not an unlimited permanent archive. Backup checks can find some damage but do not replace verifying that you can recover what matters to you.
 

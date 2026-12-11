@@ -7,7 +7,9 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from ctl import core_setup, install
+from ctl.engine import core_setup
+from ctl.install import runner as install_runner
+from ctl.install import steps as install_steps
 
 OWNER = {"owner_uid": "owner", "username": "owner@test", "email": "owner@test", "display_name": "Owner"}
 
@@ -139,13 +141,13 @@ class LaunchTests(unittest.TestCase):
         start = Mock(return_value={"id": "new"})
         save = Mock()
         with (
-            patch("ctl.jobs.JobStore.runtime", return_value=store),
-            patch("ctl.core_setup.start", start),
-            patch("ctl.people.owner_identity", return_value=owner),
+            patch("ctl.tasks.jobs.JobStore.runtime", return_value=store),
+            patch("ctl.engine.core_setup.start", start),
+            patch("ctl.household.people.owner_identity", return_value=owner),
             patch("ctl.store.workflows.job_identity", return_value=identity),
             patch("ctl.store.workflows.save_job_identity", save),
         ):
-            install.launch_core_setup({"root": Path("/x"), "emit": lambda _event: None})
+            install_runner.launch_core_setup({"root": Path("/x"), "emit": lambda _event: None})
         return store, start, save
 
     def test_early_launch_queues_the_job_before_any_owner_exists(self):
@@ -164,8 +166,8 @@ class LaunchTests(unittest.TestCase):
         start.assert_called_once()
 
     def test_core_launch_follows_authentik(self):
-        ids = [step["id"] for step in install.STEPS]
-        self.assertLess(ids.index(install.CORE_LAUNCH_AFTER), ids.index("authentik_setup"))
+        ids = [step["id"] for step in install_steps.STEPS]
+        self.assertLess(ids.index(install_runner.CORE_LAUNCH_AFTER), ids.index("authentik_setup"))
 
 
 if __name__ == "__main__":

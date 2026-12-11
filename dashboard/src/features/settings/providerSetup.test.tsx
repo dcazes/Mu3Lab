@@ -2,7 +2,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProviderCatalogItem, ProviderMetadata } from '../../api';
 import { dashboardData, renderWithDashboard, service, stubFetch } from '../../test/fixtures';
-import { AiSettings } from './AiSettings';
+import { AiProvidersSettings } from './AiProvidersSettings';
 import { VaultSetupDialog } from './VaultSetup';
 
 afterEach(() => {
@@ -23,6 +23,12 @@ const catalogItem = (id: string, name: string, extra: Partial<ProviderCatalogIte
   free_tier: `${name} free tier.`,
   ...extra,
 });
+
+/** Choose in the "Which provider is this key for?" picker. */
+function chooseProvider(name: string) {
+  fireEvent.click(screen.getByRole('button', { name: /Which provider is this key for/ }));
+  fireEvent.click(screen.getByRole('option', { name }));
+}
 
 const catalog = [
   catalogItem('openrouter', 'OpenRouter', { prefixes: ['sk-or-v1-'] }),
@@ -71,9 +77,52 @@ function providersApi(connected: ProviderMetadata[], recommendedVerified: string
 }
 
 describe('AI provider checklist', () => {
+  it('names a stopped AI router once, above the list, not on every key', async () => {
+    const unchecked = (id: string, name: string) => ({
+      ...connection(id, name),
+      state: 'degraded' as const,
+      error_code: 'litellm_route_failed',
+      error: 'LiteLLM was unavailable during provider verification.',
+    });
+    stubFetch(
+      providersApi(
+        [connection('google', 'Google AI Studio'), unchecked('nvidia', 'NVIDIA'), unchecked('groq', 'Groq')],
+        ['google'],
+      ),
+    );
+    renderWithDashboard(
+      <AiProvidersSettings />,
+      dashboardData([service('litellm', 'LiteLLM', 'core', { display_state: 'stopped' })]),
+    );
+    expect(
+      await screen.findByText(
+        'Chat works through Google AI Studio. NVIDIA and Groq couldn’t be checked: the AI router is stopped.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Start it' })).toHaveLength(1);
+    expect(screen.queryByText(/Couldn’t check this key/)).not.toBeInTheDocument();
+    expect(screen.queryByText('degraded')).not.toBeInTheDocument();
+  });
+
+  it('says a failed check in one sentence with one action, and keeps the technical text under Details', async () => {
+    const failed = {
+      ...connection('groq', 'Groq'),
+      state: 'degraded' as const,
+      error_code: 'credential_rejected',
+      error: 'The provider rejected the key.',
+      recommended_action: 'Paste a new key.',
+    };
+    stubFetch(providersApi([failed], []));
+    renderWithDashboard(<AiProvidersSettings />, dashboardData([]));
+    expect(await screen.findByText(/Groq rejected this key\./)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Paste a new key' })).toBeInTheDocument();
+    const details = screen.getByText('Details').closest('details') as HTMLElement;
+    expect(details).toHaveTextContent('The provider rejected the key. Paste a new key.');
+  });
+
   it('lists recommended providers first with one key link each', async () => {
     stubFetch(providersApi([], []));
-    renderWithDashboard(<AiSettings />, dashboardData([]));
+    renderWithDashboard(<AiProvidersSettings />, dashboardData([]));
     expect(await screen.findByText(/Connect one provider to finish setup/)).toBeInTheDocument();
     // Recommended providers show at once; the rest wait behind one row.
     expect(screen.getAllByRole('link', { name: /Get key/ })).toHaveLength(2);
@@ -94,7 +143,7 @@ describe('AI provider checklist', () => {
 
   it('accepts one provider but recommends a backup', async () => {
     stubFetch(providersApi([connection('groq', 'Groq')], ['groq']));
-    renderWithDashboard(<AiSettings />, dashboardData([]));
+    renderWithDashboard(<AiProvidersSettings />, dashboardData([]));
     // One line says chat works and why a second provider helps.
     expect(
       await screen.findByText(/Chat works\. A second recommended provider .* 1 of 2 connected/),
@@ -108,7 +157,7 @@ describe('AI provider checklist', () => {
 
   it('stops nagging once two recommended providers work', async () => {
     stubFetch(providersApi([connection('groq', 'Groq'), connection('nvidia', 'NVIDIA')], ['groq', 'nvidia']));
-    renderWithDashboard(<AiSettings />, dashboardData([]));
+    renderWithDashboard(<AiProvidersSettings />, dashboardData([]));
     expect(await screen.findByText('More free providers')).toBeInTheDocument();
     expect(screen.queryByText(/Chat works/)).not.toBeInTheDocument();
   });
@@ -125,7 +174,7 @@ describe('One key field for every provider', () => {
 
   it('shows the pasted key and waits for Connect', async () => {
     const fetchMock = stubFetch(api);
-    renderWithDashboard(<AiSettings />, dashboardData([]));
+    renderWithDashboard(<AiProvidersSettings />, dashboardData([]));
     const input = await screen.findByLabelText('API key');
     fireEvent.paste(input, { clipboardData: { getData: () => ' gsk_abc ' } });
     expect(input).toHaveValue('gsk_abc');
@@ -140,10 +189,10 @@ describe('One key field for every provider', () => {
 
   it('lets the owner change a recognised provider', async () => {
     const fetchMock = stubFetch(api);
-    renderWithDashboard(<AiSettings />, dashboardData([]));
+    renderWithDashboard(<AiProvidersSettings />, dashboardData([]));
     fireEvent.paste(await screen.findByLabelText('API key'), { clipboardData: { getData: () => 'gsk_abc' } });
     fireEvent.click(screen.getByRole('button', { name: 'Not Groq? Change' }));
-    fireEvent.change(screen.getByLabelText(/Which provider is this key for/), { target: { value: 'cerebras' } });
+    chooseProvider('Cerebras');
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
     await waitFor(() =>
       expect(posted(fetchMock, '/api/v1/providers')).toEqual([{ provider_id: 'cerebras', api_key: 'gsk_abc' }]),
@@ -152,10 +201,10 @@ describe('One key field for every provider', () => {
 
   it('asks which provider a key is for when it cannot tell', async () => {
     const fetchMock = stubFetch(api);
-    renderWithDashboard(<AiSettings />, dashboardData([]));
+    renderWithDashboard(<AiProvidersSettings />, dashboardData([]));
     fireEvent.change(await screen.findByLabelText('API key'), { target: { value: 'mystery-key' } });
     expect(screen.getByRole('button', { name: 'Connect' })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText(/Which provider is this key for/), { target: { value: 'cerebras' } });
+    chooseProvider('Cerebras');
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
     await waitFor(() =>
       expect(posted(fetchMock, '/api/v1/providers')).toEqual([{ provider_id: 'cerebras', api_key: 'mystery-key' }]),
@@ -164,11 +213,11 @@ describe('One key field for every provider', () => {
 
   it('never blocks an unusual paste; it warns and asks for the provider', async () => {
     const fetchMock = stubFetch(api);
-    renderWithDashboard(<AiSettings />, dashboardData([]));
+    renderWithDashboard(<AiProvidersSettings />, dashboardData([]));
     const text = 'CEREBRAS_API_KEY = csk-abc';
     fireEvent.paste(await screen.findByLabelText('API key'), { clipboardData: { getData: () => text } });
     expect(screen.getByText(/spaces or line breaks/)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText(/Which provider is this key for/), { target: { value: 'cerebras' } });
+    chooseProvider('Cerebras');
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
     await waitFor(() =>
       expect(posted(fetchMock, '/api/v1/providers')).toEqual([{ provider_id: 'cerebras', api_key: text }]),
@@ -177,7 +226,7 @@ describe('One key field for every provider', () => {
 
   it('offers a best guess for keys without a prefix but waits for the owner', async () => {
     const fetchMock = stubFetch(api);
-    renderWithDashboard(<AiSettings />, dashboardData([]));
+    renderWithDashboard(<AiProvidersSettings />, dashboardData([]));
     fireEvent.paste(await screen.findByLabelText('API key'), { clipboardData: { getData: () => 'A1b2'.repeat(8) } });
     expect(await screen.findByText(/Looks like a Mistral key/)).toBeInTheDocument();
     expect(posted(fetchMock, '/api/v1/providers')).toEqual([]);
@@ -190,7 +239,7 @@ describe('One key field for every provider', () => {
       permissions: { query: async () => ({ state: 'granted' }) },
       clipboard: { readText: async () => 'csk-copied' },
     });
-    renderWithDashboard(<AiSettings />, dashboardData([]));
+    renderWithDashboard(<AiProvidersSettings />, dashboardData([]));
     // The pickup only takes a key for the provider just opened.
     fireEvent.click(await screen.findByRole('button', { name: /more providers/ }));
     fireEvent.click(
@@ -227,6 +276,9 @@ describe('Get started', () => {
     renderWithDashboard(<HomePage />, dashboardData([]));
     const first = await screen.findByRole('button', { name: /1\. Add Bitwarden/ });
     expect(first.closest('.get-started-item')).toHaveClass('is-next');
+    // Home shows only the next step until asked for the rest.
+    expect(screen.queryByRole('link', { name: /2\. Choose how your AI runs/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 5 steps' }));
     expect(screen.getByRole('link', { name: /2\. Choose how your AI runs/ })).toHaveAttribute('href', '/settings/ai');
     expect(screen.getByRole('link', { name: /3\. Install your first personal app/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /4\. Use Mu3Lab on your phone or laptop/ })).toBeInTheDocument();
@@ -240,7 +292,8 @@ describe('Get started', () => {
     vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
     stubFetch(api(true, []));
     renderWithDashboard(<HomePage />, dashboardData([]));
-    fireEvent.click(await screen.findByRole('link', { name: /Start chatting/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show all 5 steps' }));
+    fireEvent.click(screen.getByRole('link', { name: /Start chatting/ }));
     expect(await screen.findByText('1 of 5 complete')).toBeInTheDocument();
   });
 
@@ -270,7 +323,8 @@ describe('Get started', () => {
     const { HomePage } = await import('../home/HomePage');
     stubFetch(api(true, []));
     renderWithDashboard(<HomePage />, dashboardData([]));
-    fireEvent.click(await screen.findByRole('button', { name: /Use Mu3Lab on your phone or laptop/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show all 5 steps' }));
+    fireEvent.click(screen.getByRole('button', { name: /Use Mu3Lab on your phone or laptop/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Mark as complete' }));
     expect(await screen.findByText('1 of 5 complete')).toBeInTheDocument();
   });
@@ -292,9 +346,9 @@ describe('Get started', () => {
     signedIn = true;
     fireEvent.click(check);
     expect(await screen.findByText('1 of 5 complete')).toBeInTheDocument();
-    // Home folds finished steps into one row that shows them again.
+    // Home shows only the next step, with one row that shows them all again.
     expect(screen.queryByText(/Sign in to Bitwarden/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /1 step done/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 5 steps' }));
     expect(screen.getByText(/Sign in to Bitwarden/).closest('.get-started-item')).toHaveClass('is-done');
   });
 
@@ -303,9 +357,9 @@ describe('Get started', () => {
     stubFetch(api(true, [], ['Google Chrome'], true));
     renderWithDashboard(<HomePage />, dashboardData([]));
     expect(await screen.findByText('1 of 5 complete')).toBeInTheDocument();
-    // Home folds finished steps into one row that shows them again.
+    // Home shows only the next step, with one row that shows them all again.
     expect(screen.queryByText(/Sign in to Bitwarden/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /1 step done/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 5 steps' }));
     expect(screen.getByText(/Sign in to Bitwarden/).closest('.get-started-item')).toHaveClass('is-done');
   });
 
@@ -318,6 +372,7 @@ describe('Get started', () => {
     ];
     renderWithDashboard(<HomePage />, dashboardData(preinstalled));
     expect(await screen.findByText('0 of 5 complete')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 5 steps' }));
     expect(screen.getByRole('link', { name: /Install your first personal app/ })).toBeInTheDocument();
   });
 

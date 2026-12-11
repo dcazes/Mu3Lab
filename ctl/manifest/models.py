@@ -390,7 +390,7 @@ class Faq(Model):
 class Assistant(Model):
     title: str
     description: str
-    # The app's own rules; ctl/agent_context.py adds the rest of the assistant's context.
+    # The app's own rules; ctl/ai/agent_context.py adds the rest of the assistant's context.
     instructions: str
     # Who may use it: the whole household, or administrators only (an infrastructure app's
     # read-only assistant, which shows the whole server's people, sign-ins or backups).
@@ -413,7 +413,7 @@ class HomeWidgetKey(Model):
 
 class HomeWidgetSpec(Model):
     """A Home board widget this app offers. ``apps/<id>/widgets.py`` reads its data: a function named
-    after ``id`` (dashes as underscores) that takes a ``ctl.app_widgets.WidgetContext``."""
+    after ``id`` (dashes as underscores) that takes a ``ctl.home.app_widgets.WidgetContext``."""
 
     id: str = Field(pattern=r"^[a-z][a-z0-9-]{1,30}$")
     title: str = Field(min_length=1, max_length=40)
@@ -433,19 +433,19 @@ class HomeWidgetSpec(Model):
     largest: tuple[int, int] = (12, 8)
     start: tuple[int, int] = (4, 3)
     # How the dashboard draws it: figures and a list (the usual), or a view of its own, whose data
-    # the reader returns under ``view`` (ctl/app_widgets.py).
-    view: Literal["figures", "notes", "slideshow"] = "figures"
+    # the reader returns under ``view`` (ctl/home/app_widgets.py).
+    view: Literal["figures", "notes", "slideshow", "journal", "dreams", "budget", "player"] = "figures"
 
 
 class Chat(Model):
     assistant: Assistant | None = None
     connectors: tuple[str, ...] = ()  # folder names under apps/<id>/connectors/
-    # For a chat app (capability "chat"): how Mu3Lab adds the app assistants (ctl.chat_ops).
+    # For a chat app (capability "chat"): how Mu3Lab adds the app assistants (ctl.chat.chat_ops).
     workspace: Literal["", "lobe", "open_webui", "libre"] = ""
 
 
 class ModelRunner(Model):
-    """For a model runner (capability ``model_runner``): which API Mu3Lab drives (ctl.model_runners)."""
+    """For a model runner (capability ``model_runner``): which API Mu3Lab drives (ctl.ai.model_runners)."""
 
     engine: Literal["ollama_api"]
 
@@ -517,7 +517,7 @@ class Connector(Model):
     # that redirects plain HTTP because it expects to sit behind an HTTPS proxy.
     headers: dict[str, str] = Field(default_factory=dict)
     # The app keeps each person's data private, so everyone gets their own key, connector copy and
-    # ContextForge server rather than one shared assistant (ctl/person_connectors.py). Its provision
+    # ContextForge server rather than one shared assistant (ctl/chat/person_connectors.py). Its provision
     # script takes the person's username or email.
     per_person: bool = False
 
@@ -609,7 +609,7 @@ class BackupSpec(Model):
     skip: tuple[str, ...] = ()
     # Folders inside the app's data (under the data root, like ``romm/redis``) the app builds
     # again by itself. Live databases (their dumps are saved) and Redis, Valkey and RabbitMQ folders
-    # are left out without being listed (``ctl.database_dumps``).
+    # are left out without being listed (``ctl.backup.database_dumps``).
     ignore: tuple[Annotated[str, Field(pattern=r"^[a-z0-9-]+(/[A-Za-z0-9._-]+)+$")], ...] = ()
 
 
@@ -634,6 +634,38 @@ class MediaFolder(Model):
     def env(self) -> str:
         return "MU3LAB_MEDIA_" + self.name.upper().replace("-", "_")
 
+    @property
+    def title(self) -> str:
+        """What people call the library: "add-torrents" is "Add torrents"."""
+        return self.name.replace("-", " ").capitalize()
+
+
+# --- Machines ---------------------------------------------------------------------------
+
+
+class Placement(Model):
+    """Where an app may run when Mu3Lab has more than one machine (docs/multi-machine-plan.md §6)."""
+
+    # "home": only on the home machine (sign-in, the vault, backups, what everything else calls).
+    # Tier foundation is always home whatever this says: read ``AppManifest.home_only``.
+    machine: Literal["home", "any"] = "any"
+    # Apps that must run on the same machine as this one (they share a private network or files).
+    # The relation is symmetric: the catalog adds the reverse side, and a move moves the whole group.
+    with_apps: tuple[str, ...] = ()
+    # Shown in the move dialog when moving changes something people notice.
+    move_note: str = ""
+    # The app shows the media libraries on its own machine (as shared folders), so a library that moves
+    # away from that machine disappears from it; the move dialog says so.
+    shows_media: bool = False
+
+    @field_validator("with_apps")
+    @classmethod
+    def _app_ids(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        bad = [app_id for app_id in value if not APP_ID.fullmatch(app_id)]
+        if bad:
+            raise ValueError(f"with_apps holds app ids, not {', '.join(bad)}")
+        return value
+
 
 # --- Display ---------------------------------------------------------------------------
 
@@ -648,6 +680,41 @@ class Ui(Model):
 
 
 # --- The manifest -----------------------------------------------------------------------
+
+
+class LibrarySpec(Model):
+    """A big folder of people's own files inside the app's data (Immich's photos), which Settings >
+    Storage can move to another drive (ctl/drives/libraries.py). Media libraries (``media:``) move
+    the same way without being listed here."""
+
+    name: str = Field(pattern=r"^[a-z][a-z0-9-]{1,30}$")
+    title: str  # what people call it: "Photos and videos"
+    # Its folder inside the app's data folder (``data_dir``), for example "library".
+    path: str = Field(pattern=r"^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$")
+
+
+class ImportSpec(Model):
+    """Data a person can bring in from another service (ctl/imports): an export they made there,
+    which they put in their Nextcloud and the app's hooks read (``AppHooks.run_import``)."""
+
+    id: str = Field(pattern=r"^[a-z0-9-]+$", max_length=40)
+    title: str  # the service it comes from: "Google Photos"
+    summary: str  # what arrives, and where
+    # How to make the export there, one step each.
+    how: tuple[str, ...]
+    # The export's files: zip archives.
+    accepts: Literal["zip"] = "zip"
+
+
+class Guests(Model):
+    """This app may be given to people outside the household (ctl/household/guests.py).
+
+    Opt-in per app, for apps where a new sign-in sees nothing private: a guest signs in through
+    Authentik like anyone, and the app makes them an ordinary account of their own.
+    """
+
+    # What a guest sees once signed in, shown when an administrator ticks the app for them.
+    sees: str
 
 
 class AppManifest(Model):
@@ -679,17 +746,21 @@ class AppManifest(Model):
     depends_on: tuple[str, ...] = ()
     data_dir: str = ""  # folder under /srv/mu3lab/data; defaults to the app id
     media: tuple[MediaFolder, ...] = ()
+    libraries: tuple[LibrarySpec, ...] = ()
     backup: BackupSpec = BackupSpec()
+    placement: Placement = Placement()
     service: ServiceSpec
     route: Route | None = None
     # More private addresses, each with its own tailnet port, Caddy listener and access rule.
     extra_routes: tuple[ExtraRoute, ...] = ()
     sign_in: SignIn
+    guests: Guests | None = None
+    imports: tuple[ImportSpec, ...] = ()
     account: Account = Account()
     secrets: tuple[Secret, ...] = ()
     env: dict[str, str | dict[str, Any] | list[Any]] = Field(default_factory=dict)
     # Values assigned instead of ``env``'s while the app runs that build (a docker-compose.<mode>.yml,
-    # ctl/compute.py), e.g. Immich converting videos on the NVIDIA card. Each name also has its CPU
+    # ctl/host/compute.py), e.g. Immich converting videos on the NVIDIA card. Each name also has its CPU
     # value in ``env``, so switching back to the CPU build puts it back.
     build_env: dict[str, dict[str, str]] = Field(default_factory=dict)
     configuration: tuple[ConfigField, ...] = ()
@@ -735,6 +806,17 @@ class AppManifest(Model):
                 raise ValueError("an app on the home network has a tailnet route only behind Authentik's gate")
             if self.extra_routes:
                 raise ValueError("an app on the home network has at most one tailnet route")
+        if len({item.id for item in self.imports}) != len(self.imports):
+            raise ValueError("import ids must be unique")
+        if self.guests is not None and (
+            self.route is None
+            or self.route.audience != "household"
+            or self.sign_in.method not in {"oidc", "gate", "trusted_header"}
+            or any(extra.listen == "home" for extra in self.service.extra_ports)
+            or "chat" in self.capabilities
+        ):
+            # A guest must be stopped by Authentik at the app's own address, like everyone else.
+            raise ValueError("guests need a household tailnet route signed in through Authentik")
         if self.sign_in.method in {"gate", "trusted_header"} and (self.route is None or self.route.access == "open"):
             raise ValueError("gated sign-in needs a route whose access is gate or trusted_header")
         if self.route and self.route.access == "trusted_header" and self.sign_in.method != "trusted_header":
@@ -774,6 +856,14 @@ class AppManifest(Model):
             raise ValueError(f"env values may not overwrite generated secrets: {', '.join(sorted(clash))}")
         if ("model_runner" in self.capabilities) != (self.model_runner is not None):
             raise ValueError("a model runner (capability model_runner) declares model_runner.engine, and only it")
+        if self.id in self.placement.with_apps:
+            raise ValueError("placement.with_apps lists other apps, not the app itself")
+        if (
+            self.tier == "foundation"
+            and self.placement.machine != "home"
+            and "machine" in self.placement.model_fields_set
+        ):
+            raise ValueError("a foundation app stays on the home machine (placement.machine home)")
         return self
 
     @property
@@ -792,3 +882,12 @@ class AppManifest(Model):
     @property
     def removable(self) -> bool:
         return self.tier == "optional"
+
+    @property
+    def home_only(self) -> bool:
+        """It never leaves the home machine.
+
+        Foundation apps (Caddy, Authentik, Vaultwarden) are what make a machine the home machine, so
+        their tier says it without each manifest repeating it; other apps say ``placement.machine``.
+        """
+        return self.tier == "foundation" or self.placement.machine == "home"

@@ -1,5 +1,5 @@
 # Mu3Lab's backup service: Kopia's server makes, schedules and keeps every
-# backup (ctl/backup_service.py). It runs on the host network, listening on
+# backup (ctl/backup/backup_service.py). It runs on the host network, listening on
 # loopback only, so its before- and after-actions can reach Mu3Lab at
 # 127.0.0.1:8787. Each app's data folders are mounted read-only by
 # docker-compose.sources.yml, which Mu3Lab writes. The connection settings
@@ -8,7 +8,7 @@ name: mu3lab-kopia-ui
 
 services:
   kopia:
-    # The same pinned image Mu3Lab's own Kopia commands use (ctl/backups.py, KOPIA_IMAGE).
+    # The same pinned image Mu3Lab's own Kopia commands use (ctl/backup/backups.py, KOPIA_IMAGE).
     image: docker.io/kopia/kopia:0.23.1@sha256:89fd95ee2942880ca00eae964266958a394421ddbdf69bca62e38afc55f5900e
     restart: unless-stopped
     network_mode: host
@@ -28,7 +28,7 @@ services:
         && exec kopia server start --insecure --enable-actions --address=127.0.0.1:51515
         --refresh-interval=8760h --disable-file-logging --disable-content-log
     volumes:
-      # The backup folder may be on another drive (ctl/backup_location.py). Docker
+      # The backup folder may be on another drive (ctl/backup/backup_location.py). Docker
       # must never create it: with that drive missing it would start an empty
       # repository on the main drive.
       - type: bind
@@ -51,6 +51,52 @@ services:
       test: ["CMD-SHELL", "curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:51515/ | grep -q 401"]
       timeout: 5s
       start_period: 300s
+      start_interval: 10s
+      interval: 5m
+      retries: 3
+
+  # Serves the repository to Mu3Lab's other machines (ctl/backup/remote.py); only while another machine
+  # has joined: Mu3Lab starts it by name and sets COMPOSE_PROFILES for every later start and stop. It
+  # listens on home's private network address only, over TLS with the certificate Mu3Lab made, and each
+  # machine signs in as a Kopia user of its own. Its own identity (mu3lab-repository-server) owns no
+  # backups, so it never schedules any: the clients do.
+  repository-server:
+    image: docker.io/kopia/kopia:0.23.1@sha256:89fd95ee2942880ca00eae964266958a394421ddbdf69bca62e38afc55f5900e
+    profiles: [machines]
+    restart: unless-stopped
+    network_mode: host
+    env_file: [".env"]
+    environment:
+      KOPIA_CHECK_FOR_UPDATES: "false"
+      KOPIA_CACHE_DIRECTORY: /cache
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        kopia repository connect filesystem --path=/repo
+        --override-username=mu3lab --override-hostname=mu3lab-repository-server
+        --content-cache-size-mb=200 --metadata-cache-size-mb=200
+        && exec kopia server start --no-ui
+        --address=${MU3LAB_BACKUP_SERVER_ADDRESS:-127.0.0.1}:51516
+        --tls-cert-file=/server/cert.pem --tls-key-file=/server/key.pem
+        --refresh-interval=10m --disable-file-logging --disable-content-log
+    volumes:
+      - type: bind
+        source: ${MU3LAB_BACKUPS_ROOT:?MU3LAB_BACKUPS_ROOT is required}/kopia
+        target: /repo
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${MU3LAB_STATE_ROOT:?MU3LAB_STATE_ROOT is required}/kopia-repository-server
+        target: /server
+        read_only: true
+        bind: {create_host_path: false}
+    read_only: true
+    tmpfs: [/app/config, /tmp, "/cache:size=600m"]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      # Any answer over TLS means it is up; the check sends no password.
+      test: ["CMD-SHELL", "curl -sk -o /dev/null -w '%{http_code}' https://${MU3LAB_BACKUP_SERVER_ADDRESS:-127.0.0.1}:51516/ | grep -qE '^(200|401|403|404)$'"]
+      timeout: 5s
+      start_period: 120s
       start_interval: 10s
       interval: 5m
       retries: 3

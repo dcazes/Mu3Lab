@@ -11,7 +11,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from ctl.app import app
-from ctl.service_state import (
+from ctl.engine.service_state import (
     tailnet_dns_name,
     tailnet_serve_ports,
     tailnet_serve_status,
@@ -44,6 +44,7 @@ class TailscaleStatusTests(unittest.TestCase):
                 "online": True,
                 "dns_name": "mu3lab-8.example.ts.net",
                 "detail": "Connected to the tailnet.",
+                "key_expiry": "",
             },
         )
         self.assertEqual(
@@ -128,7 +129,9 @@ class TailscaleStatusTests(unittest.TestCase):
         self.assertEqual(errored, {"state": "unavailable", "ports": []})
 
     def test_legacy_serve_port_helper_still_returns_a_set(self):
-        with patch("ctl.service_state.tailnet_serve_status", return_value={"state": "available", "ports": [443, 8443]}):
+        with patch(
+            "ctl.engine.service_state.tailnet_serve_status", return_value={"state": "available", "ports": [443, 8443]}
+        ):
             self.assertEqual(tailnet_serve_ports(), {443, 8443})
             self.assertIsInstance(tailnet_serve_ports(), set)
 
@@ -148,7 +151,10 @@ class SystemTailscaleContractTests(unittest.TestCase):
                 "ctl.status.host.psutil.virtual_memory",
                 return_value=SimpleNamespace(total=100, used=40, percent=40),
             ),
-            patch("ctl.status.host.psutil.disk_usage", return_value=SimpleNamespace(total=500, used=200, percent=40)),
+            patch(
+                "ctl.status.host.psutil.disk_usage",
+                return_value=SimpleNamespace(total=500, used=200, free=300, percent=40),
+            ),
             patch("ctl.status.host.psutil.cpu_percent", return_value=2.0),
             patch("ctl.status.host.psutil.boot_time", return_value=1),
             patch("ctl.status.host.process.completed", return_value=SimpleNamespace(returncode=0, stdout="active\n")),
