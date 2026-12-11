@@ -9,10 +9,10 @@ leaving Authentik as the only way in.
 from __future__ import annotations
 
 import json
-import os
 import re
 import urllib.error
 import urllib.request
+import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -65,12 +65,7 @@ def _go(ctx: HookContext, service: str, folder: Path, key: str, args: list[str])
         ["docker", "compose", "-f", str(IMPORTER), "run", "--rm", "--no-deps", service, *args],
         log,
         timeout=IMPORT_TIMEOUT,
-        env={
-            "IMMICH_KEY": key,
-            "MU3LAB_IMPORT_FOLDER": str(folder),
-            "MU3LAB_UID": str(os.getuid()),
-            "MU3LAB_GID": str(os.getgid()),
-        },
+        env={"IMMICH_KEY": key, "MU3LAB_IMPORT_FOLDER": str(folder)},
         context=actions.project_context(ctx.project),
     )
     if rc:
@@ -104,18 +99,181 @@ def _admin(port: int, key: str, path: str, method: str = "GET", data: object = N
     return json.loads(raw) if raw else None
 
 
+LIBRARY = "library.json"  # each photo's file, dates, favourite, archive and description; their albums
+FILES = "files"
+PAGE = 1000
+CHUNK = 1024 * 1024
+# What Immich's search returns per call is one visibility; locked photos need the person's PIN, so stay.
+VISIBILITIES = ("timeline", "archive", "hidden")
+
+
+def _search(port: int, key: str, filters: dict[str, Any]) -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = []
+    page: int | None = 1
+    while page:
+        reply = _admin(port, key, "/api/search/metadata", method="POST", data={**filters, "page": page, "size": PAGE})
+        assets = (reply or {}).get("assets") or {}
+        found.extend(assets.get("items") or [])
+        page = int(assets["nextPage"]) if assets.get("nextPage") else None
+    return found
+
+
+def _assets(port: int, key: str) -> list[dict[str, Any]]:
+    found: dict[str, dict[str, Any]] = {}
+    for visibility in VISIBILITIES:
+        for item in _search(port, key, {"visibility": visibility, "withExif": True}):
+            found[item["id"]] = item
+    return list(found.values())
+
+
+def _download(port: int, key: str, asset_id: str, target: Path) -> None:
+    request_ = urllib.request.Request(
+        f"http://127.0.0.1:{port}/api/assets/{asset_id}/original", headers={"x-api-key": key}
+    )
+    partial = target.with_name(target.name + ".part")
+    try:
+        with urllib.request.urlopen(request_, timeout=600) as response, partial.open("wb") as out:
+            while chunk := response.read(CHUNK):
+                out.write(chunk)
+    except (urllib.error.URLError, OSError) as exc:
+        raise RuntimeError(f"Immich didn't send a photo: {exc}") from exc
+    partial.replace(target)
+
+
+def _upload(port: int, key: str, path: Path, fields: dict[str, str]) -> dict[str, Any]:
+    """One file into the key's owner's library, sent in pieces (videos can be large)."""
+    boundary = uuid.uuid4().hex
+    head = b"".join(
+        f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode()
+        for name, value in fields.items()
+    )
+    head += (
+        f'--{boundary}\r\nContent-Disposition: form-data; name="assetData"; '
+        f'filename="{path.name}"\r\nContent-Type: application/octet-stream\r\n\r\n'
+    ).encode()
+    tail = f"\r\n--{boundary}--\r\n".encode()
+
+    def body() -> Iterator[bytes]:
+        yield head
+        with path.open("rb") as source:
+            while chunk := source.read(CHUNK):
+                yield chunk
+        yield tail
+
+    request_ = urllib.request.Request(
+        f"http://127.0.0.1:{port}/api/assets",
+        data=body(),
+        headers={
+            "x-api-key": key,
+            "Accept": "application/json",
+            "Content-Type": f"multipart/form-data; boundary={boundary}",
+            "Content-Length": str(len(head) + path.stat().st_size + len(tail)),
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request_, timeout=3600) as response:
+            return json.loads(response.read())
+    except (urllib.error.URLError, OSError, ValueError) as exc:
+        raise RuntimeError(f"Immich didn't take {path.name}: {exc}") from exc
+
+
+def _export(port: int, key: str, folder: Path, log) -> int:
+    """Every photo and video of the key's owner, by its original name, with what Immich knows of it."""
+    files = folder / FILES
+    files.mkdir(parents=True, exist_ok=True)
+    kept = []
+    for number, asset in enumerate(_assets(port, key), 1):
+        name = re.sub(r"[/\\\x00]", "_", str(asset.get("originalFileName") or asset["id"]))
+        target = files / asset["id"] / name
+        target.parent.mkdir(exist_ok=True)
+        if not target.is_file():  # an export picked up again skips what it already has
+            _download(port, key, asset["id"], target)
+        if number % 200 == 0:
+            log(f"{number} photos and videos so far.")
+        kept.append(
+            {
+                "id": asset["id"],
+                "file": f"{FILES}/{asset['id']}/{name}",
+                "created": asset.get("fileCreatedAt") or "",
+                "modified": asset.get("fileModifiedAt") or "",
+                "favourite": bool(asset.get("isFavorite")),
+                "visibility": asset.get("visibility") or "timeline",
+                "description": (asset.get("exifInfo") or {}).get("description") or "",
+            }
+        )
+    me = (_admin(port, key, "/api/users/me") or {}).get("id")
+    albums = []
+    for album in _admin(port, key, "/api/albums") or []:
+        full = _admin(port, key, f"/api/albums/{album['id']}") or {}
+        owners = [item["user"]["id"] for item in full.get("albumUsers") or [] if item.get("role") == "owner"]
+        if me not in owners:  # albums others shared with them stay theirs
+            continue
+        inside = {
+            item["id"]
+            for visibility in VISIBILITIES
+            for item in _search(port, key, {"albumIds": [album["id"]], "visibility": visibility})
+        }
+        albums.append(
+            {
+                "name": full.get("albumName") or "",
+                "description": full.get("description") or "",
+                "assets": sorted(inside),
+            }
+        )
+    (folder / LIBRARY).write_text(json.dumps({"assets": kept, "albums": albums}, indent=2))
+    return len(kept)
+
+
+def _restore(port: int, key: str, folder: Path, log) -> int:
+    library = json.loads((folder / LIBRARY).read_text())
+    made: dict[str, str] = {}
+    for number, item in enumerate(library["assets"], 1):
+        fields = {
+            "deviceAssetId": item["id"],
+            "deviceId": "mu3lab-bring-back",
+            "fileCreatedAt": item["created"],
+            "fileModifiedAt": item["modified"] or item["created"],
+            "isFavorite": "true" if item["favourite"] else "false",
+            "visibility": item["visibility"],
+        }
+        # Already there (an earlier try, or the same photo twice): Immich answers with that one.
+        made[item["id"]] = _upload(port, key, folder / item["file"], fields)["id"]
+        if item["description"]:
+            _admin(
+                port, key, f"/api/assets/{made[item['id']]}", method="PUT", data={"description": item["description"]}
+            )
+        if number % 200 == 0:
+            log(f"{number} photos and videos back so far.")
+    existing = {album.get("albumName"): album["id"] for album in _admin(port, key, "/api/albums") or []}
+    for album in library["albums"]:
+        ids = [made[old] for old in album["assets"] if old in made]
+        if album["name"] in existing:
+            _admin(port, key, f"/api/albums/{existing[album['name']]}/assets", method="PUT", data={"ids": ids})
+        else:
+            _admin(
+                port,
+                key,
+                "/api/albums",
+                method="POST",
+                data={"albumName": album["name"], "description": album["description"], "assetIds": ids},
+            )
+    if len(made) != len(library["assets"]):
+        raise RuntimeError(f"Only {len(made)} of {len(library['assets'])} photos and videos went back.")
+    return len(made)
+
+
 class Hooks(AppHooks):
-    person_data = "Photos and videos, with their dates, places and albums"
+    person_data = "Photos and videos, with their dates, favourites, descriptions and albums"
 
     def export_person(self, ctx: HookContext, person: dict[str, str], folder: Path) -> str:
-        folder.mkdir(parents=True, exist_ok=True)
+        port = ctx.app.manifest.service.local_port
         try:
             with _key(ctx, person["email"]) as key:
-                lines = _go(ctx, "archiver", folder, key, [])
+                count = _export(port, key, folder, ctx.log)
         except NotYet:
             return "They never opened Immich, so there were no photos."
-        count = _count(lines, "written|archived|downloaded")
-        return f"{count} photos and videos." if count is not None else "Their photos and videos."
+        return f"{count} photos and videos, with their albums."
 
     def delete_person(self, ctx: HookContext, person: dict[str, str]) -> str:
         port = ctx.app.manifest.service.local_port
@@ -132,10 +290,11 @@ class Hooks(AppHooks):
         return "Their Immich account, photos and videos are deleted."
 
     def restore_person(self, ctx: HookContext, person: dict[str, str], folder: Path) -> str:
+        if not (folder / LIBRARY).is_file():
+            return "There were no photos of theirs."
         with _key(ctx, person["email"]) as key:
-            lines = _go(ctx, "restorer", folder, key, [])
-        count = _count(lines, "uploaded")
-        return f"{count} photos and videos are back." if count is not None else "Their photos and videos are back."
+            count = _restore(ctx.app.manifest.service.local_port, key, folder, ctx.log)
+        return f"{count} photos and videos are back, with their albums."
 
     def bootstrap_account(self, ctx: HookContext) -> str:
         assert ctx.owner is not None and ctx.facts is not None
