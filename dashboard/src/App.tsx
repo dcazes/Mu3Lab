@@ -12,7 +12,7 @@ import { ChatPage } from './features/chat/ChatPage';
 import { HomePage } from './features/home/HomePage';
 import { navigate, usePath } from './lib/router';
 import { refreshSubscription } from './lib/push';
-import { loadAppearance, useTheme } from './lib/theme';
+import { loadAppearance, useAppearance, useTheme } from './lib/theme';
 import { CommandPalette } from './shell/CommandPalette';
 import { PageBoundary } from './shell/PageBoundary';
 import { MakeHomeOverlay, useMoveWatch, useMoving } from './shell/MakeHomeOverlay';
@@ -54,6 +54,18 @@ function preloadPages() {
     void loadPeople();
   }, 2000);
   return () => window.clearTimeout(timer);
+}
+
+/** The theme's backdrop behind a page, softened toward the page colour so text on it stays easy to read. */
+function PageBackdrop() {
+  const backdrop = useAppearance().resolved.theme.backdrop;
+  if (!backdrop) return null;
+  return (
+    <div className="board-backdrop page-backdrop" aria-hidden>
+      <div className={`board-backdrop-image is-${backdrop}`} />
+      <div className="board-backdrop-dim" />
+    </div>
+  );
 }
 
 export function Routes() {
@@ -136,6 +148,8 @@ function Shell() {
         toggle={toggleSidebar}
       />
       <MobileBar openSearch={() => setSearchOpen(true)} theme={preference} setTheme={setPreference} />
+      {/* Home draws its own board's backdrop; chat fills the window. */}
+      {path !== '/' && path !== '/chat' && <PageBackdrop />}
       {/* Chat fills the window edge to edge; Home's board fills its width. */}
       <main
         id="main"

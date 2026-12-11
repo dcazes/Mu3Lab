@@ -212,15 +212,6 @@
   grid-row: span 2;
 }
 
-.theme-sample.is-large {
-  height: 88px;
-  width: 180px;
-}
-
-.viz-summary .theme-sample.is-large {
-  margin-top: var(--space-3);
-}
-
 /* ---------- Notifications ---------- */
 .notify-group {
   display: flex;
@@ -369,4 +360,132 @@
 }
 .ports-reach-legend b {
   color: var(--text);
+}
+
+/* ---------- Appearance: the live preview, kept in view while choosing ---------- */
+.look-preview-pin {
+  position: sticky;
+  top: 12px;
+  z-index: 5;
+  margin-bottom: 16px;
+}
+
+@media (max-width: 760px) {
+  .look-preview-pin {
+    top: calc(60px + env(safe-area-inset-top));
+  }
+}
+
+.look-preview {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--board-gap, 12px);
+  padding: var(--board-gap, 12px);
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  box-shadow: var(--shadow-md);
+  isolation: isolate;
+}
+
+.look-preview-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+}
+
+.look-preview-backdrop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: var(--bg);
+  opacity: 0.2;
+}
+
+.look-preview-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--widget-pad, 12px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--surface) calc(100% - var(--see-through, 0%)), transparent);
+  box-shadow: var(--shadow-sm);
+}
+
+.look-preview[data-tile='outlined'] .look-preview-card {
+  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--surface) calc(60% - var(--see-through, 0%) * 0.6), transparent);
+  box-shadow: none;
+}
+
+.look-preview[data-tile='frosted'] .look-preview-card {
+  border-color: color-mix(in srgb, var(--border-strong) 60%, transparent);
+  background: color-mix(in srgb, var(--surface) calc(72% - var(--see-through, 0%) * 0.7), transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.3);
+  backdrop-filter: blur(16px) saturate(1.3);
+}
+
+.look-preview-card small {
+  color: var(--text-3);
+  font-size: var(--text-2xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.look-preview-card b {
+  color: var(--text);
+  font-size: var(--text-xl);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.look-preview-card > span:not(.btn, .look-preview-apps) {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.look-preview-apps {
+  display: flex;
+  gap: 4px;
+  margin: 2px 0 4px;
+}
+
+.look-preview-card .btn {
+  align-self: flex-start;
+}
+
+.look-preview-apps i {
+  width: 18px;
+  height: 18px;
+  border-radius: calc(var(--radius-sm) * var(--round, 1));
+  background: var(--accent-soft);
+}
+
+.look-preview .btn {
+  min-height: 0;
+  pointer-events: none;
+}
+
+/* The see-through slider and its figure. */
+.see-through {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.see-through input {
+  width: 160px;
+  accent-color: var(--accent);
+}
+
+.see-through output {
+  min-width: 4ch;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
 }

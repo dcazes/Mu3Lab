@@ -112,7 +112,7 @@ export function BoardView({
   // The side panel is the Add list only; a picked widget's settings drop down from its gear.
   const showPanel = board.editing && panel === 'add';
   const look = board.look;
-  const tile = look.tile === 'theme' ? resolved.theme.tile : look.tile;
+  const tile = look.tile === 'theme' ? resolved.tile : look.tile;
   let content: ReactNode;
   if (!board.loaded)
     content = board.error ? (
@@ -172,7 +172,7 @@ export function BoardView({
             <div
               className={`board${board.editing ? ' is-editing' : ''}`}
               data-tile={tile}
-              style={{ '--see-through': `${look.see_through}%` } as React.CSSProperties}
+              style={{ '--see-through': `${look.see_through || resolved.seeThrough}%` } as React.CSSProperties}
             >
               {content}
             </div>

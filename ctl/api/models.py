@@ -2590,6 +2590,10 @@ class Appearance(ApiModel):
     text: Literal["small", "default", "large"] = "default"
     # App icons on a tinted tile, the glyph alone, or one quiet colour.
     icons: Literal["tiles", "plain", "mono"] = "tiles"
+    # Cards as the theme draws them, or filled, outlined or frosted on any theme; and how much of the
+    # backdrop shows through them.
+    cards: Literal["theme", "filled", "outlined", "frosted"] = "theme"
+    see_through: int = Field(default=0, ge=0, le=60)
 
 
 class ChecklistSeenRequest(RequestModel):

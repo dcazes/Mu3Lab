@@ -22,6 +22,10 @@ DENSITY = ("theme", "compact", "comfortable", "spacious")
 TEXT = ("small", "default", "large")
 # App icons: on a tinted tile (the default), the glyph alone, or one quiet colour.
 ICONS = ("tiles", "plain", "mono")
+# Cards on every page: as the theme draws them, or filled, outlined or frosted glass on any theme;
+# and how much of the backdrop shows through them (percent).
+CARDS = ("theme", "filled", "outlined", "frosted")
+MOST_SEE_THROUGH = 60
 DEFAULTS: dict[str, Any] = {
     "mode": "system",
     "theme": "mu3lab",
@@ -30,6 +34,8 @@ DEFAULTS: dict[str, Any] = {
     "density": "theme",
     "text": "default",
     "icons": "tiles",
+    "cards": "theme",
+    "see_through": 0,
 }
 
 
@@ -50,7 +56,15 @@ def checked(value: Any) -> dict[str, Any]:
         "density": one("density", DENSITY),
         "text": one("text", TEXT),
         "icons": one("icons", ICONS),
+        "cards": one("cards", CARDS),
+        "see_through": _percent(given.get("see_through")),
     }
+
+
+def _percent(value: Any) -> int:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return 0
+    return max(0, min(MOST_SEE_THROUGH, round(value)))
 
 
 def read(uid: str) -> dict[str, Any]:

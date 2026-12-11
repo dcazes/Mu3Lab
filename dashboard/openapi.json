@@ -707,6 +707,17 @@
             "title": "Accent",
             "type": "string"
           },
+          "cards": {
+            "default": "theme",
+            "enum": [
+              "theme",
+              "filled",
+              "outlined",
+              "frosted"
+            ],
+            "title": "Cards",
+            "type": "string"
+          },
           "density": {
             "default": "theme",
             "enum": [
@@ -748,6 +759,13 @@
             ],
             "title": "Roundness",
             "type": "string"
+          },
+          "see_through": {
+            "default": 0,
+            "maximum": 60.0,
+            "minimum": 0.0,
+            "title": "See Through",
+            "type": "integer"
           },
           "text": {
             "default": "default",

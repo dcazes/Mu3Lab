@@ -2228,3 +2228,33 @@ main:focus {
   background: var(--surface-2);
   color: var(--text-2);
 }
+
+/* ---------- Cards over a theme's backdrop (Settings > Appearance) ----------
+   A theme with a backdrop shows it behind every page. Boxes then take the person's card style:
+   filled, outlined or frosted glass, with --see-through of the backdrop showing through. */
+/* Page text sits right on it, so the wash is strong enough to keep secondary text at 4.5:1. Most
+   gradients are dark, so a light page needs far more of it than a dark one. */
+.page-backdrop .board-backdrop-dim {
+  opacity: 0.86;
+}
+
+:root[data-theme='dark'] .page-backdrop .board-backdrop-dim {
+  opacity: 0.45;
+}
+
+:root[data-backdrop] .main:not(.main-wide, .main-full) :is(.card, .collapsible) {
+  background: color-mix(in srgb, var(--surface) calc(100% - var(--see-through, 0%)), transparent);
+}
+
+:root[data-backdrop][data-tile='outlined'] .main:not(.main-wide, .main-full) :is(.card, .collapsible) {
+  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--surface) calc(60% - var(--see-through, 0%) * 0.6), transparent);
+  box-shadow: none;
+}
+
+:root[data-backdrop][data-tile='frosted'] .main:not(.main-wide, .main-full) :is(.card, .collapsible) {
+  border-color: color-mix(in srgb, var(--border-strong) 60%, transparent);
+  background: color-mix(in srgb, var(--surface) calc(72% - var(--see-through, 0%) * 0.7), transparent);
+  -webkit-backdrop-filter: blur(16px) saturate(1.3);
+  backdrop-filter: blur(16px) saturate(1.3);
+}

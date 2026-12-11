@@ -1,5 +1,5 @@
 import { Check } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Card, PageHeader } from '../../components/Layout';
 import { Segmented } from '../../components/Segmented';
 import { Summary } from '../../components/Viz';
@@ -30,6 +30,12 @@ const TEXT: [Appearance['text'], string][] = [
   ['default', 'Default'],
   ['large', 'Large'],
 ];
+const CARDS: [Appearance['cards'], string][] = [
+  ['theme', 'Theme'],
+  ['filled', 'Filled'],
+  ['outlined', 'Outlined'],
+  ['frosted', 'Frosted'],
+];
 const ICONS: [Appearance['icons'], string][] = [
   ['tiles', 'Tiles'],
   ['plain', 'Plain'],
@@ -51,10 +57,10 @@ const ACCENT_NAMES: Record<string, string> = {
 };
 
 /** A tiny Home board drawn the way the theme draws it: its backdrop, corners, spacing, cards and accent. */
-function ThemeSample({ theme, accent = theme.accent, large }: { theme: Theme; accent?: string; large?: boolean }) {
+function ThemeSample({ theme, accent = theme.accent }: { theme: Theme; accent?: string }) {
   return (
     <span
-      className={`theme-sample${theme.backdrop ? '' : ' is-plain'}${large ? ' is-large' : ''}`}
+      className={`theme-sample${theme.backdrop ? '' : ' is-plain'}`}
       data-tile={theme.tile}
       style={
         {
@@ -95,6 +101,46 @@ function Choices<T extends string>({
   );
 }
 
+/**
+ * What the choices look like, kept in view while they are made: a small board on the theme's
+ * backdrop, drawn with the real accent, corners, text size and card style, so each tap shows at once.
+ */
+function LivePreview() {
+  const { resolved } = useAppearance();
+  const backdrop = resolved.theme.backdrop;
+  const now = new Date();
+  return (
+    <div
+      className="look-preview"
+      data-tile={resolved.tile}
+      style={{ '--see-through': `${resolved.seeThrough}%` } as React.CSSProperties}
+      aria-label="Preview of how Mu3Lab looks"
+      role="img"
+    >
+      <div className={`look-preview-backdrop${backdrop ? ` is-${backdrop}` : ''}`} />
+      <div className="look-preview-card">
+        <small>Clock</small>
+        <b>{now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</b>
+        <span>{now.toLocaleDateString([], { weekday: 'long' })}</span>
+      </div>
+      <div className="look-preview-card">
+        <small>Weather</small>
+        <b>4°</b>
+        <span>Cloudy</span>
+      </div>
+      <div className="look-preview-card">
+        <small>Apps</small>
+        <span className="look-preview-apps">
+          <i />
+          <i />
+          <i />
+        </span>
+        <span className="btn btn-primary btn-sm">Open</span>
+      </div>
+    </div>
+  );
+}
+
 /** One line of the Fine-tune card: what it changes, then its control. */
 function TuneRow({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
@@ -121,6 +167,14 @@ export function AppearanceSettings() {
     save(patch);
     toastUndo('Saved', () => save(before), 'appearance-saved');
   };
+  // Where the see-through slider started, so letting go offers Undo back to it.
+  const [dragFrom, setDragFrom] = useState<number | null>(null);
+  const settle = () => {
+    if (dragFrom === null) return;
+    const from = dragFrom;
+    setDragFrom(null);
+    if (from !== appearance.see_through) toastUndo('Saved', () => save({ see_through: from }), 'appearance-saved');
+  };
   const accentName = appearance.accent ? (ACCENT_NAMES[appearance.accent.toLowerCase()] ?? 'Custom') : 'The theme’s';
   return (
     <>
@@ -140,10 +194,13 @@ export function AppearanceSettings() {
           </>
         }
       />
-      <Summary tone="gray" picture={<ThemeSample theme={resolved.theme} accent={resolved.accent} large />}>
+      <Summary tone="gray">
         {resolved.theme.name} theme, {resolved.dark ? 'dark' : 'light'} mode, {accentName.toLowerCase()} accent,{' '}
         {deviceOnly ? 'kept on this device only.' : 'on every device you sign in on.'}
       </Summary>
+      <div className="look-preview-pin">
+        <LivePreview />
+      </div>
       <div className="appearance-scope">
         <Choices
           label="Apply changes to"
@@ -263,6 +320,40 @@ export function AppearanceSettings() {
               options={TEXT}
               onChange={(text) => setAppearance({ text })}
             />
+          </TuneRow>
+          <TuneRow
+            label="Cards"
+            hint={
+              resolved.theme.backdrop
+                ? 'How boxes sit on the theme’s backdrop, on every page.'
+                : 'How boxes sit on the page. Frosted shows best on a theme with a backdrop.'
+            }
+          >
+            <Choices
+              label="Cards"
+              value={appearance.cards}
+              options={CARDS}
+              onChange={(cards) => setAppearance({ cards })}
+            />
+          </TuneRow>
+          <TuneRow label="See-through" hint="How much of the backdrop shows through cards.">
+            <span className="see-through">
+              <input
+                type="range"
+                min={0}
+                max={60}
+                step={5}
+                aria-label="See-through"
+                value={appearance.see_through}
+                // Shown while dragging; saved (with Undo) when let go.
+                onChange={(event) => save({ see_through: Number(event.target.value) })}
+                onPointerDown={() => setDragFrom(appearance.see_through)}
+                onKeyDown={() => setDragFrom((from) => from ?? appearance.see_through)}
+                onPointerUp={() => settle()}
+                onKeyUp={() => settle()}
+              />
+              <output>{appearance.see_through}%</output>
+            </span>
           </TuneRow>
           <TuneRow label="App icons">
             <Choices

@@ -10,6 +10,7 @@ import {
   TEXT_SCALE,
   themeOf,
   type Theme,
+  type Tile,
 } from './themes';
 
 /** The person's look, every part set (the API leaves defaults out). */
@@ -41,6 +42,8 @@ export const DEFAULT_APPEARANCE: Appearance = {
   density: 'theme',
   text: 'default',
   icons: 'tiles',
+  cards: 'theme',
+  see_through: 0,
 };
 
 function read(key: string) {
@@ -93,6 +96,10 @@ export interface Resolved {
   roundness: Roundness;
   density: Density;
   spacing: (typeof DENSITY)[Density];
+  /** How cards are drawn on every page: the theme's way unless the person chose one. */
+  tile: Tile;
+  /** How much of the backdrop shows through cards, in percent. */
+  seeThrough: number;
 }
 
 export function resolve(value: Appearance): Resolved {
@@ -106,6 +113,8 @@ export function resolve(value: Appearance): Resolved {
     roundness: value.roundness === 'theme' ? theme.roundness : value.roundness,
     density,
     spacing: DENSITY[density],
+    tile: value.cards === 'theme' || !value.cards ? theme.tile : value.cards,
+    seeThrough: value.see_through ?? 0,
   };
 }
 
@@ -114,7 +123,11 @@ export function applyAppearance(value: Appearance) {
   const look = resolve(value);
   root.dataset.theme = look.dark ? 'dark' : 'light';
   root.dataset.density = look.density;
-  root.dataset.tile = look.theme.tile;
+  root.dataset.tile = look.tile;
+  // The theme's backdrop sits behind every page (Home draws its board's own).
+  if (look.theme.backdrop) root.dataset.backdrop = look.theme.backdrop;
+  else delete root.dataset.backdrop;
+  root.style.setProperty('--see-through', `${look.seeThrough}%`);
   root.dataset.icons = value.icons ?? 'tiles';
   for (const [name, token] of Object.entries(accentTokens(look.accent, look.dark))) root.style.setProperty(name, token);
   root.style.setProperty('--round', String(ROUNDNESS[look.roundness]));

@@ -121,6 +121,15 @@ class WidgetLookTests(unittest.TestCase):
         self.assertEqual(appearance.checked({"icons": "mono"})["icons"], "mono")
         self.assertEqual(appearance.checked({"icons": "neon"})["icons"], "tiles")
 
+    def test_cards_and_see_through_on_any_theme(self) -> None:
+        from ctl.home import appearance
+
+        chosen = appearance.checked({"cards": "frosted", "see_through": 35})
+        self.assertEqual((chosen["cards"], chosen["see_through"]), ("frosted", 35))
+        odd = appearance.checked({"cards": "glass", "see_through": 400})
+        self.assertEqual((odd["cards"], odd["see_through"]), ("theme", 60))
+        self.assertEqual(appearance.checked({"see_through": "lots"})["see_through"], 0)
+
 
 if __name__ == "__main__":
     unittest.main()

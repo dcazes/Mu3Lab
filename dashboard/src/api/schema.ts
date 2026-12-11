@@ -4146,6 +4146,12 @@ export interface components {
        */
       accent?: string;
       /**
+       * Cards
+       * @default theme
+       * @enum {string}
+       */
+      cards?: 'theme' | 'filled' | 'outlined' | 'frosted';
+      /**
        * Density
        * @default theme
        * @enum {string}
@@ -4169,6 +4175,11 @@ export interface components {
        * @enum {string}
        */
       roundness?: 'theme' | 'sharp' | 'soft' | 'round';
+      /**
+       * See Through
+       * @default 0
+       */
+      see_through?: number;
       /**
        * Text
        * @default default
