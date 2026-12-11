@@ -16,12 +16,14 @@ Checked against Wallos v5.11.2: registration.php, includes/oidc/.
 
 from __future__ import annotations
 
+import base64
 import secrets
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
-from ctl.engine.hooks import AppHooks, HookContext
+from ctl.engine.hooks import AppHooks, HookContext, NotYet
 from ctl.store.control_state import ControlState
 
 # The currencies Wallos v5.11.2 gives every account (registration.php); others fall back to US dollars.
@@ -61,7 +63,47 @@ def currency(ctx: HookContext) -> str:
     return chosen if chosen in CURRENCIES else "USD"
 
 
+PERSON_SCRIPT = Path(__file__).resolve().parent / "scripts" / "person-data.php"
+EXPORT = "wallos.json"
+
+
+def _person_step(ctx: HookContext, step: str, email: str, payload: str = "") -> dict[str, str]:
+    script = PERSON_SCRIPT.read_text(encoding="utf-8")
+    if payload:
+        # The export travels inside the script on standard input: never on a command line, any size.
+        script = f"<?php $MU3LAB_PAYLOAD = '{payload}'; ?>" + script
+    result = ctx.compose.run_script("wallos", AS_WEB_USER, script, ctx.log, args=[step, email], timeout=600)
+    if not result.ok:
+        if (result.error or "").startswith("NOT_YET"):
+            raise NotYet(result.error)
+        raise RuntimeError(result.error or "Wallos didn't finish.")
+    return result.outputs
+
+
 class Hooks(AppHooks):
+    person_data = "Subscriptions, with their categories, payment methods, household and logos"
+
+    def export_person(self, ctx: HookContext, person: dict[str, str], folder: Path) -> str:
+        made = _person_step(ctx, "export", person["email"])
+        if made.get("none"):
+            return "They had no Wallos account."
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / EXPORT).write_text(base64.b64decode(made["data"]).decode())
+        return f"{made['count']} subscriptions."
+
+    def delete_person(self, ctx: HookContext, person: dict[str, str]) -> str:
+        done = _person_step(ctx, "delete", person["email"])
+        return (
+            "They had no Wallos account." if done.get("none") else "Their Wallos account and subscriptions are deleted."
+        )
+
+    def restore_person(self, ctx: HookContext, person: dict[str, str], folder: Path) -> str:
+        if not (folder / EXPORT).is_file():
+            return "There were no subscriptions of theirs."
+        payload = base64.b64encode((folder / EXPORT).read_bytes()).decode()
+        done = _person_step(ctx, "restore", person["email"], payload)
+        return f"{done['count']} subscriptions are back."
+
     def bootstrap_account(self, ctx: HookContext) -> str:
         assert ctx.owner is not None
         port = ctx.app.manifest.service.local_port
