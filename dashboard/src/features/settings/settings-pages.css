@@ -13,12 +13,6 @@
   margin-bottom: 0;
 }
 
-.activity-filters [aria-pressed='true'] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--text);
-}
-
 .activity-day {
   display: flex;
   flex-direction: column;

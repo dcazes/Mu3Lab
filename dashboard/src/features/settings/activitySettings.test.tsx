@@ -51,9 +51,9 @@ describe('Activity', () => {
     expect(screen.getByText(/job\.claimed · job\.claimed text/)).toBeInTheDocument();
   });
 
-  it('Failures only keeps the failed ones', () => {
+  it('the Errors filter keeps the failed ones', () => {
     renderWithDashboard(<ActivitySettings />, data());
-    fireEvent.click(screen.getByRole('button', { name: 'Failures only' }));
+    fireEvent.click(screen.getByRole('radio', { name: 'Errors' }));
     expect(screen.getAllByText('Machines · Update agent')).toHaveLength(1);
     expect(within(screen.getByRole('region', { name: 'Today' })).getByText('Failed')).toBeInTheDocument();
   });

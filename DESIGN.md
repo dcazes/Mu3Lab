@@ -77,6 +77,7 @@ Flat with borders. Shadows only for what floats: dialogs, menus, toasts.
 ## Components
 
 - **Choices:** 2 to 4 are side-by-side buttons; longer lists use the Mu3Lab picker, not the browser's dropdown.
+- **Filters:** one row of side-by-side buttons above a list, "All" first and "Errors" last where things can fail.
 - **Saving:** a single switch saves at once, with Undo. A form with several fields has one Save bar at the bottom of the page.
 - **Dialogs:** focus returns to what opened them; a destructive confirmation starts on Cancel.
 - **State:** the shared badge and dot, with a plain word.

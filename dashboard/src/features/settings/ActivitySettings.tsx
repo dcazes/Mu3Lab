@@ -10,13 +10,14 @@ import { Link } from '../../lib/router';
 import { useDashboard } from '../../state/dashboard';
 import { JobDialog, useJobSubject } from '../activity/JobDialog';
 
-type Filter = 'all' | 'jobs' | 'changes' | 'people';
+type Filter = 'all' | 'jobs' | 'changes' | 'people' | 'errors';
 
 const FILTERS: { value: Filter; label: string }[] = [
   { value: 'all', label: 'All' },
   { value: 'jobs', label: 'Installs & updates' },
   { value: 'changes', label: 'Changes' },
   { value: 'people', label: 'People & sign-in' },
+  { value: 'errors', label: 'Errors' },
 ];
 
 const FIX_PAGE: Record<string, string> = {
@@ -274,12 +275,11 @@ export function weekSummary(entries: Entry[], isFailure: (entry: Entry) => boole
 /**
  * Everything that happened on this Mu3Lab, newest first, under a heading per day: one row per install,
  * update or other job (its steps behind a disclosure, the full log in a dialog), and the changes people
- * made (who, what, when). Filters narrow it down; "Failures only" keeps what went wrong.
+ * made (who, what, when). Filters narrow it down; "Errors" keeps what went wrong, of every kind.
  */
 export function ActivitySettings() {
   const { data } = useDashboard();
   const [filter, setFilter] = useState<Filter>('all');
-  const [failuresOnly, setFailuresOnly] = useState(false);
   const [jobId, setJobId] = useState<string | null>(null);
 
   const known = new Set(data.jobs.jobs.map((job) => job.id));
@@ -306,7 +306,7 @@ export function ActivitySettings() {
     ...changes.map((event) => ({ kind: 'change' as const, at: time(event.created_at), event })),
   ];
   const all: Entry[] = [
-    ...(filter === 'all' || filter === 'jobs'
+    ...(filter === 'all' || filter === 'jobs' || filter === 'errors'
       ? data.jobs.jobs.map((job) => ({
           kind: 'job' as const,
           at: time(job.updated_at || job.created_at),
@@ -321,7 +321,7 @@ export function ActivitySettings() {
           .map((event) => ({ kind: 'change' as const, at: time(event.created_at), event }))),
   ].sort((a, b) => b.at - a.at);
   const isFailure = (entry: Entry) => (entry.kind === 'job' ? entry.job.state === 'failed' : failedChange(entry.event));
-  const entries = (failuresOnly ? all.filter(isFailure) : all).slice(0, 100);
+  const entries = (filter === 'errors' ? all.filter(isFailure) : all).slice(0, 100);
   const groups = groupByDay(entries);
 
   const week = weekSummary(everything, isFailure);
@@ -338,7 +338,7 @@ export function ActivitySettings() {
               The same action with the same result in a row is folded into one line, and so are apps started or stopped
               together.
             </p>
-            <p>Open a line to see each run; Failures only shows what went wrong.</p>
+            <p>Open a line to see each run; Errors shows only what went wrong.</p>
           </>
         }
       />
@@ -347,14 +347,6 @@ export function ActivitySettings() {
       </Summary>
       <div className="activity-filters">
         <Segmented className="activity-filter" label="Show" value={filter} options={FILTERS} onChange={setFilter} />
-        <button
-          type="button"
-          className="btn btn-sm"
-          aria-pressed={failuresOnly}
-          onClick={() => setFailuresOnly(!failuresOnly)}
-        >
-          Failures only
-        </button>
       </div>
       {groups.length ? (
         groups.map((group) => (
@@ -387,8 +379,8 @@ export function ActivitySettings() {
           </section>
         ))
       ) : (
-        <EmptyState icon={History} title={failuresOnly ? 'No failures' : 'Nothing here yet'}>
-          {failuresOnly
+        <EmptyState icon={History} title={filter === 'errors' ? 'No errors' : 'Nothing here yet'}>
+          {filter === 'errors'
             ? 'Nothing has failed.'
             : filter === 'all'
               ? 'Installs, updates and changes show here as they happen.'
