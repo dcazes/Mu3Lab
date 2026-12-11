@@ -306,6 +306,7 @@ export type TailscalePolicy = components['schemas']['TailscalePolicy'];
 export type TailscaleServeStatus = components['schemas']['TailscaleServeStatus'];
 export type TailscaleStatus = components['schemas']['TailscaleStatus'];
 export type ThermostatChange = components['schemas']['ThermostatChange'];
+export type ThermostatComfort = components['schemas']['ThermostatComfort'];
 export type ThermostatPairRequest = components['schemas']['ThermostatPairRequest'];
 export type ThermostatStatus = components['schemas']['ThermostatStatus'];
 export type UpdateResponse = components['schemas']['UpdateResponse'];

@@ -450,7 +450,15 @@ async def change_thermostat(payload: models.ThermostatChange, admin: OperatorMut
 
 
 def _said(change: models.ThermostatChange) -> str:
-    parts = [f"mode {change.mode}" if change.mode else ""]
+    parts = [f"mode {change.mode}" if change.mode else "", f"{change.comfort}" if change.comfort else ""]
+    parts.append("resume schedule" if change.resume else "")
+    if change.comfort_temps:
+        temps = change.comfort_temps
+        parts += [
+            f"{temps.name} {side} {value:g} °C"
+            for side, value in (("heat to", temps.heat_to), ("cool to", temps.cool_to))
+            if value is not None
+        ]
     parts += [
         f"{label} {value:g} °C"
         for label, value in (("target", change.target), ("heat to", change.heat_to), ("cool to", change.cool_to))

@@ -9016,14 +9016,34 @@ export interface components {
     };
     /** ThermostatChange */
     ThermostatChange: {
+      /** Comfort */
+      comfort?: ('home' | 'sleep' | 'away') | null;
+      comfort_temps?: components['schemas']['ThermostatComfort'] | null;
       /** Cool To */
       cool_to?: number | null;
       /** Heat To */
       heat_to?: number | null;
       /** Mode */
       mode?: ('off' | 'heat' | 'cool' | 'auto') | null;
+      /**
+       * Resume
+       * @default false
+       */
+      resume?: boolean;
       /** Target */
       target?: number | null;
+    };
+    /** ThermostatComfort */
+    ThermostatComfort: {
+      /** Cool To */
+      cool_to?: number | null;
+      /** Heat To */
+      heat_to?: number | null;
+      /**
+       * Name
+       * @enum {string}
+       */
+      name: 'home' | 'sleep' | 'away';
     };
     /** ThermostatPairRequest */
     ThermostatPairRequest: {
@@ -9034,10 +9054,31 @@ export interface components {
     };
     /** ThermostatStatus */
     ThermostatStatus: {
+      /** Aux Heat */
+      aux_heat?: boolean | null;
+      /**
+       * Can Choose Comfort
+       * @default false
+       */
+      can_choose_comfort?: boolean;
+      /**
+       * Can Resume
+       * @default false
+       */
+      can_resume?: boolean;
+      /** Comfort */
+      comfort?: ('home' | 'sleep' | 'away') | null;
+      /**
+       * Comforts
+       * @default []
+       */
+      comforts?: components['schemas']['ThermostatComfort'][];
       /** Cool To */
       cool_to?: number | null;
       /** Current */
       current?: number | null;
+      /** Fan Speed */
+      fan_speed?: number | null;
       /** Heat To */
       heat_to?: number | null;
       /** Humidity */

@@ -429,6 +429,12 @@ class HomeWidgetOwn(ApiModel):
     feeds: FeedsResponse | None = None
 
 
+class ThermostatComfort(ApiModel):
+    name: Literal["home", "sleep", "away"]
+    heat_to: float | None = Field(default=None, ge=0, le=50)
+    cool_to: float | None = Field(default=None, ge=0, le=50)
+
+
 class ThermostatStatus(ApiModel):
     ok: bool = True
     paired: bool
@@ -446,6 +452,14 @@ class ThermostatStatus(ApiModel):
     minimum: float = 10
     maximum: float = 33
     step: float = 0.5
+    # An ecobee's own comfort settings (none for other thermostats): which one it follows now, and each
+    # one's temperatures.
+    comfort: Literal["home", "sleep", "away"] | None = None
+    comforts: list[ThermostatComfort] = []
+    can_choose_comfort: bool = False
+    can_resume: bool = False
+    fan_speed: int | None = None
+    aux_heat: bool | None = None
 
 
 class ThermostatChange(ApiModel):
@@ -453,6 +467,10 @@ class ThermostatChange(ApiModel):
     target: float | None = Field(default=None, ge=0, le=50)
     heat_to: float | None = Field(default=None, ge=0, le=50)
     cool_to: float | None = Field(default=None, ge=0, le=50)
+    comfort: Literal["home", "sleep", "away"] | None = None
+    comfort_temps: ThermostatComfort | None = None
+    # Drop any hold and go back to the thermostat's own schedule.
+    resume: bool = False
 
 
 class HomeKitDevice(ApiModel):

@@ -14,6 +14,7 @@ import {
   Server,
   Search,
   Thermometer,
+  Timer,
   TrendingUp,
   TrendingUpDown,
 } from 'lucide-react';
@@ -37,6 +38,7 @@ import { MachineWidget } from './MachineWidget';
 import { ResourcesWidget } from './ResourcesWidget';
 import { MoversWidget } from './MoversWidget';
 import { NotesSettings, NotesWidget } from './NotesWidget';
+import { PomodoroWidget } from './PomodoroWidget';
 import { SlideshowSettings, SlideshowWidget } from './SlideshowWidget';
 
 export interface WidgetProps {
@@ -115,6 +117,13 @@ export const WIDGETS: Record<string, WidgetInfo> = {
     description: 'The temperature at home. Administrators can change it.',
     icon: Thermometer,
     Component: ThermostatWidget,
+  },
+  pomodoro: {
+    title: 'Pomodoro',
+    description: 'A focus timer: work, then a short break, and a longer one every few rounds.',
+    icon: Timer,
+    Component: PomodoroWidget,
+    setUpOnAdd: false,
   },
   group: {
     title: 'Group',

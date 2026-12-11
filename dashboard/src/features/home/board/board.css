@@ -1973,6 +1973,73 @@ body > li[data-kind] .board-kind-detail {
   min-width: 0;
 }
 
+.thermostat-details {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--text-xs);
+}
+
+.thermostat-details svg {
+  width: 12px;
+  height: 12px;
+}
+
+.thermostat > .thermostat-modes + .thermostat-modes,
+.thermostat-comforts,
+.thermostat-resume {
+  grid-column: 1 / -1;
+}
+
+.thermostat-comforts {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.thermostat-comforts li {
+  display: grid;
+  grid-template-columns: 4.5em auto auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+}
+
+.thermostat-comforts li.is-current {
+  background: var(--surface-2);
+}
+
+.thermostat-comfort-name {
+  font-weight: 600;
+}
+
+.thermostat-comforts .setpoint strong {
+  font-size: var(--text-md);
+}
+
+.thermostat-resume {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.thermostat-resume svg {
+  width: 14px;
+  height: 14px;
+}
+
 .setpoint {
   display: inline-flex;
   align-items: center;
@@ -3852,4 +3919,156 @@ a.appw-item:hover {
 .machine-widget .resource-meters {
   flex: 1;
   min-height: 0;
+}
+
+/* ---------- Pomodoro ---------- */
+/* The ring and time on the left, its length, controls and rounds beside it; stacked when narrow. */
+.pomodoro {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  height: 100%;
+  --phase: var(--accent);
+}
+
+.pomodoro.is-short,
+.pomodoro.is-long {
+  --phase: var(--green);
+}
+
+.pomodoro-face {
+  position: relative;
+  flex: 0 1 auto;
+  height: min(100%, 160px);
+  aspect-ratio: 1;
+}
+
+.pomodoro-ring {
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+
+.pomodoro-ring circle {
+  fill: none;
+  stroke-width: 7;
+}
+
+.pomodoro-track {
+  stroke: var(--surface-2);
+}
+
+.pomodoro-left {
+  stroke: var(--phase);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.25s linear;
+}
+
+.pomodoro-time {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  text-align: center;
+}
+
+.pomodoro-time strong {
+  font-size: var(--text-xl);
+  font-variant-numeric: tabular-nums;
+}
+
+.pomodoro-time span {
+  color: var(--text-2);
+  font-size: var(--text-xs);
+}
+
+.pomodoro-side {
+  display: grid;
+  justify-items: start;
+  gap: 10px;
+}
+
+.pomodoro-length,
+.pomodoro-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.pomodoro-length span {
+  min-width: 4.5em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.pomodoro button {
+  display: inline-grid;
+  grid-auto-flow: column;
+  place-items: center;
+  gap: 6px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.pomodoro button svg {
+  width: 15px;
+  height: 15px;
+}
+
+.pomodoro .pomodoro-main {
+  padding: 0 14px;
+  border-color: transparent;
+  background: var(--phase);
+  color: #fff;
+  font-weight: 600;
+}
+
+.pomodoro-rounds {
+  display: flex;
+  gap: 5px;
+  margin: 0;
+}
+
+.pomodoro-rounds span {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--border-strong);
+}
+
+.pomodoro-rounds span.is-done {
+  background: var(--phase);
+  box-shadow: none;
+}
+
+.pomodoro.is-small {
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pomodoro.is-small .pomodoro-face {
+  height: min(55%, 120px);
+}
+
+.pomodoro.is-small .pomodoro-side {
+  justify-items: center;
+  gap: 6px;
+}
+
+.pomodoro.is-small .pomodoro-rounds {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pomodoro-left {
+    transition: none;
+  }
 }

@@ -115,6 +115,20 @@ class Kind:
     refresh_seconds: int = 300
 
 
+def _minutes(low: int, high: int, default: int) -> Callable[[Any], int]:
+    """A whole number of minutes, kept within ``low`` and ``high`` (the widget changes it a minute at a time)."""
+
+    def check(value: Any) -> int:
+        if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+            return default
+        try:
+            return min(high, max(low, int(value)))
+        except ValueError:
+            return default
+
+    return check
+
+
 TICKERS = Field(
     "symbols",
     "list",
@@ -197,7 +211,25 @@ KINDS: dict[str, Kind] = {
     "search": Kind(
         (3, 2), (12, 14), (6, 4), fields=(Field("mode", "choice", hidden=True, options=(("web", ""), ("fetch", ""))),)
     ),
-    "thermostat": Kind((2, 2), (6, 6), (3, 2)),
+    "thermostat": Kind((2, 2), (6, 8), (4, 5)),
+    # Focus and break lengths are changed on the widget itself, a minute at a time.
+    "pomodoro": Kind(
+        (2, 2),
+        (6, 6),
+        (3, 3),
+        fields=(
+            Field("focus", "text", hidden=True, checker=_minutes(1, 120, 25)),
+            Field("short", "text", hidden=True, checker=_minutes(1, 60, 5)),
+            Field("long", "text", hidden=True, checker=_minutes(1, 60, 15)),
+            Field(
+                "rounds",
+                "choice",
+                "Long break after",
+                options=(("4", "4 rounds"), ("2", "2 rounds"), ("3", "3 rounds"), ("5", "5 rounds"), ("6", "6 rounds")),
+            ),
+            Field("sound", "switch", "Chime when time is up", default=True),
+        ),
+    ),
     "camera": Kind((3, 2), (12, 12), (6, 4), admin_only=True),
     "group": Kind(
         (2, 2),

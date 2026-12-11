@@ -30,6 +30,8 @@ CODE_DIGITS = 8
 # HomeKit heating/cooling modes, as HomeKit numbers them.
 MODES = ("off", "heat", "cool", "auto")
 STATES = ("idle", "heating", "cooling")
+# An ecobee's comfort settings, as it numbers them over HomeKit (its own names: Home, Sleep, Away).
+COMFORTS = ("home", "sleep", "away")
 
 _log = logging.getLogger(__name__)
 _lock = asyncio.Lock()
@@ -178,13 +180,42 @@ def _thermostat_service(accessories_data: list[dict[str, Any]]) -> Any:
     raise ThermostatError("The paired device has no thermostat controls.")
 
 
+def _char(service: Any, kind: str) -> Any:
+    """A characteristic of the thermostat, or of another service on the same device (an ecobee keeps
+    some of its own there)."""
+    from aiohomekit.uuid import normalize_uuid
+
+    kind = normalize_uuid(kind)
+    found = service.characteristics_by_type.get(kind)
+    if found is not None:
+        return found
+    for other in getattr(service.accessory, "services", ()):
+        found = other.characteristics_by_type.get(kind)
+        if found is not None:
+            return found
+    return None
+
+
 def _value(service: Any, kind: str) -> Any:
-    characteristic = service.characteristics_by_type.get(kind)
+    characteristic = _char(service, kind)
     return characteristic.value if characteristic is not None else None
 
 
+def _comforts(service: Any) -> list[dict[str, Any]]:
+    """An ecobee's Home, Sleep and Away temperatures (Celsius); empty for other thermostats."""
+    from aiohomekit.model.characteristics import CharacteristicsTypes as C
+
+    found = []
+    for name in COMFORTS:
+        heat = _value(service, getattr(C, f"VENDOR_ECOBEE_{name.upper()}_TARGET_HEAT"))
+        cool = _value(service, getattr(C, f"VENDOR_ECOBEE_{name.upper()}_TARGET_COOL"))
+        if heat is not None or cool is not None:
+            found.append({"name": name, "heat_to": heat, "cool_to": cool})
+    return found
+
+
 def _limits(service: Any, kind: str) -> tuple[float, float, float] | None:
-    characteristic = service.characteristics_by_type.get(kind)
+    characteristic = _char(service, kind)
     if characteristic is None:
         return None
     return (
@@ -200,6 +231,9 @@ def _describe(service: Any, name: str) -> dict[str, Any]:
     mode = _value(service, C.HEATING_COOLING_TARGET)
     state = _value(service, C.HEATING_COOLING_CURRENT)
     target_limits = _limits(service, C.TEMPERATURE_TARGET)
+    comfort = _value(service, C.VENDOR_ECOBEE_CURRENT_MODE)
+    fan = _value(service, C.VENDOR_ECOBEE_FAN_READ_SPEED)
+    aux = _value(service, C.VENDOR_ECOBEE_AUX_HEAT_ACTIVE)
     return {
         "ok": True,
         "paired": True,
@@ -217,11 +251,17 @@ def _describe(service: Any, name: str) -> dict[str, Any]:
         "minimum": target_limits[0] if target_limits else 10.0,
         "maximum": target_limits[1] if target_limits else 33.0,
         "step": target_limits[2] if target_limits else 0.5,
+        "comfort": COMFORTS[comfort] if isinstance(comfort, int) and 0 <= comfort < len(COMFORTS) else None,
+        "comforts": _comforts(service),
+        "can_choose_comfort": _char(service, C.VENDOR_ECOBEE_SET_HOLD_SCHEDULE) is not None,
+        "can_resume": _char(service, C.VENDOR_ECOBEE_CLEAR_HOLD) is not None,
+        "fan_speed": round(float(fan)) if isinstance(fan, (int, float)) else None,
+        "aux_heat": bool(aux) if aux is not None else None,
     }
 
 
 def _valid(service: Any, kind: str, every: range) -> list[int]:
-    characteristic = service.characteristics_by_type.get(kind)
+    characteristic = _char(service, kind)
     allowed = getattr(characteristic, "valid_values", None) if characteristic is not None else None
     return [value for value in every if not allowed or value in allowed]
 
@@ -268,9 +308,13 @@ async def change(
     target: float | None = None,
     heat_to: float | None = None,
     cool_to: float | None = None,
+    comfort: str | None = None,
+    comfort_temps: dict[str, Any] | None = None,
+    resume: bool = False,
     store: SecretStore | None = None,
 ) -> dict[str, Any]:
-    """Set the mode and/or temperatures (Celsius), then read back what the thermostat now holds."""
+    """Set the mode, temperatures (Celsius), an ecobee's comfort setting (Home, Sleep or Away) or one
+    comfort setting's temperatures, or resume its schedule; then read back what it now holds."""
     from aiohomekit.model.characteristics import CharacteristicsTypes as C
 
     saved = paired(store)
@@ -278,6 +322,10 @@ async def change(
         raise ThermostatError("No thermostat is paired yet. An administrator pairs it in Settings > Home devices.")
     if mode is not None and mode not in MODES:
         raise ThermostatError("Choose off, heat, cool or auto.")
+    if comfort is not None and comfort not in COMFORTS:
+        raise ThermostatError("Choose Home, Sleep or Away.")
+    if comfort_temps is not None and comfort_temps.get("name") not in COMFORTS:
+        raise ThermostatError("Choose Home, Sleep or Away.")
     async with _lock:
         try:
             async with _controller() as controller:
@@ -288,13 +336,13 @@ async def change(
                     writes: list[tuple[int, int, Any]] = []
 
                     def add(kind: str, value: Any) -> None:
-                        characteristic = service.characteristics_by_type.get(kind)
+                        characteristic = _char(service, kind)
                         if characteristic is None:
                             raise ThermostatError("This thermostat cannot change that.")
                         if isinstance(value, float):
                             low, high, step = _limits(service, kind) or (10.0, 33.0, 0.5)
                             value = round(min(max(value, low), high) / step) * step
-                        writes.append((service.accessory.aid, characteristic.iid, value))
+                        writes.append((characteristic.service.accessory.aid, characteristic.iid, value))
 
                     if mode is not None:
                         add(C.HEATING_COOLING_TARGET, MODES.index(mode))
@@ -304,6 +352,16 @@ async def change(
                         add(C.TEMPERATURE_HEATING_THRESHOLD, float(heat_to))
                     if cool_to is not None:
                         add(C.TEMPERATURE_COOLING_THRESHOLD, float(cool_to))
+                    if comfort is not None:
+                        add(C.VENDOR_ECOBEE_SET_HOLD_SCHEDULE, COMFORTS.index(comfort))
+                    if comfort_temps is not None:
+                        which = str(comfort_temps["name"]).upper()
+                        for side in ("heat", "cool"):
+                            value = comfort_temps.get(f"{side}_to")
+                            if value is not None:
+                                add(getattr(C, f"VENDOR_ECOBEE_{which}_TARGET_{side.upper()}"), float(value))
+                    if resume:
+                        add(C.VENDOR_ECOBEE_CLEAR_HOLD, True)
                     if writes:
                         failed = await asyncio.wait_for(pairing.put_characteristics(writes), timeout=15)
                         if failed:

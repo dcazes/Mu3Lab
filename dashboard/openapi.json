@@ -13361,6 +13361,32 @@
       },
       "ThermostatChange": {
         "properties": {
+          "comfort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "home",
+                  "sleep",
+                  "away"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comfort"
+          },
+          "comfort_temps": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ThermostatComfort"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "cool_to": {
             "anyOf": [
               {
@@ -13404,6 +13430,11 @@
             ],
             "title": "Mode"
           },
+          "resume": {
+            "default": false,
+            "title": "Resume",
+            "type": "boolean"
+          },
           "target": {
             "anyOf": [
               {
@@ -13419,6 +13450,50 @@
           }
         },
         "title": "ThermostatChange",
+        "type": "object"
+      },
+      "ThermostatComfort": {
+        "properties": {
+          "cool_to": {
+            "anyOf": [
+              {
+                "maximum": 50.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cool To"
+          },
+          "heat_to": {
+            "anyOf": [
+              {
+                "maximum": 50.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Heat To"
+          },
+          "name": {
+            "enum": [
+              "home",
+              "sleep",
+              "away"
+            ],
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "ThermostatComfort",
         "type": "object"
       },
       "ThermostatPairRequest": {
@@ -13445,6 +13520,51 @@
       },
       "ThermostatStatus": {
         "properties": {
+          "aux_heat": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aux Heat"
+          },
+          "can_choose_comfort": {
+            "default": false,
+            "title": "Can Choose Comfort",
+            "type": "boolean"
+          },
+          "can_resume": {
+            "default": false,
+            "title": "Can Resume",
+            "type": "boolean"
+          },
+          "comfort": {
+            "anyOf": [
+              {
+                "enum": [
+                  "home",
+                  "sleep",
+                  "away"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Comfort"
+          },
+          "comforts": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ThermostatComfort"
+            },
+            "title": "Comforts",
+            "type": "array"
+          },
           "cool_to": {
             "anyOf": [
               {
@@ -13466,6 +13586,17 @@
               }
             ],
             "title": "Current"
+          },
+          "fan_speed": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fan Speed"
           },
           "heat_to": {
             "anyOf": [
