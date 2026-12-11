@@ -13,17 +13,22 @@ export function usePopover(open: boolean, close: () => void, root: RefObject<HTM
   useEffect(() => {
     if (!open) return;
     const trigger = root.current?.querySelector<HTMLElement>('[aria-expanded]');
-    const popover = root.current?.querySelector<HTMLElement>('[data-popover]');
+    // A menu drawn over the page (in document.body) is found by the id its button controls.
+    const controls = trigger?.getAttribute('aria-controls');
+    const popover =
+      root.current?.querySelector<HTMLElement>('[data-popover]') ??
+      (controls ? document.getElementById(controls) : null);
     (popover?.querySelector<HTMLElement>('[role^="menuitem"]:not(:disabled)') ?? popover)?.focus();
     const down = (event: MouseEvent) => {
-      if (!root.current?.contains(event.target as Node)) latest.current();
+      const target = event.target as Node;
+      if (!root.current?.contains(target) && !popover?.contains(target)) latest.current();
     };
     const key = (event: KeyboardEvent) => {
       const inMenu = event.key === 'Tab' && popover?.getAttribute('role') === 'menu';
       if (event.key !== 'Escape' && !(inMenu && popover.contains(document.activeElement))) return;
       // Escape also closes a dialog the menu sits in; only the menu should go.
       if (event.key === 'Escape') event.preventDefault();
-      if (root.current?.contains(document.activeElement)) trigger?.focus();
+      if (root.current?.contains(document.activeElement) || popover?.contains(document.activeElement)) trigger?.focus();
       latest.current();
     };
     document.addEventListener('mousedown', down);

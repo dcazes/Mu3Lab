@@ -108,6 +108,40 @@
   white-space: nowrap;
 }
 
+/* The notices past the first two, folded. */
+.attention-fold {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.attention-fold:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.attention-fold svg {
+  width: 14px;
+  height: 14px;
+}
+
+@media (pointer: coarse) {
+  .attention-fold {
+    min-height: 44px;
+  }
+}
+
 .attention-row {
   display: flex;
   align-items: center;

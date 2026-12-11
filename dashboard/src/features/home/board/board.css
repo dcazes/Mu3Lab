@@ -3095,7 +3095,9 @@ a.appw-item:hover {
   align-items: center;
   gap: 8px;
   margin-bottom: 14px;
-  overflow-x: auto;
+  /* Sideways only: a strip that also scrolls up and down wobbles under a finger. */
+  overflow: auto hidden;
+  overscroll-behavior-x: contain;
   scrollbar-width: none;
 }
 

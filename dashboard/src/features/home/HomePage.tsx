@@ -1,4 +1,4 @@
-import { ArrowRight, Check, LayoutGrid, Pencil, Plus, Redo2, Undo2, X } from 'lucide-react';
+import { ArrowRight, Check, ChevronDown, ChevronUp, LayoutGrid, Pencil, Plus, Redo2, Undo2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button } from '../../components/Button';
 import { useConfirm } from '../../components/Dialog';
@@ -24,10 +24,13 @@ function greeting() {
 function Attention() {
   const { notices, working, dismiss } = useHomeNotices();
   const queue = jobQueue(working);
+  // The Fold Rule: the first two lead, the rest wait behind "N more" so the board stays in view.
+  const [all, setAll] = useState(false);
+  const folded = all ? 0 : Math.max(0, notices.length - 2);
   if (!notices.length && !queue.now.length && !queue.waiting.length) return null;
   return (
     <section className="attention" aria-label="Needs attention">
-      {notices.map(({ key, warnings, icon: Icon, tone, text, more, to }) => (
+      {notices.slice(0, notices.length - folded).map(({ key, warnings, icon: Icon, tone, text, more, to }) => (
         <div key={key} className="attention-row">
           <Link to={to} className={`attention-item attention-${tone}`}>
             <Icon />
@@ -50,6 +53,12 @@ function Attention() {
           )}
         </div>
       ))}
+      {(folded > 0 || (all && notices.length > 2)) && (
+        <button type="button" className="attention-fold" aria-expanded={all} onClick={() => setAll(!all)}>
+          {all ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
+          {all ? 'Show fewer' : `${folded} more ${folded === 1 ? 'needs' : 'need'} you`}
+        </button>
+      )}
       <JobQueueNotice services={working} />
     </section>
   );

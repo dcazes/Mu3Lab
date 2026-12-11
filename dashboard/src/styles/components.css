@@ -1499,10 +1499,11 @@ a.row-main:hover b,
 }
 
 .menu-list {
-  position: absolute;
-  right: 0;
-  top: calc(100% + 4px);
-  z-index: 30;
+  /* Drawn over the page and placed by the Menu, so nothing it sits in can clip it. */
+  position: fixed;
+  z-index: 60;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   /* As wide as its longest item, instead of as narrow as the button it hangs from. */
   width: max-content;
   min-width: 180px;
@@ -1513,6 +1514,46 @@ a.row-main:hover b,
   background: var(--surface);
   box-shadow: var(--shadow-lg);
   animation: pop 0.12s ease-out;
+}
+
+/* On a phone the menu is a sheet along the bottom, above a dimmed page. */
+.menu-list.is-sheet {
+  top: auto;
+  right: 8px;
+  bottom: calc(8px + env(safe-area-inset-bottom));
+  left: 8px;
+  width: auto;
+  max-width: none;
+  max-height: 70vh;
+  padding: 6px;
+  border-radius: var(--radius-lg);
+  animation: sheet-up 0.18s ease-out;
+}
+
+.menu-list.is-sheet button {
+  min-height: 48px;
+  font-size: var(--text-md);
+}
+
+.menu-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 59;
+  background: rgb(0 0 0 / 35%);
+  animation: fade-in 0.18s ease-out;
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(16px);
+    opacity: 0;
+  }
 }
 
 .menu-list button {

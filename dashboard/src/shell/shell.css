@@ -287,6 +287,8 @@ kbd {
 
 /* Two classes, so this wins over the generic .menu-list placement below a button. */
 .user-menu .user-menu-list {
+  /* This list stays under its own button, so the page's fixed menu placement does not apply. */
+  position: absolute;
   top: auto;
   bottom: calc(100% + 6px);
   left: 0;
