@@ -24,6 +24,9 @@ dashboard/*.tsbuildinfo
 # Service data dirs (bind-mounted container data, e.g. core/vaultwarden/data/)
 core/*/data/
 
+# Python packaging metadata (written by uv/pip when a package is installed)
+*.egg-info/
+
 # Editor / OS noise
 .vscode/
 __pycache__/
