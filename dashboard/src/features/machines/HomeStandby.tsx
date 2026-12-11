@@ -20,7 +20,7 @@ import { useApi } from '../../lib/useApi';
 import { useDashboard, useIsAdmin } from '../../state/dashboard';
 import { rememberAddresses } from '../../shell/StatusScreens';
 import { showMoving } from '../../shell/MakeHomeOverlay';
-import { displayName } from './machineText';
+import { displayName, WAKE_GUIDE } from './machineText';
 
 // Home follows the power (docs/multi-machine-plan.md 16.10): which machine serves Mu3Lab, which one
 // stands in for it, how often the copy follows, and the wake switches.
@@ -452,6 +452,11 @@ export function WakeCard({ machine, onChange }: { machine: MachineDetail; onChan
             )}
           </div>
         ))}
+        {(!facts.wake_switch || (facts.wol !== 'enabled' && facts.wowlan !== 'enabled')) && (
+          <a className="link-button" href={WAKE_GUIDE} target="_blank" rel="noreferrer">
+            Step-by-step guide to waking a computer
+          </a>
+        )}
         {facts.wowlan !== 'none' && facts.wol === 'none' && (
           <p className="muted">
             Woken only by Wi-Fi, {displayName(machine.name)} is put to sleep, never shut down: Wi-Fi can’t wake a

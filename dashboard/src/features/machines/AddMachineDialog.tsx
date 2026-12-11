@@ -8,7 +8,7 @@ import { Dialog } from '../../components/Dialog';
 import { errorText } from '../../lib/format';
 import { JOB_POLL_MS } from '../../lib/jobs';
 import { MachineSetupStatus } from './MachineSetup';
-import { displayName, factsLine, MACHINE_ICONS, sleepReason } from './machineText';
+import { ADD_MACHINE_GUIDE, displayName, factsLine, MACHINE_ICONS, sleepReason } from './machineText';
 
 type Step = 'before' | 'command' | 'found' | 'power' | 'done';
 
@@ -190,19 +190,24 @@ function AddMachine({ home, onClose }: { home: MachineView | undefined; onClose:
     );
   } else if (step === 'before') {
     body = (
-      <ul className="machine-checklist">
-        <li>
-          <Cpu aria-hidden="true" />A 64-bit Intel or AMD computer with Ubuntu 22.04 or newer, or Debian 12 or newer.
-        </li>
-        <li>
-          <Network aria-hidden="true" />
-          {`On the same home network as ${home ? displayName(home.name) : 'the home machine'}, preferably by cable (needed to wake it).`}
-        </li>
-        <li>
-          <ShieldCheck aria-hidden="true" />
-          Mu3Lab will fully manage its apps: anyone who is an administrator here controls that computer.
-        </li>
-      </ul>
+      <>
+        <ul className="machine-checklist">
+          <li>
+            <Cpu aria-hidden="true" />A 64-bit Intel or AMD computer with Ubuntu 22.04 or newer, or Debian 12 or newer.
+          </li>
+          <li>
+            <Network aria-hidden="true" />
+            {`On the same home network as ${home ? displayName(home.name) : 'the home machine'}, preferably by cable (needed to wake it).`}
+          </li>
+          <li>
+            <ShieldCheck aria-hidden="true" />
+            Mu3Lab will fully manage its apps: anyone who is an administrator here controls that computer.
+          </li>
+        </ul>
+        <a className="link-button" href={ADD_MACHINE_GUIDE} target="_blank" rel="noreferrer">
+          Step-by-step guide
+        </a>
+      </>
     );
     footer = (
       <>

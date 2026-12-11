@@ -169,6 +169,34 @@ Enter the exact app address provided, including any number at the end. You may n
 
 Adding the dashboard to a phone's home screen makes it easier to open. It does not make the server work offline. Tailscale normally needs to be connected when syncing or reaching the apps away from home.
 
+### Add a second computer to run apps
+
+A second computer can run some apps, for example movies and shows on a computer with a big drive. It needs a 64-bit Intel or AMD processor and Ubuntu 22.04 or newer, or Debian 12 or newer. Keep it on the same home network as the first one, preferably by network cable: the cable is what lets Mu3Lab wake it later. Every Mu3Lab administrator controls that computer's apps.
+
+1. On the first computer, open **Settings → Machines** and choose **Add a machine**, then **Get the command**.
+2. On the new computer, open **Terminal**, paste the command and press Enter. It downloads the same Mu3Lab version and joins it to your home with a one-time code. It may ask for that computer's password.
+3. Back on the first computer, the dialog shows what it found. Give the computer a name and an icon.
+4. Choose how it runs: **Always on**, or **Sleeps when idle** to save power (it then needs waking, below).
+
+The code expires after a short while; choose **New code** if it does. To move an app onto the new computer, open the app and choose **Move**.
+
+### Let Mu3Lab wake a computer
+
+A sleeping or switched-off computer can be woken by a message over the network, but only if the computer allows it. Mu3Lab checks this for you and shows a switch under **Waking over the network** on the computer's page in **Settings → Machines**.
+
+1. Turn the computer on with its power button.
+2. If the switch says the computer's settings must allow it: restart the computer and open its startup settings, the screen before the system starts (usually by pressing Del or F2 straight away). Turn on the option for waking from the network and turn off the deep power-saving option, then save and restart.
+3. If the page asks for a one-time permission, open **Terminal** on that computer, go to its Mu3Lab folder and run `./install.sh` again.
+4. Turn on **Wake by network cable**, or **Wake by Wi-Fi** if that is all it has.
+
+Wi-Fi can wake a sleeping computer but not one that is switched off, so a computer woken only by Wi-Fi is put to sleep instead of being shut down.
+
+<details><summary>What the startup settings call these options</summary>
+
+Waking from the network is usually called **Wake on LAN**, **Power On by PCI-E** or **Resume by LAN**. The deep power-saving option is usually called **ErP** or **EuP**; while it is on, the network card has no power when the computer is off.
+
+</details>
+
 ## 10. Invite your household
 
 An administrator opens **Settings → People**, adds a person's name and email, and selects member or administrator. Mu3Lab shows an invitation link for you to send; it does not send the message for you. The link works once and has an expiry time. The recipient opens it on an authorized device, signs in, and chooses a password in Authentik's **Settings → Change password**.

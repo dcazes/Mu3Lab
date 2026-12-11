@@ -150,3 +150,8 @@ export function sleepReason(machine: MachineView, home: MachineView | undefined)
     return `${displayName(machine.name)} isn't on the same home network as the home machine, so it can only be always on.`;
   return '';
 }
+
+// Step-by-step help in the user guide (docs/user-guide.md, section 9).
+const GUIDE = 'https://github.com/dcazes/Mu3Lab/blob/main/docs/user-guide.md';
+export const WAKE_GUIDE = `${GUIDE}#let-mu3lab-wake-a-computer`;
+export const ADD_MACHINE_GUIDE = `${GUIDE}#add-a-second-computer-to-run-apps`;
