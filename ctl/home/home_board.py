@@ -799,8 +799,8 @@ class Preset:
 PRESETS = (
     Preset("media", "Media", ("media",)),
     Preset("money", "Money", ("finance",), ("stocks",)),
-    Preset("focus", "Focus & journal", ("documents",), ("pomodoro", "dictate")),
-    Preset("household", "Household", ("home", "places")),
+    Preset("focus", "Focus & journal", ("documents",), ("pomodoro", "dictate", "talk")),
+    Preset("household", "Household", ("home", "places"), ("calendar", "thermostat")),
     Preset("automations", "Automations", ("automation",), ("automations",), always=True),
     Preset("system", "System", ("system", "ai"), ("resources", "app-switches"), admin_only=True),
 )

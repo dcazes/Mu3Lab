@@ -9,21 +9,6 @@ tagline: Household wiki and notes
 summary: A fast, collaborative wiki for household notes, plans, recipes, and manuals. Shared collections for
   everyone, private documents for each person, and real-time editing together.
 widgets:
-- id: wiki
-  title: Wiki
-  description: The household wiki's most recently updated pages, and who changed them.
-  personal: true
-  refresh_seconds: 600
-  largest: [12, 10]
-  start: [4, 4]
-- id: notes
-  title: Notes
-  description: One of your Outline documents, to read and write right on Home. Saved to Outline as you type.
-  personal: true
-  view: notes
-  refresh_seconds: 300
-  largest: [12, 14]
-  start: [4, 4]
 - id: journal
   title: Daily quote & journal
   description: A quote for the day, and a few lines about it. Each day's page goes in your own private Journal in Outline.
@@ -41,6 +26,21 @@ widgets:
   refresh_seconds: 900
   smallest: [3, 3]
   largest: [12, 12]
+  start: [4, 4]
+- id: wiki
+  title: Wiki
+  description: The household wiki's most recently updated pages, and who changed them.
+  personal: true
+  refresh_seconds: 600
+  largest: [12, 10]
+  start: [4, 4]
+- id: notes
+  title: Notes
+  description: One of your Outline documents, to read and write right on Home. Saved to Outline as you type.
+  personal: true
+  view: notes
+  refresh_seconds: 300
+  largest: [12, 14]
   start: [4, 4]
 version: "v1.13.0"
 upstream: outline/outline
