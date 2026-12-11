@@ -137,3 +137,42 @@ class BuiltinTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PhotoTests(unittest.TestCase):
+    def test_a_receipt_files_adds_and_stocks(self) -> None:
+        from ctl.automations import photos
+
+        reply = {
+            "kind": "receipt",
+            "store": "Corner Shop",
+            "total": "23.5",
+            "items": [{"name": "Milk", "quantity": "2"}, {"name": ""}],
+        }
+        found = photos.proposals(reply, "abc.jpg", {"paperless": True, "budget": True, "grocy": True})
+        self.assertEqual(
+            [item.title for item in found],
+            [
+                "File the receipt from Corner Shop in Paperless",
+                "Add 23.50 from Corner Shop to Actual Budget",
+                "Add 1 to Grocy: Milk",
+            ],
+        )
+        self.assertEqual(found[2].data["items"], [{"name": "Milk", "quantity": 2}])
+        self.assertEqual(
+            len(photos.proposals(reply, "abc.jpg", {"paperless": False, "budget": False, "grocy": False})), 0
+        )
+
+    def test_a_product_label_goes_to_homebox(self) -> None:
+        from ctl.automations import photos
+
+        reply = {"kind": "product", "product": {"name": "Dishwasher", "warranty_until": "2028-05-01"}}
+        found = photos.proposals(reply, "abc.jpg", {})
+        self.assertEqual([item.title for item in found], ["Add Dishwasher to HomeBox, warranty until 2028-05-01"])
+
+    def test_without_a_seeing_model_it_says_what_to_do(self) -> None:
+        from ctl.automations import photos
+
+        quiet = mock.patch("ctl.ai.local_models.vision", return_value={"source": "", "model": ""})
+        with quiet, self.assertRaises(engine.AutomationError):
+            photos.send({"uid": "u1"}, b"x", "image/jpeg", RuntimePaths(Path(tempfile.mkdtemp())))

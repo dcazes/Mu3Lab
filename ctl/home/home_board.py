@@ -213,6 +213,7 @@ KINDS: dict[str, Kind] = {
     ),
     "thermostat": Kind((2, 2), (6, 8), (4, 5)),
     "dictate": Kind((2, 2), (12, 8), (4, 3)),
+    "automations": Kind((3, 2), (12, 10), (4, 4)),
     "app-switches": Kind(
         (2, 2),
         (12, 12),
@@ -790,7 +791,7 @@ class Preset:
 PRESETS = (
     Preset("media", "Media", ("media",)),
     Preset("money", "Money", ("finance",), ("stocks",)),
-    Preset("focus", "Focus & journal", ("documents",), ("pomodoro", "dictate")),
+    Preset("focus", "Focus & journal", ("documents",), ("pomodoro", "dictate", "automations")),
     Preset("household", "Household", ("home", "places")),
     Preset("system", "System", ("system", "ai", "automation"), ("resources", "app-switches"), admin_only=True),
 )

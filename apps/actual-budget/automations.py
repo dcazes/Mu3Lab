@@ -35,7 +35,7 @@ def add_bill(ctx: WidgetContext, amount: float, payee: str, day: date, note: str
             day,
             accounts[0],
             payee or None,
-            f"From Paperless: {note}"[:200] if note else "From Paperless",
+            (note or "Added by a Mu3Lab automation")[:200],
             None,
             -Decimal(str(amount)).quantize(Decimal("0.01")),
             cleared=False,

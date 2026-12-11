@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import re
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Request
 from starlette.concurrency import run_in_threadpool
 
 from ctl.api import models
@@ -69,6 +69,35 @@ async def decide(pending: str, payload: models.AutomationDecision, person: Owner
     except engine.AutomationError as exc:
         raise ApiError(409, str(exc), code="automation_failed") from None
     return models.AutomationResult(message=message)
+
+
+@router.post(
+    "/photo",
+    response_model=models.PhotoResult,
+    openapi_extra={"requestBody": {"content": {"image/jpeg": {"schema": {"type": "string", "format": "binary"}}}}},
+)
+async def send_photo(request: Request, person: OwnerMutation) -> models.PhotoResult:
+    """The photo inbox: a receipt, groceries or a product label, read and turned into steps."""
+    from ctl.automations import photos
+
+    media_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if int(request.headers.get("content-length") or 0) > photos.MAX_PHOTO:
+        raise ApiError(413, "That photo is too large (12 MB at most).", code="too_large")
+    image = await request.body()
+    uid, is_admin = _who(person)
+    who = {
+        "uid": uid,
+        "email": person.get("email") or "",
+        "name": person.get("display_name") or "",
+        "is_admin": is_admin,
+    }
+    try:
+        found = await run_in_threadpool(lambda: photos.send(who, image, media_type, RuntimePaths()))
+    except engine.AutomationError as exc:
+        raise ApiError(422, str(exc), code="photo_unreadable") from None
+    except (NeedsSetup, WidgetError) as exc:
+        raise ApiError(503, str(exc), code="photo_unavailable") from None
+    return models.PhotoResult.model_validate(found)
 
 
 def _n8n() -> WidgetContext | None:

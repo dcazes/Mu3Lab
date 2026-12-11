@@ -223,6 +223,28 @@ def run_one(person: dict[str, Any], item: Automation, *, paths: RuntimePaths, fo
         _note(saved, item.id, False, str(exc))
         records.put(SCOPE, uid, saved, paths)
         return str(exc)
+    return _offer(run, item, saved, done, proposals)
+
+
+def offer(person: dict[str, Any], item: Automation, proposals: list[Proposal], *, paths: RuntimePaths) -> str:
+    """Offer (or, with Ask me first off, do) proposals that came from outside a run: a photo sent in."""
+    uid = str(person["uid"])
+    saved = _record(uid, paths)
+    done = set((saved.get("done") or {}).get(item.id) or [])
+    run = Run(
+        uid,
+        str(person.get("email") or ""),
+        str(person.get("name") or ""),
+        bool(person.get("is_admin")),
+        _settings(item, saved),
+        paths,
+        done,
+    )
+    return _offer(run, item, saved, done, proposals)
+
+
+def _offer(run: Run, item: Automation, saved: dict[str, Any], done: set[str], proposals: list[Proposal]) -> str:
+    settings = run.settings
     pending = list(saved.get("pending") or [])
     applied = 0
     messages = []
@@ -251,9 +273,9 @@ def run_one(person: dict[str, Any], item: Automation, *, paths: RuntimePaths, fo
     if item.daily:
         saved.setdefault("last_daily", {})[item.id] = datetime.now().date().isoformat()
     _note(saved, item.id, True, message, applied)
-    records.put(SCOPE, uid, saved, paths)
+    records.put(SCOPE, run.uid, saved, run.paths)
     if proposals and settings["ask"] and item.asks:
-        _tell(uid, item, len(proposals), paths)
+        _tell(run.uid, item, len(proposals), run.paths)
     return message
 
 

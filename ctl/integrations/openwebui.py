@@ -59,7 +59,7 @@ BASE_MODEL = "mu3lab-chat"
 # while local models come first, the local model while outside providers do (ctl.ai.local_models).
 OUTSIDE = "mu3lab-outside"
 LOCAL = "mu3lab-local"
-HIDDEN = ("mu3lab-chat", "mu3lab-fast", "mu3lab-embed", "mu3lab-stt", "mu3lab-tts", "mu3lab-voice")
+HIDDEN = ("mu3lab-chat", "mu3lab-fast", "mu3lab-embed", "mu3lab-stt", "mu3lab-tts", "mu3lab-voice", "mu3lab-vision")
 # How an assistant whose tools are out of reach is marked in the model menu.
 MARKS = {"stopped": "stopped", "asleep": "asleep", "gateway_down": "unavailable", "connector_down": "unavailable"}
 

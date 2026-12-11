@@ -27,3 +27,15 @@ def bills(ctx: WidgetContext, tag: str) -> list[dict[str, Any]]:
         for item in reply.get("results") or []
         if item.get("id")
     ]
+
+
+def upload(ctx: WidgetContext, image: bytes, filename: str, media_type: str, title: str) -> None:
+    """A photo (a receipt) into the person's Paperless, which reads and files it as usual."""
+    key = ctx.own_credentials(CONNECTOR).get(KEY_ENV, "")
+    ctx.request(
+        "POST",
+        "/api/documents/post_document/",
+        headers={"Authorization": f"Token {key}"},
+        data={"title": title[:120]},
+        files={"document": (filename, image, media_type)},
+    )

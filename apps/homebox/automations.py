@@ -35,3 +35,30 @@ def warranties(ctx: WidgetContext) -> list[dict[str, Any]]:
             break
         page += 1
     return found
+
+
+def add_item(ctx: WidgetContext, product: dict[str, Any]) -> str:
+    """A new thing in the household's inventory, with what the label said and its warranty."""
+    key = ctx.env().get(KEY_ENV, "")
+    if not key:
+        raise WidgetError("Mu3Lab's HomeBox key is missing; reinstall HomeBox from its page in Apps.")
+    headers = {"Authorization": f"Bearer {key}"}
+    name = str(product.get("name") or "A thing")[:100]
+    made = (
+        ctx.request("POST", "/api/v1/items", headers=headers, json={"name": name, "description": "Added from a photo"})
+        or {}
+    )
+    if not made.get("id"):
+        raise WidgetError("HomeBox did not add it.")
+    details = ctx.get(f"/api/v1/items/{made['id']}", headers=headers) or {}
+    until = str(product.get("warranty_until") or "")[:10]
+    details.update(
+        {
+            "manufacturer": str(product.get("brand") or details.get("manufacturer") or ""),
+            "modelNumber": str(product.get("model") or details.get("modelNumber") or ""),
+            "serialNumber": str(product.get("serial") or details.get("serialNumber") or ""),
+        }
+        | ({"warrantyExpires": until} if until else {})
+    )
+    ctx.request("PUT", f"/api/v1/items/{made['id']}", headers=headers, json=details)
+    return f"{name} is in HomeBox"

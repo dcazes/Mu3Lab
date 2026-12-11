@@ -9,6 +9,7 @@ import {
   Group,
   LayoutGrid,
   ToggleRight,
+  Workflow,
   Mic,
   AudioLines,
   type LucideIcon,
@@ -46,6 +47,7 @@ import { DreamsWidget } from './DreamsWidget';
 import { BudgetWidget } from './BudgetWidget';
 import { PlayerWidget } from './PlayerWidget';
 import { PomodoroWidget } from './PomodoroWidget';
+import { AutomationsWidget } from './AutomationsWidget';
 import { AppSwitchesWidget, AppSwitchesSettings } from './AppSwitchesWidget';
 import { DictateWidget } from './DictateWidget';
 import { TalkWidget } from './TalkWidget';
@@ -127,6 +129,14 @@ export const WIDGETS: Record<string, WidgetInfo> = {
     description: 'The temperature at home. Administrators can change it.',
     icon: Thermometer,
     Component: ThermostatWidget,
+  },
+  automations: {
+    title: 'Automations',
+    description: 'Send a photo to be filed in the right apps, and add or skip what your automations found.',
+    icon: Workflow,
+    Component: AutomationsWidget,
+    setUpOnAdd: false,
+    to: '/settings/automations',
   },
   'app-switches': {
     title: 'App switches',

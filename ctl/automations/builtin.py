@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta
 from typing import Any
 
 from ctl.automations.engine import Automation, AutomationError, Proposal, Run
+from ctl.automations.photos import PHOTOS
 from ctl.home.widget_fields import Field
 
 # --- Shared pieces ------------------------------------------------------------------------
@@ -171,7 +172,9 @@ def _add_bill(run: Run, data: dict[str, Any]) -> str:
         _all_day(run, f"Pay {payee}" + (f" · {float(amount):,.2f}" if amount else ""), due)
         done.append(f"on your calendar for {_nice(due)}")
     if amount and run.settings.get("budget", True):
-        run.step("budget", "add_bill")(float(amount), payee, due or date.today(), str(data.get("document") or ""))
+        run.step("budget", "add_bill")(
+            float(amount), payee, due or date.today(), f"From Paperless: {data.get('document') or 'a bill'}"
+        )
         done.append("in Actual Budget, not yet cleared")
     return f"{payee}: " + (" and ".join(done) or "nothing to add")
 
@@ -249,6 +252,7 @@ def _send_brief(run: Run, _data: dict[str, Any]) -> str:
 TIMES = tuple((f"{hour:02d}:{minute:02d}", f"{hour}:{minute:02d}") for hour in range(5, 11) for minute in (0, 30))
 
 AUTOMATIONS = (
+    PHOTOS,
     Automation(
         id="bills",
         title="Bills",

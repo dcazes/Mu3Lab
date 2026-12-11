@@ -98,6 +98,8 @@ class Model:
     params_b: float = 0.0
     # Tags this model was listed under before; the runner's next start replaces those files.
     former_tags: tuple[str, ...] = ()
+    # It reads images too, so it can also be the household's vision model (``mu3lab-vision``).
+    sees: bool = False
 
 
 # Reviewed by the owner on 2026-10-10, and again on 2026-11-05 (Bonsai 2 27B added; Gemma 4 on
@@ -135,6 +137,7 @@ CHAT: tuple[Model, ...] = (
         precision="Q4 (QAT)",
         params_b=8,
         former_tags=("gemma4:e4b-it-q4_K_M",),
+        sees=True,
     ),
     Model(
         "qwen3.5-9b",
@@ -155,6 +158,7 @@ CHAT: tuple[Model, ...] = (
         precision="Q4 (QAT)",
         params_b=12,
         former_tags=("gemma4:12b-it-q4_K_M",),
+        sees=True,
     ),
     Model(
         "bonsai2-27b",
@@ -495,9 +499,40 @@ def litellm_models(
         routes += [outside("mu3lab-chat", "openai/auto:smartest"), outside("mu3lab-fast", "openai/auto:fastest")]
     if local:
         routes.append(on_runner(LOCAL_ALIAS, engine.chat_route(local)))
+    routes += _vision_routes(on_runner, outside, engine, paths)
     routes += _voice_routes(on_runner, outside, engine, paths)
     routes.append(on_runner("mu3lab-embed", engine.embedding_route(EMBEDDING_BY_ID[chosen["embedding_model"]])))
     return routes
+
+
+VISION_ALIAS = "mu3lab-vision"
+
+
+def vision(paths: RuntimePaths | None = None) -> dict[str, str]:
+    """Who reads photos for automations: the chat model when it can see (one model does both), else
+    outside providers when the household allows them; ``source`` is "" when nothing can."""
+    chosen = settings(paths)
+    local = chat_model(paths)
+    if chosen["sources"][0] == "local" and local is not None and local.sees:
+        return {"source": "local", "model": local.name}
+    if "outside" in chosen["sources"]:
+        return {"source": "outside", "model": "Your AI providers"}
+    return {"source": "", "model": ""}
+
+
+def _vision_routes(
+    on_runner: Callable[[str, str], dict],
+    outside: Callable[[str, str], dict],
+    engine: model_runners.Engine,
+    paths: RuntimePaths,
+) -> list[dict]:
+    reader = vision(paths)
+    local = chat_model(paths)
+    if reader["source"] == "local" and local is not None:
+        return [on_runner(VISION_ALIAS, engine.chat_route(local))]
+    if reader["source"] == "outside":
+        return [outside(VISION_ALIAS, "openai/auto:smartest")]
+    return []
 
 
 def _voice_routes(

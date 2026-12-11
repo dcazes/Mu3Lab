@@ -223,6 +223,7 @@ export type PersonChatResponse = components['schemas']['PersonChatResponse'];
 export type PersonInvite = components['schemas']['PersonInvite'];
 export type PersonRequest = components['schemas']['PersonRequest'];
 export type PersonResponse = components['schemas']['PersonResponse'];
+export type PhotoResult = components['schemas']['PhotoResult'];
 export type Place = components['schemas']['Place'];
 export type PlacesResponse = components['schemas']['PlacesResponse'];
 export type PlatformBackupStatus = components['schemas']['PlatformBackupStatus'];

@@ -3467,3 +3467,10 @@ class AutomationResult(ApiModel):
 
 class N8nSwitchRequest(RequestModel):
     active: bool
+
+
+class PhotoResult(ApiModel):
+    ok: bool = True
+    # What the photo showed: receipt, groceries, product or other.
+    kind: str
+    message: str
