@@ -119,10 +119,10 @@ def carry_in(
         log(f"Copying to {elsewhere.name}.")
         try:
             transfer.copy(transfer.Endpoint(None, outgoing), transfer.Endpoint(elsewhere, arriving), log, final=True)
-            into = target if source.is_dir() else target.parent
+            landing = target if source.is_dir() else target.parent
             transfer.mover(
                 [f"mkdir -p /to && cp -a /from/. /to/{chown}"],
-                [(arriving, "/from", True), (into, "/to", False), *mounts_owner],
+                [(arriving, "/from", True), (landing, "/to", False), *mounts_owner],
                 log,
                 shell=True,
                 timeout=timeout,

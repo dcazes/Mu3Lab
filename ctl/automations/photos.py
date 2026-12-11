@@ -112,8 +112,9 @@ def proposals(reply: dict[str, Any], photo: str, settings: dict[str, Any]) -> li
                     data={"step": "paperless", "photo": photo, "title": f"Receipt{at}"},
                 )
             )
+        raw_total = reply.get("total")
         try:
-            total = round(float(reply.get("total")), 2) if reply.get("total") is not None else None
+            total = round(float(raw_total), 2) if raw_total is not None else None
         except (TypeError, ValueError):
             total = None
         if total and settings.get("budget", True):
@@ -138,7 +139,9 @@ def proposals(reply: dict[str, Any], photo: str, settings: dict[str, Any]) -> li
                 data={"step": "stock", "photo": photo, "items": items},
             )
         )
-    product = reply.get("product") if isinstance(reply.get("product"), dict) else {}
+    product = reply.get("product")
+    if not isinstance(product, dict):
+        product = {}
     if kind == "product" and product.get("name") and settings.get("things", True):
         until = str(product.get("warranty_until") or "")
         found.append(

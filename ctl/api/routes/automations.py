@@ -4,6 +4,7 @@ household's own n8n workflows (administrators)."""
 from __future__ import annotations
 
 import re
+from typing import Any
 
 from fastapi import APIRouter, Request
 from starlette.concurrency import run_in_threadpool
@@ -144,7 +145,7 @@ async def n8n_flows(_admin: Operator) -> models.N8nFlows:
     ctx = _n8n()
     if ctx is None or not engine._installed("automation"):
         return models.N8nFlows(note="Install n8n in Apps to build your own flows or use ready-made ones.")
-    links = {"editor_url": ctx.web("/home/workflows"), "templates_url": ctx.web("/templates")}
+    links: dict[str, Any] = {"editor_url": ctx.web("/home/workflows"), "templates_url": ctx.web("/templates")}
     try:
         flows = await run_in_threadpool(lambda: engine.Run("", "", "", True, {}).step("automation", "flows")())
     except NeedsSetup:

@@ -66,7 +66,7 @@ def _failed(app_id: str, paths: RuntimePaths) -> bool:
     """Whether the app's last install failed, which may be retried on another machine."""
     state = ControlState.runtime(paths)
     record = state.installation(app_id) if state else None
-    return bool(record) and record.get("state") == "failed"
+    return bool(record and record.get("state") == "failed")
 
 
 def machine_choices(app_id: str, layout: placement.Layout) -> list[dict[str, object]]:

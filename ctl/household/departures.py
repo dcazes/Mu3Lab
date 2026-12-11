@@ -535,7 +535,7 @@ def zipped(export_id: str, paths: RuntimePaths | None = None) -> tuple[str, Iter
 
     def pieces() -> Iterator[bytes]:
         pipe = _Pipe()
-        with zipfile.ZipFile(pipe, "w", allowZip64=True) as archive:  # type: ignore[arg-type]
+        with zipfile.ZipFile(pipe, "w", allowZip64=True) as archive:  # type: ignore[call-overload]  # a write-only stream
             for path in sorted(folder.rglob("*")):
                 if not path.is_file() or path.is_symlink() or path.name.startswith("."):
                     continue

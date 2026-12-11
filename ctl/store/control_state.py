@@ -893,8 +893,7 @@ class ControlState:
             conn.execute(
                 # Its power habit stays: a home never sleeps anyway (power.should_sleep), and the habit
                 # applies again once it isn't home (plan 16.6).
-                "UPDATE machines SET role = 'home', state = 'on', keep_awake_until = NULL, "
-                "updated_at = ? WHERE id = ?",
+                "UPDATE machines SET role = 'home', state = 'on', keep_awake_until = NULL, updated_at = ? WHERE id = ?",
                 (now, new_id),
             )
 

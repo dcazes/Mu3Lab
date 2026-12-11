@@ -137,8 +137,9 @@ def _bills(run: Run) -> list[Proposal]:
             continue
         bill = _read_bill(run, document["content"])
         due = _day(str(bill.get("due") or ""))
+        raw_amount = bill.get("amount")
         try:
-            amount = round(float(bill.get("amount")), 2) if bill.get("amount") is not None else None
+            amount = round(float(raw_amount), 2) if raw_amount is not None else None
         except (TypeError, ValueError):
             amount = None
         payee = str(bill.get("payee") or document["title"])[:100]

@@ -134,7 +134,7 @@ def _installed(capability: str) -> bool:
         return False
     state = ControlState.runtime()
     installation = state.app_installation(app.id) if state else None
-    return bool(installation) and installation.get("state") != "not_installed"
+    return bool(installation and installation.get("state") != "not_installed")
 
 
 def _record(uid: str, paths: RuntimePaths) -> dict[str, Any]:
@@ -361,10 +361,10 @@ def run_due(log: Callable[[str], None] = _log.info, paths: RuntimePaths = Runtim
     admins = _admins()
     now = datetime.now()
     for uid in records.names(SCOPE, paths):
-        person = people.get(uid)
-        if person is None:
+        found = people.get(uid)
+        if found is None:
             continue
-        person = person | {"is_admin": uid in admins}
+        person: dict[str, Any] = found | {"is_admin": uid in admins}
         saved = _record(uid, paths)
         for item in _all().values():
             settings = _settings(item, saved)
