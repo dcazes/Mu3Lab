@@ -112,11 +112,14 @@ export function UpdateAll() {
               </span>
             ))}
           </span>
-          Mu3Lab first downloads the new versions, a few at once, while the apps keep running. Then apps that don’t
-          depend on each other update side by side. Each one has its data backed up, then starts on the new version; if
-          it doesn’t start properly, Mu3Lab puts back the backup and the version from before. A running app is
-          unavailable for a minute or two during its turn; a stopped one is started only to check it, then stopped
-          again. You can cancel any update that is still waiting or downloading.
+          <span className="update-all-steps">
+            <span>The new versions download while the apps keep running.</span>
+            <span>
+              Each app is backed up, then started on its new version; if it doesn’t start properly, the old one comes
+              back.
+            </span>
+            <span>A running app is unavailable for a minute or two. Waiting updates can be cancelled.</span>
+          </span>
           {warnings.length > 0 && <span className="update-all-warnings">{warnings.join(' ')}</span>}
         </>
       ),

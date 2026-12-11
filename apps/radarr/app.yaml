@@ -50,8 +50,8 @@ route:
   audience: operators
 sign_in:
   method: gate
-  note: Authentik admits administrators only, and Radarr then opens without a login of its own (its "External"
-    sign-in, made for this). Prowlarr and Seerr use its key.
+  # Radarr's "External" authentication, made for a sign-in in front of it. Prowlarr and Seerr use its API key.
+  note: Only administrators can open it, and it needs no extra password.
 secrets:
 # Radarr's own key format: 32 hexadecimal characters.
 - env: RADARR_API_KEY

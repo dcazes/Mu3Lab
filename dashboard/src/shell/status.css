@@ -1,39 +1,63 @@
 /* ---------- Status screens ---------- */
+/* One card for every full-screen state, the same as the wake page (ctl/power_wake.py). */
 .status-screen {
   min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
   place-items: center;
-  padding: 24px;
+  padding: 16px;
 }
 
 .status-screen-card {
+  width: 100%;
   max-width: 400px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  text-align: center;
-}
-
-.status-screen-icon {
-  display: grid;
-  place-items: center;
-  width: 52px;
-  height: 52px;
-  border-radius: 14px;
+  padding: 28px;
   background: var(--surface);
   border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
   box-shadow: var(--shadow-md);
+}
+
+.status-screen-mark {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   color: var(--text-2);
-  margin-bottom: 8px;
+  font-size: var(--text-sm);
+  font-weight: 500;
+}
+
+.status-screen-mark svg {
+  width: 16px;
+  height: 16px;
 }
 
 .status-screen h1 {
+  margin: 16px 0 6px;
   font-size: var(--text-2xl);
   font-weight: 600;
+  letter-spacing: -0.01em;
 }
 
 .status-screen p {
+  margin: 0;
   color: var(--text-2);
-  margin-bottom: 8px;
+}
+
+.status-screen-card > .btn {
+  width: 100%;
+  margin-top: 22px;
+}
+
+.status-screen-card > .btn + .btn {
+  margin-top: 8px;
+}
+
+/* Inside the dashboard's page (the asleep page), under the header rather than the whole window. */
+.status-screen.is-in-page {
+  min-height: 60vh;
+}
+
+.status-screen-card > .status-screen-details {
+  margin-top: 12px;
 }

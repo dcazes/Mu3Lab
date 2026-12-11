@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from 'react';
 import {
   type AiModels,
   type AiModelsRequest,
@@ -12,6 +12,8 @@ import {
 import { Button } from '../../components/Button';
 import { useConfirm } from '../../components/Dialog';
 import { Callout, Card, Collapsible } from '../../components/Layout';
+import { SaveBar } from '../../components/SaveBar';
+import { Segmented } from '../../components/Segmented';
 import { Badge } from '../../components/Status';
 import { Flow, type Step, Summary } from '../../components/Viz';
 import { ArrowLeftRight, Cloud, HardDrive, MessageSquare } from 'lucide-react';
@@ -115,7 +117,16 @@ export function JobLog({ id, finished }: { id: string; finished: (lost: boolean)
 }
 
 /** The household switch for outside AI providers, the local chat model and the search model (R31). */
-export function AiModelsCard({ models, readOnly = false }: { models: ApiState<AiModels>; readOnly?: boolean }) {
+export function AiModelsCard({
+  models,
+  readOnly = false,
+  chatApp,
+}: {
+  models: ApiState<AiModels>;
+  readOnly?: boolean;
+  /** The chat app choice, under the picture's Chat step. */
+  chatApp?: ReactNode;
+}) {
   const { data, error, reload } = models;
   const confirm = useConfirm();
   const { pending, run } = useAction();
@@ -244,15 +255,29 @@ export function AiModelsCard({ models, readOnly = false }: { models: ApiState<Ai
         ? { tone: 'amber' as const, text: 'The local runner isn’t answering.' }
         : { tone: 'green' as const, text: data.runner_machine ? `Runs on ${data.runner_machine}.` : 'Ready.' };
   const steps: Step[] = [
-    { key: 'chat', icon: <MessageSquare />, title: 'Chat', detail: 'Chat and the voice assistant ask here first.' },
+    {
+      key: 'chat',
+      icon: <MessageSquare />,
+      title: 'Chat',
+      detail: 'Chat and the voice assistant ask here first.',
+      control: chatApp,
+    },
     ...rows.map((source, index): Step => {
       const on = draft.sources.includes(source);
-      const place = on && draft.sources.length > 1 ? `${index + 1} ` : '';
+      // The order in words: "1 Outside providers" read as a count.
+      const place = on && draft.sources.length > 1 && (
+        <span className="step-order">{index === 0 ? 'First' : 'Then'}</span>
+      );
       return source === 'outside'
         ? {
             key: source,
             icon: <Cloud />,
-            title: `${place}Outside providers`,
+            title: (
+              <>
+                {place}
+                Outside providers
+              </>
+            ),
             detail: on ? 'The providers you connect. Messages leave this server.' : 'Off',
             tag: 'Leaves the house',
             control: (
@@ -284,7 +309,12 @@ export function AiModelsCard({ models, readOnly = false }: { models: ApiState<Ai
         : {
             key: source,
             icon: <HardDrive />,
-            title: `${place}This server${on && chosenChat ? `: ${chosenChat.name}` : ''}`,
+            title: (
+              <>
+                {place}
+                This server{on && chosenChat ? `: ${chosenChat.name}` : ''}
+              </>
+            ),
             detail: on ? runnerLine.text : 'Off',
             tone: on ? runnerLine.tone : 'gray',
             tag: 'Stays home',
@@ -316,7 +346,8 @@ export function AiModelsCard({ models, readOnly = false }: { models: ApiState<Ai
   return (
     <form className="model-form" onSubmit={(event) => void save(event)}>
       <Summary
-        tone={trouble ? 'amber' : 'green'}
+        // A stopped runner is grey with Start it beside it; one that should answer and doesn't is amber.
+        tone={trouble ? runnerLine.tone : 'green'}
         picture={trouble && data.runner_stopped && !data.runner_asleep ? <StartApp id={data.runner} /> : undefined}
       >
         {whereChatRuns(data)}
@@ -360,22 +391,27 @@ export function AiModelsCard({ models, readOnly = false }: { models: ApiState<Ai
         )}
         {/* The runner is only worth a choice when more than one exists. */}
         {data.runners.length > 1 && (
-          <label className="field">
+          <div className="field">
             <span>Model runner</span>
-            <select
-              aria-label="Model runner"
-              disabled={readOnly || busy}
+            <Segmented
+              label="Model runner"
               value={chosenRunner}
-              onChange={(event) => setEdits({ ...draft, runner: event.target.value })}
-            >
-              {data.runners.map((runner) => (
-                <option key={runner.id} value={runner.id} disabled={!runner.installed}>
-                  {runner.installed ? runner.name : `${runner.name} (install it from Apps first)`}
-                </option>
-              ))}
-            </select>
-            <small className="muted">Runs the models below.</small>
-          </label>
+              disabled={readOnly || busy}
+              options={data.runners.map((runner) => ({
+                value: runner.id,
+                label: runner.name,
+                disabled: !runner.installed,
+                title: runner.installed ? undefined : 'Install it from Apps first',
+              }))}
+              onChange={(runner) => setEdits({ ...draft, runner })}
+            />
+            <small className="muted">
+              Runs the models below.
+              {data.runners
+                .filter((runner) => !runner.installed)
+                .map((runner) => ` ${runner.name}: install it from Apps first.`)}
+            </small>
+          </div>
         )}
         {localOn ? (
           <ModelPicker
@@ -440,15 +476,13 @@ export function AiModelsCard({ models, readOnly = false }: { models: ApiState<Ai
         {(jobId || data.active_job_id) && <JobLog id={jobId || data.active_job_id} finished={finished} />}
       </Card>
       {/* One place to save for the whole page: the route picture, the models and the runner. */}
-      {!readOnly && changed && !busy && (
-        <div className="save-bar" role="region" aria-label="Unsaved changes">
-          <span>Not saved yet: nothing changes until you save.</span>
-          <Button onClick={() => setEdits(null)}>Cancel</Button>
-          <Button type="submit" variant="primary" loading={pending === 'models'} disabled={missingLocal}>
-            Save and apply
-          </Button>
-        </div>
-      )}
+      <SaveBar
+        show={!readOnly && changed && !busy}
+        label="Save and apply"
+        saving={pending === 'models'}
+        disabled={missingLocal}
+        onCancel={() => setEdits(null)}
+      />
     </form>
   );
 }

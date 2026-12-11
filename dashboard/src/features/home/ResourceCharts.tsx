@@ -4,6 +4,7 @@ import type { Drive, JobResponse, Service, SystemResponse } from '../../api';
 import { postJsonApi } from '../../api/client';
 import { Button } from '../../components/Button';
 import { useConfirm } from '../../components/Dialog';
+import { driveFree } from '../../components/Viz';
 import { bytes, duration, relativeTime } from '../../lib/format';
 import { jobActive } from '../../lib/jobs';
 import { Link, navigate } from '../../lib/router';
@@ -273,6 +274,25 @@ function FreeUpSpace({ freeable, folders }: { freeable: number; folders: string[
 
 const shown = (value: number) => (value ? bytes(value) : '—');
 
+/** Apps past the biggest few as one grey share, which opens the full list on Settings > System. */
+function otherApps(rest: Share[]): Share {
+  const sum = (pick: (share: Share) => number) => rest.reduce((total, share) => total + pick(share), 0);
+  const diskOn: Record<string, number> = {};
+  for (const share of rest)
+    for (const [mount, size] of Object.entries(share.diskOn ?? {})) diskOn[mount] = (diskOn[mount] || 0) + size;
+  return {
+    key: 'other-apps',
+    label: `${rest.length} other apps`,
+    color: 'var(--chart-other-apps)',
+    to: '/settings/system',
+    ram: sum((share) => share.ram),
+    disk: sum((share) => share.disk),
+    diskMain: sum((share) => share.diskMain ?? share.disk),
+    diskOn,
+    gpu: sum((share) => share.gpu || 0),
+  };
+}
+
 function LegendRow({
   share,
   hovered,
@@ -356,7 +376,16 @@ function DriveNotes({ drives, sizes }: { drives: Drive[]; sizes?: Record<string,
  * Memory, disk, CPU and (with an NVIDIA GPU) graphics memory as donuts with one list of every app beside them, sortable by memory or
  * disk (Home's System chip, and Settings > System with each app's data and program split out).
  */
-export function ResourceCharts({ detailed = false, system: shown }: { detailed?: boolean; system?: SystemResponse }) {
+export function ResourceCharts({
+  detailed = false,
+  system: shown,
+  top,
+}: {
+  detailed?: boolean;
+  system?: SystemResponse;
+  /** List only this many apps (the biggest), then Mu3Lab core and the rest as one row. */
+  top?: number;
+}) {
   const { data } = useDashboard();
   const isAdmin = useIsAdmin();
   const [hovered, setHovered] = useState('');
@@ -367,7 +396,10 @@ export function ResourceCharts({ detailed = false, system: shown }: { detailed?:
   // Freeing up space cleans the home machine only, so it isn't offered under another machine's figures.
   const isHome = system === data.system;
   const hasGpu = Boolean(system.gpu);
-  const { apps, last, freeable, drives } = buildShares(system, data.services.services);
+  const { apps: every, last, freeable, drives } = buildShares(system, data.services.services);
+  // Ranked biggest first, with Mu3Lab core last; core always keeps its own row.
+  const rest = top === undefined ? [] : every.slice(top, -1);
+  const apps = rest.length > 1 ? [...every.slice(0, top), every[every.length - 1], otherApps(rest)] : every;
   const value = (share: Share) => share[sort.key] || 0;
   const order = (a: Share, b: Share) => (sort.descending ? value(b) - value(a) : value(a) - value(b));
   const listed = [...apps].sort(order);
@@ -522,10 +554,10 @@ export function ResourceCharts({ detailed = false, system: shown }: { detailed?:
                 </th>
                 <td>{bytes(Math.max(0, system.memory.total - system.memory.used))}</td>
                 <td>
-                  {bytes(Math.max(0, system.disk.total - system.disk.used))}
+                  {bytes(driveFree(system.disk))}
                   <DriveNotes
                     drives={drives}
-                    sizes={Object.fromEntries(drives.map((drive) => [drive.mount, drive.total - drive.used]))}
+                    sizes={Object.fromEntries(drives.map((drive) => [drive.mount, driveFree(drive)]))}
                   />
                 </td>
                 {system.gpu && <td>{bytes(Math.max(0, system.gpu.total - system.gpu.used))}</td>}

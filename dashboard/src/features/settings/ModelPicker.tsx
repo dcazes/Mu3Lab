@@ -140,6 +140,8 @@ export function ModelPicker<M extends ModelChoice & Fit>({
       </div>
       {open && (
         <div className="model-picker-pop">
+          {/* What the bars measure: free memory isn't known here, so they compare the models with each other. */}
+          {grouped && <p className="model-picker-scale">Bars: memory each needs; a full bar is {maxMemory} GB.</p>}
           <ul
             ref={list}
             className="model-picker-list"
@@ -176,8 +178,8 @@ export function ModelPicker<M extends ModelChoice & Fit>({
                             <span
                               className={`model-picker-meter tone-${modelFit?.tone ?? 'gray'}`}
                               role="img"
-                              aria-label={`Needs about ${model.memory_gb} GB of memory`}
-                              title={`Needs about ${model.memory_gb} GB of memory`}
+                              aria-label={`Needs about ${model.memory_gb} GB of memory, of ${maxMemory} GB for the largest`}
+                              title={`Needs about ${model.memory_gb} GB of memory, of ${maxMemory} GB for the largest`}
                             >
                               <i style={{ width: `${Math.max(6, (model.memory_gb / maxMemory) * 100)}%` }} />
                             </span>

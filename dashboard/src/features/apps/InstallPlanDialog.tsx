@@ -4,6 +4,8 @@ import type { AppSize, AppSizesResponse, InstallPlanApp, InstallPlanResponse } f
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { Callout } from '../../components/Layout';
+import { Picker } from '../../components/Picker';
+import { Segmented } from '../../components/Segmented';
 import { bytes } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 
@@ -40,6 +42,46 @@ function chosenMachine(app: InstallPlanApp, chosen: Record<string, string>, sele
   return (
     chosen[app.id] ??
     (app.machines.some((machine) => machine.id === selected && machine.allowed) ? selected : app.machine)
+  );
+}
+
+/** Where one app goes: the machines side by side (a picker past four), one that can't take it disabled with why. */
+function MachineChoice({
+  label,
+  value,
+  machines,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  machines: InstallPlanApp['machines'];
+  onChange: (machine: string) => void;
+}) {
+  return machines.length <= 4 ? (
+    <Segmented
+      label={label}
+      value={value}
+      options={machines.map((machine) => ({
+        value: machine.id,
+        label: machine.name,
+        title: machine.reason || undefined,
+        disabled: !machine.allowed,
+      }))}
+      onChange={onChange}
+    />
+  ) : (
+    <Picker
+      label={label}
+      hideLabel
+      value={value}
+      options={machines.map((machine) => ({
+        value: machine.id,
+        label: machine.name,
+        detail: machine.reason || undefined,
+        disabled: !machine.allowed,
+      }))}
+      onChange={onChange}
+    />
   );
 }
 
@@ -89,6 +131,15 @@ export function InstallPlanDialog({
     : [];
   const selection = sizes?.selection;
   const tooBig = !!selection && !!sizes?.free_bytes && selection.needed_disk_bytes > sizes.free_bytes;
+  // One app has no order to choose: no grip, no arrows, its own name on the button.
+  const one = order.length === 1;
+  const title = one ? `Install ${names[order[0]] || order[0]}` : `Install ${order.length} apps`;
+  const counts = Array.from({ length: limit }, (_, index) => String(index + 1));
+  const countOptions = counts.map((count) => ({ value: count, label: count }));
+  const setCount = (value: string) => {
+    setPreferred(Number(value));
+    setTouched(true);
+  };
   const move = (id: string, target: number) => {
     const next = order.filter((item) => item !== id);
     next.splice(Math.max(0, Math.min(target, next.length)), 0, id);
@@ -109,16 +160,20 @@ export function InstallPlanDialog({
     <Dialog
       open
       onClose={onClose}
-      title={`Install ${ids.length} app${ids.length === 1 ? '' : 's'}`}
-      description="Apps download together and each is set up as soon as its download finishes, so the ones at the top are ready first. Drag to change the order. Anything an app depends on is added automatically."
+      title={`${title}?`}
+      description={
+        one
+          ? 'Mu3Lab downloads it and sets it up, with anything it depends on. Some apps then ask you to finish setting up your account.'
+          : 'Apps download together and each is set up as soon as its download finishes, so the ones at the top are ready first. Drag to change the order. Anything an app depends on is added automatically.'
+      }
       size="lg"
     >
-      {manyMachines && allOn && <p className="install-plan-machine">Installs on {machineName(targets[0])}</p>}
+      {manyMachines && allOn && !one && <p className="install-plan-machine">Installs on {machineName(targets[0])}</p>}
       <ol className="install-plan">
         {order.map((id, index) => (
           <li
             key={id}
-            draggable
+            draggable={!one}
             className={dragging === id ? 'is-dragging' : ''}
             onDragStart={(event) => {
               setDragging(id);
@@ -132,43 +187,42 @@ export function InstallPlanDialog({
               setDragging('');
             }}
           >
-            <GripVertical className="install-grip" aria-hidden />
+            {!one && <GripVertical className="install-grip" aria-hidden />}
             <span className="install-plan-name">
               <b>{names[id] || id}</b>
               <small>{sizeLabel(sizes?.apps?.[id])}</small>
             </span>
             {manyMachines && planned.get(id) && (
-              <label className="install-machine">
-                <span>On:</span>
-                <select
-                  aria-label={`Machine for ${names[id] || id}`}
+              <span className="install-machine">
+                <span aria-hidden="true">On:</span>
+                <MachineChoice
+                  label={`Machine for ${names[id] || id}`}
                   value={chosenMachine(planned.get(id)!, chosen, here)}
-                  onChange={(event) => setChosen({ ...chosen, [id]: event.target.value })}
-                >
-                  {planned.get(id)!.machines.map((machine) => (
-                    <option key={machine.id} value={machine.id} disabled={!machine.allowed} title={machine.reason}>
-                      {machine.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                  machines={planned.get(id)!.machines}
+                  onChange={(machine) => setChosen({ ...chosen, [id]: machine })}
+                />
+              </span>
             )}
-            <Button
-              size="sm"
-              variant="ghost"
-              icon={ChevronUp}
-              aria-label={`Move ${names[id] || id} up`}
-              disabled={index === 0}
-              onClick={() => move(id, index - 1)}
-            />
-            <Button
-              size="sm"
-              variant="ghost"
-              icon={ChevronDown}
-              aria-label={`Move ${names[id] || id} down`}
-              disabled={index === order.length - 1}
-              onClick={() => move(id, index + 1)}
-            />
+            {!one && (
+              <>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={ChevronUp}
+                  aria-label={`Move ${names[id] || id} up`}
+                  disabled={index === 0}
+                  onClick={() => move(id, index - 1)}
+                />
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={ChevronDown}
+                  aria-label={`Move ${names[id] || id} down`}
+                  disabled={index === order.length - 1}
+                  onClick={() => move(id, index + 1)}
+                />
+              </>
+            )}
           </li>
         ))}
       </ol>
@@ -179,22 +233,25 @@ export function InstallPlanDialog({
             : 'Checking download sizes…'}
         </p>
         {limit > 1 && (
-          <label className="install-parallel">
-            <span>Downloads at once</span>
-            <select
-              value={parallel}
-              onChange={(event) => {
-                setPreferred(Number(event.target.value));
-                setTouched(true);
-              }}
-            >
-              {Array.from({ length: limit }, (_, index) => index + 1).map((count) => (
-                <option key={count} value={count}>
-                  {count}
-                </option>
-              ))}
-            </select>
-          </label>
+          <span className="install-parallel">
+            <span aria-hidden="true">Downloads at once</span>
+            {limit <= 4 ? (
+              <Segmented
+                label="Downloads at once"
+                value={String(parallel)}
+                options={countOptions}
+                onChange={setCount}
+              />
+            ) : (
+              <Picker
+                label="Downloads at once"
+                hideLabel
+                value={String(parallel)}
+                options={countOptions}
+                onChange={setCount}
+              />
+            )}
+          </span>
         )}
       </div>
       {refused.length > 0 && (
@@ -216,7 +273,7 @@ export function InstallPlanDialog({
         <span className="spacer" />
         <Button onClick={onClose}>Cancel</Button>
         <Button variant="primary" loading={pending} disabled={tooBig || refused.length > 0} onClick={install}>
-          Install all selected
+          {title}
         </Button>
       </footer>
     </Dialog>

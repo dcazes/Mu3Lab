@@ -130,15 +130,6 @@
   color: var(--text-2);
 }
 
-.link-button {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--accent);
-  font: inherit;
-  cursor: pointer;
-}
-
 .radio-row {
   display: flex;
   align-items: flex-start;

@@ -138,7 +138,7 @@ describe('Apps widget', () => {
       <AppsWidget widget={widget()} onConfigure={noop} />,
       dashboardData(services, { machines: MACHINES }),
     );
-    expect(screen.getByText(/of 1 running/)).toHaveTextContent('1 of 1 running');
+    expect(screen.getByText(/app running/)).toHaveTextContent('1 of 1 app running');
     expect(screen.queryByText('Immich')).toBeNull();
     expect(screen.getByText('Paperless')).toBeInTheDocument();
   });
@@ -148,13 +148,13 @@ describe('Apps widget', () => {
       <AppsWidget widget={widget({ machine: 'all' })} onConfigure={noop} />,
       dashboardData(services, { machines: MACHINES }),
     );
-    expect(screen.getByText(/of 2 running/)).toHaveTextContent('2 of 2 running');
+    expect(screen.getByText(/apps running/)).toHaveTextContent('2 of 2 apps running');
     expect(screen.getByText('Power PC')).toBeInTheDocument();
   });
 
   it('shows all the apps when there is one machine', () => {
     renderWithDashboard(<AppsWidget widget={widget()} onConfigure={noop} />, dashboardData(services));
-    expect(screen.getByText(/of 2 running/)).toHaveTextContent('2 of 2 running');
+    expect(screen.getByText(/apps running/)).toHaveTextContent('2 of 2 apps running');
   });
 });
 

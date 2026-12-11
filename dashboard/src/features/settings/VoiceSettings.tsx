@@ -2,7 +2,6 @@ import { Mic } from 'lucide-react';
 import type { AiModels, Service, VoicePage } from '../../api';
 import { ExternalButton, LinkButton } from '../../components/Button';
 import { Callout, Collapsible, PageHeader } from '../../components/Layout';
-import { PageHelp } from '../../components/PageHelp';
 import { Summary } from '../../components/Viz';
 import { JOB_POLL_MS } from '../../lib/jobs';
 import { launchTarget, stateTone, statusText } from '../../lib/services';
@@ -13,28 +12,36 @@ import { StartApp } from './StartApp';
 import { VoiceAppsCard } from './VoiceAppsCard';
 import { VoiceConversationCard } from './VoiceConversationCard';
 import { VoiceKeyCard } from './VoiceKeyCard';
-import { voiceSourceLabel, VoiceModelCard } from './VoiceModelCard';
+import { VoiceModelCard } from './VoiceModelCard';
 import { VoiceReportsCard } from './VoiceReportsCard';
 import { VoiceSoundCard } from './VoiceSoundCard';
 import { VoiceTimingCard } from './VoiceTimingCard';
 
 const VOICE_APP = 'livekit';
 
-/** The page's one sentence: how the voice assistant stands now: running, where answers come from, its voice. */
-function voiceStatus(app?: Service, ai?: AiModels | null, page?: VoicePage | null) {
+/** Where answers come from, as the end of a sentence: "through your outside providers". */
+function answersFrom(ai: AiModels) {
+  const local = ai.chat_models.find((model) => model.id === ai.settings.chat_model)?.name ?? 'the local model';
+  const [first, second] = ai.settings.sources;
+  if (first !== 'local') return 'through your outside providers';
+  return `on this server with ${local}${second ? ', outside providers when it is slow' : ''}`;
+}
+
+/** The page's one sentence: whether the voice assistant runs, where its answers come from, and its voice. */
+export function voiceStatus(app?: Service, ai?: AiModels | null, page?: VoicePage | null) {
   if (!app || !ai || !page) return undefined;
   const voice = page.voices.find((item) => item.id === (page.settings.voice || page.speech.default_voice));
   const stopped = app.display_state === 'stopped';
-  const parts = [
-    stopped ? 'Stopped: calls can’t start until it runs' : statusText(app),
-    voiceSourceLabel(ai),
-    voice ? `Voice ${voice.name}` : '',
-    page.settings.search && page.search_installed ? 'Web search on' : '',
-  ];
+  const search = page.settings.search && page.search_installed ? ', and can search the web' : '';
+  const text = stopped
+    ? 'The voice assistant is stopped, so calls can’t start until it runs.'
+    : app.display_state === 'running'
+      ? `The voice assistant answers ${answersFrom(ai)}${voice ? `, in the ${voice.name} voice` : ''}${search}.`
+      : `The voice assistant: ${statusText(app).toLowerCase()}`;
   return {
-    // Stopped is something to act on, not a grey footnote.
-    tone: stopped ? ('amber' as const) : stateTone(app.display_state),
-    text: parts.filter(Boolean).join(' · '),
+    // Stopped on purpose is grey (the Tone Rule); Start it sits beside the sentence.
+    tone: stateTone(app.display_state),
+    text,
     action: stopped ? <StartApp id={VOICE_APP} /> : undefined,
   };
 }
@@ -57,6 +64,19 @@ export function VoiceSettings() {
       <PageHeader
         title="Voice assistant"
         description="Talk to your apps and the web. Choose how it sounds and listens, and what it can use. It answers with the same model as chat."
+        help={
+          <>
+            <p>The voice assistant lets you talk to your apps and the web. It answers with the same model as chat.</p>
+            <p>
+              Choices about its voice and hearing apply to the next call. Speech models are shared with every app that
+              uses speech.
+            </p>
+            <p>
+              Each app switch decides whether the assistant may use that app; it acts with the access of whoever is
+              talking.
+            </p>
+          </>
+        }
         actions={
           talk && (
             <ExternalButton variant="primary" icon={Mic} href={talk.url}>
@@ -65,16 +85,6 @@ export function VoiceSettings() {
           )
         }
       />
-      <PageHelp>
-        <p>The voice assistant lets you talk to your apps and the web. It answers with the same model as chat.</p>
-        <p>
-          Choices about its voice and hearing apply to the next call. Speech models are shared with every app that uses
-          speech.
-        </p>
-        <p>
-          Each app switch decides whether the assistant may use that app; it acts with the access of whoever is talking.
-        </p>
-      </PageHelp>
       {page.data && !page.data.installed && (
         <Callout
           tone="info"
@@ -107,7 +117,7 @@ export function VoiceSettings() {
           <VoiceKeyCard />
           <AdminChoices
             items={[
-              { label: 'Voice', value: page.data ? page.data.settings.voice || 'Speaches default' : '—' },
+              { label: 'Voice', value: page.data ? page.data.settings.voice || 'Default voice' : '—' },
               {
                 label: 'Web search',
                 value: page.data ? (page.data.settings.search && page.data.search_installed ? 'On' : 'Off') : '—',

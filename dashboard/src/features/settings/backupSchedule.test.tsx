@@ -2,7 +2,7 @@ import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { dashboardData, renderWithDashboard, service, stubFetch } from '../../test/fixtures';
 import { BackupScheduleSection, describe as describeSchedule } from './BackupSchedule';
-import { BackupsSettings } from './BackupsSettings';
+import { BackupsSettings, pastRuns } from './BackupsSettings';
 
 afterEach(() => {
   cleanup();
@@ -44,18 +44,19 @@ describe('Backup schedule', () => {
 
   it('saves a new day and time, and only once something changed', async () => {
     const puts = setup();
-    const save = await screen.findByRole('button', { name: 'Save schedule' });
-    expect((save as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText('Day'), { target: { value: '5' } });
+    await screen.findByRole('button', { name: 'Day Sunday' });
+    expect(screen.queryByRole('button', { name: 'Save schedule' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Day Sunday' }));
+    fireEvent.click(screen.getByRole('option', { name: 'Saturday' }));
     fireEvent.change(screen.getByLabelText('Time'), { target: { value: '02:00' } });
-    fireEvent.click(save);
+    fireEvent.click(screen.getByRole('button', { name: 'Save schedule' }));
     await vi.waitFor(() => expect(puts).toEqual([{ frequency: 'weekly', weekday: 5, time: '02:00' }]));
   });
 
   it('warns when scheduled backups are off and hides the day and time', async () => {
     setup({ ...weekly, frequency: 'off', next_run_at: '' });
     expect(await screen.findByText('Scheduled backups are off')).toBeTruthy();
-    expect(screen.queryByLabelText('Day')).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Day/ })).toBeNull();
     expect(screen.queryByLabelText('Time')).toBeNull();
   });
 
@@ -74,5 +75,40 @@ describe('The Backups headline', () => {
     renderWithDashboard(<BackupsSettings />, { ...base, system: { ...base.system, backup } });
     expect(screen.getByText('Looking up the last backup…')).toBeTruthy();
     expect(screen.queryByText(/Last backed up/)).toBeNull();
+  });
+
+  it('tells a member when the newest backup finished, not when the drive was checked', () => {
+    stubFetch(() => undefined);
+    const base = dashboardData([service('kopia-ui', 'Kopia backups', 'optional', { group: 'infrastructure' })]);
+    const backup = {
+      ...base.system.backup,
+      state: 'verified',
+      last_verified_at: '2026-12-09T08:30:00+00:00',
+      newest_backup_at: '2026-12-06T03:31:00+00:00',
+    };
+    renderWithDashboard(<BackupsSettings />, {
+      ...base,
+      identity: { ...base.identity, is_admin: false, role: 'member' },
+      system: { ...base.system, backup },
+    });
+    expect(screen.getByText(/Your files were last backed up/).textContent).toContain(
+      new Date('2026-12-06T03:31:00+00:00').toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }),
+    );
+  });
+});
+
+describe('Past backup runs', () => {
+  const next = { frequency: 'weekly' as const, next_run_at: '2026-12-13T03:30:00Z' };
+  const now = Date.parse('2026-12-10T12:00:00Z');
+
+  it('marks each scheduled week done or missed, from the first recorded backup on', () => {
+    const recent = ['2026-11-15T03:40:00Z', '2026-11-22T03:41:00Z', '2026-12-06T09:00:00Z'];
+    expect(pastRuns(next, recent, false, now).map((run) => run.state)).toEqual(['ok', 'ok', 'skipped', 'ok']);
+  });
+
+  it('calls the latest slot failed when the schedule reports a failure, and draws nothing without a history', () => {
+    expect(pastRuns(next, ['2026-11-29T03:40:00Z'], true, now).map((run) => run.state)).toEqual(['ok', 'failed']);
+    expect(pastRuns(next, [], false, now)).toEqual([]);
+    expect(pastRuns({ ...next, frequency: 'off' }, ['2026-11-29T03:40:00Z'], false, now)).toEqual([]);
   });
 });

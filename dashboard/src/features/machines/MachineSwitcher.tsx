@@ -4,7 +4,7 @@ import { Menu } from '../../components/Menu';
 import { Dot } from '../../components/Status';
 import { navigate } from '../../lib/router';
 import { useIsAdmin, useMachine } from '../../state/dashboard';
-import { MACHINE_ICONS, MachineGlyph, STATE } from './machineText';
+import { displayName, MACHINE_ICONS, MachineGlyph, STATE } from './machineText';
 
 const iconOf = (machine: MachineSummary) => MACHINE_ICONS.find((item) => item.id === machine.icon)?.icon;
 
@@ -39,14 +39,14 @@ export function MachineSwitcher({ compact = false }: { compact?: boolean }) {
   return (
     <div className={`machine-switcher${compact ? ' is-compact' : ''}`}>
       <Menu
-        label={`Machine: ${current.name}`}
+        label={`Machine: ${displayName(current.name)}`}
         trigger={{
           className: 'machine-switch',
-          title: compact ? current.name : undefined,
+          title: compact ? displayName(current.name) : undefined,
           children: (
             <>
               <MachineGlyph icon={current.icon} />
-              {!compact && <span className="machine-switch-name">{current.name}</span>}
+              {!compact && <span className="machine-switch-name">{displayName(current.name)}</span>}
               {current.is_home && <Home className="machine-home-mark" size={12} aria-label="Home machine" />}
               <MachineMark state={current.state} />
               {!compact && <ChevronDown aria-hidden="true" />}
@@ -55,7 +55,7 @@ export function MachineSwitcher({ compact = false }: { compact?: boolean }) {
         }}
         items={[
           ...machines.map((machine) => ({
-            label: machine.name,
+            label: displayName(machine.name),
             icon: iconOf(machine),
             detail: `${kind(machine)} · ${STATE[machine.state]?.label ?? machine.state}`,
             onSelect: () => void select(machine.id),

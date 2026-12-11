@@ -4,14 +4,49 @@ import { ExternalButton, LinkButton } from '../../components/Button';
 import { Card, PageHeader } from '../../components/Layout';
 import { useApi } from '../../lib/useApi';
 
-const count = (n: number, word: string) => (n ? `${n} ${word}${n === 1 ? '' : 's'}` : '');
-
 export const RELEASES_URL = 'https://github.com/dcazes/Mu3Lab/releases';
 
-/**
- * Release notes of the installed version and the few before it, plus what the next update brings.
- * Each release folds open into its developments: one per merged branch or pull request.
- */
+/** Changes people never notice: tests, tidying, docs, build plumbing and dependency bumps. */
+const BEHIND_THE_SCENES = /^((test|tests|chore|docs|ci|build|style|refactor)(\(.*?\))?!?:|bump\s)/i;
+
+/** A commit subject in plain words: "fix(machines): turn off asks first" becomes "Turn off asks first". */
+export function plainChange(subject: string): string {
+  const text = subject.replace(/^[a-z]+(\(.*?\))?!?:\s*/i, '').trim();
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** What a release brings, in plain words: one line per development, or per change without them. */
+export function highlights(lines: string[]): string[] {
+  return lines.filter((line) => !BEHIND_THE_SCENES.test(line)).map(plainChange);
+}
+
+const SHOWN = 5;
+
+/** A few lines, then the rest behind "N more". */
+function ChangeList({ lines }: { lines: string[] }) {
+  if (!lines.length) return <p className="muted">Nothing you would notice: fixes behind the scenes.</p>;
+  const item = (line: string, position: number) => <li key={`${position}-${line}`}>{line}</li>;
+  return (
+    <>
+      <ul className="change-list">{lines.slice(0, SHOWN).map(item)}</ul>
+      {lines.length > SHOWN && (
+        <details className="collapsible">
+          <summary>
+            <ChevronRight />
+            {lines.length - SHOWN} more
+          </summary>
+          <ul className="change-list collapsible-body">{lines.slice(SHOWN).map(item)}</ul>
+        </details>
+      )}
+    </>
+  );
+}
+
+/** "2026-10-20" as "20 Oct 2026", read as a local day. */
+const day = (date: string) =>
+  date ? new Date(`${date.slice(0, 10)}T12:00`).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '';
+
+/** Release notes of the installed version and the few before it, plus what the next update brings. */
 export function WhatsNew() {
   const changelog = useApi<Mu3LabChangelog>('/api/v1/system/changelog');
   const update = useApi<Mu3LabUpdate>('/api/v1/system/update').data;
@@ -21,22 +56,19 @@ export function WhatsNew() {
       <PageHeader
         title="What’s new"
         description="What changed in this version of Mu3Lab and the ones before it."
+        breadcrumb={{ label: 'System', to: '/settings/system' }}
         actions={<ExternalButton href={RELEASES_URL}>All releases on GitHub</ExternalButton>}
       />
       {update?.available && (
         <Card
-          title={`Coming in the next update (${update.behind === 1 ? 'one change' : `${update.behind} changes`})`}
+          title="Coming in the next update"
           actions={
             <LinkButton size="sm" variant="primary" to="/settings/system">
               Update
             </LinkButton>
           }
         >
-          <ul className="change-list">
-            {update.changes.map((change) => (
-              <li key={change}>{change}</li>
-            ))}
-          </ul>
+          <ChangeList lines={highlights(update.changes)} />
         </Card>
       )}
       {changelog.error && <p className="muted">{changelog.error}</p>}
@@ -47,53 +79,18 @@ export function WhatsNew() {
           title={
             release.version ? `Version ${release.version}${index === 0 ? ' (installed)' : ''}` : 'This development copy'
           }
-          description={[
-            release.date,
-            count(
-              release.developments?.length
-                ? release.developments.reduce((sum, development) => sum + development.changes.length, 0)
-                : release.changes.length,
-              'change',
-            ),
-          ]
-            .filter(Boolean)
-            .join(' · ')}
+          description={day(release.date)}
           // The installed version opens; older ones stay folded.
           collapsible
           defaultOpen={index === 0}
         >
-          {release.developments?.length ? (
-            <div className="developments">
-              {release.developments.map((development, position) => (
-                <details key={`${position}-${development.title}`} className="collapsible" open={position === 0}>
-                  <summary>
-                    <ChevronRight />
-                    <span className="development-title">{development.title}</span>
-                    <small className="muted">
-                      {[development.branch, development.date, count(development.changes.length, 'change')]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </small>
-                  </summary>
-                  <div className="collapsible-body">
-                    <ul className="change-list">
-                      {development.changes.map((change, item) => (
-                        <li key={`${item}-${change}`}>{change}</li>
-                      ))}
-                    </ul>
-                  </div>
-                </details>
-              ))}
-            </div>
-          ) : release.changes.length ? (
-            <ul className="change-list">
-              {release.changes.map((change, position) => (
-                <li key={`${position}-${change}`}>{change}</li>
-              ))}
-            </ul>
-          ) : (
-            <p className="muted">No changes recorded.</p>
-          )}
+          <ChangeList
+            lines={
+              release.developments?.length
+                ? highlights(release.developments.map((development) => development.title))
+                : highlights(release.changes)
+            }
+          />
         </Card>
       ))}
     </>

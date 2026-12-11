@@ -2,7 +2,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Job, MachineDetail, MachineSummary } from '../../api';
 import { forgetApiAnswers } from '../../lib/useApi';
-import { UserMenu } from '../../shell/UserMenu';
+import { PowerActions } from '../settings/SystemSettings';
 import { dashboardData, readyUi, renderWithDashboard, service, stubFetch } from '../../test/fixtures';
 import { AsleepPage, leave, safeReturn } from './AsleepPage';
 import { MachinePage } from './MachinePage';
@@ -131,9 +131,8 @@ describe('the asleep page', () => {
 
 describe('the Turn off dialog', () => {
   const open = (machines: MachineSummary[]) => {
-    renderWithDashboard(<UserMenu theme="light" setTheme={vi.fn()} />, dashboardData([], { machines }));
-    fireEvent.click(screen.getByRole('button', { name: /Owner/ }));
-    fireEvent.click(within(screen.getByRole('menu')).getByRole('menuitem', { name: 'Turn off Mu3Lab' }));
+    renderWithDashboard(<PowerActions />, dashboardData([], { machines }));
+    fireEvent.click(screen.getByRole('button', { name: 'Turn off Mu3Lab' }));
   };
 
   const PLAN = {
@@ -151,7 +150,9 @@ describe('the Turn off dialog', () => {
     open([HOME, { ...POWER, state: 'on' }]);
     expect(await screen.findByText('Move home to Power PC first (about a minute)')).toBeInTheDocument();
     expect(screen.getByText('Once Power PC is off, only its power button turns it on.')).toBeInTheDocument();
-    fireEvent.change(screen.getByRole('combobox', { name: 'Power PC' }), { target: { value: 'sleep' } });
+    // Cancel is where focus starts; each machine's choice is a row of buttons.
+    expect(document.activeElement).toHaveTextContent('Cancel');
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Power PC' })).getByRole('radio', { name: 'Sleep' }));
     await waitFor(() => {
       const plans = fetchMock.mock.calls.filter(([path]) => path === '/api/v1/power/plan');
       const last = plans[plans.length - 1];
@@ -175,7 +176,7 @@ describe('the Turn off dialog', () => {
     stubFetch(() => undefined);
     open([HOME]);
     expect(await screen.findByText(/for everyone in the household/)).toBeInTheDocument();
-    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(screen.queryByRole('radiogroup')).toBeNull();
   });
 });
 
@@ -202,7 +203,7 @@ describe('a machine’s power card', () => {
       dashboardData([], { machines: [HOME, POWER], jobs: { ok: true, available: true, jobs: [failedWake] } }),
     );
     expect(await screen.findByText('Power PC didn’t wake')).toBeInTheDocument();
-    expect(screen.getByText(/turn on Wake on LAN/)).toBeInTheDocument();
+    expect(screen.getByText(/turn on waking by network/)).toBeInTheDocument();
     expect(screen.getByText('Keep it connected by cable to the same router as Home server.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Test again' }));
     await waitFor(() => expect(calls(fetchMock)).toContainEqual(['POST', '/api/v1/machines/power-pc/wake']));
@@ -226,18 +227,22 @@ describe('a machine’s power card', () => {
       return undefined;
     });
     renderWithDashboard(<MachinePage id="power-pc" />, dashboardData([], { machines: [HOME, POWER] }));
-    const select = await screen.findByLabelText('Keep awake');
-    fireEvent.change(select, { target: { value: 'always' } });
+    const pick = async (label: string) => {
+      fireEvent.click(await screen.findByRole('button', { name: /^Keep awake/ }));
+      fireEvent.click(screen.getByRole('option', { name: label }));
+    };
+    await pick('Always');
     await waitFor(() => {
       const post = fetchMock.mock.calls.find(([path]) => path === '/api/v1/machines/power-pc/keep-awake');
       expect(JSON.parse(String((post?.[1] as RequestInit).body))).toEqual({ until: 'always' });
     });
-    fireEvent.change(select, { target: { value: 'none' } });
+    await pick('1 hour');
     await waitFor(() => {
       const bodies = fetchMock.mock.calls
         .filter(([path]) => path === '/api/v1/machines/power-pc/keep-awake')
         .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
-      expect(bodies).toEqual([{ until: 'always' }, { until: null }]);
+      expect(bodies).toHaveLength(2);
+      expect(Date.parse(bodies[1].until)).toBeGreaterThan(Date.now());
     });
     fireEvent.click(screen.getByRole('radio', { name: 'Always on' }));
     expect(await screen.findByText('Power PC can’t be woken over the network.')).toBeInTheDocument();
@@ -284,6 +289,27 @@ describe('a machine’s apps and old copies', () => {
     await waitFor(() =>
       expect(calls(fetchMock)).toContainEqual(['POST', '/api/v1/services/nextcloud/old-copy/delete']),
     );
+  });
+
+  it('folds the stopped apps behind one row, and offers no install on a machine that isn’t answering', async () => {
+    const apps = [
+      { id: 'radarr', name: 'Radarr', state: 'stopped' },
+      { id: 'immich', name: 'Immich', state: 'running' },
+    ];
+    stubFetch((path) => (path === '/api/v1/machines/power-pc' ? detail({ state: 'on', app_list: apps }) : undefined));
+    renderWithDashboard(<MachinePage id="power-pc" />, data());
+    expect(await screen.findByText('Immich')).toBeInTheDocument();
+    expect(screen.queryByText('Radarr')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /1 stopped/ }));
+    expect(screen.getByText('Radarr')).toBeInTheDocument();
+    cleanup();
+    forgetApiAnswers();
+    stubFetch((path) =>
+      path === '/api/v1/machines/power-pc' ? detail({ state: 'offline', app_list: apps }) : undefined,
+    );
+    renderWithDashboard(<MachinePage id="power-pc" />, data());
+    expect(await screen.findByRole('button', { name: 'Install an app here' })).toBeDisabled();
+    expect(screen.getByText('Radarr')).toBeInTheDocument();
   });
 
   it('leaves out Old copies when nothing was left', async () => {

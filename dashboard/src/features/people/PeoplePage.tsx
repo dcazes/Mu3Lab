@@ -1,9 +1,10 @@
-import { ArrowLeft, Home, Share2, UserPlus } from 'lucide-react';
+import { Home, Share2, UserPlus } from 'lucide-react';
 import { useState } from 'react';
-import type { SharingOverview, SharingTailscaleResponse } from '../../api';
+import type { SharingOverview, SharingPerson, SharingTailscaleResponse } from '../../api';
 import { Button, LinkButton } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { EmptyState, PageHeader } from '../../components/Layout';
+import { Summary } from '../../components/Viz';
 import { navigate, usePath } from '../../lib/router';
 import { useApi } from '../../lib/useApi';
 import { useIsAdmin } from '../../state/dashboard';
@@ -11,7 +12,7 @@ import { AddPerson } from '../sharing/AddPerson';
 import { ShareDialog } from '../sharing/ShareDialog';
 import { TailscaleConnect, TailscaleConnected } from '../sharing/TailscaleSetup';
 import { FileSharingSection } from './FileSharing';
-import { AddHouseholdPerson, HouseholdSection, useHousehold } from './Household';
+import { AddHouseholdPerson, HouseholdSection, type Person, useHousehold } from './Household';
 import './people.css';
 
 type Adding = 'choose' | 'household' | 'outside';
@@ -22,6 +23,42 @@ const ADD_TITLE: Record<Adding, string> = {
   household: 'Add someone to the household',
   outside: 'Add someone outside the household',
 };
+
+const PICTURE_MAX = 8;
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+/** The page's picture: a circle per person, with what they can use. */
+function PeoplePicture({ household, outside }: { household: Person[]; outside: SharingPerson[] }) {
+  const everyone = [
+    ...household.map((person) => ({
+      key: person.username,
+      name: person.name || person.username,
+      uses: person.access?.state === 'pending' ? 'Being removed' : person.role === 'admin' ? 'Everything' : 'Every app',
+    })),
+    ...outside.map((person) => ({
+      key: person.id,
+      name: person.name,
+      uses: person.apps?.length ? `Files and ${count(person.apps.length, 'app', 'apps')}` : 'Files',
+    })),
+  ];
+  if (!everyone.length) return null;
+  return (
+    <ul className="people-picture" aria-label="Who can use what">
+      {everyone.slice(0, PICTURE_MAX).map((person) => (
+        <li key={person.key}>
+          <span className="share-avatar" aria-hidden="true">
+            {person.name.slice(0, 1).toUpperCase()}
+          </span>
+          <span>
+            <b>{person.name}</b>
+            <small>{person.uses}</small>
+          </span>
+        </li>
+      ))}
+      {everyone.length > PICTURE_MAX && <li className="muted">+{everyone.length - PICTURE_MAX} more</li>}
+    </ul>
+  );
+}
 
 /**
  * People: the household (accounts, for administrators) and file sharing (people outside the
@@ -48,9 +85,23 @@ export function PeoplePage() {
   const add = (step: Adding = 'choose') => setPanel({ kind: 'add', step });
   const adding = panel?.kind === 'add' ? panel.step : null;
   const tailscaleState = tailscale.data?.tailscale ?? null;
+  // Removed people stay on the list to be brought back; the summary counts who is here.
+  const people = household.data?.people.filter((person) => person.active || person.access?.state === 'pending');
+  const leaving = people?.filter((person) => !person.active).length ?? 0;
+  const outside = overview?.people ?? [];
+  const summary = admin
+    ? people &&
+      (overview || sharing.error) &&
+      `${count(people.length - leaving, 'person', 'people')} in the household, ${
+        outside.length ? `${outside.length} outside it you send files to` : 'nobody outside it'
+      }.${leaving ? ` Still taking back ${leaving === 1 ? 'one person’s' : `${leaving} people’s`} access; Mu3Lab keeps trying.` : ''}`
+    : overview &&
+      (outside.length
+        ? `${count(outside.length, 'person', 'people')} outside the household can open files you send.`
+        : 'Nobody outside the household to send files to yet.');
 
   return (
-    <>
+    <div className="page">
       <PageHeader
         title="People"
         description={
@@ -73,6 +124,10 @@ export function PeoplePage() {
           </>
         }
       />
+
+      {summary && (
+        <Summary picture={<PeoplePicture household={admin ? people || [] : []} outside={outside} />}>{summary}</Summary>
+      )}
 
       <div className="people-sections">
         {admin && <HouseholdSection household={household} add={() => add('household')} />}
@@ -119,6 +174,7 @@ export function PeoplePage() {
           overview={overview}
           personId={panel?.kind === 'share' ? panel.personId : undefined}
           reload={sharing.reload}
+          setUp={admin ? () => setPanel({ kind: 'tailscale' }) : undefined}
         />
       )}
 
@@ -145,7 +201,7 @@ export function PeoplePage() {
             </button>
           </div>
         )}
-        {adding === 'household' && <AddHouseholdPerson added={() => void household.reload()} />}
+        {adding === 'household' && <AddHouseholdPerson added={() => void household.reload()} back={() => add()} />}
         {adding === 'outside' &&
           overview &&
           (!overview.tailscale_connected ? (
@@ -154,7 +210,7 @@ export function PeoplePage() {
                 First, once: connect Tailscale, so Mu3Lab can invite people from outside and end their access on time.
               </p>
               {tailscaleState ? (
-                <TailscaleConnect tailscale={tailscaleState} connected={reloadSharing} />
+                <TailscaleConnect tailscale={tailscaleState} connected={reloadSharing} back={() => add()} />
               ) : (
                 <p className="muted">Loading…</p>
               )}
@@ -164,19 +220,13 @@ export function PeoplePage() {
               days={overview.days}
               defaultDays={overview.default_days}
               machinePage={overview.machine_page}
+              back={() => add()}
               onDone={(person) => {
                 reloadSharing();
                 setPanel({ kind: 'share', personId: person.id });
               }}
             />
           ))}
-        {adding && adding !== 'choose' && (
-          <div className="people-add-back">
-            <Button size="sm" variant="ghost" icon={ArrowLeft} onClick={() => add()}>
-              Back
-            </Button>
-          </div>
-        )}
       </Dialog>
 
       <Dialog open={panel?.kind === 'tailscale'} onClose={close} title="File sharing over Tailscale">
@@ -194,6 +244,6 @@ export function PeoplePage() {
           />
         )}
       </Dialog>
-    </>
+    </div>
   );
 }

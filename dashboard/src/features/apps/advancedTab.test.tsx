@@ -181,7 +181,9 @@ describe('AdvancedTab updates', () => {
         },
       }),
     );
-    expect(await screen.findByText('Mealie v4.0.0 is out, but waits for Mu3Lab’s review because:')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Mealie v4.0.0 is out. Mu3Lab offers it once its changes are checked.'),
+    ).toBeInTheDocument();
     expect(screen.getByText(/is a new major version/)).toBeInTheDocument();
     expect(screen.getByText('Checked for newer releases just now.')).toBeInTheDocument();
   });

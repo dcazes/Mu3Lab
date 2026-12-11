@@ -9,6 +9,7 @@ import { errorText } from '../../lib/format';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
 import { useDashboard } from '../../state/dashboard';
+import { StartApp } from '../settings/StartApp';
 import { toast } from 'sonner';
 
 /** States a callout in the panel explains, with what to do. */
@@ -85,7 +86,7 @@ export function CalendarSettings() {
         <EmptyState
           icon={CalendarDays}
           title="Nextcloud isn’t installed"
-          action={<LinkButton to="/apps/nextcloud">View Nextcloud</LinkButton>}
+          action={<LinkButton to="/apps/nextcloud">Open Nextcloud</LinkButton>}
         >
           Your calendar lives in Nextcloud.
         </EmptyState>
@@ -106,7 +107,7 @@ export function CalendarSettings() {
             <Callout
               tone="warning"
               title="Nextcloud is stopped"
-              action={<LinkButton to="/apps/nextcloud">Go to Nextcloud</LinkButton>}
+              action={<StartApp id="nextcloud" label="Start Nextcloud" />}
             >
               Start it to connect the calendar.
             </Callout>

@@ -196,7 +196,7 @@ export function LibrariesRows({ status }: { status: ApiState<StorageLibraries> }
               {library.old.map((old) => (
                 <small className="library-old" key={old.path}>
                   Old copy on {driveLabel(old.drive_name ? '' : 'main', old.drive_name)}, kept since{' '}
-                  {new Date(old.moved_at).toLocaleDateString()}
+                  {new Date(old.moved_at).toLocaleDateString([], { dateStyle: 'medium' })}
                   <Button
                     size="sm"
                     variant="ghost"

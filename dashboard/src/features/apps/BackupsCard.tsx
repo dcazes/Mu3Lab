@@ -4,12 +4,14 @@ import { postJsonApi, type BackupSnapshot, type BackupStarted, type BackupsRespo
 import { Button } from '../../components/Button';
 import { Dialog, useConfirm } from '../../components/Dialog';
 import { Card } from '../../components/Layout';
+import { ShowMore } from '../../components/ShowMore';
 import { relativeTime } from '../../lib/format';
 import { Link } from '../../lib/router';
 import { BACKUP_APP_ID, backupsOn } from '../../lib/services';
 import { useApi } from '../../lib/useApi';
 import { useAction } from '../../lib/useAction';
 import { useDashboard } from '../../state/dashboard';
+import { awayReason } from './AppMachine';
 
 function label(backup: BackupSnapshot) {
   const version = backup.version ? ` (${backup.version})` : '';
@@ -47,7 +49,8 @@ function RestoreDialog({
         postJsonApi(`/api/v1/services/${service.id}/actions`, {
           action: 'restore',
           snapshot_id: backup.id,
-          confirm: typed.trim(),
+          // Typed in any case, as for uninstalling; the server compares exactly.
+          confirm: service.name,
         }),
       `Restoring ${service.name}`,
     );
@@ -70,7 +73,7 @@ function RestoreDialog({
           <Button onClick={close}>Cancel</Button>
           <Button
             variant="danger"
-            disabled={typed.trim() !== service.name}
+            disabled={typed.trim().toLowerCase() !== service.name.toLowerCase()}
             loading={Boolean(pending)}
             onClick={() => void submit()}
           >
@@ -210,6 +213,27 @@ export function BackupsCard({ service }: { service: Service }) {
     void refresh();
   };
   const on = backupsOn(data.services.services);
+  const away = awayReason(service);
+  // Newest first: the latest three, the rest folded.
+  const recent = backups?.slice(0, 3) ?? [];
+  const older = backups?.slice(3) ?? [];
+  const row = (backup: BackupSnapshot) => (
+    <div className="row" key={backup.id}>
+      <span className="row-text">
+        <b>{label(backup)}</b>
+        <small>{when(backup)}</small>
+      </span>
+      <small className="row-time hide-mobile">{relativeTime(backup.time)}</small>
+      <Button
+        size="sm"
+        icon={History}
+        disabled={busy || Boolean(service.recovery) || Boolean(away)}
+        onClick={() => setRestoring(backup)}
+      >
+        Restore…
+      </Button>
+    </div>
+  );
   return (
     <Card
       title="Backups"
@@ -220,7 +244,7 @@ export function BackupsCard({ service }: { service: Service }) {
             size="sm"
             icon={Archive}
             loading={pending === 'backup'}
-            disabled={busy || Boolean(service.recovery)}
+            disabled={busy || Boolean(service.recovery) || Boolean(away)}
             onClick={() => void backUp()}
           >
             Back up now
@@ -236,6 +260,7 @@ export function BackupsCard({ service }: { service: Service }) {
         </p>
       )}
       {listing?.machine && <p className="muted card-pad">Backed up from {listing.machine}.</p>}
+      {away && <p className="muted card-pad">{away} Backing up and restoring wait until it answers.</p>}
       <Interrupted service={service} busy={busy} />
       <FailedRestore service={service} busy={busy} />
       {service.backing_up && <p className="muted card-pad">Backing up now; {service.name} keeps running meanwhile.</p>}
@@ -250,23 +275,10 @@ export function BackupsCard({ service }: { service: Service }) {
         <p className="muted card-pad">Loading backups…</p>
       ) : backups.length ? (
         <div className="rows">
-          {backups.map((backup) => (
-            <div className="row" key={backup.id}>
-              <span className="row-text">
-                <b>{label(backup)}</b>
-                <small>{when(backup)}</small>
-              </span>
-              <small className="row-time">{relativeTime(backup.time)}</small>
-              <Button
-                size="sm"
-                icon={History}
-                disabled={busy || Boolean(service.recovery)}
-                onClick={() => setRestoring(backup)}
-              >
-                Restore…
-              </Button>
-            </div>
-          ))}
+          {recent.map(row)}
+          <ShowMore count={older.length} label={`${older.length} older ${older.length === 1 ? 'backup' : 'backups'}`}>
+            {older.map(row)}
+          </ShowMore>
         </div>
       ) : (
         <p className="muted card-pad">No backups yet.</p>

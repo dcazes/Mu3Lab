@@ -254,14 +254,13 @@ export const signInLabel: Record<string, string> = {
 export function signInSummary(service: Service) {
   const identity = service.identity;
   if (!identity) return { label: humanizeAuth(service.auth), tone: 'gray' as Tone };
+  // Tone Rule: an unavailable app (degraded) needs a look, so it is amber, not red.
   const tone: Tone =
     identity.state === 'ready'
       ? 'green'
-      : identity.state === 'degraded'
-        ? 'red'
-        : identity.state === 'unsupported' || identity.state === 'off'
-          ? 'gray'
-          : 'amber';
+      : identity.state === 'unsupported' || identity.state === 'off'
+        ? 'gray'
+        : 'amber';
   return { label: signInLabel[identity.mode] || identity.mode, tone };
 }
 

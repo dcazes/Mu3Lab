@@ -1,4 +1,5 @@
 import {
+  Bell,
   BellRing,
   Boxes,
   DatabaseBackup,
@@ -18,14 +19,14 @@ import type { AlertSettingsResponse, OkResponse } from '../../api';
 import { postJsonApi, putJsonApi } from '../../api/client';
 import { Button } from '../../components/Button';
 import { Callout, Card, PageHeader } from '../../components/Layout';
-import { PageHelp } from '../../components/PageHelp';
-import { Summary } from '../../components/Viz';
+import { Flow, Summary } from '../../components/Viz';
+import { toastUndo } from '../../lib/undo';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
 import { currentSubscription, deviceId, pushBlocker, turnOffHere, turnOnHere } from '../../lib/push';
 
 function when(stamp: string) {
-  return stamp ? new Date(stamp).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }) : '';
+  return stamp ? new Date(stamp).toLocaleDateString(undefined, { dateStyle: 'medium' }) : '';
 }
 
 /** A phone or a computer, guessed from the browser's own name for the device. */
@@ -71,35 +72,70 @@ export function NotificationsSettings() {
     else void reload().then((fresh) => fresh && setSettings(fresh));
   };
   // A switch saves at once: one or several kinds (a group's All on / All off) are heard or muted.
+  const saveMuted = async (muted: string[], before?: string[]) => {
+    const next = await run('kinds', () => putJsonApi<AlertSettingsResponse>('/api/v1/alerts/settings', { muted }));
+    if (!next) return;
+    update(next);
+    if (before) toastUndo('Saved', () => void saveMuted(before), 'alert-kinds');
+  };
   const toggle = (kinds: string[], hear: boolean) => {
     if (!shown) return;
     const muted = shown.kinds.filter((item) => (kinds.includes(item.id) ? !hear : item.muted)).map((item) => item.id);
-    void run('kinds', () => putJsonApi<AlertSettingsResponse>('/api/v1/alerts/settings', { muted }), 'Saved').then(
-      update,
+    void saveMuted(
+      muted,
+      shown.kinds.filter((item) => item.muted).map((item) => item.id),
     );
   };
+  const others = (shown?.devices.length ?? 0) - (on ? 1 : 0);
 
   return (
     <>
       <PageHeader
         title="Notifications"
         description="Mu3Lab speaks up when something needs you: a backup that failed, a drive filling up, an app that stopped. Alerts always show in the bell; here you choose where else they reach you."
+        help={
+          <>
+            <p>
+              Alerts always show in the bell. Turning on notifications on a phone or computer also sends them there.
+            </p>
+            <p>
+              Each switch below is a kind of alert; turning it off keeps that kind in the bell only. Switches save as
+              soon as you move them.
+            </p>
+          </>
+        }
       />
       {shown && (
         <Summary
           tone={shown.devices.length ? 'green' : 'gray'}
           picture={
-            shown.devices.length > 0 && (
-              <ul className="you-chips" aria-label="Devices that get alerts">
-                {shown.devices.map((device) => (
-                  <li key={device.id} className="chip">
-                    {deviceType(device.device) === 'Phone' ? <Smartphone aria-hidden /> : <Monitor aria-hidden />}
-                    {device.device}
-                    <small>{deviceType(device.device)}</small>
-                  </li>
-                ))}
-              </ul>
-            )
+            // Where an alert goes: the bell always, then this device, then your other ones.
+            <Flow
+              label="Where alerts reach you"
+              steps={[
+                { key: 'bell', icon: <Bell aria-hidden />, title: 'The bell', detail: 'Always', tone: 'green' },
+                {
+                  key: 'here',
+                  icon: <Monitor aria-hidden />,
+                  title: 'This device',
+                  detail: on
+                    ? 'Gets them'
+                    : !shown.push_available
+                      ? 'Not ready yet'
+                      : blocker
+                        ? 'Not on this browser'
+                        : 'Off',
+                  tone: on ? 'green' : 'gray',
+                },
+                {
+                  key: 'others',
+                  icon: <Smartphone aria-hidden />,
+                  title: 'Your other devices',
+                  detail: others ? `${others} ${others === 1 ? 'gets' : 'get'} them` : 'None',
+                  tone: others ? 'green' : 'gray',
+                },
+              ]}
+            />
           }
         >
           {shown.devices.length
@@ -107,13 +143,6 @@ export function NotificationsSettings() {
             : 'Alerts only show in the bell, no phone or computer is set up to hear them.'}
         </Summary>
       )}
-      <PageHelp>
-        <p>Alerts always show in the bell. Turning on notifications on a phone or computer also sends them there.</p>
-        <p>
-          Each switch below is a kind of alert; turning it off keeps that kind in the bell only. Switches save as soon
-          as you move them.
-        </p>
-      </PageHelp>
       <Card
         title="This device"
         description="Get alerts here even when Mu3Lab isn’t open. The message goes straight to this device, encrypted, through its maker’s notification service."

@@ -12,6 +12,9 @@ import {
 import { Button, LinkButton } from '../../components/Button';
 import { useConfirm } from '../../components/Dialog';
 import { Callout, Card } from '../../components/Layout';
+import { Picker } from '../../components/Picker';
+import { SaveBar } from '../../components/SaveBar';
+import { Segmented } from '../../components/Segmented';
 import { Summary, Flow, type Step } from '../../components/Viz';
 import { Link } from '../../lib/router';
 import type { Tone } from '../../lib/services';
@@ -20,24 +23,28 @@ import type { ApiState } from '../../lib/useApi';
 import { JobLog } from './AiModelsCard';
 import { useRemoveModel } from './ModelChoices';
 import { ModelPicker } from './ModelPicker';
+import { useVoiceSave } from './VoiceConversationCard';
 import { voiceSourceLabel } from './VoiceModelCard';
 
 type Engine = NonNullable<VoicePage['settings']['stt_engine']>;
 
 // The choices match STT_ENGINES in ctl/ai/voice_settings.py; streaming runs in LiveKit's own recognizer.
-const HEARING: { id: Engine; label: string; hint: string }[] = [
+const HEARING: { id: Engine; short: string; label: string; hint: string }[] = [
   {
     id: 'whisper',
+    short: 'Whole phrases',
     label: 'Whole phrases (most accurate)',
     hint: 'Writes down each phrase once you stop talking, with the hearing model chosen here.',
   },
   {
     id: 'kroko',
+    short: 'Kroko',
     label: 'Streaming: Kroko (answers sooner)',
     hint: 'Writes as you talk, with punctuation, so answers start sooner. Kroko ASR by Banafo, licensed CC BY-SA.',
   },
   {
     id: 'zipformer',
+    short: 'Zipformer',
     label: 'Streaming: Zipformer (answers sooner)',
     hint: 'Writes as you talk, so answers start sooner, but without punctuation, which can make the assistant wait longer to answer. Licensed Apache 2.0.',
   },
@@ -59,6 +66,7 @@ export function VoiceSoundCard({
   const { data, error, reload } = api;
   const confirm = useConfirm();
   const { pending, run } = useAction();
+  const { pending: saving, save } = useVoiceSave(api);
   const [models, setModels] = useState<VoiceSpeechRequest | null>(null);
   const [jobId, setJobId] = useState('');
   const [running, setRunning] = useState(false);
@@ -107,15 +115,9 @@ export function VoiceSoundCard({
   const draft = models ?? { stt_model: speech.stt.value, tts_model: speech.tts.value };
   const modelsEdited = draft.stt_model !== speech.stt.value || draft.tts_model !== speech.tts.value;
 
-  const chooseHearing = async (engine: Engine) => {
-    if (await run('hearing', () => putJsonApi<VoicePage>('/api/v1/ai/voice/settings', { stt_engine: engine }), 'Saved'))
-      void reload();
-  };
+  const chooseHearing = (engine: Engine) => save('hearing', { stt_engine: engine });
   const hearing = HEARING.find((item) => item.id === (data.settings.stt_engine ?? 'whisper')) ?? HEARING[0];
-  const chooseVoice = async (id: string) => {
-    if (await run('voice', () => putJsonApi<VoicePage>('/api/v1/ai/voice/settings', { voice: id }), 'Voice saved'))
-      void reload();
-  };
+  const chooseVoice = (id: string) => save('voice', { voice: id });
   const play = async () => {
     const sample = await run('sample', () =>
       postJsonApi<VoiceSample>('/api/v1/ai/voice/sample', { voice: voice || speech.default_voice }),
@@ -171,21 +173,13 @@ export function VoiceSoundCard({
       detail: engine === 'whisper' ? (chosenStt?.name ?? 'Choose a model') : hearing.label.replace('Streaming: ', ''),
       control: (
         <>
-          <label className="field">
-            <span className="sr-only">How it hears you</span>
-            <select
-              aria-label="How it hears you"
-              value={hearing.id}
-              disabled={readOnly || pending === 'hearing'}
-              onChange={(event) => void chooseHearing(event.target.value as Engine)}
-            >
-              {HEARING.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Segmented
+            label="How it hears you"
+            value={hearing.id}
+            disabled={readOnly || saving === 'hearing'}
+            options={HEARING.map((item) => ({ value: item.id, label: item.short, title: item.label }))}
+            onChange={(engine) => void chooseHearing(engine)}
+          />
           <small className="muted">{hearing.hint} The next call uses it.</small>
           {picker('Hearing model', speech.stt.options, draft.stt_model, (id) => setModels({ ...draft, stt_model: id }))}
         </>
@@ -221,22 +215,25 @@ export function VoiceSoundCard({
       control: (
         <>
           <div className="inline-field">
-            <select
-              aria-label="The assistant’s voice"
+            <Picker
+              label="The assistant’s voice"
+              hideLabel
               value={voice}
-              disabled={readOnly || pending === 'voice' || !data.voices.length}
-              onChange={(event) => void chooseVoice(event.target.value)}
-            >
-              <option value="">
-                Default voice{defaultVoice ? ` (${defaultVoice.name}, ${defaultVoice.accent})` : ''}
-              </option>
-              {data.voices.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name} · {item.accent}
-                  {item.gender ? `, ${item.gender}` : ''}
-                </option>
-              ))}
-            </select>
+              disabled={readOnly || saving === 'voice' || !data.voices.length}
+              options={[
+                {
+                  value: '',
+                  label: 'Default voice',
+                  detail: defaultVoice ? `${defaultVoice.name}, ${defaultVoice.accent}` : undefined,
+                },
+                ...data.voices.map((item) => ({
+                  value: item.id,
+                  label: item.name,
+                  detail: [item.accent, item.gender].filter(Boolean).join(', '),
+                })),
+              ]}
+              onChange={(id) => void chooseVoice(id)}
+            />
             <Button
               size="sm"
               icon={Play}
@@ -278,14 +275,13 @@ export function VoiceSoundCard({
         <Flow steps={steps} label="How the voice assistant works" />
       </div>
       <p className="muted">The speech models are shared with every app that uses speech.</p>
-      {!readOnly && (
-        <div className="button-row">
-          <Button type="submit" size="sm" loading={pending === 'models'} disabled={!modelsEdited || busy}>
-            Save speech models
-          </Button>
-          {modelsEdited && !busy && <small className="muted">Not saved yet: nothing changes until you save.</small>}
-        </div>
-      )}
+      {/* Changing models restarts the speech app, so they wait for one Save like AI's models. */}
+      <SaveBar
+        show={!readOnly && modelsEdited && !busy}
+        label="Save speech models"
+        saving={pending === 'models'}
+        onCancel={() => setModels(null)}
+      />
       {(jobId || data.active_job_id) && <JobLog id={jobId || data.active_job_id} finished={finished} />}
     </form>
   );

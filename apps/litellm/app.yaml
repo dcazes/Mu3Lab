@@ -42,8 +42,8 @@ route:
     header_prefix: 'Bearer '
 sign_in:
   method: gate
-  note: Authentik protects the private dashboard route. LiteLLM Community does not receive a native per-user OIDC
-    session.
+  # Authentik protects the dashboard route; LiteLLM Community has no per-user OIDC session.
+  note: Administrators open its dashboard through Mu3Lab's sign-in.
 ui:
   path: /ui/
 resource_guidance: Low host overhead; provider and model choice determines usage.

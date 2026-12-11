@@ -32,7 +32,9 @@ export function AppsWidget({ widget }: WidgetProps) {
   const installed = data.services.services.filter(
     (service) => isInstalled(service) && isListed(service) && (everywhere || !many || runsOn(service, current)),
   );
-  const running = installed.filter(isRunning);
+  // Counted the same way as the icons: everyday apps. The plumbing behind them shows up only as a problem.
+  const everyday = installed.filter(isEverydayApp);
+  const running = everyday.filter(isRunning);
   const broken = installed.filter(needsAttention);
   const busy = installed.filter(isWorking);
   // Everyday apps a person opens; the plumbing behind them (sign-in, AI, backups) counts but has no icon here.
@@ -48,7 +50,7 @@ export function AppsWidget({ widget }: WidgetProps) {
     <div className={`apps-widget${named ? ' is-named' : ''}`}>
       <div className="apps-widget-summary">
         <p>
-          <strong>{running.length}</strong> of {installed.length} running
+          <strong>{running.length}</strong> of {everyday.length} {everyday.length === 1 ? 'app' : 'apps'} running
         </p>
         {broken.length > 0 && (
           <Link to="/apps" className="apps-widget-flag tone-red">

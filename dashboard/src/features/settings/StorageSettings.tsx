@@ -3,7 +3,7 @@ import { driveLabel, LibrariesRows, useLibraries } from './StorageLibraries';
 import { type FormEvent, useEffect, useState } from 'react';
 import type {
   BackupLocation,
-  MachineDetail,
+  MachinesResponse,
   StorageAccess,
   StorageDrive,
   StorageFolder,
@@ -12,17 +12,18 @@ import type {
 import { postApi, postJsonApi, putJsonApi } from '../../api/client';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
+import { Picker } from '../../components/Picker';
+import { Segmented } from '../../components/Segmented';
 import { Callout, Card, EmptyState, PageHeader } from '../../components/Layout';
-import { PageHelp } from '../../components/PageHelp';
 import { Badge } from '../../components/Status';
-import { DriveBar, driveFree, Summary, type Segment } from '../../components/Viz';
+import { DriveBar, driveFree, meterTone, Summary, type Segment } from '../../components/Viz';
 import { displayName, drivesOf } from '../machines/machineText';
 import { bytes } from '../../lib/format';
 import { JOB_POLL_MS, jobActive } from '../../lib/jobs';
 import { Link } from '../../lib/router';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
-import { machineQuery, useDashboard, useMachine } from '../../state/dashboard';
+import { machineQuery, useMachine } from '../../state/dashboard';
 
 type Level = StorageAccess['everyone'];
 
@@ -95,42 +96,38 @@ function AccessDialog({
       }
     >
       <form className="form" onSubmit={(event) => void submit(event)}>
-        <label className="field">
+        <div className="field">
           <span>Everyone</span>
-          <select value={everyone} onChange={(event) => setEveryone(event.target.value as Level)}>
-            {choices.map((level) => (
-              <option key={level} value={level}>
-                {LEVEL_TEXT[level]}
-              </option>
-            ))}
-          </select>
-        </label>
+          <Segmented
+            label="Everyone"
+            value={everyone}
+            options={choices.map((level) => ({ value: level, label: LEVEL_TEXT[level] }))}
+            onChange={setEveryone}
+          />
+        </div>
         {people.map((person) => (
-          <label className="field" key={person.username}>
+          <div className="field" key={person.username}>
             <span>
               {person.name}
               {person.role === 'admin' && <small className="muted"> · administrator</small>}
             </span>
-            <select
+            <Segmented<Level | ''>
+              label={person.name}
               value={own[person.username] ?? ''}
-              onChange={(event) => {
-                const value = event.target.value as Level | '';
+              options={[
+                { value: '', label: `Same (${LEVEL_TEXT[everyone]})`, title: 'Same as everyone' },
+                ...choices.map((level) => ({ value: level, label: LEVEL_TEXT[level] })),
+              ]}
+              onChange={(value) =>
                 setOwn((current) => {
                   const next = { ...current };
                   if (value) next[person.username] = value;
                   else delete next[person.username];
                   return next;
-                });
-              }}
-            >
-              <option value="">Same as everyone ({LEVEL_TEXT[everyone]})</option>
-              {choices.map((level) => (
-                <option key={level} value={level}>
-                  {LEVEL_TEXT[level]}
-                </option>
-              ))}
-            </select>
-          </label>
+                })
+              }
+            />
+          </div>
         ))}
         <div className="button-row">
           <Button variant="primary" type="submit" loading={pending === 'save'}>
@@ -180,16 +177,16 @@ function NewFolderDialog({
       description="Nobody sees it until you choose who can."
     >
       <form className="form" onSubmit={(event) => void submit(event)}>
-        <label className="field">
-          <span>Drive</span>
-          <select value={chosen} onChange={(event) => setDrive(event.target.value)}>
-            {usable.map((item) => (
-              <option key={item.id} value={item.id}>
-                {driveLabel(item.id, item.name)}: {bytes(item.free_bytes)} free
-              </option>
-            ))}
-          </select>
-        </label>
+        <Picker
+          label="Drive"
+          value={chosen}
+          options={usable.map((item) => ({
+            value: item.id,
+            label: driveLabel(item.id, item.name),
+            detail: `${bytes(item.free_bytes)} free`,
+          }))}
+          onChange={setDrive}
+        />
         <label className="field">
           <span>Name</span>
           <input
@@ -273,7 +270,7 @@ export function PersonFoldersDialog({
       ) : (
         <form className="form" onSubmit={(event) => void submit(event)}>
           {folders.map((folder) => (
-            <label className="field" key={folder.id}>
+            <div className="field" key={folder.id}>
               <span>
                 {folder.name}
                 <small className="muted">
@@ -281,17 +278,13 @@ export function PersonFoldersDialog({
                   {folder.kind === 'media' ? 'media' : folder.kind === 'backups' ? 'backups' : folder.path}
                 </small>
               </span>
-              <select
+              <Segmented
+                label={folder.name}
                 value={levels[folder.id] ?? 'none'}
-                onChange={(event) => setEdits((current) => ({ ...current, [folder.id]: event.target.value as Level }))}
-              >
-                {levelsFor(folder).map((level) => (
-                  <option key={level} value={level}>
-                    {LEVEL_TEXT[level]}
-                  </option>
-                ))}
-              </select>
-            </label>
+                options={levelsFor(folder).map((level) => ({ value: level, label: LEVEL_TEXT[level] }))}
+                onChange={(level) => setEdits((current) => ({ ...current, [folder.id]: level }))}
+              />
+            </div>
           ))}
           {!folders.length && <p className="muted">No shared folders yet. Make them in Settings, Storage.</p>}
           <div className="button-row">
@@ -377,7 +370,6 @@ function People({ folder, people }: { folder: StorageFolder; people: StorageStat
  */
 export function StorageSettings() {
   const { current, many } = useMachine();
-  const machines = useDashboard().data.machines ?? [];
   // Another machine has its drives and libraries here; shared folders and people are the household's, shown for home.
   const home = current.is_home;
   const machine = machineQuery(current);
@@ -388,6 +380,8 @@ export function StorageSettings() {
     },
   );
   const libraries = useLibraries();
+  // Drive figures as the machine reports them, the same ones System and Machines show.
+  const views = useApi<MachinesResponse>('/api/v1/machines').data?.machines ?? [];
   // How much the backups take: the one folder that is not a library.
   const location = useApi<BackupLocation>(home ? '/api/v1/system/backups/location' : null);
   const [editing, setEditing] = useState<StorageFolder | null>(null);
@@ -420,13 +414,19 @@ export function StorageSettings() {
   const usable = data.drives.filter((drive) => drive.state !== 'missing');
   // One source for a drive's size and free space: the machine's own report, the one the other pages show.
   const figures = (drive: StorageDrive) => {
-    const reported = (current as Partial<MachineDetail>).facts?.drives?.find((item) => item.mount === drive.mount);
+    const reported = views
+      .find((item) => item.id === current.id)
+      ?.facts.drives?.find((item) => item.mount === drive.mount);
     return reported
       ? { total: Number(reported.total), free: driveFree(reported) }
       : { total: drive.size_bytes, free: drive.free_bytes };
   };
   const free = usable.reduce((sum, drive) => sum + figures(drive).free, 0);
-  const full = usable.some((drive) => figures(drive).free / Math.max(figures(drive).total, 1) < 0.1);
+  // The fullest drive sets the colour, at the same 75 and 90 percent as every other drive bar.
+  const fullest = usable
+    .map((drive) => ({ drive, percent: 100 - (figures(drive).free / Math.max(figures(drive).total, 1)) * 100 }))
+    .sort((a, b) => b.percent - a.percent)[0];
+  const fullTone = fullest ? meterTone(fullest.percent) : 'green';
   const missing = data.drives.some((drive) => drive.state === 'missing');
   // Everything with a known size, on its drive. A media library is both a folder and a library: one segment.
   const sized = new Map<string, Segment[]>();
@@ -473,7 +473,7 @@ export function StorageSettings() {
       folder.name,
     );
   }
-  const elsewhere = machines.filter((item) => item.id !== current.id);
+  const elsewhere = views.filter((item) => item.id !== current.id);
   const row = (folder: StorageFolder) => (
     <div className="row" key={folder.id} id={`folder-${folder.id}`} tabIndex={-1}>
       <span className="row-text">
@@ -510,12 +510,14 @@ export function StorageSettings() {
             </Button>
           )
         }
+        help={
+          <>
+            <p>Each bar is one drive, and each colour is a library or shared folder kept on it.</p>
+            <p>Moving a library copies and checks it first; its apps follow to the new drive by themselves.</p>
+            <p>Choosing people for a folder changes who sees it in Nextcloud. The files are never copied.</p>
+          </>
+        }
       />
-      <PageHelp>
-        <p>Each bar is one drive, and each colour is a library or shared folder kept on it.</p>
-        <p>Moving a library copies and checks it first; its apps follow to the new drive by themselves.</p>
-        <p>Choosing people for a folder changes who sees it in Nextcloud. The files are never copied.</p>
-      </PageHelp>
       {home && !data.files_app && (
         <Callout tone="info" title="Nextcloud isn't installed">
           Choices made here take effect once Nextcloud is installed from Apps.
@@ -532,7 +534,7 @@ export function StorageSettings() {
         </Callout>
       )}
       <Summary
-        tone={missing || full ? 'amber' : 'green'}
+        tone={fullTone === 'red' ? 'red' : missing ? 'amber' : fullTone}
         picture={
           <div className="storage-drives">
             {data.drives.map((drive) =>
@@ -554,8 +556,9 @@ export function StorageSettings() {
                     [
                       drive.state === 'problem' && drive.problem,
                       unsized.get(drive.id)?.length &&
-                        `Also here, size not measured: ${unsized.get(drive.id)?.join(', ')}`,
-                      drive.id === 'main' && libraries.data?.measuring && 'Measuring libraries…',
+                        (libraries.data?.measuring
+                          ? `Measuring ${unsized.get(drive.id)?.join(', ')}…`
+                          : `Also here, size not measured: ${unsized.get(drive.id)?.join(', ')}`),
                     ]
                       .filter(Boolean)
                       .join(' · ') || undefined
@@ -568,7 +571,7 @@ export function StorageSettings() {
               ),
             )}
             {elsewhere.flatMap((other) =>
-              drivesOf({ facts: (other as Partial<MachineDetail>).facts ?? {} }).map((drive) => (
+              drivesOf(other).map((drive) => (
                 <DriveBar
                   muted
                   key={`${other.id}${drive.mount}`}
@@ -583,7 +586,11 @@ export function StorageSettings() {
           </div>
         }
       >
-        {`${usable.length === 1 ? 'One drive' : `${usable.length} drives`} with ${bytes(free)} free. Shared folders show in Nextcloud where they already are; nothing is copied.`}
+        {`${usable.length === 1 ? 'One drive' : `${usable.length} drives`} with ${bytes(free)} free${
+          fullest && fullTone !== 'green'
+            ? `; ${driveLabel(fullest.drive.id, fullest.drive.name)} is ${Math.round(fullest.percent)}% full`
+            : ''
+        }. Shared folders show in Nextcloud where they already are; nothing is copied.`}
       </Summary>
       <LibrariesRows status={libraries} />
       {home && (

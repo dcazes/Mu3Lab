@@ -728,8 +728,10 @@ def reconcile(store: JobStore, root: Path, log: Log, paths: RuntimePaths | None 
     )
     for source, item in (status or {}).items():
         finished = str((item.get("lastSnapshot") or {}).get("endTime") or "")
-        if finished and source in found:
-            backups.record_backup(source, finished, paths)
+        new = bool(finished) and source in found and backups.record_backup(source, finished, paths)
+        if new and source == backups.PLATFORM_SOURCE:
+            # One line in Activity per backup run (Mu3Lab's own state is in every run).
+            store.record_audit(actor="Mu3Lab", event="backup.finished", detail="Backed up Mu3Lab and its apps.")
 
 
 # ---------------------------------------------------------------- what the dashboard shows

@@ -4,20 +4,23 @@ import { type MachineSummary, type PowerPlan, postJsonApi } from '../../api';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { Callout } from '../../components/Layout';
+import { Segmented } from '../../components/Segmented';
 import { errorText } from '../../lib/format';
 import { showMoving } from '../../shell/MakeHomeOverlay';
 import { showTurningOff } from '../../shell/PowerOverlay';
+import { displayName, STATE } from './machineText';
 
 // Turn off, machine by machine (docs/multi-machine-plan.md 16.11).
 
 type Choice = 'keep' | 'stop' | 'sleep' | 'shutdown';
 
-const LABELS: Record<Choice, string> = {
-  keep: 'Keep on',
-  stop: 'Stop Mu3Lab (the computer stays on)',
-  sleep: 'Sleep',
-  shutdown: 'Shut down',
-};
+const CHOICES: { value: Choice; label: string; title?: string }[] = [
+  { value: 'keep', label: 'Keep on' },
+  { value: 'stop', label: 'Stop Mu3Lab', title: 'Stop Mu3Lab; the computer stays on' },
+  { value: 'sleep', label: 'Sleep' },
+  { value: 'shutdown', label: 'Shut down' },
+];
+type Preset = 'home' | 'sleep' | 'stop' | '';
 
 const startingChoices = (machines: MachineSummary[]) =>
   Object.fromEntries(machines.map((machine) => [machine.id, machine.is_home ? 'stop' : 'keep'])) as Record<
@@ -46,7 +49,16 @@ export function TurnOffDialog({ machines, onClose }: { machines: MachineSummary[
     };
   }, [choices, moveHome]);
 
-  const all = (choice: Choice) => setChoices(Object.fromEntries(on.map((machine) => [machine.id, choice])));
+  const all = (choice: Choice) => Object.fromEntries(on.map((machine) => [machine.id, choice]));
+  const presets: Record<Exclude<Preset, ''>, Record<string, Choice>> = {
+    home: startingChoices(on),
+    sleep: all('sleep'),
+    stop: all('stop'),
+  };
+  const same = (a: Record<string, Choice>) => on.every((machine) => a[machine.id] === choices[machine.id]);
+  // The quick choice that matches what is set now, if any.
+  const preset: Preset = (['home', 'sleep', 'stop'] as const).find((key) => same(presets[key])) ?? '';
+  const away = machines.filter((machine) => machine.state !== 'on');
   const start = async () => {
     setBusy(true);
     setProblem('');
@@ -61,7 +73,7 @@ export function TurnOffDialog({ machines, onClose }: { machines: MachineSummary[
       setBusy(false);
     }
   };
-  const nameOf = (id: string) => machines.find((machine) => machine.id === id)?.name ?? id;
+  const nameOf = (id: string) => displayName(machines.find((machine) => machine.id === id)?.name ?? id);
 
   return (
     <Dialog
@@ -72,42 +84,51 @@ export function TurnOffDialog({ machines, onClose }: { machines: MachineSummary[
       description="Choose what happens to each computer. Turning one on again: its wake button, its power button, or Start Mu3Lab on its page."
       footer={
         <>
-          <Button onClick={onClose}>Cancel</Button>
-          <Button variant="danger" loading={busy} disabled={!plan} onClick={() => void start()} data-autofocus>
+          {/* A destructive confirmation starts on Cancel, so a stray Enter turns nothing off. */}
+          <Button onClick={onClose} data-autofocus>
+            Cancel
+          </Button>
+          <Button variant="danger" loading={busy} disabled={!plan} onClick={() => void start()}>
             Turn off
           </Button>
         </>
       }
     >
-      <div className="machine-actions">
-        <Button size="sm" onClick={() => setChoices(startingChoices(on))}>
-          Only the home machine
-        </Button>
-        <Button size="sm" onClick={() => all('sleep')}>
-          All machines
-        </Button>
-        <Button size="sm" onClick={() => all('stop')}>
-          Stop Mu3Lab everywhere
-        </Button>
-      </div>
       <div className="form">
+        {on.length > 1 && (
+          <div className="field">
+            <span>Quick choice</span>
+            <Segmented<Preset>
+              label="Quick choice"
+              value={preset}
+              options={[
+                { value: 'home', label: 'Only the home machine' },
+                { value: 'sleep', label: 'Sleep everything' },
+                { value: 'stop', label: 'Stop Mu3Lab everywhere' },
+              ]}
+              onChange={(key) => key && setChoices(presets[key])}
+            />
+          </div>
+        )}
         {on.map((machine) => (
-          <label className="field" key={machine.id}>
+          <div className="field" key={machine.id}>
             <span>
-              {machine.name}
+              {displayName(machine.name)}
               {machine.is_home ? ' (home machine)' : ''}
             </span>
-            <select
+            <Segmented
+              label={displayName(machine.name)}
               value={choices[machine.id] ?? 'keep'}
-              onChange={(event) => setChoices({ ...choices, [machine.id]: event.target.value as Choice })}
-            >
-              {(Object.keys(LABELS) as Choice[]).map((choice) => (
-                <option key={choice} value={choice}>
-                  {LABELS[choice]}
-                </option>
-              ))}
-            </select>
-          </label>
+              options={CHOICES}
+              onChange={(choice) => setChoices({ ...choices, [machine.id]: choice })}
+            />
+          </div>
+        ))}
+        {away.map((machine) => (
+          <p className="muted" key={machine.id}>
+            {displayName(machine.name)} is {STATE[machine.state]?.label.toLowerCase() ?? machine.state}, so it isn’t
+            listed.
+          </p>
         ))}
         {plan?.ask_move && (
           <label className="radio-row">

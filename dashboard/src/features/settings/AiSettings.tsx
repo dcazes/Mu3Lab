@@ -1,12 +1,11 @@
 import { type AiModels, type ChatApps, type ProviderMetadataResponse } from '../../api';
-import { Collapsible, PageHeader } from '../../components/Layout';
-import { PageHelp } from '../../components/PageHelp';
+import { PageHeader } from '../../components/Layout';
 import { useApi } from '../../lib/useApi';
 import { JOB_POLL_MS } from '../../lib/jobs';
 import { useIsAdmin } from '../../state/dashboard';
 import { AdminChoices } from './AdminChoices';
 import { AiModelsCard, whereChatRuns } from './AiModelsCard';
-import { ChatAppCard } from './ChatAppCard';
+import { ChatAppChoice } from './ChatAppCard';
 import { ComputeCard } from './ComputeCard';
 
 /** Settings > AI: where answers come from. The outside providers' keys are on AI providers. */
@@ -22,24 +21,23 @@ export function AiSettings() {
       <PageHeader
         title="AI: where answers come from"
         description="Choose whether chat answers on this server, through outside providers, or both."
+        help={
+          <>
+            <p>
+              Chat and the voice assistant answer on this server, through outside providers, or both in the order you
+              choose.
+            </p>
+            <p>
+              Changes here wait for Save and apply. Mu3Lab then downloads and checks the models, and nothing changes
+              until they work.
+            </p>
+            <p>Local answers stay at home; outside providers send the text of your messages to that service.</p>
+          </>
+        }
       />
-      <PageHelp>
-        <p>
-          Chat and the voice assistant answer on this server, through outside providers, or both in the order you
-          choose.
-        </p>
-        <p>
-          Changes here wait for Save and apply. Mu3Lab then downloads and checks the models, and nothing changes until
-          they work.
-        </p>
-        <p>Local answers stay at home; outside providers send the text of your messages to that service.</p>
-      </PageHelp>
-      <AiModelsCard models={models} />
-      {/* Set once and rarely changed, so they wait behind one line. */}
-      <Collapsible title="Chat app and AI acceleration">
-        <ChatAppCard readOnly={false} />
-        <ComputeCard />
-      </Collapsible>
+      {/* The chat app everyone sees is part of the picture: its first step. */}
+      <AiModelsCard models={models} chatApp={<ChatAppChoice />} />
+      <ComputeCard />
     </>
   );
 }

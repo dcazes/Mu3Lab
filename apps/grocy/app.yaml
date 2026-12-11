@@ -45,9 +45,9 @@ route:
     to: /
 sign_in:
   method: trusted_header
-  note: Authentik protects the private route and supplies Grocy's trusted X-Mu3lab-User identity. Each admitted
-    household member gets their own Grocy user with full access on first visit; client-supplied identity headers
-    are replaced at the proxy.
+  # Authentik supplies Grocy's trusted X-Mu3lab-User header; client-supplied identity headers are replaced at the proxy.
+  note: Signs you in with your Mu3Lab login. Everyone in the household gets their own Grocy account on their first
+    visit.
 account:
   mode: trusted_header
   user_action: Open Grocy; Authentik signs you in, then add your first products and locations.

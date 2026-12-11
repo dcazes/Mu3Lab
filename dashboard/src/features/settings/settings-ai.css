@@ -39,21 +39,33 @@
   max-width: 100%;
 }
 
-/* Five steps with controls in them need the width, so the voice pipeline reads top to bottom. */
-.voice-flow .viz-flow {
-  flex-direction: column;
-  gap: 4px;
+/* Voice's steps hold pickers: side by side from 1000px of room (at 860 the pickers are cut to 150px), stacked below. */
+.voice-flow {
+  container: voice-flow / inline-size;
 }
 
-.voice-flow .viz-step {
-  flex-direction: column;
-  align-items: stretch;
+/* The first and last steps only say what happens, so the three with choices get the room. */
+.voice-flow .viz-step:first-child,
+.voice-flow .viz-step:last-child {
+  flex-grow: 0.5;
 }
 
-.voice-flow .viz-flow-arrow {
-  align-self: center;
-  margin: 2px 0;
-  transform: rotate(90deg);
+@container voice-flow (max-width: 999px) {
+  .voice-flow .viz-flow {
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .voice-flow .viz-step {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .voice-flow .viz-flow-arrow {
+    align-self: center;
+    margin: 2px 0;
+    transform: rotate(90deg);
+  }
 }
 
 .voice-flow .viz-step .model-picker-pop {
@@ -251,41 +263,35 @@
   padding: 0 16px 10px;
 }
 
-.provider-error .error-text {
+.provider-error .error-text,
+.provider-error .warning-text {
   margin: 0 0 4px;
 }
 
-/* One save bar per page: pinned to the bottom of the content while something is unsaved. */
-.save-bar {
-  position: sticky;
-  bottom: 8px;
-  z-index: 20;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px 12px;
-  padding: 10px 14px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  box-shadow: var(--shadow-lg);
-  font-size: var(--text-sm);
-  color: var(--text);
+/* What a model's memory bar is measured against. */
+.model-picker-scale {
+  margin: 0;
+  padding: 8px 12px 0;
+  color: var(--text-2);
+  font-size: var(--text-xs);
 }
 
-.save-bar > span {
-  flex: 1 1 200px;
+/* The AI picture's order, in words: First, Then. */
+.step-order {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--text-xs);
+  font-weight: 600;
 }
 
 /* Phone: every control the page asks you to press is at least 44 px tall. */
 @media (pointer: coarse) {
   .model-form .btn,
-  .save-bar .btn,
   .segmented-touch button,
   .model-picker-button,
   .model-picker-line .btn,
-  .viz-step select,
   .voice-flow .btn,
   .route-switch {
     min-height: 44px;

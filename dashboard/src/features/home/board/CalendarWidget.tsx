@@ -6,6 +6,7 @@ import FullCalendar from '@fullcalendar/react';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { api, type CalendarEvents } from '../../../api';
+import { Segmented } from '../../../components/Segmented';
 import { useApi } from '../../../lib/useApi';
 import { errorText } from '../../../lib/format';
 import { Link } from '../../../lib/router';
@@ -46,6 +47,9 @@ function useMinute() {
   return now;
 }
 
+/** An all-day date ("2026-12-10") is that day here, not midnight in London (which is the day before west of it). */
+export const parseWhen = (value: string) => new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00` : value);
+
 const dayKey = (date: Date) => `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
 
 /** "3:00 PM" today, "Thu 27" after; "All day" for all-day events today. */
@@ -68,7 +72,7 @@ function Agenda({ short, side }: { short: boolean; side: boolean }) {
   const params = new URLSearchParams({ start: first.toISOString(), end: until.toISOString(), limit: '50' });
   const { data, error } = useApi<CalendarEvents>(`/api/v1/calendar/events?${params}`, { interval: 5 * 60_000 });
   const events = (data?.events ?? [])
-    .map((event) => ({ event, start: new Date(event.start), end: new Date(event.end || event.start) }))
+    .map((event) => ({ event, start: parseWhen(event.start), end: parseWhen(event.end || event.start) }))
     // Still on: an all-day event lasts the day, a timed one until it ends.
     .filter(({ event, end }) => (event.all_day ? end.getTime() > first.getTime() : end.getTime() > now))
     .sort((a, b) => a.start.getTime() - b.start.getTime());
@@ -138,6 +142,8 @@ function FullCalendarWidget({
   const narrow = width < 380;
   const [shown, setShown] = useState<{ view: View; start: Date; end: Date; title: string } | null>(null);
   const [problem, setProblem] = useState('');
+  // How many events the shown month or week has; an empty month says so, as the week list does.
+  const [count, setCount] = useState<number | null>(null);
 
   const show = (view: View, date?: Date) => calendar.current?.getApi().changeView(FC_VIEW[view], date);
   // Events come from FullCalendar's own fetching; this only checks again every five minutes.
@@ -176,13 +182,17 @@ function FullCalendarWidget({
             <ChevronRight />
           </button>
         </div>
-        <div className="segmented cal-views" role="radiogroup" aria-label="Calendar view">
-          {(['month', 'week'] as const).map((value) => (
-            <button key={value} type="button" role="radio" aria-checked={view === value} onClick={() => show(value)}>
-              {narrow ? (value === 'month' ? 'M' : 'W') : value === 'month' ? 'Month' : 'Week'}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          label="Calendar view"
+          className="cal-views"
+          value={view}
+          options={(['month', 'week'] as const).map((value) => ({
+            value,
+            label: narrow ? (value === 'month' ? 'M' : 'W') : value === 'month' ? 'Month' : 'Week',
+            title: value === 'month' ? 'Month' : 'Week',
+          }))}
+          onChange={(value) => show(value)}
+        />
       </div>
       {problem && (
         <p className="cal-problem">
@@ -192,6 +202,7 @@ function FullCalendarWidget({
           </Link>
         </p>
       )}
+      {!problem && view === 'month' && count === 0 && <p className="muted cal-empty">Nothing on this month</p>}
       <div className="cal-body">
         <FullCalendar
           ref={calendar}
@@ -229,6 +240,7 @@ function FullCalendarWidget({
             return list;
           }}
           eventSourceFailure={(error) => setProblem(errorText(error))}
+          eventsSet={(events) => setCount(events.length)}
           dateClick={(info) => {
             if (info.view.type === FC_VIEW.month) show('week', info.date);
           }}

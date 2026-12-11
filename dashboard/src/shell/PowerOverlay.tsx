@@ -1,6 +1,7 @@
 import { Power } from 'lucide-react';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { PowerStatus } from '../api';
+import { StatusCard } from './StatusScreens';
 
 const POWER_PATH = '/api/v1/power';
 const POLL_MS = 2000;
@@ -72,22 +73,18 @@ export function PowerOverlay() {
   const share = status.total ? Math.max(4, Math.round((100 * (status.done ?? 0)) / status.total)) : 4;
   const backOn = status.state === 'turning_on';
   return (
-    <div className="power-overlay" role="alertdialog" aria-modal="true" aria-labelledby="power-overlay-title">
-      <div className="power-overlay-panel">
-        <Power className="power-overlay-icon" aria-hidden="true" />
-        <h2 id="power-overlay-title">{backOn ? 'Turning Mu3Lab back on' : 'Turning off Mu3Lab'}</h2>
-        <p aria-live="polite">
-          {status.step || 'Stopping'}…{status.total ? ` (${status.done ?? 0} of ${status.total})` : ''}
-        </p>
-        <div className="power-overlay-track" aria-hidden="true">
-          <div className="power-overlay-bar" style={{ width: `${share}%` }} />
-        </div>
-        <p className="power-overlay-note">
-          {slow
-            ? 'This is taking longer than it should. If this page does not change, run ./start.sh in the Mu3Lab folder on the Mu3Lab computer.'
-            : 'This takes about a minute. Then this address shows a page with a button to turn Mu3Lab back on.'}
-        </p>
+    <StatusCard icon={Power} title={backOn ? 'Turning Mu3Lab back on' : 'Turning off Mu3Lab'}>
+      <p aria-live="polite">
+        {status.step || 'Stopping'}…{status.total ? ` (${status.done ?? 0} of ${status.total})` : ''}
+      </p>
+      <div className="power-overlay-track" aria-hidden="true">
+        <div className="power-overlay-bar" style={{ width: `${share}%` }} />
       </div>
-    </div>
+      <p className="power-overlay-note">
+        {slow
+          ? 'This is taking longer than it should. If this page does not change, run ./start.sh in the Mu3Lab folder on the Mu3Lab computer.'
+          : 'This takes about a minute. Then this address shows a page with a button to turn Mu3Lab back on.'}
+      </p>
+    </StatusCard>
   );
 }

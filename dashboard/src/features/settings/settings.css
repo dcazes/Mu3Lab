@@ -15,6 +15,7 @@
 }
 
 .settings-nav-title {
+  margin: 0;
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--text-2);
@@ -134,28 +135,6 @@
   font-size: var(--text-sm);
 }
 
-/* What's new: each development in a release folds open on its own. */
-.developments {
-  display: grid;
-  gap: 8px;
-}
-
-.developments .collapsible > summary {
-  flex-wrap: wrap;
-  row-gap: 2px;
-}
-
-.development-title {
-  flex: 1;
-  min-width: 0;
-  color: var(--text);
-}
-
-.developments .collapsible > summary small {
-  font-weight: 400;
-  font-size: var(--text-xs);
-}
-
 /* The Providers card's lower half: providers to add. */
 .provider-add {
   border-top: 1px solid var(--border);
@@ -184,77 +163,6 @@
   font-size: var(--text-sm);
 }
 
-/* Local models: one row each, its fit beside the name, Try it and Remove on the right. */
-.model-list {
-  display: grid;
-  gap: 6px;
-  border: 0;
-  padding: 0;
-  margin: 0;
-}
-.model-list legend {
-  font-weight: 600;
-  margin-bottom: 6px;
-}
-.model-entry {
-  display: grid;
-  gap: 6px;
-}
-/* Chat models in size groups, so the list reads as four short lists. */
-.model-group {
-  display: grid;
-  gap: 6px;
-}
-.model-group + .model-group {
-  margin-top: 10px;
-}
-.model-group-title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 8px;
-  margin: 0;
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-.model-group-title small {
-  font-weight: 400;
-}
-.model-row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  gap: 10px;
-  align-items: start;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  cursor: pointer;
-}
-.model-row:has(input:checked) {
-  border-color: var(--accent);
-  background: var(--surface-2);
-}
-.model-row input {
-  margin-top: 3px;
-}
-.model-row-text {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-}
-.model-row-text strong {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
-}
-.model-row-text small {
-  color: var(--text-2);
-}
-.model-row-actions {
-  display: flex;
-  gap: 4px;
-}
 .model-try {
   margin-left: 32px;
   padding: 10px 12px;
@@ -267,12 +175,6 @@
   white-space: pre-wrap;
 }
 @media (max-width: 640px) {
-  .model-row {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-  .model-row-actions {
-    grid-column: 2;
-  }
   .model-try {
     margin-left: 0;
   }
@@ -657,6 +559,18 @@
   box-shadow: 0 0 0 1px var(--accent);
 }
 
+.theme-choice strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.theme-check {
+  width: 16px;
+  height: 16px;
+  color: var(--accent-text);
+}
+
 .theme-choice small {
   color: var(--text-2);
   font-size: var(--text-xs);
@@ -737,6 +651,28 @@
   cursor: pointer;
 }
 
+/* A finger needs a bigger swatch than a pointer. */
+@media (pointer: coarse) {
+  .accent-choice,
+  .accent-custom {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* Appearance's Fine-tune card: what each line changes, its control beside it (under it on a phone). */
+.tune-row {
+  flex-wrap: wrap;
+}
+
+.tune-row .row-text {
+  flex: 1 1 200px;
+}
+
+.tune-row .row-text small {
+  white-space: normal;
+}
+
 .activity-filter {
   margin-bottom: var(--space-4);
 }
@@ -750,10 +686,14 @@
   color: var(--text-2);
 }
 
-/* On a phone the menu scrolls sideways: fade the right edge so it reads as "more this way". */
-@media (max-width: 1000px) {
-  .settings-nav {
-    padding-inline-end: 32px;
-    mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
-  }
+/* A Settings menu row's state at a glance: Machines "1 of 2 on", Backups "Needs you". */
+.settings-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: auto;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  font-weight: 400;
+  white-space: nowrap;
 }

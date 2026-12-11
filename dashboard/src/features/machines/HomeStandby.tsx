@@ -1,5 +1,5 @@
-import { Home, KeyRound, Power, RefreshCw } from 'lucide-react';
-import { useState } from 'react';
+import { ChevronRight, Home, KeyRound, Power, RefreshCw } from 'lucide-react';
+import { type ReactNode, useState } from 'react';
 import {
   type HomeStatus,
   type MachineDetail,
@@ -11,7 +11,10 @@ import {
 } from '../../api';
 import { Button } from '../../components/Button';
 import { Callout, Card } from '../../components/Layout';
-import { Dialog } from '../../components/Dialog';
+import { Dialog, useConfirm } from '../../components/Dialog';
+import { Picker } from '../../components/Picker';
+import { Segmented } from '../../components/Segmented';
+import { toastUndo } from '../../lib/undo';
 import { errorText, relativeTime } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { useDashboard, useIsAdmin } from '../../state/dashboard';
@@ -60,9 +63,10 @@ function useAttempt(onDone: () => void) {
 
 /** Where the stand-in page is: the agent on the machine's own tailnet address (plan 16.7). */
 const standInPage = (machine: MachineDetail) =>
-  `http://${machine.tailnet_ip || `${machine.name}’s tailnet address`}:7731/stand-in`;
+  `http://${machine.tailnet_ip || `${displayName(machine.name)}’s tailnet address`}:7731/stand-in`;
 
-const nameOf = (machines: { id: string; name: string }[], id: string) => machines.find((m) => m.id === id)?.name ?? id;
+const nameOf = (machines: { id: string; name: string }[], id: string) =>
+  displayName(machines.find((m) => m.id === id)?.name ?? id);
 
 /** Settings > Machines > Home and standby: shown once there is more than one machine. */
 export function HomeStandbyPanel({ machines }: { machines: MachineView[] }) {
@@ -72,9 +76,14 @@ export function HomeStandbyPanel({ machines }: { machines: MachineView[] }) {
   const status = home.data;
   if (!status || machines.length < 2) return null;
   const settings = status.settings;
-  const change = (changes: Record<string, unknown>) =>
-    attempt('settings', () => patchJsonApi(`${HOME_PATH}-settings`, changes));
-  const shown = (id: string) => displayName(nameOf(machines, id));
+  const save = (changes: Record<string, unknown>) => patchJsonApi(`${HOME_PATH}-settings`, changes);
+  // Each choice saves at once; Undo puts back what it was.
+  const change = (key: string, value: unknown, before: unknown) =>
+    attempt('settings', async () => {
+      await save({ [key]: value });
+      toastUndo('Saved', () => void attempt('settings', () => save({ [key]: before })), `home-${key}`);
+    });
+  const shown = (id: string) => nameOf(machines, id);
   const away = status.preferred_home !== status.home ? status.preferred_home : '';
   const summary = [
     `Home: ${shown(status.home)}${away ? ` while ${shown(away)}, the usual home, is away` : ''}`,
@@ -93,66 +102,62 @@ export function HomeStandbyPanel({ machines }: { machines: MachineView[] }) {
       defaultOpen={status.address_mode !== 'swap'}
     >
       <div className="form">
-        <label className="field">
-          <span>Usual home</span>
-          <select
-            value={status.preferred_home}
-            onChange={(event) => void change({ preferred_home: event.target.value })}
-            disabled={busy === 'settings'}
-          >
-            {machines.map((machine) => (
-              <option key={machine.id} value={machine.id}>
-                {machine.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <Picker
+          label="Usual home"
+          value={status.preferred_home ?? status.home}
+          options={machines.map((machine) => ({ value: machine.id, label: displayName(machine.name) }))}
+          onChange={(id) => void change('preferred_home', id, status.preferred_home)}
+          disabled={busy === 'settings'}
+        />
         {settings && (
           <>
-            <label className="field">
-              <span>Copy sign-in, passwords and settings to the machine that stands in</span>
-              <select value={settings.copy_every} onChange={(event) => void change({ copy_every: event.target.value })}>
-                {COPY_EVERY.map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
+            <div className="field">
+              <Picker
+                label="Copy sign-in, passwords and settings to the machine that stands in"
+                value={settings.copy_every}
+                options={COPY_EVERY.map(([value, label]) => ({ value, label }))}
+                onChange={(value) => void change('copy_every', value, settings.copy_every)}
+              />
               <small className="muted">
                 Only when something changed, and only while that machine is on: it is never woken for this.
               </small>
-            </label>
-            <label className="field">
+            </div>
+            <div className="field">
               <span>When the usual home is back</span>
-              <select value={settings.hand_back} onChange={(event) => void change({ hand_back: event.target.value })}>
-                <option value="ask">Ask before moving home back</option>
-                <option value="auto">Move home back by itself</option>
-              </select>
-            </label>
-            <label className="field">
+              <Segmented
+                label="When the usual home is back"
+                value={settings.hand_back}
+                options={[
+                  { value: 'ask', label: 'Ask before moving home back' },
+                  { value: 'auto', label: 'Move home back by itself' },
+                ]}
+                onChange={(value) => void change('hand_back', value, settings.hand_back)}
+              />
+            </div>
+            <div className="field">
               <span>Offer to stand in once the home has been silent for</span>
-              <select
-                value={settings.stand_in_after_minutes}
-                onChange={(event) => void change({ stand_in_after_minutes: Number(event.target.value) })}
-              >
-                {[5, 15, 30, 60].map((minutes) => (
-                  <option key={minutes} value={minutes}>
-                    {minutes} minutes
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="field">
+              <Segmented
+                label="Offer to stand in once the home has been silent for"
+                value={String(settings.stand_in_after_minutes)}
+                options={[5, 15, 30, 60].map((minutes) => ({ value: String(minutes), label: `${minutes} min` }))}
+                onChange={(value) =>
+                  void change('stand_in_after_minutes', Number(value), settings.stand_in_after_minutes)
+                }
+              />
+            </div>
+            <div className="field">
               <span>Before turning off the home</span>
-              <select
+              <Segmented
+                label="Before turning off the home"
                 value={settings.move_before_turn_off}
-                onChange={(event) => void change({ move_before_turn_off: event.target.value })}
-              >
-                <option value="always">Move home to a machine that stays on</option>
-                <option value="ask">Ask</option>
-                <option value="never">Don’t move home</option>
-              </select>
-            </label>
+                options={[
+                  { value: 'always', label: 'Move home to a machine that stays on' },
+                  { value: 'ask', label: 'Ask' },
+                  { value: 'never', label: 'Don’t move home' },
+                ]}
+                onChange={(value) => void change('move_before_turn_off', value, settings.move_before_turn_off)}
+              />
+            </div>
           </>
         )}
         <h3>Address</h3>
@@ -219,9 +224,23 @@ export function HandBackBanner() {
   const home = useHomeStatus(admin ? 60_000 : 0);
   const { machines } = useDashboard().data;
   const { busy, error, attempt } = useAttempt(() => void home.reload());
+  const confirm = useConfirm();
   const offer = home.data?.hand_back_offer;
   if (!admin || !offer) return null;
   const name = nameOf(machines ?? [], offer);
+  const moveBack = async () => {
+    const ok = await confirm({
+      title: `Move home back to ${name}?`,
+      description:
+        'Sign-in, the vault and this dashboard pause for about a minute, for everyone, while what changed goes back.',
+      confirmLabel: 'Move home back',
+    });
+    if (ok)
+      await attempt('move', async () => {
+        await postJsonApi(`/api/v1/machines/${encodeURIComponent(offer)}/make-home`, {});
+        showMoving();
+      });
+  };
   return (
     <Callout
       tone="info"
@@ -229,16 +248,7 @@ export function HandBackBanner() {
       title={`${name} is back. Move home back to it?`}
       action={
         <>
-          <Button
-            variant="primary"
-            loading={busy === 'move'}
-            onClick={() =>
-              void attempt('move', async () => {
-                await postJsonApi(`/api/v1/machines/${encodeURIComponent(offer)}/make-home`, {});
-                showMoving();
-              })
-            }
-          >
+          <Button variant="primary" loading={busy === 'move'} onClick={() => void moveBack()}>
             Move home back
           </Button>
           <Button
@@ -279,10 +289,10 @@ export function StandInCard({ machine, onChange }: { machine: MachineDetail; onC
         title="Stand in for the home machine"
         description={
           machine.can_stand_in
-            ? `${machine.name} keeps a copy of sign-in, passwords and settings (copy from ${
+            ? `${displayName(machine.name)} keeps a copy of sign-in, passwords and settings (copy from ${
                 machine.standby_copy_at ? relativeTime(machine.standby_copy_at) : 'not yet'
               }). If the home machine is off, open ${standInPage(machine)} and type the takeover passphrase.`
-            : `While the home machine is off, ${machine.name} can serve the dashboard, sign-in and the vault from a copy it keeps. Nothing happens by itself: an administrator starts it from ${machine.name}’s own page.`
+            : `While the home machine is off, ${displayName(machine.name)} can serve the dashboard, sign-in and the vault from a copy it keeps. Nothing happens by itself: an administrator starts it from ${displayName(machine.name)}’s own page.`
         }
         actions={
           machine.can_stand_in ? (
@@ -317,7 +327,7 @@ export function StandInCard({ machine, onChange }: { machine: MachineDetail; onC
       <Dialog
         open={open}
         onClose={() => setOpen(false)}
-        title={`Let ${machine.name} stand in`}
+        title={`Let ${displayName(machine.name)} stand in`}
         description="A takeover passphrase guards the page that starts it. It is saved in every administrator’s vault, which your phone keeps even while the vault is down."
         footer={
           <>
@@ -355,8 +365,8 @@ export function StandInCard({ machine, onChange }: { machine: MachineDetail; onC
           </label>
           {mismatch && <p className="error-text">The two don’t match.</p>}
           <p className="muted">
-            {machine.name} gets the dashboard’s services (switched off) and the core’s downloads, then its first copy.
-            This takes a few minutes.
+            {displayName(machine.name)} gets the dashboard’s services (switched off) and the core’s downloads, then its
+            first copy. This takes a few minutes.
           </p>
           {error && (
             <p className="error-text" role="alert">
@@ -370,9 +380,22 @@ export function StandInCard({ machine, onChange }: { machine: MachineDetail; onC
 }
 
 const WAKE_HELP = {
-  lan: 'In the BIOS or UEFI settings, turn on Wake on LAN (or Power On by PCI-E) and turn off ErP. Keep the computer on a network cable.',
+  lan: 'Turn it on in the computer’s startup settings (the screen before it starts, often opened with Del or F2), and keep it on a network cable.',
   wifi: 'This Wi-Fi card can’t wake the computer. A network cable can, if the computer has a socket for one.',
 } as const;
+
+/** The technical words, folded: what the startup settings call these switches, or the command to run. */
+function TechFold({ summary, children }: { summary: string; children: ReactNode }) {
+  return (
+    <details className="machine-advanced">
+      <summary>
+        <ChevronRight aria-hidden="true" />
+        {summary}
+      </summary>
+      <small className="muted">{children}</small>
+    </details>
+  );
+}
 
 /** A machine's page: waking it over the network by cable or Wi-Fi, and waking it for backups (16.9). */
 export function WakeCard({ machine, onChange }: { machine: MachineDetail; onChange: () => void }) {
@@ -387,10 +410,19 @@ export function WakeCard({ machine, onChange }: { machine: MachineDetail; onChan
   return (
     <Card title="Waking over the network">
       <div className="form">
+        {machine.state !== 'on' && (
+          <p className="muted">These switches change only while {displayName(machine.name)} is on.</p>
+        )}
         {!facts.wake_switch && (
-          <p className="muted">
-            These switches need permission on {machine.name}: run <code>./install.sh</code> on it once.
-          </p>
+          <>
+            <p className="muted">
+              These switches need a one-time permission on {displayName(machine.name)}: run Mu3Lab’s installer on it
+              again, from its Mu3Lab folder.
+            </p>
+            <TechFold summary="Show command">
+              <code>./install.sh</code>
+            </TechFold>
+          </>
         )}
         {ways.map(([kind, label, state]) => (
           <div key={kind}>
@@ -413,12 +445,17 @@ export function WakeCard({ machine, onChange }: { machine: MachineDetail; onChan
               />
             </label>
             {state === 'none' && <small className="muted">{WAKE_HELP[kind]}</small>}
+            {state === 'none' && kind === 'lan' && (
+              <TechFold summary="What the settings call it">
+                Turn on “Wake on LAN” (or “Power On by PCI-E”, “Resume by LAN”) and turn off “ErP”.
+              </TechFold>
+            )}
           </div>
         ))}
         {facts.wowlan !== 'none' && facts.wol === 'none' && (
           <p className="muted">
-            Woken only by Wi-Fi, {machine.name} is put to sleep, never shut down: Wi-Fi can’t wake a computer that is
-            off.
+            Woken only by Wi-Fi, {displayName(machine.name)} is put to sleep, never shut down: Wi-Fi can’t wake a
+            computer that is off.
           </p>
         )}
         {machine.is_home && (
@@ -458,7 +495,7 @@ export function Mu3LabStopped({ machine, onChange }: { machine: MachineDetail; o
     <Callout
       tone="info"
       icon={Power}
-      title={`Mu3Lab is stopped on ${machine.name}`}
+      title={`Mu3Lab is stopped on ${displayName(machine.name)}`}
       action={
         <Button
           variant="primary"

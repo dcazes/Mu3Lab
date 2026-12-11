@@ -11,7 +11,7 @@ import {
 } from '../../api';
 import { Button } from '../../components/Button';
 import { Callout, Card, PageHeader } from '../../components/Layout';
-import { PageHelp } from '../../components/PageHelp';
+import { Picker } from '../../components/Picker';
 import { Badge } from '../../components/Status';
 import { Summary } from '../../components/Viz';
 import { errorText } from '../../lib/format';
@@ -131,18 +131,19 @@ function ThermostatCard({ status }: { status: ApiState<ThermostatStatus> }) {
           )}
           {found && found.length > 0 && (
             <form className="device-form" onSubmit={(event) => void pair(event)}>
-              <label className="field">
-                <span>Thermostat</span>
-                <select value={picked} onChange={(event) => setPicked(event.target.value)} required>
-                  {found.map((device) => (
-                    <option key={device.id} value={device.id} disabled={device.paired}>
-                      {device.name}
-                      {device.model ? ` (${device.model})` : ''}
-                      {device.paired ? ' — paired elsewhere' : ''}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <div className="field">
+                <Picker
+                  label="Thermostat"
+                  value={picked}
+                  options={found.map((device) => ({
+                    value: device.id,
+                    label: device.name,
+                    detail: [device.model, device.paired ? 'paired elsewhere' : ''].filter(Boolean).join(' · '),
+                    disabled: device.paired,
+                  }))}
+                  onChange={setPicked}
+                />
+              </div>
               <label className="field">
                 <span>HomeKit code</span>
                 <input
@@ -325,6 +326,19 @@ export function HomeDevicesSettings() {
       <PageHeader
         title="Home devices"
         description="Devices in your home that Mu3Lab can show on the Home page. They stay on your home network."
+        help={
+          <>
+            <p>
+              The thermostat is paired straight over your home network. Everyone sees it on Home; administrators change
+              it.
+            </p>
+            <p>
+              The camera gives administrators a live view on Home. Nothing is recorded: the camera is used only while
+              someone watches.
+            </p>
+            <p>Editing the camera's address or login changes what Home's live view connects to.</p>
+          </>
+        }
       />
       {(therm || thermostat.error) && camera.data && (
         <Summary
@@ -354,16 +368,6 @@ export function HomeDevicesSettings() {
           {thermostatLine}; {cameraLine}.
         </Summary>
       )}
-      <PageHelp>
-        <p>
-          The thermostat is paired straight over your home network. Everyone sees it on Home; administrators change it.
-        </p>
-        <p>
-          The camera gives administrators a live view on Home. Nothing is recorded: the camera is used only while
-          someone watches.
-        </p>
-        <p>Editing the camera's address or login changes what Home's live view connects to.</p>
-      </PageHelp>
       <ThermostatCard status={thermostat} />
       <CameraCard settings={camera} setShot={setShot} />
     </>

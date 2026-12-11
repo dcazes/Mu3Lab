@@ -108,7 +108,8 @@ describe('Move app dialog', () => {
     expect(screen.getByRole('radio', { name: /Home server/ })).toBeDisabled();
     expect(screen.getByText(/Runs it now/)).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /Garage NUC/ })).toBeDisabled();
-    expect(screen.getByText(/Asleep · .*Wake it to move here/)).toBeInTheDocument();
+    // The reason stands in for the state, so it is said once.
+    expect(screen.getByText(/^Wake it to move here/)).toBeInTheDocument();
     expect(screen.getAllByText(/^On · 1\.2 TB free · RTX 4090/).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Move' })).toBeDisabled();
   });
@@ -122,10 +123,12 @@ describe('Move app dialog', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('about 3 minutes, near the end.')).toBeInTheDocument();
     expect(screen.getByText('The Immich phone app keeps the same address.')).toBeInTheDocument();
-    const drive = screen.getByRole('combobox', { name: 'Drive for Photos and videos' });
-    expect(drive).toHaveValue('main');
-    expect(within(drive).getByRole('option', { name: 'Big · 3.9 TB free' })).toBeEnabled();
-    expect(within(drive).getByRole('option', { name: /Small/ })).toBeDisabled();
+    const drive = screen.getByRole('button', { name: /^Drive for Photos and videos/ });
+    expect(drive).toHaveAccessibleName(/Main drive/);
+    fireEvent.click(drive);
+    expect(screen.getByRole('option', { name: /^Big/ })).not.toHaveAttribute('aria-disabled');
+    expect(screen.getByRole('option', { name: /^Small/ })).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.keyDown(screen.getByRole('listbox'), { key: 'Escape' });
     expect(screen.getByText('Main drive is where Mu3Lab keeps its files.')).toBeInTheDocument();
     expect(screen.getByText(/now on Games of Home server/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Move to Power PC' })).toBeEnabled();
@@ -152,9 +155,8 @@ describe('Move app dialog', () => {
     });
     open();
     fireEvent.click(await screen.findByRole('radio', { name: /Power PC/ }));
-    fireEvent.change(await screen.findByRole('combobox', { name: 'Drive for Photos and videos' }), {
-      target: { value: '/mnt/big' },
-    });
+    fireEvent.click(await screen.findByRole('button', { name: /^Drive for Photos and videos/ }));
+    fireEvent.click(screen.getByRole('option', { name: /^Big/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Move to Power PC' }));
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
@@ -238,7 +240,7 @@ describe('The app page', () => {
     expect(await screen.findByRole('dialog', { name: 'Move Immich to another machine' })).toBeInTheDocument();
   });
 
-  it('puts the machine in the About card, and the graphics build under "Version" so the two do not clash', () => {
+  it('puts the machine in the About card, and the graphics build under "Built for" so the two do not clash', () => {
     stubFetch(() => ({ ok: true, servers: [], summary: {}, policy: '' }));
     const gpu = service('immich', 'Immich', 'optional', {
       machine: 'home',
@@ -246,7 +248,7 @@ describe('The app page', () => {
     });
     renderWithDashboard(<AppDetailPage id="immich" tab="overview" />, dashboardData([gpu], { machines: two }));
     expect(screen.getByText('Runs on').nextSibling).toHaveTextContent('Home server');
-    expect(screen.getByText('Version').nextSibling).toHaveTextContent('CPU');
+    expect(screen.getByText('Built for').nextSibling).toHaveTextContent('the processor (CPU)');
   });
 
   it('shows nothing with one machine, and no Move… button to people who are not administrators', () => {

@@ -5,7 +5,7 @@ import { forgetApiAnswers } from '../../lib/useApi';
 import { BackupsCard } from '../apps/BackupsCard';
 import { LostAppActions } from '../apps/LostApp';
 import { LibrariesCard } from '../settings/StorageLibraries';
-import { Mu3LabUpdates } from '../settings/SystemSettings';
+import { SystemSettings } from '../settings/SystemSettings';
 import { dashboardData, renderWithDashboard, service, stubFetch } from '../../test/fixtures';
 import { MachinePage } from './MachinePage';
 
@@ -224,9 +224,10 @@ describe('machines in the update and backup cards', () => {
             }
           : undefined,
     );
-    renderWithDashboard(<Mu3LabUpdates />, many());
-    expect(await screen.findByText('Home server — v0.2.0, up to date')).toBeInTheDocument();
-    expect(screen.getByText('Power PC — being brought up to date')).toBeInTheDocument();
+    renderWithDashboard(<SystemSettings />, many());
+    // On System's picture: one line per machine with its version.
+    expect(await screen.findByText('v0.2.0, up to date')).toBeInTheDocument();
+    expect(screen.getByText('Being brought up to date')).toBeInTheDocument();
   });
 
   it('labels an app’s backups with its machine', async () => {

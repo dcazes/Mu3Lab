@@ -1,6 +1,7 @@
 import { Flame, Search, Send } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { postJsonApi, type SearchModes, type SearchResponse } from '../../../api';
+import { Segmented } from '../../../components/Segmented';
 import { Button } from '../../../components/Button';
 import { errorText } from '../../../lib/format';
 import { useApi } from '../../../lib/useApi';
@@ -77,13 +78,16 @@ export function SearchWidget({ widget }: WidgetProps) {
         <Button type="submit" variant="primary" size="sm" icon={Send} loading={pending} aria-label="Search" />
       </form>
       {both && (
-        <div className="segmented search-modes" role="radiogroup" aria-label="Search with">
-          {(['web', 'fetch'] as const).map((value) => (
-            <button key={value} type="button" role="radio" aria-checked={mode === value} onClick={() => choose(value)}>
-              {value === 'web' ? 'Web' : modes?.fetch_name || 'Read pages'}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          label="Search with"
+          className="search-modes"
+          value={mode}
+          options={[
+            { value: 'web', label: 'Web' },
+            { value: 'fetch', label: modes?.fetch_name || 'Read pages' },
+          ]}
+          onChange={choose}
+        />
       )}
       {(pending || error || found) && (
         <div className="search-found widget-scroll" aria-live="polite">

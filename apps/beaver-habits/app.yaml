@@ -39,9 +39,8 @@ route:
     to: /gui
 sign_in:
   method: trusted_header
-  note: Authentik protects the private route and tells Beaver Habits who you are by your email address. Mu3Lab
-    creates a private habit list for every household member; client-supplied identity headers are replaced at the
-    proxy.
+  # Authentik passes the person's email in a trusted header; client-supplied identity headers are replaced at the proxy.
+  note: Signs you in with your Mu3Lab login. Everyone in the household gets a private habit list.
 account:
   mode: trusted_header
   user_action: Open Beaver Habits and add your first habit.

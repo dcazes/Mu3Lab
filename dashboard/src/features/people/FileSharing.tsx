@@ -228,17 +228,14 @@ export function FileSharingSection({
         />
       )}
 
-      <Card
-        title="People you send files to"
-        description="Each can reach Nextcloud links on this server, and only the apps an administrator gives them."
-        flush
-      >
-        {people.length === 0 ? (
+      {/* Nobody yet: one empty state (none while the setup callout above says what to do first). */}
+      {people.length === 0 ? (
+        ready && (
           <EmptyState
             icon={UserPlus}
             title="Nobody yet"
             action={
-              admin && ready ? (
+              admin ? (
                 <Button icon={UserPlus} onClick={add}>
                   Add someone outside
                 </Button>
@@ -249,7 +246,13 @@ export function FileSharingSection({
               ? 'Add the people outside the household you want to send files to.'
               : 'An administrator adds the people you can send files to.'}
           </EmptyState>
-        ) : (
+        )
+      ) : (
+        <Card
+          title="People you send files to"
+          description="Each can reach Nextcloud links on this server, and only the apps an administrator gives them."
+          flush
+        >
           <div className="rows">
             {people.map((person) => {
               const badge = STATE_BADGE[person.state];
@@ -285,29 +288,15 @@ export function FileSharingSection({
               );
             })}
           </div>
-        )}
-      </Card>
+        </Card>
+      )}
 
-      <Card
-        title="Files you’ve sent"
-        description="Only you see these. Each link stops by itself when that person’s access ends."
-        flush
-      >
-        {links.length === 0 ? (
-          <EmptyState
-            icon={Share2}
-            title="Nothing sent yet"
-            action={
-              people.length > 0 ? (
-                <Button icon={Share2} onClick={() => share()}>
-                  Share files
-                </Button>
-              ) : undefined
-            }
-          >
-            Files and folders you send appear here, so you can send them again or stop them.
-          </EmptyState>
-        ) : (
+      {links.length > 0 && (
+        <Card
+          title="Files you’ve sent"
+          description="Only you see these. Each link stops by itself when that person’s access ends."
+          flush
+        >
           <div className="rows">
             {links.map((link) => {
               const person = people.find((item) => item.id === link.person_id);
@@ -349,24 +338,26 @@ export function FileSharingSection({
               );
             })}
           </div>
-        )}
-      </Card>
+        </Card>
+      )}
 
-      <p className="hint">
-        <ShieldCheck />
-        <span>
-          Links open only on devices of the people you’ve added, over Tailscale. A forwarded link doesn’t let anyone
-          else in.
-          {admin && ready && (
-            <>
-              {' '}
-              <button type="button" className="link-button" onClick={openTailscale}>
-                Tailscale connection
-              </button>
-            </>
-          )}
-        </span>
-      </p>
+      {people.length > 0 && (
+        <p className="hint">
+          <ShieldCheck />
+          <span>
+            Links open only on devices of the people you’ve added, over Tailscale. A forwarded link doesn’t let anyone
+            else in.
+            {admin && ready && (
+              <>
+                {' '}
+                <button type="button" className="link-button" onClick={openTailscale}>
+                  Tailscale connection
+                </button>
+              </>
+            )}
+          </span>
+        </p>
+      )}
 
       {panel?.kind === 'invite' && (
         <Dialog open onClose={close} title={`Tailscale invite for ${panel.person.name}`}>

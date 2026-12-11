@@ -100,6 +100,22 @@ export function GuestAppsDialog({
       onClose={close}
       title={`Apps ${person.name} can sign in to`}
       description="As a guest they get their own account in each app you tick, and nothing else here: no dashboard, chat or password vault. It ends with their sharing time."
+      footer={
+        !sent &&
+        apps.length > 0 && (
+          <>
+            {!needsEmail && (person.apps ?? []).length > 0 && (
+              <Button className="share-footer-note" loading={pending === 'link'} onClick={() => void newLink()}>
+                New password link
+              </Button>
+            )}
+            <Button onClick={close}>Cancel</Button>
+            <Button variant="primary" type="submit" form="guest-apps-form" loading={pending === 'save'}>
+              Save
+            </Button>
+          </>
+        )
+      }
     >
       {sent ? (
         <GuestMessage name={person.name} invite={sent} apps={given} />
@@ -112,7 +128,7 @@ export function GuestAppsDialog({
           No installed app can be given to guests yet. Immich, Navidrome and Audiobookshelf can, once installed.
         </p>
       ) : (
-        <form className="form" onSubmit={(event) => void submit(event)}>
+        <form className="form" id="guest-apps-form" onSubmit={(event) => void submit(event)}>
           {needsEmail && (
             <label className="field">
               <span>Their email</span>
@@ -150,17 +166,6 @@ export function GuestAppsDialog({
           <p className="muted">
             Their Tailscale access also has to reach these apps: if it doesn’t, People shows Fix with the rule to paste.
           </p>
-          <div className="button-row">
-            <Button variant="primary" type="submit" loading={pending === 'save'}>
-              Save
-            </Button>
-            {!needsEmail && (person.apps ?? []).length > 0 && (
-              <Button loading={pending === 'link'} onClick={() => void newLink()}>
-                New password link
-              </Button>
-            )}
-            <Button onClick={close}>Cancel</Button>
-          </div>
         </form>
       )}
     </Dialog>

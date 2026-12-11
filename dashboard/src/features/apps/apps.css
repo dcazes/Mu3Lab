@@ -333,7 +333,7 @@
 
 .device-address {
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   gap: 20px;
   align-items: center;
 }
@@ -855,4 +855,87 @@
     flex: 1;
     min-width: 0;
   }
+}
+
+/* Update all: what happens, in three short lines. */
+.update-all-steps {
+  display: grid;
+  gap: 4px;
+}
+
+/* The Apps page's picture: each state's app icons together, running first. */
+.apps-picture {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.apps-picture li {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.apps-picture-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+}
+
+.apps-picture-label b {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.apps-picture-icons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* A launcher section's heading row: its name (the h2), how it is doing, and one action. */
+.launcher-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  min-height: 28px;
+  margin: 0 0 8px;
+}
+
+.launcher-head h2 {
+  margin: 0;
+  font: inherit;
+}
+
+.launcher-group.is-folded .launcher-head {
+  margin-bottom: 0;
+}
+
+@media (max-width: 640px) {
+  .launcher-head h2 {
+    order: 1;
+  }
+
+  .launcher-head .launcher-action,
+  .launcher-head .launcher-pick {
+    order: 2;
+  }
+}
+
+/* A switch's own settings sit under it. */
+.config-group {
+  display: grid;
+  gap: 12px;
+}
+
+.config-group-fields {
+  display: grid;
+  gap: 12px;
+  padding-left: 24px;
 }

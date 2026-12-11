@@ -831,6 +831,10 @@ class BackupReadiness(ApiModel):
     snapshot_present: bool | None = None
     off_device: bool | None = None
     last_verified_at: str | None = None
+    # When the newest backup of any app finished (last_verified_at is the repository check, not a backup).
+    newest_backup_at: str | None = None
+    # When the recent backups of Mu3Lab's own state finished, oldest first (one per scheduled run, plus any by hand).
+    recent_backups: list[str] = Field(default_factory=list)
     # Folder of an older restic repository Mu3Lab no longer uses; kept untouched.
     legacy_repository: str | None = None
 

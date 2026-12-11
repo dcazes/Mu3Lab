@@ -4,7 +4,6 @@ import type { MachineView, MachinesResponse } from '../../api';
 import { Button } from '../../components/Button';
 import { AppIcon } from '../../components/AppIcon';
 import { EmptyState, PageHeader } from '../../components/Layout';
-import { PageHelp } from '../../components/PageHelp';
 import { Badge, Dot } from '../../components/Status';
 import { Summary } from '../../components/Viz';
 import { Link } from '../../lib/router';
@@ -16,9 +15,10 @@ import { AddMachineDialog } from './AddMachineDialog';
 import { HandBackBanner, HomeStandbyPanel } from './HomeStandby';
 import { MachineSetupStatus } from './MachineSetup';
 import { MachineGlance } from './MachineCards';
-import { displayName, MachineGlyph, STATE } from './machineText';
+import { displayName, MachineGlyph, notAnswering, STATE } from './machineText';
 
-const POWER = { always_on: 'Always on', sleeps: 'Sleeps when idle' } as const;
+// A setting, not a state: "Always on" under "Not answering" would read as one.
+const POWER = { always_on: 'Set to always on', sleeps: 'Set to sleep when idle' } as const;
 const ICONS_SHOWN = 10;
 
 /** One machine on the map: the whole tile opens its page; the apps on it as icons; how full its memory and disk are. */
@@ -121,18 +121,24 @@ export function MachinesSettings() {
         title="Machines"
         description="The computers Mu3Lab runs on. The home machine keeps sign-in, passwords and this dashboard; other machines run apps and can sleep when idle."
         actions={add}
+        help={
+          <>
+            <p>Each tile is one computer Mu3Lab runs on; open it for its power settings, apps and drives.</p>
+            <p>
+              The home machine keeps sign-in, passwords and this dashboard. Other machines run apps and can sleep when
+              idle; a machine that isn't answering shows its last known figures, greyed out.
+            </p>
+          </>
+        }
       />
-      <PageHelp>
-        <p>Each tile is one computer Mu3Lab runs on; open it for its power settings, apps and drives.</p>
-        <p>
-          The home machine keeps sign-in, passwords and this dashboard. Other machines run apps and can sleep when idle;
-          a machine that isn't answering shows its last known figures, greyed out.
-        </p>
-      </PageHelp>
       {list.error && !list.data && <p className="error-text">{list.error}</p>}
       <HandBackBanner />
       {machines.length > 0 && (
-        <Summary tone={machines.every((m) => m.state === 'on') ? 'green' : 'amber'}>{summaryLine(machines)}</Summary>
+        <Summary
+          tone={machines.some(notAnswering) ? 'amber' : machines.every((m) => m.state === 'on') ? 'green' : 'gray'}
+        >
+          {summaryLine(machines)}
+        </Summary>
       )}
       <div className="machine-map">
         {machines.slice(0, 1).map((machine) => (

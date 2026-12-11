@@ -4,7 +4,7 @@ import { createPortal } from 'react-dom';
 import type { HomeWidget } from '../../../api';
 import { Button } from '../../../components/Button';
 import { type Board, groupTitle, isGroup } from './useBoard';
-import { FieldsForm } from './fields';
+import { FieldsForm, SwitchRow } from './fields';
 import { widgetInfo } from './widgets';
 
 /** The gear that opens a widget's settings, found on the page (it is drawn by the grid, not here). */
@@ -99,7 +99,8 @@ export function SettingsPopover({ board, widget, onClose }: { board: Board; widg
       onClose();
     };
     const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      // An open list inside (a picker) closes on its own first.
+      if (event.key === 'Escape' && !(event.target as Element).closest?.('.picker-list')) {
         event.stopPropagation();
         onClose();
         gearOf(widget.id)?.focus();
@@ -150,32 +151,22 @@ export function SettingsPopover({ board, widget, onClose }: { board: Board; widg
                 onChange={(event) => board.update(widget.id, { title: event.target.value })}
               />
             </label>
-            <label className="board-panel-switch">
-              <input
-                type="checkbox"
-                checked={!widget.hide_title}
-                onChange={(event) => board.update(widget.id, { hide_title: !event.target.checked })}
-              />
-              <span>
-                Show the title bar
-                <small>Off: outside edit mode the widget shows only its contents.</small>
-              </span>
-            </label>
+            <SwitchRow
+              label="Show the title bar"
+              hint="Off: outside edit mode the widget shows only its contents."
+              checked={!widget.hide_title}
+              onChange={(checked) => board.update(widget.id, { hide_title: !checked })}
+            />
           </>
         )}
         <FieldsForm widget={widget} kind={kind} onChange={change} />
         {Settings && <Settings widget={widget} onChange={change} />}
-        <label className="board-panel-switch">
-          <input
-            type="checkbox"
-            checked={widget.hide_on_phone ?? false}
-            onChange={(event) => board.update(widget.id, { hide_on_phone: event.target.checked })}
-          />
-          <span>
-            Hide on phone
-            <small>A phone shows the board as one column; leave out widgets that are only worth a big screen.</small>
-          </span>
-        </label>
+        <SwitchRow
+          label="Hide on phone"
+          hint="A phone shows the board as one column; leave out widgets that are only worth a big screen."
+          checked={widget.hide_on_phone ?? false}
+          onChange={(checked) => board.update(widget.id, { hide_on_phone: checked })}
+        />
         <Button
           variant="ghost"
           size="sm"

@@ -45,6 +45,18 @@ export function PersonChatDialog({
       onClose={close}
       title={`What ${person.name}’s chat may change`}
       description="Chat can always look things up for them. Here you choose the shared apps where it may also add, change or delete things for them. Their own private apps are always theirs to change."
+      footer={
+        data &&
+        !data.admin &&
+        data.apps.length > 0 && (
+          <>
+            <Button onClick={close}>Cancel</Button>
+            <Button variant="primary" type="submit" form="chat-rights-form" loading={pending === 'save'}>
+              Save
+            </Button>
+          </>
+        )
+      }
     >
       {current.error ? (
         <p className="error-text">Could not load this: {current.error}</p>
@@ -58,7 +70,7 @@ export function PersonChatDialog({
       ) : !data.apps.length ? (
         <p className="muted">No installed app has a shared assistant yet.</p>
       ) : (
-        <form className="form" onSubmit={(event) => void submit(event)}>
+        <form className="form" id="chat-rights-form" onSubmit={(event) => void submit(event)}>
           {data.apps.map((app) => (
             <label key={app.id} className="switch-field">
               <span className="switch-label">
@@ -76,12 +88,6 @@ export function PersonChatDialog({
               />
             </label>
           ))}
-          <div className="button-row">
-            <Button variant="primary" type="submit" loading={pending === 'save'}>
-              Save
-            </Button>
-            <Button onClick={close}>Cancel</Button>
-          </div>
         </form>
       )}
     </Dialog>

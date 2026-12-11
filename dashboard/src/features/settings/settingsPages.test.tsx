@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { McpServer } from '../../api';
 import { dashboardData, renderWithDashboard, service, stubFetch } from '../../test/fixtures';
 import { IntegrationsSettings } from './IntegrationsSettings';
-import { WhatsNew } from './WhatsNew';
+import { highlights, WhatsNew } from './WhatsNew';
+import { menuState } from './sections';
 
 afterEach(() => {
   cleanup();
@@ -11,7 +12,7 @@ afterEach(() => {
 });
 
 describe("What's new", () => {
-  it('folds each release into its developments, the installed one open', async () => {
+  it('shows each release as plain lines, the installed one open', async () => {
     stubFetch((path) => {
       if (path === '/api/v1/system/update') return { ok: true, available: false, behind: 0, changes: [] };
       if (path === '/api/v1/system/changelog')
@@ -48,14 +49,25 @@ describe("What's new", () => {
     // Older releases stay folded until opened.
     const older = screen.getByRole('button', { name: /Version 1.0.0/ });
     expect(older).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByText('first')).not.toBeInTheDocument();
-    // Each development is its own fold with its branch, date and size; the newest starts open.
-    const voice = screen.getByText('Livekit voice').closest('details')!;
-    expect(voice).toHaveAttribute('open');
-    expect(within(voice).getByText('feature/livekit-voice · 2026-10-20 · 1 change')).toBeInTheDocument();
-    expect(screen.getByText('Stopped-app account sync').closest('details')).not.toHaveAttribute('open');
+    expect(screen.queryByText('First')).not.toBeInTheDocument();
+    // One plain line per development: no branch names, no commit prefixes.
+    expect(screen.getByText('Livekit voice')).toBeInTheDocument();
+    expect(screen.getByText('Stopped-app account sync')).toBeInTheDocument();
+    expect(screen.queryByText(/feature\/livekit-voice/)).not.toBeInTheDocument();
     fireEvent.click(older);
-    expect(screen.getByText('first')).toBeInTheDocument();
+    expect(screen.getByText('First')).toBeInTheDocument();
+  });
+
+  it('puts commit subjects in plain words and leaves out the behind-the-scenes ones', () => {
+    expect(
+      highlights([
+        'fix(machines): turn off asks first',
+        'test: more cases',
+        'chore(deps): bump',
+        'Bump vite from 7 to 8',
+        'Plain one',
+      ]),
+    ).toEqual(['Turn off asks first', 'Plain one']);
   });
 });
 
@@ -130,5 +142,15 @@ describe('Chat integrations', () => {
     expect(screen.getByText(/1 can’t be reached: the tool gateway is stopped/)).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Start it' })).toHaveLength(1);
     expect(screen.queryByText(/ContextForge/)).not.toBeInTheDocument();
+  });
+});
+
+describe('Settings menu', () => {
+  it('shows a short state only where there is one to know', () => {
+    const data = dashboardData([service('livekit', 'LiveKit', 'optional', { display_state: 'stopped' })]);
+    data.backup_attention = [{} as never];
+    expect(menuState('backups', data)).toEqual({ tone: 'amber', text: 'Needs you' });
+    expect(menuState('voice', data)).toEqual({ tone: 'gray', text: 'Stopped' });
+    expect(menuState('appearance', data)).toBeNull();
   });
 });

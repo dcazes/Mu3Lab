@@ -23,8 +23,8 @@ import {
 } from '../../api';
 import { Button, ExternalButton, LinkButton } from '../../components/Button';
 import { Dialog, useConfirm } from '../../components/Dialog';
-import { Callout, Card, Collapsible, EmptyState, PageHeader } from '../../components/Layout';
-import { PageHelp } from '../../components/PageHelp';
+import { Card, Collapsible, EmptyState, PageHeader } from '../../components/Layout';
+import { Picker } from '../../components/Picker';
 import { Menu } from '../../components/Menu';
 import { Badge, StateBadge } from '../../components/Status';
 import { Meter, Summary } from '../../components/Viz';
@@ -106,17 +106,15 @@ function ProviderDialog({
       description="Keys are encrypted on this server and never shown again. Prompts sent to an external provider leave your home server."
     >
       <form className="form" onSubmit={submit}>
-        <label className="field">
-          <span>Provider</span>
-          <select required value={providerId} onChange={(event) => setProviderId(event.target.value)}>
-            <option value="">Choose a provider…</option>
-            {catalog.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="field">
+          <Picker
+            label="Provider"
+            value={providerId}
+            placeholder="Choose a provider…"
+            options={catalog.map((item) => ({ value: item.id, label: item.name }))}
+            onChange={setProviderId}
+          />
+        </div>
         {selected && (
           <p className="hint">
             <KeyRound />
@@ -182,7 +180,8 @@ function ProviderProblem({
   if (!view) return <p className="error-text provider-error">{original}</p>;
   return (
     <div className="provider-error">
-      <p className="error-text">
+      {/* Only a check that didn't run: amber like its badge, not red as if the key were bad. */}
+      <p className={isRouterCause(provider.error_code) ? 'warning-text' : 'error-text'}>
         {view.text}{' '}
         {view.action && !readOnly && (
           <Button
@@ -400,21 +399,17 @@ function KeyPaste({
               </Button>
             </>
           ) : (
-            <label className="key-paste-choice">
-              <span>
-                {detection && !changing
+            <Picker
+              label={
+                detection && !changing
                   ? `Looks like a ${detection.provider.name} key. Not right? Choose:`
-                  : 'Which provider is this key for?'}
-              </span>
-              <select value={providerId} onChange={(event) => setChoice(event.target.value)}>
-                <option value="">Choose a provider…</option>
-                {catalog.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+                  : 'Which provider is this key for?'
+              }
+              value={providerId}
+              placeholder="Choose a provider…"
+              options={catalog.map((item) => ({ value: item.id, label: item.name }))}
+              onChange={setChoice}
+            />
           )}
           {provider && replacing && <span>This replaces your saved {provider.name} key.</span>}
         </div>
@@ -573,52 +568,54 @@ export function AiProvidersSettings() {
 
   return (
     <>
-      <PageHeader title="AI providers" description="The outside AI providers chat and the voice assistant may use." />
-      <PageHelp>
-        <p>Providers are outside AI services. Add a key and chat and the voice assistant can use that service.</p>
-        <p>
-          Keys stay encrypted on this server. Removing or disabling a provider stops it being used; nothing else
-          changes.
-        </p>
-        <p>Free tiers have limits, so a second recommended provider keeps chat going when the first runs out.</p>
-      </PageHelp>
+      <PageHeader
+        title="AI providers"
+        description="The outside AI providers chat and the voice assistant may use."
+        help={
+          <>
+            <p>Providers are outside AI services. Add a key and chat and the voice assistant can use that service.</p>
+            <p>
+              Keys stay encrypted on this server. Removing or disabling a provider stops it being used; nothing else
+              changes.
+            </p>
+            <p>Free tiers have limits, so a second recommended provider keeps chat going when the first runs out.</p>
+          </>
+        }
+      />
       {providers.data && (
         <Summary
           tone={localOnly ? 'gray' : (problem?.tone ?? (status.ok ? 'green' : 'amber'))}
           picture={
-            <Meter
-              label={
-                <>
-                  Recommended providers working
-                  {recommended.length > 0 && <small className="muted"> · from {names(recommended)}</small>}
-                </>
-              }
-              percent={(status.done / status.minimum) * 100}
-              detail={`${status.done} of ${status.minimum} needed`}
-            />
+            <>
+              <Meter
+                label={
+                  <>
+                    Recommended providers working
+                    {recommended.length > 0 && <small className="muted"> · from {names(recommended)}</small>}
+                  </>
+                }
+                percent={(status.done / status.minimum) * 100}
+                detail={`${status.done} of ${status.minimum} needed`}
+                // Short of what is needed is something to do, not a half-full success.
+                tone={status.done < status.minimum ? 'amber' : 'green'}
+              />
+              {/* The router is the cause, so its fix sits in the band with the sentence that says so. */}
+              {routerDown &&
+                !localOnly &&
+                (routerStopped ? (
+                  <StartApp id="litellm" />
+                ) : (
+                  <LinkButton size="sm" to="/apps/litellm">
+                    Open the AI router
+                  </LinkButton>
+                ))}
+            </>
           }
         >
           {localOnly
             ? 'Chat and the voice assistant are local only: saved keys are kept but not used or checked.'
             : (problem?.text ?? status.text)}
         </Summary>
-      )}
-      {routerDown && !localOnly && (
-        <Callout
-          tone="warning"
-          title={`The AI router ${routerStopped ? 'is stopped' : 'isn’t answering'}`}
-          action={
-            routerStopped ? (
-              <StartApp id="litellm" />
-            ) : (
-              <LinkButton size="sm" to="/apps/litellm">
-                Open its page
-              </LinkButton>
-            )
-          }
-        >
-          It passes chat to your providers, so their keys can’t be checked until it runs.
-        </Callout>
       )}
       {/* One card for providers: the ones connected, then the ones to add. */}
       <Card title="Providers" description="Free tiers are never guaranteed." flush>

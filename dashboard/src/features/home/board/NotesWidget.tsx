@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { type HomeWidgetActionResult, type HomeWidgetData, type HomeWidgetKind, postJsonApi } from '../../../api';
 import { Button } from '../../../components/Button';
+import { Picker } from '../../../components/Picker';
 import { errorText } from '../../../lib/format';
 import { useApi } from '../../../lib/useApi';
 import { useWidgetData } from './boardData';
@@ -191,22 +192,19 @@ export function NotesSettings({ widget, onChange }: SettingsProps) {
       {data && data.state !== 'ok' ? (
         <p className="muted widget-setting-hint">{data.detail || 'Outline is not answering right now.'}</p>
       ) : (
-        <select
-          className="widget-input"
-          aria-label="Document"
+        <Picker
+          label="Document"
+          hideLabel
           value={chosen}
-          onChange={(event) => onChange({ ...widget.settings, document_id: event.target.value })}
-        >
-          <option value="">Choose one…</option>
-          {chosen && !documents.some((item) => item.id === chosen) && (
-            <option value={chosen}>{view.document?.title ?? 'The chosen document'}</option>
-          )}
-          {documents.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.title}
-            </option>
-          ))}
-        </select>
+          placeholder="Choose one…"
+          options={[
+            ...(chosen && !documents.some((item) => item.id === chosen)
+              ? [{ value: chosen, label: view.document?.title ?? 'The chosen document' }]
+              : []),
+            ...documents.map((item) => ({ value: item.id, label: item.title })),
+          ]}
+          onChange={(document_id) => onChange({ ...widget.settings, document_id })}
+        />
       )}
       <Button variant="ghost" size="sm" icon={FilePlus2} loading={making} onClick={() => void make()}>
         Make a new “Home notes” document

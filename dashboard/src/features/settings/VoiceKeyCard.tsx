@@ -79,7 +79,7 @@ export function VoiceKeyCard() {
               label: 'Key',
               value: data.exists
                 ? data.created_at
-                  ? `Active since ${new Date(data.created_at).toLocaleDateString()}`
+                  ? `Active since ${new Date(data.created_at).toLocaleDateString(undefined, { dateStyle: 'medium' })}`
                   : 'Active'
                 : 'None yet',
             },

@@ -8,9 +8,16 @@ import { Dialog } from '../../components/Dialog';
 import { errorText } from '../../lib/format';
 import { JOB_POLL_MS } from '../../lib/jobs';
 import { MachineSetupStatus } from './MachineSetup';
-import { factsLine, MACHINE_ICONS, sleepReason } from './machineText';
+import { displayName, factsLine, MACHINE_ICONS, sleepReason } from './machineText';
 
 type Step = 'before' | 'command' | 'found' | 'power' | 'done';
+
+const STEPS: Partial<Record<Step, { at: number; name: string }>> = {
+  before: { at: 1, name: 'What it needs' },
+  command: { at: 2, name: 'Connect it' },
+  found: { at: 3, name: 'Name it' },
+  power: { at: 4, name: 'How it runs' },
+};
 
 const titleCase = (value: string) =>
   value
@@ -159,7 +166,7 @@ function AddMachine({ home, onClose }: { home: MachineView | undefined; onClose:
     });
 
   const reason = machine ? sleepReason(machine, home) : '';
-  const display = machine?.name ?? name;
+  const display = machine ? displayName(machine.name) : name;
   const ready = machine?.state === 'on';
   const refresh = () => void poll();
 
@@ -189,7 +196,7 @@ function AddMachine({ home, onClose }: { home: MachineView | undefined; onClose:
         </li>
         <li>
           <Network aria-hidden="true" />
-          {`On the same home network as ${home?.name ?? 'the home machine'}, preferably by cable (needed to wake it).`}
+          {`On the same home network as ${home ? displayName(home.name) : 'the home machine'}, preferably by cable (needed to wake it).`}
         </li>
         <li>
           <ShieldCheck aria-hidden="true" />
@@ -236,7 +243,7 @@ function AddMachine({ home, onClose }: { home: MachineView | undefined; onClose:
   } else if (step === 'found' && machine) {
     body = (
       <div className="stack">
-        <p>{`Found ${machine.name}: ${factsLine(machine, { noGpuText: 'no graphics card' })}.`}</p>
+        <p>{`Found ${displayName(machine.name)}: ${factsLine(machine, { noGpuText: 'no graphics card' })}.`}</p>
         <MachineSetupStatus machine={machine} onChange={refresh} />
         <label className="field">
           <span>Name</span>
@@ -314,7 +321,7 @@ function AddMachine({ home, onClose }: { home: MachineView | undefined; onClose:
     body = ready ? (
       <p className="machine-ready">
         <Check aria-hidden="true" />
-        {`${machine.name} is ready.`}
+        {`${displayName(machine.name)} is ready.`}
       </p>
     ) : (
       <MachineSetupStatus machine={machine} onChange={refresh} />
@@ -332,7 +339,15 @@ function AddMachine({ home, onClose }: { home: MachineView | undefined; onClose:
   }
 
   return (
-    <Dialog open onClose={() => void close()} title="Add a machine" size="lg" footer={footer}>
+    <Dialog
+      open
+      onClose={() => void close()}
+      title="Add a machine"
+      // The same step line as Move home: where this is, of how many.
+      description={STEPS[step] && !removed ? `Step ${STEPS[step].at} of 4: ${STEPS[step].name}` : undefined}
+      size="lg"
+      footer={footer}
+    >
       <div className="stack">
         {body}
         {error && (

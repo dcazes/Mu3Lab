@@ -2,21 +2,39 @@ import { ChevronRight, History } from 'lucide-react';
 import { useState } from 'react';
 import type { AuditEvent, Job } from '../../api';
 import { EmptyState, PageHeader } from '../../components/Layout';
-import { PageHelp } from '../../components/PageHelp';
+import { Segmented } from '../../components/Segmented';
 import { StateBadge } from '../../components/Status';
 import { Summary } from '../../components/Viz';
 import { humanize, relativeTime } from '../../lib/format';
+import { Link } from '../../lib/router';
 import { useDashboard } from '../../state/dashboard';
 import { JobDialog, useJobSubject } from '../activity/JobDialog';
 
 type Filter = 'all' | 'jobs' | 'changes' | 'people';
 
-const FILTERS: [Filter, string][] = [
-  ['all', 'All'],
-  ['jobs', 'Installs & updates'],
-  ['changes', 'Changes'],
-  ['people', 'People & sign-in'],
+const FILTERS: { value: Filter; label: string }[] = [
+  { value: 'all', label: 'All' },
+  { value: 'jobs', label: 'Installs & updates' },
+  { value: 'changes', label: 'Changes' },
+  { value: 'people', label: 'People & sign-in' },
 ];
+
+const FIX_PAGE: Record<string, string> = {
+  provider: '/settings/ai-providers',
+  mcp: '/settings/integrations',
+  'system:machines': '/settings/machines',
+  'system:backup-copy': '/settings/backups',
+  'system:backup-location': '/settings/backups',
+  'system:storage': '/settings/storage',
+  'system:libraries': '/settings/storage',
+  'system:imports': '/settings/move-in',
+  mu3lab: '/settings/system',
+  'core-suite': '/settings/system',
+};
+
+/** Where a failed job can be put right: its app's page, or the settings page of what it changed. */
+export const fixPage = (serviceId: string) =>
+  FIX_PAGE[serviceId] ?? FIX_PAGE[serviceId.split(':')[0]] ?? (isApp(serviceId) ? `/apps/${serviceId}` : '');
 
 // Changes about who may use Mu3Lab and how they sign in.
 const PEOPLE = /^(people|vault|identity|access|invite)\b/;
@@ -112,6 +130,11 @@ function JobEntry({ job, steps, onOpen }: { job: Job; steps: AuditEvent[]; onOpe
           <small>{job.detail || humanize(job.step_id)}</small>
         </button>
         <small className="row-time">{relativeTime(job.updated_at || job.created_at)}</small>
+        {job.state === 'failed' && fixPage(job.service_id) && (
+          <Link className="link-button" to={fixPage(job.service_id)}>
+            Open its page
+          </Link>
+        )}
         <StateBadge state={job.state} />
       </div>
       {open && (
@@ -167,6 +190,11 @@ function GroupEntry({
           </small>
         </span>
         <small className="row-time">{stamp(newest)}</small>
+        {newest.state === 'failed' && row.kind === 'repeat' && fixPage(newest.service_id) && (
+          <Link className="link-button" to={fixPage(newest.service_id)}>
+            Open its page
+          </Link>
+        )}
         <StateBadge state={newest.state} />
       </div>
       {open && (
@@ -189,6 +217,9 @@ function WeekStrip({ days }: { days: { label: string; done: number; failed: numb
     <ol className="activity-week" aria-label="Actions per day, last 7 days">
       {days.map((day) => (
         <li key={day.label} title={`${day.label}: ${day.done} done, ${day.failed} failed`}>
+          <small className="activity-week-count" aria-hidden="true">
+            {day.done + day.failed || ''}
+          </small>
           <span className="activity-week-bars" aria-hidden="true">
             <i className="is-failed" style={{ height: `${(day.failed / peak) * 100}%` }} />
             <i className="is-done" style={{ height: `${(day.done / peak) * 100}%` }} />
@@ -300,32 +331,22 @@ export function ActivitySettings() {
       <PageHeader
         title="Activity"
         description="What happened on this Mu3Lab: installs, updates and changes, newest first."
+        help={
+          <>
+            <p>Every install, update and change on this Mu3Lab is listed here, newest first.</p>
+            <p>
+              The same action with the same result in a row is folded into one line, and so are apps started or stopped
+              together.
+            </p>
+            <p>Open a line to see each run; Failures only shows what went wrong.</p>
+          </>
+        }
       />
-      <PageHelp>
-        <p>Every install, update and change on this Mu3Lab is listed here, newest first.</p>
-        <p>
-          The same action with the same result in a row is folded into one line, and so are apps started or stopped
-          together.
-        </p>
-        <p>Open a line to see each run; Failures only shows what went wrong.</p>
-      </PageHelp>
       <Summary tone={week.tone} picture={<WeekStrip days={week.days} />}>
         {week.text}
       </Summary>
       <div className="activity-filters">
-        <div className="segmented activity-filter" role="radiogroup" aria-label="Show">
-          {FILTERS.map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              role="radio"
-              aria-checked={filter === value}
-              onClick={() => setFilter(value)}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <Segmented className="activity-filter" label="Show" value={filter} options={FILTERS} onChange={setFilter} />
         <button
           type="button"
           className="btn btn-sm"
@@ -338,7 +359,7 @@ export function ActivitySettings() {
       {groups.length ? (
         groups.map((group) => (
           <section key={group.heading} className="activity-day" aria-label={group.heading}>
-            <h3>{group.heading}</h3>
+            <h2>{group.heading}</h2>
             <div className="activity-list">
               {collapseRuns(group.entries).map((row) =>
                 row.kind !== 'one' ? (

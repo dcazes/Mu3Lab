@@ -1871,7 +1871,7 @@ body > .recovery-sheet {
   border-top: 1px solid var(--border);
 }
 
-.card-section h3 {
+.card-section h2 {
   font-size: var(--text-sm);
   font-weight: 600;
 }
@@ -1888,45 +1888,7 @@ body > .recovery-sheet {
   border: 0;
 }
 
-/* ---------- Turning Mu3Lab off ---------- */
-.power-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-  display: grid;
-  place-items: center;
-  padding: 16px;
-  background: var(--bg);
-}
-
-.power-overlay-panel {
-  width: 100%;
-  max-width: 400px;
-  padding: 28px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-md);
-}
-
-.power-overlay-icon {
-  width: 20px;
-  height: 20px;
-  color: var(--accent);
-}
-
-.power-overlay h2 {
-  margin: 14px 0 6px;
-  font-size: var(--text-2xl);
-  font-weight: 600;
-  letter-spacing: -0.01em;
-}
-
-.power-overlay p {
-  margin: 0;
-  color: var(--text-2);
-}
-
+/* ---------- Turning Mu3Lab off (inside the StatusCard, shell/StatusScreens.tsx) ---------- */
 .power-overlay-track {
   margin: 20px 0 16px;
   height: 6px;
@@ -1941,7 +1903,7 @@ body > .recovery-sheet {
   transition: width 0.4s ease;
 }
 
-.power-overlay .power-overlay-note {
+.power-overlay-note {
   font-size: var(--text-sm);
 }
 

@@ -26,13 +26,6 @@
   margin-bottom: var(--space-5);
 }
 
-.activity-day h3 {
-  margin: 0;
-  color: var(--text-2);
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
 .activity-list {
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);

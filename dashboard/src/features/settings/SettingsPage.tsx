@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { Fragment, useEffect, useRef, useSyncExternalStore } from 'react';
+import { Fragment, useEffect, useSyncExternalStore } from 'react';
 import { EmptyState } from '../../components/Layout';
 import { GetStartedSettings, useGetStarted } from '../home/GetStarted';
 import { Link, navigate } from '../../lib/router';
@@ -8,14 +8,15 @@ import { AiProvidersSettings } from './AiProvidersSettings';
 import { AiSettings } from './AiSettings';
 import { AppearanceSettings } from './AppearanceSettings';
 import { IntegrationsSettings } from './IntegrationsSettings';
-import { useIsAdmin } from '../../state/dashboard';
+import { Dot } from '../../components/Status';
+import { useDashboard, useIsAdmin } from '../../state/dashboard';
 import { MachinePage } from '../machines/MachinePage';
 import { MachinesSettings } from '../machines/MachinesSettings';
 import { HomeDevicesSettings } from './HomeDevicesSettings';
 import { MoveInSettings } from './MoveInSettings';
 import { NotificationsSettings } from './NotificationsSettings';
 import { PortsSettings } from './PortsSettings';
-import { settingsSectionsFor } from './sections';
+import { menuState, settingsSectionsFor } from './sections';
 import { BackupsSettings } from './BackupsSettings';
 import { SignInSettings } from './SignInSettings';
 import { StorageSettings } from './StorageSettings';
@@ -23,7 +24,8 @@ import { SystemSettings } from './SystemSettings';
 import { VoiceSettings } from './VoiceSettings';
 import { WhatsNew } from './WhatsNew';
 
-const PHONE = '(max-width: 720px)';
+// The shell's phone width: the tab bar's Settings opens the index below it.
+const PHONE = '(max-width: 760px)';
 
 /** True on a phone, where Settings is an index list and each page has a way back to it. */
 function useIsPhone() {
@@ -64,16 +66,25 @@ const PAGES: Record<string, (props: { id?: string }) => JSX.Element> = {
 /** `id` is the second part of /settings/machine/<id>. */
 export function SettingsPage({ section, id }: { section: string; id?: string }) {
   const sections = settingsSectionsFor(useIsAdmin());
+  const { data } = useDashboard();
+  // A row's state at a glance (Machines "1 of 2 on", Backups "Needs you"), or nothing.
+  // The narrow desktop menu shows the dot and says the words to screen readers and on hover.
+  const state = (id: string, dotOnly = false) => {
+    const known = menuState(id, data);
+    return (
+      known && (
+        <small className="settings-state" title={known.text}>
+          <Dot tone={known.tone} />
+          <span className={dotOnly ? 'sr-only' : undefined}>{known.text}</span>
+        </small>
+      )
+    );
+  };
   const current = sections.find((item) => item.id === section);
   const Page = current ? PAGES[section] : undefined;
   const highlighted = current?.within || section;
   // Get started leaves the menu once every step is done; it is still one click away in the user menu.
   const finished = useGetStarted()?.complete === true;
-  // On a phone the menu is a scrolling strip: bring the current page's link into view.
-  const nav = useRef<HTMLElement>(null);
-  useEffect(() => {
-    nav.current?.querySelector('a.active')?.scrollIntoView?.({ inline: 'center', block: 'nearest' });
-  }, [highlighted]);
   const phone = useIsPhone();
   const index = section === 'menu';
   // Off a phone there is no index: the menu is always beside the page, so go to the first page.
@@ -94,6 +105,7 @@ export function SettingsPage({ section, id }: { section: string; id?: string }) 
             <Link to={`/settings/${id}`} className="settings-index-link">
               <Icon aria-hidden="true" />
               <span>{label}</span>
+              {state(id)}
               <ChevronRight aria-hidden="true" />
             </Link>
           </Fragment>
@@ -102,17 +114,21 @@ export function SettingsPage({ section, id }: { section: string; id?: string }) 
     );
   return (
     <div className="settings">
+      {/* A page inside another (a machine, Ports) has its own link back to that page, the nearest parent. */}
       {phone ? (
-        <Link to={SETTINGS_INDEX} className="settings-back">
-          <ChevronLeft aria-hidden="true" />
-          Settings
-        </Link>
+        !current?.within && (
+          <Link to={SETTINGS_INDEX} className="settings-back">
+            <ChevronLeft aria-hidden="true" />
+            Settings
+          </Link>
+        )
       ) : (
-        <nav className="settings-nav" aria-label="Settings" ref={nav}>
-          <h1 className="settings-nav-title">Settings</h1>
+        <nav className="settings-nav" aria-label="Settings">
+          {/* Not headings: the page's own title is its one h1. */}
+          <p className="settings-nav-title">Settings</p>
           {items.map(({ id, label, icon: Icon, group }, position) => (
             <Fragment key={id}>
-              {group !== items[position - 1]?.group && <h2 className="settings-nav-group">{group}</h2>}
+              {group !== items[position - 1]?.group && <p className="settings-nav-group">{group}</p>}
               <Link
                 to={`/settings/${id}`}
                 className={id === highlighted ? 'active' : ''}
@@ -120,6 +136,7 @@ export function SettingsPage({ section, id }: { section: string; id?: string }) 
               >
                 <Icon />
                 {label}
+                {state(id, true)}
               </Link>
             </Fragment>
           ))}

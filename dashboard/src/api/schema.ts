@@ -4290,6 +4290,8 @@ export interface components {
       last_verified_at?: string | null;
       /** Legacy Repository */
       legacy_repository?: string | null;
+      /** Newest Backup At */
+      newest_backup_at?: string | null;
       /** Off Device */
       off_device?: boolean | null;
       /**
@@ -4297,6 +4299,8 @@ export interface components {
        * @default true
        */
       ok?: boolean;
+      /** Recent Backups */
+      recent_backups?: string[];
       /**
        * Repository Path
        * @default

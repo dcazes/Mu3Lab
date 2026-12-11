@@ -65,7 +65,7 @@ describe('Home board', () => {
     renderWithDashboard(<HomePage />, dashboardData([immich]));
     // The Apps widget counts running apps and opens the running everyday ones.
     const apps = await screen.findByRole('article', { name: 'Apps' });
-    expect(apps).toHaveTextContent('1 of 1 running');
+    expect(apps).toHaveTextContent('1 of 1 app running');
     expect(within(apps).getByRole('link', { name: 'Open Immich' })).toHaveAttribute('href', 'https://host/immich');
     // Weather with no place asks for one.
     expect(
@@ -106,7 +106,9 @@ describe('Home board', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove Weather' }));
     expect(screen.queryByRole('article', { name: 'Weather' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByRole('article', { name: 'Weather' })).toBeInTheDocument();
+    // Something changed, so Cancel asks before throwing it away.
+    fireEvent.click(await screen.findByRole('button', { name: 'Throw away changes' }));
+    expect(await screen.findByRole('article', { name: 'Weather' })).toBeInTheDocument();
     expect(fetchMock).not.toHaveBeenCalledWith('/api/v1/home/board', expect.objectContaining({ method: 'PUT' }));
   });
 });
@@ -136,7 +138,7 @@ describe('App stacks', () => {
     expect(screen.getByRole('button', { name: /Productivity/ })).toHaveAttribute('aria-expanded', 'true');
 
     // Before a pick, the card sums up the apps.
-    expect(screen.getByRole('complementary', { name: 'Apps at a glance' })).toBeInTheDocument();
+    expect(screen.getByRole('complementary', { name: 'Apps that need a look' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Immich: Running' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     let card = screen.getByRole('complementary', { name: 'Immich details' });
@@ -155,7 +157,7 @@ describe('App stacks', () => {
     expect(within(card).queryByRole('link', { name: 'Open' })).not.toBeInTheDocument();
     expect(within(card).getByRole('button', { name: 'Start' })).toBeInTheDocument();
     fireEvent.click(within(card).getByRole('button', { name: 'Close' }));
-    expect(screen.getByRole('complementary', { name: 'Apps at a glance' })).toBeInTheDocument();
+    expect(screen.getByRole('complementary', { name: 'Apps that need a look' })).toBeInTheDocument();
   });
 
   it('groups a stack, counts what of it runs without naming the stopped apps, and marks chat assistants', () => {
@@ -194,9 +196,10 @@ describe('App stacks', () => {
     expect(stopped).not.toHaveTextContent('Stopped');
     expect(within(stack).getByRole('button', { name: 'Start all' })).toBeInTheDocument();
     expect(
-      within(screen.getByRole('button', { name: 'Immich: Running' })).getByText('Chat assistant works'),
+      within(screen.getByRole('button', { name: 'Immich: Running' })).getByText('Chat can use this app'),
     ).toBeInTheDocument();
-    expect(within(stack).getByText('Chat assistant unavailable')).toBeInTheDocument();
+    // An assistant chat can't use is not marked on every tile.
+    expect(within(stack).queryByText('Chat can use this app')).not.toBeInTheDocument();
   });
 
   it('opens one System chip on donuts and a sortable list of every app, with core part by part', () => {
@@ -236,7 +239,7 @@ describe('App stacks', () => {
     // Collapsed: one chip with the three figures, real sizes on hover.
     const chip = within(strip).getByRole('button');
     expect(chip).toHaveTextContent('SystemRAM 62% · Disk 96% · CPU 12%');
-    expect(chip).toHaveAttribute('title', 'Memory 10.0 GB of 16.0 GB · Disk 96.0 GB of 100.0 GB');
+    expect(chip).toHaveAttribute('title', 'Memory 10.0 GB of 16.0 GB · Disk 4.0 GB free');
 
     fireEvent.click(chip);
     for (const name of ['Memory: 10.0 GB of 16.0 GB used', 'Disk: 96.0 GB of 100.0 GB used', 'CPU: 12% of 100% used'])
@@ -404,8 +407,8 @@ describe('App page', () => {
     const fetchMock = stubFetch(() => ({ ok: true, servers: [], summary: {}, policy: '', job: { id: 'j' } }));
     const immich = service('immich', 'Immich', 'optional', { compute: { running: 'cpu', wanted: 'nvidia' } });
     renderWithDashboard(<AppDetailPage id="immich" tab="overview" />, dashboardData([immich]));
-    expect(screen.getByText('An NVIDIA GPU version is available')).toBeInTheDocument();
-    expect(screen.getByText('Runs on').nextSibling).toHaveTextContent('CPU');
+    expect(screen.getByText('A version for an NVIDIA graphics card is available')).toBeInTheDocument();
+    expect(screen.getByText('Built for').nextSibling).toHaveTextContent('the processor (CPU)');
     fireEvent.click(screen.getByRole('button', { name: 'Switch to GPU version' }));
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
@@ -625,7 +628,7 @@ describe('Apps', () => {
       'Immich',
       'Mealie',
     ]);
-    fireEvent.click(dialog.getByRole('button', { name: 'Install all selected' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Install 2 apps' }));
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
         '/api/v1/services/install-batch',
@@ -685,7 +688,7 @@ describe('Apps', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Install Immich' }));
     // One app has nothing to download alongside it.
     expect(screen.queryByLabelText('Downloads at once')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Install all selected' }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Install Immich' }));
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(
         '/api/v1/services/install-batch',
@@ -760,7 +763,7 @@ describe('Apps', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Install Mealie' }));
     const dialog = within(await screen.findByRole('dialog'));
     expect(await dialog.findByText('Not enough free disk space')).toBeInTheDocument();
-    expect(dialog.getByRole('button', { name: 'Install all selected' })).toBeDisabled();
+    expect(dialog.getByRole('button', { name: 'Install Mealie' })).toBeDisabled();
   });
 });
 
@@ -808,11 +811,11 @@ describe('Settings', () => {
     ];
     renderWithDashboard(<IntegrationsSettings />, dashboardData(apps));
     const automatic = await screen.findByRole('region', { name: 'Set up automatically' });
-    // Every installed app is accounted for, including those with no integration yet.
-    const without = screen.getByRole('region', { name: 'Apps without an integration' });
-    expect(without).toHaveTextContent('Navidrome');
-    expect(without).not.toHaveTextContent('Actual Budget');
-    expect(without).not.toHaveTextContent('RomM');
+    // Every installed app is accounted for: those with no integration yet wait behind one row.
+    fireEvent.click(within(automatic).getByRole('button', { name: /1 app has no chat integration yet/ }));
+    expect(automatic).toHaveTextContent('Navidrome');
+    expect(automatic).not.toHaveTextContent('Actual Budget');
+    expect(automatic).not.toHaveTextContent('RomM');
     const manual = screen.getByRole('region', { name: 'Manual integration' });
     expect(automatic).toHaveTextContent('Firecrawl');
     // Rows carry the installed app's name, not the connector's.
@@ -845,7 +848,7 @@ describe('Settings', () => {
         identity: { ...base.identity, is_admin: false, role: 'member' },
         system: {
           ...base.system,
-          backup: { ...base.system.backup, state: 'verified', last_verified_at: '2026-12-06T08:30:00+00:00' },
+          backup: { ...base.system.backup, state: 'verified', newest_backup_at: '2026-12-06T08:30:00+00:00' },
         },
       }),
     );
@@ -956,7 +959,7 @@ describe('Calendar', () => {
     );
     renderWithDashboard(<CalendarPage />, dashboardData([]));
     // Where events are kept is said once, in the page's description.
-    expect(await screen.findByText(/Kept privately on Mu3Lab/)).toBeInTheDocument();
+    expect(await screen.findByText(/kept privately on Mu3Lab/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Install Nextcloud' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /New event/ }));
     const dialog = screen.getByRole('dialog', { name: 'New event' });

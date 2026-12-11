@@ -89,6 +89,9 @@ DATA_CHECK_SUBSET = "5%"
 DATA_CHECK_DAYS = 7
 _NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 REPOSITORY_LOCK = "backup-repository"
+# The recent backups of Mu3Lab's own state, oldest first: Backups draws the last scheduled runs from them.
+HISTORY = ("backup", "history")
+HISTORY_KEPT = 16
 # How many "release before a backup" notes are kept per app.
 RELEASE_NOTES = 200
 
@@ -111,10 +114,13 @@ def readiness(paths: RuntimePaths = RuntimePaths()) -> dict:
     present = repository_present(paths)
     check = records.get("backup", "repository", paths)
     checked_at = str(check.get("structure_checked_at", "")) if check.get("ok") else ""
-    snapshot_ok = any(
+    stamps = [
         str(records.get("backup-apps", key, paths).get("completed_at") or "")
         for key in records.names("backup-apps", paths)
-    )
+    ]
+    # Kopia writes "Z", Mu3Lab "+00:00": compared as times, not as text.
+    newest = max(filter(None, stamps), key=_moment, default="")
+    snapshot_ok = bool(newest)
     integrity_ok = bool(checked_at) and not _older_than(checked_at, STALE_DAYS)
     if not engine_available or not present:
         state = "not_configured"
@@ -131,6 +137,8 @@ def readiness(paths: RuntimePaths = RuntimePaths()) -> dict:
         "snapshot_present": snapshot_ok,
         "integrity_verified": integrity_ok,
         "last_verified_at": checked_at,
+        "newest_backup_at": newest,
+        "recent_backups": list(records.get(*HISTORY, paths).get("finished") or []),
         "off_device": _copied_elsewhere(paths),
         "state": state,
     }
@@ -142,6 +150,14 @@ def _copied_elsewhere(paths: RuntimePaths) -> bool:
     return second_copy.off_device(paths)
 
 
+def _moment(stamp: str) -> datetime:
+    try:
+        when = datetime.fromisoformat(stamp)
+    except ValueError:
+        return datetime.min.replace(tzinfo=UTC)
+    return when if when.tzinfo else when.replace(tzinfo=UTC)
+
+
 def _older_than(stamp: str, days: float) -> bool:
     try:
         when = datetime.fromisoformat(stamp)
@@ -150,12 +166,20 @@ def _older_than(stamp: str, days: float) -> bool:
     return (datetime.now(UTC) - when).total_seconds() > days * 86400
 
 
-def record_backup(service_id: str, completed_at: str, paths: RuntimePaths | None = None) -> None:
-    """The newest backup of a source finished at ``completed_at`` (from Kopia's own list)."""
+def record_backup(service_id: str, completed_at: str, paths: RuntimePaths | None = None) -> bool:
+    """The newest backup of a source finished at ``completed_at`` (from Kopia's own list); True when it is new."""
     paths = paths or RuntimePaths()
     record = records.get("backup-apps", service_id, paths)
-    if str(record.get("completed_at") or "") != completed_at:
+    previous = str(record.get("completed_at") or "")
+    if previous != completed_at:
         records.put("backup-apps", service_id, {**record, "completed_at": completed_at}, paths)
+        if service_id == PLATFORM_SOURCE:
+            # Mu3Lab's own state is in every scheduled run, so its backups are the run history,
+            # started from the one backup known before there was a history.
+            kept = list(records.get(*HISTORY, paths).get("finished") or ([previous] if previous else []))
+            records.put(*HISTORY, {"finished": [*kept, completed_at][-HISTORY_KEPT:]}, paths)
+        return True
+    return False
 
 
 def protection(service_id: str, paths: RuntimePaths | None = None) -> dict[str, Any]:

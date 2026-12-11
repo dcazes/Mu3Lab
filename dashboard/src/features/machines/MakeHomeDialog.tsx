@@ -4,12 +4,14 @@ import { type BackupStarted, type MachineDetail, type MakeHomePlanResponse, post
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { Callout } from '../../components/Layout';
+import { Picker } from '../../components/Picker';
 import { bytes, errorText } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { useIsAdmin } from '../../state/dashboard';
 import { showMoving } from '../../shell/MakeHomeOverlay';
+import { displayName } from './machineText';
 
-const STEPS = ['What moves', 'Checks', 'Confirm'];
+const STEPS = ['What moves', 'Confirm'];
 
 /** On a machine that isn't home: the way to move home to it, for a while or for good (plan 16.6). */
 export function MakeHomeCard({ machine }: { machine: MachineDetail }) {
@@ -21,11 +23,11 @@ export function MakeHomeCard({ machine }: { machine: MachineDetail }) {
         <div>
           <h3>Home machine</h3>
           <p>
-            Move Mu3Lab’s sign-in, vault and settings to {machine.name}. Your other apps keep running where they are,
-            and the address stays the same when Mu3Lab may rename machines in Tailscale.
+            Move Mu3Lab’s sign-in, vault and settings to {displayName(machine.name)}. Your other apps keep running where
+            they are, and the address stays the same when Mu3Lab may rename machines in Tailscale.
           </p>
         </div>
-        <Button onClick={() => setOpen(true)}>Move home to {machine.name}</Button>
+        <Button onClick={() => setOpen(true)}>Move home to {displayName(machine.name)}</Button>
       </div>
       {open && <MakeHomeDialog machine={machine} onClose={() => setOpen(false)} />}
     </>
@@ -38,8 +40,8 @@ const minutes = (seconds: number) => {
 };
 
 /**
- * Move home to a machine, in three steps: what moves and what stays (and whether it becomes the usual
- * home), the checks, and typing the machine's name to confirm. Starting it hands the screen to the
+ * Move home to a machine, in two steps: what moves and what stays (and whether it becomes the usual
+ * home), then the checks with a one-line recap and typing the machine's name to confirm. Starting it hands the screen to the
  * moving overlay. The address follows by itself (renamed machines) or is the new home's own.
  */
 export function MakeHomeDialog({ machine, onClose }: { machine: MachineDetail; onClose: () => void }) {
@@ -98,7 +100,9 @@ export function MakeHomeDialog({ machine, onClose }: { machine: MachineDetail; o
     step === 0 && separate && backup === 'copy' && !drive && 'Choose a drive for the backups.',
   ].filter(Boolean);
   const blockers = plan?.blockers ?? [];
-  const confirmed = typed.trim().toLowerCase() === machine.name.toLowerCase();
+  const confirmed = [machine.name, displayName(machine.name)].some(
+    (name) => typed.trim().toLowerCase() === name.toLowerCase(),
+  );
   const last_step = step === STEPS.length - 1;
 
   return (
@@ -106,7 +110,7 @@ export function MakeHomeDialog({ machine, onClose }: { machine: MachineDetail; o
       open
       onClose={onClose}
       size="lg"
-      title={`Move home to ${machine.name}`}
+      title={`Move home to ${displayName(machine.name)}`}
       description={`Step ${step + 1} of ${STEPS.length}: ${STEPS[step]}`}
       footer={
         <>
@@ -118,7 +122,7 @@ export function MakeHomeDialog({ machine, onClose }: { machine: MachineDetail; o
               disabled={!plan || blockers.length > 0 || !confirmed || Boolean(busy)}
               onClick={() => void start()}
             >
-              Move home to {machine.name}
+              Move home to {displayName(machine.name)}
             </Button>
           ) : (
             <Button variant="primary" disabled={!plan || problems.length > 0} onClick={() => setStep(step + 1)}>
@@ -187,16 +191,21 @@ export function MakeHomeDialog({ machine, onClose }: { machine: MachineDetail; o
                 <span>Copy them to a drive on {plan.target_name}</span>
               </label>
               {backup === 'copy' && (
-                <select aria-label="Drive for the backups" value={drive} onChange={(e) => setDrive(e.target.value)}>
-                  <option value="">Choose a drive</option>
-                  {plan.drives.map((item) => (
-                    <option key={item.id} value={item.id} disabled={Boolean(item.problem)} title={item.problem}>
-                      {item.name}
-                      {item.free_bytes != null ? ` · ${bytes(item.free_bytes)} free` : ''}
-                      {item.problem ? ` · ${item.problem}` : ''}
-                    </option>
-                  ))}
-                </select>
+                <Picker
+                  label="Drive for the backups"
+                  hideLabel
+                  placeholder="Choose a drive"
+                  value={drive}
+                  options={plan.drives.map((item) => ({
+                    value: item.id,
+                    label: item.name,
+                    detail: [item.free_bytes != null && `${bytes(item.free_bytes)} free`, item.problem]
+                      .filter(Boolean)
+                      .join(' · '),
+                    disabled: Boolean(item.problem),
+                  }))}
+                  onChange={setDrive}
+                />
               )}
               <label className="radio-row">
                 <input type="radio" name="backup" checked={backup === 'new'} onChange={() => setBackup('new')} />
@@ -209,7 +218,7 @@ export function MakeHomeDialog({ machine, onClose }: { machine: MachineDetail; o
           )}
         </div>
       )}
-      {plan && step === 1 && (
+      {plan && last_step && (
         <div className="move-plan">
           {blockers.length > 0 ? (
             <Callout
@@ -231,18 +240,26 @@ export function MakeHomeDialog({ machine, onClose }: { machine: MachineDetail; o
               ))}
             </Callout>
           ) : (
-            <p>Everything is ready.</p>
+            <>
+              <p>
+                Moves {bytes(plan.total_bytes)} to {plan.target_name}. Mu3Lab is unavailable for{' '}
+                {minutes(plan.downtime_seconds)}, for everyone.
+              </p>
+              <label className="field">
+                <span>
+                  Type <strong>{displayName(machine.name)}</strong> to confirm
+                </span>
+                <input
+                  autoComplete="off"
+                  data-autofocus
+                  value={typed}
+                  onChange={(event) => setTyped(event.target.value)}
+                />
+              </label>
+            </>
           )}
           {backingUp && <p className="muted">{backingUp}</p>}
         </div>
-      )}
-      {plan && last_step && (
-        <label className="field">
-          <span>
-            Type <strong>{machine.name}</strong> to confirm
-          </span>
-          <input autoComplete="off" data-autofocus value={typed} onChange={(event) => setTyped(event.target.value)} />
-        </label>
       )}
       {error && (
         <p className="error-text" role="alert">

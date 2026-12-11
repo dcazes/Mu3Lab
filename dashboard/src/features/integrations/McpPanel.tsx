@@ -12,7 +12,9 @@ import { type FormEvent, useState } from 'react';
 import { api, type McpServer, putJsonApi } from '../../api';
 import { Button, ExternalButton, LinkButton } from '../../components/Button';
 import { useConfirm } from '../../components/Dialog';
-import { Callout, Card } from '../../components/Layout';
+import { Callout, Card, Collapsible } from '../../components/Layout';
+import { Picker } from '../../components/Picker';
+import { Segmented } from '../../components/Segmented';
 import { Dot } from '../../components/Status';
 import { useAction } from '../../lib/useAction';
 import { isRunning } from '../../lib/services';
@@ -36,6 +38,10 @@ function ConnectorPicker({
   const [choice, setChoice] = useState(server.id);
   const target = connectors.find((item) => item.id === choice) || server;
   const changed = target.id !== server.id;
+  const options = connectors.map((item) => ({
+    value: item.id,
+    label: `${item.name}${item.review?.preferred ? ' (default)' : ''}${item.enabled ? ' · in use' : ''}`,
+  }));
   const apply = async () => {
     if (
       server.enabled &&
@@ -59,20 +65,11 @@ function ConnectorPicker({
       description={`${appName} has ${connectors.length} reviewed connectors. Chat uses one at a time.`}
     >
       <div className="button-row">
-        <select
-          className="select-sm"
-          aria-label={`${appName} connector`}
-          value={choice}
-          onChange={(event) => setChoice(event.target.value)}
-        >
-          {connectors.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.name}
-              {item.review?.preferred ? ' (default)' : ''}
-              {item.enabled ? ' — in use' : ''}
-            </option>
-          ))}
-        </select>
+        {options.length <= 4 ? (
+          <Segmented label={`${appName} connector`} value={choice} options={options} onChange={setChoice} />
+        ) : (
+          <Picker label={`${appName} connector`} hideLabel value={choice} options={options} onChange={setChoice} />
+        )}
         <Button icon={ArrowLeftRight} disabled={!changed} loading={pending === 'switch'} onClick={() => void apply()}>
           {server.enabled ? 'Switch' : 'Use this connector'}
         </Button>
@@ -152,7 +149,12 @@ export function McpPanel({
           ))
         }
       >
-        {help && <p className="muted">{help}</p>}
+        {/* How the credential is made is a technical detail, and only matters before connecting. */}
+        {help && !server.enabled && (
+          <Collapsible title="Technical details">
+            <p className="muted">{help}</p>
+          </Collapsible>
+        )}
         {manual && server.configuration && server.configuration.length > 0 && (
           <form className="form" onSubmit={save}>
             {server.configuration.map((field) => (
@@ -244,14 +246,18 @@ export function McpConnectionCard({ server, reload }: { server: McpServer; reloa
     <Card
       title="Chat connection"
       description={
-        <>
-          {server.kind} · {server.transport}
-          {server.last_verified_at && ` · verified ${new Date(server.last_verified_at).toLocaleString()}`}
-          {server.review?.note && ` · ${server.review.note}`}
-        </>
+        server.last_verified_at
+          ? `Last checked ${new Date(server.last_verified_at).toLocaleString()}.`
+          : 'Lets chat use this app’s tools.'
       }
     >
       <div className="stack">
+        <Collapsible title="Technical details">
+          <p className="muted">
+            {server.kind} connector · {server.transport}
+            {server.review?.note && ` · ${server.review.note}`}
+          </p>
+        </Collapsible>
         <div className="button-row">
           {server.state === 'live' && (
             <>

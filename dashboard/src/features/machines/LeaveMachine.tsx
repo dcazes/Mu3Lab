@@ -6,6 +6,7 @@ import { navigate } from '../../lib/router';
 import { useAction } from '../../lib/useAction';
 import { useDashboard, useIsAdmin } from '../../state/dashboard';
 import { JobDialog } from '../activity/JobDialog';
+import { displayName } from './machineText';
 
 /**
  * Remove a machine that is on and empty (its old copies are deleted first, as the confirm lists),
@@ -23,10 +24,10 @@ export function LeaveMachineCard({ machine }: { machine: MachineDetail }) {
     const ok = await confirm(
       action === 'remove'
         ? {
-            title: `Remove ${machine.name}?`,
+            title: `Remove ${displayName(machine.name)}?`,
             description: (
               <>
-                Mu3Lab stops using {machine.name} and takes its link away.
+                Mu3Lab stops using {displayName(machine.name)} and takes its link away.
                 {deletes.length > 0 && ` The old copies of ${deletes.join(', ')} on it are deleted for good.`} To remove
                 Mu3Lab from the computer itself, run <code>./uninstall.sh</code> there.
               </>
@@ -35,8 +36,8 @@ export function LeaveMachineCard({ machine }: { machine: MachineDetail }) {
             tone: 'danger',
           }
         : {
-            title: `Forget ${machine.name}?`,
-            description: `Mu3Lab drops ${machine.name} without contacting it. Its apps become “lost” and can be restored from a backup onto another machine. Media libraries on it come back to the home machine, to be restored from a backup or started empty.`,
+            title: `Forget ${displayName(machine.name)}?`,
+            description: `Mu3Lab drops ${displayName(machine.name)} without contacting it. Its apps become “lost” and can be restored from a backup onto another machine. Media libraries on it come back to the home machine, to be restored from a backup or started empty.`,
             confirmLabel: 'Forget',
             tone: 'danger',
           },

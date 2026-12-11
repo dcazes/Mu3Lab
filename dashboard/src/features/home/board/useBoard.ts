@@ -239,6 +239,11 @@ export function useBoard() {
     };
   }, [data, folds]);
   const current = draft ?? saved;
+  // Whether leaving edit mode would lose anything: undone back to the start counts as unchanged.
+  const changed = useMemo(
+    () => draft !== null && editor.past.length > 0 && JSON.stringify(draft) !== JSON.stringify(saved),
+    [draft, saved, editor.past.length],
+  );
   const savedWidgets = useMemo(() => data?.widgets ?? [], [data]);
   const base = data?.base_columns ?? BASE;
   const kinds = useMemo(() => data?.kinds ?? [], [data]);
@@ -630,22 +635,25 @@ export function useBoard() {
     }
   }, [reload, machine]);
 
-  // Switching machine while arranging: save this board first (or stay).
-  const editingNow = useRef(false);
+  // Switching machine while arranging: save this board first (or stay); with nothing changed, just stop arranging.
+  const changedNow = useRef(false);
   const saveNow = useRef(save);
   useEffect(() => {
-    editingNow.current = draft !== null;
+    changedNow.current = changed;
     saveNow.current = save;
   });
   useEffect(
     () =>
       guardMachineSwitch(async () => {
-        if (!editingNow.current) return true;
+        if (!changedNow.current) {
+          cancel();
+          return true;
+        }
         if (!(await confirm({ title: 'Save changes to this board first?', confirmLabel: 'Save and switch' })))
           return false;
         return saveNow.current();
       }),
-    [confirm],
+    [confirm, cancel],
   );
 
   return {
@@ -672,6 +680,7 @@ export function useBoard() {
     error: data ? '' : error,
     loading,
     editing,
+    changed,
     saving,
     revision: editor.revision,
     canUndo: editor.past.length > 0,

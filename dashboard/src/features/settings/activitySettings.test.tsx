@@ -2,7 +2,7 @@ import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AuditEvent, Job } from '../../api';
 import { dashboardData, renderWithDashboard } from '../../test/fixtures';
-import { ActivitySettings, collapseRuns, type Entry, groupByDay } from './ActivitySettings';
+import { ActivitySettings, collapseRuns, type Entry, groupByDay, fixPage } from './ActivitySettings';
 
 afterEach(cleanup);
 
@@ -103,5 +103,12 @@ describe('Activity', () => {
       }),
     );
     expect(screen.getByText('2 actions in the last 7 days · 1 failed, all yesterday')).toBeInTheDocument();
+  });
+
+  it('points a failure at the page where it can be put right', () => {
+    expect(fixPage('provider:nvidia')).toBe('/settings/ai-providers');
+    expect(fixPage('system:machines')).toBe('/settings/machines');
+    expect(fixPage('immich')).toBe('/apps/immich');
+    expect(fixPage('system:cleanup')).toBe('');
   });
 });

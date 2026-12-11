@@ -1,12 +1,13 @@
-import { Check, Moon } from 'lucide-react';
+import { AlertTriangle, Check, CircleAlert, Moon, Power } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button, LinkButton } from '../../components/Button';
-import { EmptyState } from '../../components/Layout';
 import { isRunning, launchTarget, statusText } from '../../lib/services';
 import { useDashboard, useIsAdmin } from '../../state/dashboard';
+import { StatusCard } from '../../shell/StatusScreens';
 import { StartApp } from '../settings/StartApp';
 import { Spinner } from './MachineBanner';
 import { useWake } from './wake';
+import { displayName } from './machineText';
 
 /** How often the page looks again, and how long it waits before opening the app. */
 const LOOK_MS = 3000;
@@ -58,77 +59,111 @@ export function AsleepPage({ id }: { id: string }) {
 
   if (!machine)
     return (
-      <EmptyState title="Machine not found" action={<LinkButton to="/">Go home</LinkButton>}>
-        There is no such machine.
-      </EmptyState>
+      <StatusCard inPage icon={CircleAlert} title="Machine not found" action={<LinkButton to="/">Go home</LinkButton>}>
+        <p>There is no such machine.</p>
+      </StatusCard>
     );
-  const { name, state } = machine;
+  const { state } = machine;
+  const name = displayName(machine.name);
   const what = app ? `${app.name} runs on ${name}` : name;
 
   if (state === 'on') {
     if (ready)
       return (
-        <EmptyState
+        <StatusCard
+          inPage
           icon={Check}
           title={`${app?.name} is ready`}
-          action={destination && <Button onClick={() => leave.to(destination)}>Open {app?.name} now</Button>}
+          action={
+            destination && (
+              <Button variant="primary" onClick={() => leave.to(destination)}>
+                Open {app?.name} now
+              </Button>
+            )
+          }
         >
-          Opening it in {OPEN_AFTER_MS / 1000} seconds.
-        </EmptyState>
+          <p>Opening it in {OPEN_AFTER_MS / 1000} seconds.</p>
+        </StatusCard>
       );
     const home = <LinkButton to="/">Go home</LinkButton>;
-    if (!app) return <EmptyState title={`${name} is on`} action={home} />;
+    if (!app) return <StatusCard inPage icon={Check} title={`${name} is on`} action={home} />;
     // Only these end by themselves; "asleep" is the report from before the machine woke.
     if (['working', 'checking', 'asleep', 'running'].includes(app.display_state))
       return (
-        <EmptyState icon={Spinner} title={`${name} is on`} action={home}>
-          Waiting for {app.name} to start.
-        </EmptyState>
+        <StatusCard inPage icon={Spinner} title={`${name} is on`} action={home}>
+          <p>Waiting for {app.name} to start.</p>
+        </StatusCard>
       );
     const page = <LinkButton to={`/apps/${app.id}`}>Open its page</LinkButton>;
     if (!app.installed)
       return (
-        <EmptyState title={`${app.name} isn’t installed`} action={page}>
-          Install it from its page.
-        </EmptyState>
+        <StatusCard inPage icon={CircleAlert} title={`${app.name} isn’t installed`} action={page}>
+          <p>Install it from its page.</p>
+        </StatusCard>
       );
     if (app.display_state === 'stopped')
       return (
-        <EmptyState title={`${app.name} is stopped`} action={<StartApp id={app.id} label={`Start ${app.name}`} />}>
-          {name} is on, but {app.name} isn’t running.
-        </EmptyState>
+        <StatusCard
+          inPage
+          icon={Power}
+          title={`${app.name} is stopped`}
+          action={<StartApp id={app.id} label={`Start ${app.name}`} />}
+        >
+          <p>
+            {name} is on, but {app.name} isn’t running.
+          </p>
+        </StatusCard>
       );
     return (
-      <EmptyState title={`${app.name}: ${statusText(app).toLowerCase()}`} action={page}>
-        Its page says what to do.
-      </EmptyState>
+      <StatusCard inPage icon={CircleAlert} title={`${app.name}: ${statusText(app).toLowerCase()}`} action={page}>
+        <p>Its page says what to do.</p>
+      </StatusCard>
     );
   }
   if (state === 'waking')
     return (
-      <EmptyState icon={Spinner} title={`${name} is waking up`}>
-        {machine.wake_seconds ? `Usually about ${machine.wake_seconds} s.` : 'This page updates by itself.'}
-      </EmptyState>
+      <StatusCard inPage icon={Spinner} title={`${name} is waking up`}>
+        <p>{machine.wake_seconds ? `Usually about ${machine.wake_seconds} s.` : 'This page updates by itself.'}</p>
+      </StatusCard>
     );
   if (state !== 'asleep' && state !== 'going_to_sleep' && state !== 'offline')
-    return <EmptyState title={`${name} isn’t available`}>It is {state.replace('_', ' ')}.</EmptyState>;
+    return (
+      <StatusCard inPage icon={CircleAlert} title={`${name} isn’t available`}>
+        <p>It is {state.replace('_', ' ')}.</p>
+      </StatusCard>
+    );
+  const offline = state === 'offline';
   return (
-    <EmptyState
-      icon={Moon}
-      title={state === 'offline' ? `${name} isn’t answering` : app ? `${app.name} is asleep` : `${name} is asleep`}
+    <StatusCard
+      inPage
+      icon={offline ? AlertTriangle : Moon}
+      title={
+        offline
+          ? `${app ? `${app.name} can’t be reached: ` : ''}${name} isn’t answering`
+          : app
+            ? `${app.name} is asleep`
+            : `${name} is asleep`
+      }
       action={
-        isAdmin ? (
-          <Button variant="primary" onClick={() => void wake(machine)}>
-            Wake {name}
-          </Button>
-        ) : (
-          <Button disabled={asked} onClick={() => void wake(machine, app).then((sent) => sent && setAsked(true))}>
-            {asked ? 'Asked' : 'Ask an administrator to wake it'}
-          </Button>
-        )
+        <>
+          {isAdmin ? (
+            <Button variant="primary" onClick={() => void wake(machine)}>
+              Wake {name}
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              disabled={asked}
+              onClick={() => void wake(machine, app).then((sent) => sent && setAsked(true))}
+            >
+              {asked ? 'Asked' : 'Ask an administrator to wake it'}
+            </Button>
+          )}
+          <LinkButton to="/">Go home</LinkButton>
+        </>
       }
     >
-      {state === 'offline' ? 'It may be switched off or unplugged.' : `${what}, which is asleep to save power.`}
-    </EmptyState>
+      <p>{offline ? 'It may be switched off or unplugged.' : `${what}, which is asleep to save power.`}</p>
+    </StatusCard>
   );
 }

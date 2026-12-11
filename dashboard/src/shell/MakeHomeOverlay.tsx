@@ -3,6 +3,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { api, type MakeHomeStatus } from '../api';
 import { Button } from '../components/Button';
 import { QrCode } from '../components/QrCode';
+import { StatusCard } from './StatusScreens';
 
 const POLL_MS = 2000;
 const WATCH_MS = 5000;
@@ -117,47 +118,43 @@ export function MakeHomeOverlay() {
         : 'Mu3Lab did not move'
       : `Moving Mu3Lab to ${target}`;
   return (
-    <div className="power-overlay" role="alertdialog" aria-modal="true" aria-labelledby="move-overlay-title">
-      <div className="power-overlay-panel">
-        <House className="power-overlay-icon" aria-hidden="true" />
-        <h2 id="move-overlay-title">{title}</h2>
-        {stopped ? (
-          <p role="alert">{status.error || 'Something went wrong.'}</p>
-        ) : ready ? (
-          <p>Open it at the new address. Phone apps and bookmarks need the new address too.</p>
-        ) : (
-          <p aria-live="polite">{status.detail || 'Moving'}…</p>
-        )}
-        {!stopped && !ready && (
-          <p className="power-overlay-note">
-            Mu3Lab is unavailable for about {status.minutes || 5} minutes. This page opens the new home by itself. You
-            can leave it open.
-          </p>
-        )}
-        {!stopped && !ready && (status.steps?.length ?? 0) > 0 && (
-          <ol className="machine-steps" aria-label="What to do in Tailscale">
-            {status.steps?.map((step) => (
-              <li key={step}>{step}</li>
-            ))}
-          </ol>
-        )}
-        {ready && (
-          <>
-            <p>
-              <Button variant="primary" onClick={() => window.location.assign(status.address ?? '')}>
-                Open {status.address}
-              </Button>
-            </p>
-            <QrCode value={status.address ?? ''} label={`Code for ${status.address}`} />
-          </>
-        )}
-        {stopped && (
-          <p>
-            <Button onClick={() => set(false)}>Close</Button>{' '}
-            <Button onClick={() => window.location.reload()}>Reload</Button>
-          </p>
-        )}
-      </div>
-    </div>
+    <StatusCard icon={House} title={title}>
+      {stopped ? (
+        <p role="alert">{status.error || 'Something went wrong.'}</p>
+      ) : ready ? (
+        <p>Open it at the new address. Phone apps and bookmarks need the new address too.</p>
+      ) : (
+        <p aria-live="polite">{status.detail || 'Moving'}…</p>
+      )}
+      {!stopped && !ready && (
+        <p className="power-overlay-note">
+          Mu3Lab is unavailable for about {status.minutes || 5} minutes. This page opens the new home by itself. You can
+          leave it open.
+        </p>
+      )}
+      {!stopped && !ready && (status.steps?.length ?? 0) > 0 && (
+        <ol className="machine-steps" aria-label="What to do in Tailscale">
+          {status.steps?.map((step) => (
+            <li key={step}>{step}</li>
+          ))}
+        </ol>
+      )}
+      {ready && (
+        <>
+          <Button variant="primary" onClick={() => window.location.assign(status.address ?? '')}>
+            Open {status.address}
+          </Button>
+          <QrCode value={status.address ?? ''} label={`Code for ${status.address}`} />
+        </>
+      )}
+      {stopped && (
+        <>
+          <Button variant="primary" onClick={() => window.location.reload()}>
+            Reload
+          </Button>
+          <Button onClick={() => set(false)}>Close</Button>
+        </>
+      )}
+    </StatusCard>
   );
 }

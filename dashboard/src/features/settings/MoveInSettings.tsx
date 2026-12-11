@@ -5,7 +5,6 @@ import { postJsonApi } from '../../api/client';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { Callout, Card, EmptyState, PageHeader } from '../../components/Layout';
-import { PageHelp } from '../../components/PageHelp';
 import { Badge } from '../../components/Status';
 import { Flow, Summary } from '../../components/Viz';
 import { JOB_POLL_MS, jobActive } from '../../lib/jobs';
@@ -96,6 +95,16 @@ export function MoveInSettings() {
       <PageHeader
         title="Move in"
         description="Bring your photos and files from Google or Dropbox. You make an export there; Mu3Lab brings it into your own apps here. Nothing here signs in to Google or Dropbox."
+        help={
+          <>
+            <p>
+              You make an export at Google or Dropbox and put its zip files in your Nextcloud. Choosing them here starts
+              the import.
+            </p>
+            <p>Photos arrive in your own Immich and files in your own Nextcloud; other people never see them.</p>
+            <p>Nothing here signs in to Google or Dropbox, and your original files are not changed.</p>
+          </>
+        }
       />
       {data && (
         <Summary
@@ -149,14 +158,6 @@ export function MoveInSettings() {
                   : 'Bring your photos and files over in three steps. Nothing has been imported yet.'}
         </Summary>
       )}
-      <PageHelp>
-        <p>
-          You make an export at Google or Dropbox and put its zip files in your Nextcloud. Choosing them here starts the
-          import.
-        </p>
-        <p>Photos arrive in your own Immich and files in your own Nextcloud; other people never see them.</p>
-        <p>Nothing here signs in to Google or Dropbox, and your original files are not changed.</p>
-      </PageHelp>
       {status.error && !data && <p className="error-text">Could not load this: {status.error}</p>}
       {data && !data.files_app && (
         <Callout tone="info" title="Nextcloud is needed first">
@@ -196,7 +197,8 @@ export function MoveInSettings() {
                   <span className="row-text">
                     <b>{names.get(`${item.app}/${item.importer}`) ?? item.importer}</b>
                     <small>
-                      {new Date(item.created_at).toLocaleString()} · {item.files.length} file
+                      {new Date(item.created_at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}{' '}
+                      · {item.files.length} file
                       {item.files.length === 1 ? '' : 's'}
                     </small>
                     {item.detail && (

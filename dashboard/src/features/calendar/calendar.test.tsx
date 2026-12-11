@@ -52,3 +52,25 @@ describe('all-day events', () => {
     await waitFor(() => expect(sent(fetchMock, 'PUT')).toMatchObject({ start: TODAY, end: TOMORROW }));
   });
 });
+
+describe('keyboard', () => {
+  it('moves between days with the arrows and adds an event on Enter', async () => {
+    stub([]);
+    renderWithDashboard(<CalendarPage />, dashboardData([]));
+    await screen.findByRole('button', { name: /New event/ });
+    const day = document.querySelector<HTMLElement>(`.fc-daygrid-day[data-date="${TODAY}"]`)!;
+    expect(day.tabIndex).toBe(0);
+    day.focus();
+    // Left on the grid's last day, right on any other.
+    fireEvent.keyDown(day, {
+      key: day.matches(':last-child') && !day.closest('tr')?.nextElementSibling ? 'ArrowLeft' : 'ArrowRight',
+    });
+    const next = document.activeElement as HTMLElement;
+    expect(next).not.toBe(day);
+    expect(next.tabIndex).toBe(0);
+    expect(day.tabIndex).toBe(-1);
+    fireEvent.keyDown(next, { key: 'Enter' });
+    const dialog = screen.getByRole('dialog', { name: 'New event' });
+    expect(within(dialog).getByLabelText('Starts')).toHaveValue(`${next.dataset.date}T09:00`);
+  });
+});

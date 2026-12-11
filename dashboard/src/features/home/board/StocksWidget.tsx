@@ -1,5 +1,6 @@
 import { Plus } from 'lucide-react';
 import type { StockQuote } from '../../../api';
+import { Segmented } from '../../../components/Segmented';
 import { Button } from '../../../components/Button';
 import { useOwnData } from './boardData';
 import { FitList, useBox } from './size';
@@ -118,20 +119,17 @@ export function StocksWidget({ widget, onConfigure, onSetting }: WidgetProps) {
   return (
     <div className="stocks-box">
       {onSetting && (
-        <div className="segmented stocks-range" role="radiogroup" aria-label="Compare with">
-          {RANGES.map(([id, long, short]) => (
-            <button
-              key={id}
-              type="button"
-              role="radio"
-              aria-checked={range === id}
-              title={`Compared with ${long.toLowerCase()}`}
-              onClick={() => onSetting({ range: id })}
-            >
-              {short}
-            </button>
-          ))}
-        </div>
+        <Segmented
+          label="Compare with"
+          className="stocks-range"
+          value={range}
+          options={RANGES.map(([id, long, short]) => ({
+            value: id,
+            label: short,
+            title: `Compared with ${long.toLowerCase()}`,
+          }))}
+          onChange={(id) => onSetting({ range: id })}
+        />
       )}
       <FitList
         className={`stocks${wide ? ' is-wide' : showPrice ? '' : ' is-narrow'}${showLine ? '' : ' no-line'}`}

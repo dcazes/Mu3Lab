@@ -145,8 +145,8 @@ export function factsLine(machine: MachineView, { noGpuText = '', withDrives = t
 /** Why a machine can't be set to sleep, as a sentence, or '' when it can. Mirrors the server's refusal. */
 export function sleepReason(machine: MachineView, home: MachineView | undefined) {
   if (machine.facts.wol !== 'enabled')
-    return `${machine.name} can't be woken over the network, so it can only be always on.`;
+    return `${displayName(machine.name)} can't be woken over the network, so it can only be always on.`;
   if (!machine.lan_cidr || machine.lan_cidr !== home?.lan_cidr)
-    return `${machine.name} isn't on the same home network as the home machine, so it can only be always on.`;
+    return `${displayName(machine.name)} isn't on the same home network as the home machine, so it can only be always on.`;
   return '';
 }

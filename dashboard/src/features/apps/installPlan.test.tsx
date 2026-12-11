@@ -1,9 +1,8 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppSizesResponse } from '../../api';
 import { stubFetch } from '../../test/fixtures';
 import { forgetApiAnswers } from '../../lib/useApi';
-import { InstallOnDialog } from './InstallOnDialog';
 import { InstallPlanDialog, sizeLabel } from './InstallPlanDialog';
 
 afterEach(() => {
@@ -59,8 +58,8 @@ describe('InstallPlanDialog', () => {
   it('installs in the order the owner chose, remembering downloads at once', () => {
     const onInstall = renderDialog();
     fireEvent.click(screen.getByRole('button', { name: 'Move SurfSense up' }));
-    fireEvent.change(screen.getByLabelText('Downloads at once'), { target: { value: '2' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Install all selected' }));
+    pick('Downloads at once', '2');
+    fireEvent.click(screen.getByRole('button', { name: 'Install 3 apps' }));
     expect(onInstall).toHaveBeenCalledWith(['surfsense', 'mealie', 'immich'], 2);
     expect(localStorage.getItem('mu3lab.parallelDownloads')).toBe('2');
   });
@@ -68,19 +67,25 @@ describe('InstallPlanDialog', () => {
   it('never offers more downloads at once than apps chosen', () => {
     localStorage.setItem('mu3lab.parallelDownloads', '6');
     const onInstall = renderDialog(vi.fn(), ['surfsense', 'mealie']);
-    const select = screen.getByLabelText<HTMLSelectElement>('Downloads at once');
-    expect([...select.options].map((option) => option.value)).toEqual(['1', '2']);
-    fireEvent.click(screen.getByRole('button', { name: 'Install all selected' }));
+    const counts = within(screen.getByRole('radiogroup', { name: 'Downloads at once' })).getAllByRole('radio');
+    expect(counts.map((option) => option.textContent)).toEqual(['1', '2']);
+    fireEvent.click(screen.getByRole('button', { name: 'Install 2 apps' }));
     expect(onInstall).toHaveBeenCalledWith(['mealie', 'surfsense'], 2);
     // Untouched, the owner's saved preference is kept for bigger selections.
     expect(localStorage.getItem('mu3lab.parallelDownloads')).toBe('6');
   });
 
-  it('hides the choice for a single app', () => {
+  it('asks nothing about order for a single app and names it on the button', () => {
     renderDialog(vi.fn(), ['mealie']);
-    expect(screen.queryByLabelText('Downloads at once')).not.toBeInTheDocument();
+    expect(screen.queryByRole('radiogroup', { name: 'Downloads at once' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Move Mealie up' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Install Mealie' })).toBeInTheDocument();
   });
 });
+
+/** Picks ``choice`` in the side-by-side choice named ``label``. */
+const pick = (label: string, choice: string) =>
+  fireEvent.click(within(screen.getByRole('radiogroup', { name: label })).getByRole('radio', { name: choice }));
 
 const machine = (id: string, name: string, allowed = true, reason = '') => ({ id, name, allowed, reason });
 
@@ -101,11 +106,11 @@ describe('InstallPlanDialog on several machines', () => {
       { id: 'mealie', machine: 'home' },
     ]);
     renderDialog(vi.fn(), ['surfsense', 'mealie']);
-    const select = await screen.findByLabelText<HTMLSelectElement>('Machine for SurfSense');
-    expect(select.value).toBe('power-pc');
-    const sleeping = [...select.options].find((option) => option.value === 'small');
-    expect(sleeping?.disabled).toBe(true);
-    expect(sleeping?.title).toBe('Small PC is asleep. Wake it first.');
+    const choice = within(await screen.findByRole('radiogroup', { name: 'Machine for SurfSense' }));
+    expect(choice.getByRole('radio', { name: 'Power PC' })).toHaveAttribute('aria-checked', 'true');
+    const sleeping = choice.getByRole('radio', { name: 'Small PC' });
+    expect(sleeping).toBeDisabled();
+    expect(sleeping).toHaveAttribute('title', 'Small PC is asleep. Wake it first.');
     expect(screen.queryByText(/^Installs on/)).not.toBeInTheDocument();
   });
 
@@ -116,11 +121,11 @@ describe('InstallPlanDialog on several machines', () => {
     ]);
     const onInstall = renderDialog(vi.fn(), ['surfsense', 'mealie']);
     expect(await screen.findByText('Installs on Home')).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Machine for Mealie'), { target: { value: 'power-pc' } });
+    pick('Machine for Mealie', 'Power PC');
     expect(screen.queryByText(/^Installs on/)).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText('Machine for SurfSense'), { target: { value: 'power-pc' } });
+    pick('Machine for SurfSense', 'Power PC');
     expect(screen.getByText('Installs on Power PC')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Install all selected' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Install 2 apps' }));
     expect(onInstall).toHaveBeenCalledWith(['mealie', 'surfsense'], 2, { mealie: 'power-pc', surfsense: 'power-pc' });
   });
 
@@ -131,9 +136,9 @@ describe('InstallPlanDialog on several machines', () => {
     ]);
     const onInstall = renderDialog(vi.fn(), ['surfsense', 'mealie']);
     expect(await screen.findByText('SurfSense: Small PC is asleep. Wake it first.')).toBeInTheDocument();
-    const install = screen.getByRole('button', { name: 'Install all selected' });
+    const install = screen.getByRole('button', { name: 'Install 2 apps' });
     expect(install).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Machine for SurfSense'), { target: { value: 'power-pc' } });
+    pick('Machine for SurfSense', 'Power PC');
     expect(install).toBeEnabled();
     fireEvent.click(install);
     expect(onInstall).toHaveBeenCalledWith(['mealie', 'surfsense'], 2, { mealie: 'home', surfsense: 'power-pc' });
@@ -147,8 +152,8 @@ describe('InstallPlanDialog on several machines', () => {
     );
     const onInstall = renderDialog(vi.fn(), ['mealie']);
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
-    expect(screen.queryByLabelText('Machine for Mealie')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Install all selected' }));
+    expect(screen.queryByRole('radiogroup', { name: 'Machine for Mealie' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Install Mealie' }));
     expect(onInstall).toHaveBeenCalledWith(['mealie'], 1);
   });
 });
@@ -161,33 +166,42 @@ describe('sizeLabel', () => {
   });
 });
 
-describe('InstallOnDialog', () => {
-  const plan = {
-    id: 'speaches',
-    machine: 'small',
-    machines: [
-      { id: 'home', name: 'Home', allowed: true, reason: '' },
-      { id: 'small', name: 'Small PC', allowed: false, reason: 'Small PC is asleep. Wake it first.' },
-    ],
-  };
-
-  it('starts on the suggestion, holds the install while that machine cannot take it, and sends the choice', () => {
+describe('InstallPlanDialog for one app on several machines', () => {
+  it('starts on the suggestion, holds the install while that machine cannot take it, and sends the choice', async () => {
+    stubFetch((path) =>
+      path.startsWith('/api/v1/install-plan')
+        ? {
+            ok: true,
+            apps: [
+              {
+                id: 'speaches',
+                machine: 'small',
+                machines: [
+                  machine('home', 'Home'),
+                  machine('small', 'Small PC', false, 'Small PC is asleep. Wake it first.'),
+                ],
+              },
+            ],
+          }
+        : {},
+    );
     const onInstall = vi.fn();
     render(
-      <InstallOnDialog
-        name="Speaches"
-        plan={plan}
-        description=""
+      <InstallPlanDialog
+        ids={['speaches']}
+        names={{ speaches: 'Speaches' }}
+        sizes={null}
         pending={false}
         onClose={vi.fn()}
         onInstall={onInstall}
       />,
     );
-    expect(screen.getByText('Small PC is asleep. Wake it first.')).toBeInTheDocument();
-    const install = screen.getByRole('button', { name: 'Install' });
+    expect(await screen.findByText('Speaches: Small PC is asleep. Wake it first.')).toBeInTheDocument();
+    expect(screen.queryByText(/^Installs on/)).not.toBeInTheDocument();
+    const install = screen.getByRole('button', { name: 'Install Speaches' });
     expect(install).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Machine for Speaches'), { target: { value: 'home' } });
+    pick('Machine for Speaches', 'Home');
     fireEvent.click(install);
-    expect(onInstall).toHaveBeenCalledWith('home');
+    expect(onInstall).toHaveBeenCalledWith(['speaches'], 1, { speaches: 'home' });
   });
 });

@@ -1,7 +1,9 @@
 import { ArrowRight, Check, LayoutGrid, Pencil, Plus, Redo2, Undo2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button } from '../../components/Button';
-import { Link } from '../../lib/router';
+import { useConfirm } from '../../components/Dialog';
+import { Segmented } from '../../components/Segmented';
+import { Link, navigate } from '../../lib/router';
 import { jobQueue, JobQueueNotice } from '../apps/JobQueue';
 import { useDashboard } from '../../state/dashboard';
 import { BoardView, type Panel, usePanelRoom } from './board/Board';
@@ -68,7 +70,7 @@ function EditBar({
 }: {
   board: Board;
   onAdd: () => void;
-  onCancel: () => void;
+  onCancel: () => void | Promise<void>;
   onDone: () => void;
 }) {
   const { undo, redo } = board;
@@ -89,45 +91,35 @@ function EditBar({
   }, [undo, redo]);
   return (
     <div className="board-editbar" role="toolbar" aria-label="Arrange your board">
-      <div className="segmented" role="radiogroup" aria-label="Grid">
-        {board.columnChoices.map((count) => (
-          <button
-            key={count}
-            type="button"
-            role="radio"
-            aria-checked={board.columns === count}
-            title={`${count} columns across the board`}
-            onClick={() => board.setColumns(count)}
-          >
-            {GRIDS[count] ?? `${count} columns`}
-          </button>
-        ))}
-      </div>
-      <div className="segmented" role="radiogroup" aria-label="How widgets sit">
-        {(
-          [
-            ['free', 'Free', 'Widgets stay where you put them; ones pushed aside slide back'],
-            ['gravity', 'Gravity', 'Widgets always pack up to the top'],
-          ] as const
-        ).map(([value, label, hint]) => (
-          <button
-            key={value}
-            type="button"
-            role="radio"
-            aria-checked={board.placement === value}
-            title={hint}
-            onClick={() => board.setPlacement(value)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      {/* A stacked (phone-width) board can't be moved or resized, so only what still works shows there. */}
+      <Segmented
+        label="Grid"
+        className="board-editbar-layout"
+        value={String(board.columns)}
+        options={board.columnChoices.map((count) => ({
+          value: String(count),
+          label: GRIDS[count] ?? `${count} columns`,
+          title: `${count} columns across the board`,
+        }))}
+        onChange={(count) => board.setColumns(Number(count))}
+      />
+      <Segmented
+        label="How widgets sit"
+        className="board-editbar-layout"
+        value={board.placement}
+        options={[
+          { value: 'free', label: 'Free', title: 'Widgets stay where you put them; ones pushed aside slide back' },
+          { value: 'gravity', label: 'Gravity', title: 'Widgets always pack up to the top' },
+        ]}
+        onChange={board.setPlacement}
+      />
       {board.placement === 'free' && (
         <Button
           variant="ghost"
           size="sm"
           icon={LayoutGrid}
           title="Move every widget up as far as it goes, closing the gaps"
+          className="board-editbar-layout"
           onClick={board.tidy}
         >
           Tidy up
@@ -160,7 +152,7 @@ function EditBar({
         <Button variant="secondary" size="sm" icon={Plus} onClick={onAdd}>
           Add widget
         </Button>
-        <Button variant="ghost" size="sm" onClick={onCancel}>
+        <Button variant="ghost" size="sm" onClick={() => void onCancel()}>
           Cancel
         </Button>
         <Button variant="primary" size="sm" icon={Check} loading={board.saving} onClick={onDone}>
@@ -171,16 +163,63 @@ function EditBar({
   );
 }
 
+/**
+ * While arranging: links on the board do nothing, and leaving Home by a link (or closing the page)
+ * with changes asks first. Leaving with nothing changed just stops arranging.
+ */
+function useLeaveGuard(board: Board) {
+  const confirm = useConfirm();
+  const { editing, changed, save } = board;
+  useEffect(() => {
+    if (!editing) return;
+    const click = (event: MouseEvent) => {
+      const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[href]') : null;
+      if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
+      const onBoard = Boolean(link.closest('.board, .board-panel'));
+      const to = link.getAttribute('href') || '';
+      if (!onBoard && (!changed || !to.startsWith('/') || link.target === '_blank')) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (onBoard) return;
+      void confirm({ title: 'Save changes to this board first?', confirmLabel: 'Save and leave' }).then(
+        async (yes) => yes && (await save()) && navigate(to),
+      );
+    };
+    const unload = (event: BeforeUnloadEvent) => {
+      if (changed) event.preventDefault();
+    };
+    // Before the page's own handlers (React's and each link's), so a guarded click goes nowhere.
+    window.addEventListener('click', click, true);
+    window.addEventListener('beforeunload', unload);
+    return () => {
+      window.removeEventListener('click', click, true);
+      window.removeEventListener('beforeunload', unload);
+    };
+  }, [editing, changed, save, confirm]);
+}
+
 export function HomePage() {
   const { data } = useDashboard();
   const board = useBoard();
   const [panel, setPanel] = useState<Panel>('closed');
   const { home, covered } = usePanelRoom(board.editing && panel === 'add');
-  const cancel = () => {
+  const confirm = useConfirm();
+  const cancel = async () => {
+    if (
+      board.changed &&
+      !(await confirm({
+        title: 'Throw away your changes to this board?',
+        description: 'The board goes back to how it was before you chose Edit.',
+        confirmLabel: 'Throw away changes',
+        tone: 'danger',
+      }))
+    )
+      return;
     board.cancel();
     setPanel('closed');
   };
   const done = () => void board.save().then((saved) => saved && setPanel('closed'));
+  useLeaveGuard(board);
   const name = (data.identity.display_name || data.identity.username || '').split(' ')[0];
   return (
     <div className="home" ref={home}>
@@ -215,10 +254,15 @@ export function HomePage() {
       <MachineBanner />
       <Attention />
       <CoreSetupProgress />
-      <GetStarted />
+      {!board.editing && <GetStarted />}
       <BoardTabs board={board} />
       <section aria-label="Your board">
-        <BoardView board={board} panel={panel} setPanel={setPanel} finish={covered ? { cancel, done } : undefined} />
+        <BoardView
+          board={board}
+          panel={panel}
+          setPanel={setPanel}
+          finish={covered ? { cancel: () => void cancel(), done } : undefined}
+        />
       </section>
     </div>
   );

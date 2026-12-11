@@ -1,12 +1,14 @@
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { toast } from 'sonner';
 import type { SpeechModelOption, VoiceApps, VoicePage } from '../../api';
-import { aiModels, dashboardData, renderWithDashboard, stubFetch } from '../../test/fixtures';
-import { VoiceSettings } from './VoiceSettings';
+import { aiModels, dashboardData, renderWithDashboard, service, stubFetch } from '../../test/fixtures';
+import { voiceStatus, VoiceSettings } from './VoiceSettings';
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 function speechModel(id: string, name: string, inUse: boolean, downloaded = inUse): SpeechModelOption {
@@ -147,13 +149,20 @@ describe('Voice assistant settings', () => {
     await vi.waitFor(() => expect(puts).toContainEqual({ path: '/api/v1/ai/voice/settings', body: { search: false } }));
   });
 
-  it('saves responsiveness and interruptions at once', async () => {
+  it('saves responsiveness and interruptions at once, with Undo', async () => {
+    const success = vi.spyOn(toast, 'success');
     const puts = renderPage();
     const group = await screen.findByRole('radiogroup', { name: 'Responsiveness' });
     expect(within(group).getByRole('radio', { name: 'Balanced' })).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(within(group).getByRole('radio', { name: 'Fast' }));
     await vi.waitFor(() =>
       expect(puts).toContainEqual({ path: '/api/v1/ai/voice/settings', body: { responsiveness: 'fast' } }),
+    );
+    // The toast's Undo puts the earlier choice back.
+    await vi.waitFor(() => expect(success).toHaveBeenCalled());
+    (success.mock.lastCall?.[1]?.action as unknown as { onClick: () => void }).onClick();
+    await vi.waitFor(() =>
+      expect(puts).toContainEqual({ path: '/api/v1/ai/voice/settings', body: { responsiveness: 'balanced' } }),
     );
     fireEvent.click(screen.getByRole('switch', { name: 'Let people interrupt' }));
     await vi.waitFor(() =>
@@ -176,9 +185,9 @@ describe('Voice assistant settings', () => {
 
   it('chooses a streaming speech model', async () => {
     const puts = renderPage();
-    const select = await screen.findByRole('combobox', { name: 'How it hears you' });
+    const group = await screen.findByRole('radiogroup', { name: 'How it hears you' });
     expect(screen.getByText(/Writes down each phrase once you stop talking/)).toBeInTheDocument();
-    fireEvent.change(select, { target: { value: 'kroko' } });
+    fireEvent.click(within(group).getByRole('radio', { name: 'Kroko' }));
     await vi.waitFor(() =>
       expect(puts).toContainEqual({ path: '/api/v1/ai/voice/settings', body: { stt_engine: 'kroko' } }),
     );
@@ -187,9 +196,9 @@ describe('Voice assistant settings', () => {
 
   it('chooses the assistant’s voice without a restart', async () => {
     const puts = renderPage();
-    const select = await screen.findByRole('combobox', { name: 'The assistant’s voice' });
-    expect(within(select).getByRole('option', { name: 'Default voice (Heart, American)' })).toBeInTheDocument();
-    fireEvent.change(select, { target: { value: 'bm_george' } });
+    fireEvent.click(await screen.findByRole('button', { name: /The assistant’s voice/ }));
+    expect(screen.getByRole('option', { name: /Default voice\s*Heart, American/ })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('option', { name: /George/ }));
     await vi.waitFor(() =>
       expect(puts).toContainEqual({ path: '/api/v1/ai/voice/settings', body: { voice: 'bm_george' } }),
     );
@@ -235,5 +244,20 @@ describe('Voice assistant settings', () => {
     expect(await screen.findByText('Same as chat: Outside providers')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Change in AI →' })).toHaveAttribute('href', '/settings/ai');
     expect(screen.queryByRole('radio', { name: /Same as chat/ })).not.toBeInTheDocument();
+  });
+});
+
+describe('Voice page sentence', () => {
+  it('says in one sentence how the assistant answers, and greys a stopped one with Start it', () => {
+    const running = voiceStatus(service('livekit', 'LiveKit', 'optional'), aiModels(), voicePage());
+    expect(running?.text).toMatch(/^The voice assistant answers through your outside providers, in the \w+ voice/);
+    expect(running?.tone).toBe('green');
+    const stopped = voiceStatus(
+      service('livekit', 'LiveKit', 'optional', { display_state: 'stopped' }),
+      aiModels(),
+      voicePage(),
+    );
+    expect(stopped?.tone).toBe('gray');
+    expect(stopped?.action).toBeTruthy();
   });
 });

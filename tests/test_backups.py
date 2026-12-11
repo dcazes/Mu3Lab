@@ -62,6 +62,23 @@ class BackupReadinessTests(unittest.TestCase):
         records.put("backup", "repository", {"ok": True, "structure_checked_at": _now()}, self.paths)
         self.assertEqual(readiness(self.paths)["state"], "verified")
 
+    def test_newest_backup_is_the_latest_app_backup_not_the_check(self):
+        _create_repository(self.paths)
+        self.assertEqual(readiness(self.paths)["newest_backup_at"], "")
+        backups.record_backup("mealie", "2026-12-08T04:36:00Z", self.paths)
+        backups.record_backup("immich", "2026-12-07T17:52:00+00:00", self.paths)
+        records.put("backup", "repository", {"ok": True, "structure_checked_at": _now()}, self.paths)
+        self.assertEqual(readiness(self.paths)["newest_backup_at"], "2026-12-08T04:36:00Z")
+
+    def test_backups_of_mu3lab_itself_are_kept_as_the_run_history(self):
+        for day in range(1, 20):
+            backups.record_backup(backups.PLATFORM_SOURCE, f"2026-11-{day:02d}T03:30:00Z", self.paths)
+        backups.record_backup(backups.PLATFORM_SOURCE, "2026-11-19T03:30:00Z", self.paths)  # seen again
+        backups.record_backup("mealie", "2026-11-20T03:30:00Z", self.paths)  # an app's own is not a run
+        recent = readiness(self.paths)["recent_backups"]
+        self.assertEqual(len(recent), backups.HISTORY_KEPT)
+        self.assertEqual(recent[-1], "2026-11-19T03:30:00Z")
+
 
 def _snapshot_listing(folders: list[str], snapshot_id: str = SNAP, app: str = "mealie") -> str:
     """``kopia snapshot list --json``: pretty-printed, after progress lines on stderr."""

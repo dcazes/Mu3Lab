@@ -1,10 +1,10 @@
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { dashboardData, renderWithDashboard, stubFetch } from '../../test/fixtures';
+import { dashboardData, identity, renderWithDashboard, service, stubFetch } from '../../test/fixtures';
 import { HomeDevicesSettings, thermostatReading } from './HomeDevicesSettings';
 import { deviceType } from './NotificationsSettings';
 import { SettingsPage } from './SettingsPage';
-import { signInSentence } from './SignInSettings';
+import { SignInSettings, signInSentence } from './SignInSettings';
 
 afterEach(() => {
   cleanup();
@@ -17,6 +17,23 @@ describe('You pages', () => {
       'Your Mu3Lab login opens 1 app; 17 keep their own, all saved to your vault.',
     );
     expect(signInSentence({ mu3lab: 3, own: 1, unavailable: 2 })).toContain('2 are unavailable right now.');
+  });
+
+  it('lists apps in the same three groups the sentence counts', () => {
+    vi.stubGlobal('fetch', () => new Promise(() => {}));
+    const app = (id: string, mode: string, state: string) =>
+      service(id, id, 'optional', { identity: identity({ mode, state } as never) });
+    renderWithDashboard(
+      <SignInSettings />,
+      dashboardData([
+        app('a', 'native_oidc', 'ready'),
+        app('b', 'vault', 'unsupported'),
+        app('c', 'vault', 'degraded'),
+      ]),
+    );
+    expect(screen.getByRole('button', { name: /Mu3Lab sign-in \(1\)/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Own login \(1\)/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Unavailable \(1\)/ })).toBeInTheDocument();
   });
 
   it('reads the thermostat like "21 °C, heating"', () => {

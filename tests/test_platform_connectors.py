@@ -189,3 +189,14 @@ class KopiaTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CalendarToolTests(unittest.TestCase):
+    def test_a_one_day_all_day_event_ends_the_next_day(self):
+        server = adapter("calendar")
+        body = json.loads(
+            server._calendar_body({"title": "Birthday", "start": "2026-12-10", "end": "2026-12-10", "all_day": True})
+        )
+        self.assertEqual(body["end"], "2026-12-11")
+        timed = {"title": "Call", "start": "2026-12-10T10:00:00", "end": "2026-12-10T11:00:00"}
+        self.assertEqual(json.loads(server._calendar_body(timed))["end"], "2026-12-10T11:00:00")

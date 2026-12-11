@@ -5,7 +5,6 @@ import { Button, ExternalButton, LinkButton } from '../../components/Button';
 import { Card, Facts, PageHeader } from '../../components/Layout';
 import { Badge } from '../../components/Status';
 import { bytes, relativeTime } from '../../lib/format';
-import { PageHelp } from '../../components/PageHelp';
 import { Flow, type Run, Summary } from '../../components/Viz';
 import { BACKUP_APP_ID, backupsOn, launchTarget } from '../../lib/services';
 import { useDashboard } from '../../state/dashboard';
@@ -32,6 +31,56 @@ type Panel = 'schedule' | 'drive' | 'copy';
 /** "Mon 7 Dec": short enough to sit under a dot. */
 const shortDay = (value: string) =>
   new Date(value).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+
+const HOURS = { weekly: 168, daily: 24, '12h': 12, '6h': 6 } as const;
+const SLOTS = 6;
+
+/**
+ * The last scheduled runs before the next one, oldest first: done when a backup of Mu3Lab finished in
+ * that slot, missed when none did (failed for the latest, when the schedule reports a failure). Slots
+ * before the first recorded backup are left out, as nothing is known about them.
+ * shortcut: slots follow the current schedule, so after a change of frequency older ones may read as missed; upgrade by storing each run's outcome.
+ */
+export function pastRuns(
+  schedule: Pick<BackupSchedule, 'frequency' | 'next_run_at'> | null | undefined,
+  recent: string[],
+  failed: boolean,
+  now = Date.now(),
+) {
+  if (!schedule?.next_run_at || schedule.frequency === 'off' || !recent.length) return [];
+  const period = HOURS[schedule.frequency] * 3600_000;
+  const next = Date.parse(schedule.next_run_at);
+  const done = recent.map(Date.parse);
+  const first = Math.min(...done);
+  const short = (at: number) =>
+    period < 86400_000
+      ? new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      : shortDay(new Date(at).toISOString());
+  const runs = [];
+  for (let back = SLOTS; back >= 1; back -= 1) {
+    const start = next - back * period;
+    const end = start + period;
+    if (end <= first) continue;
+    const ok = done.some((at) => at >= start && at < end);
+    // The latest slot may still be running: not called missed for its first two hours.
+    const state = ok
+      ? 'ok'
+      : back === 1 && failed
+        ? 'failed'
+        : back === 1 && now - start < 7200_000
+          ? 'none'
+          : 'skipped';
+    const word = { ok: 'backed up', failed: 'did not finish', none: 'running or about to', skipped: 'missed' }[state];
+    runs.push({
+      key: `slot-${start}`,
+      state,
+      when: '',
+      text: short(start),
+      label: `${formatWhen(new Date(start).toISOString())} · ${word}`,
+    } as const);
+  }
+  return runs;
+}
 
 /** Past runs as dots with the date of the last and the next one written under them. */
 function DatedRuns({ label, runs }: { label: string; runs: (Run & { when?: string; text?: string })[] }) {
@@ -84,9 +133,14 @@ function BackupsAdmin() {
     text,
     label: when ? `${formatWhen(when)} · ${what}` : what,
   });
+  const slots = pastRuns(sched, backup.recent_backups ?? [], problems.length > 0);
   const backupRuns = [
-    ...(last ? [run('last', 'ok', last, 'backed up', 'Last')] : []),
-    ...(problems.length ? [run('failed', 'failed', '', `did not finish: ${problems.join('; ')}`, 'Failed')] : []),
+    ...(slots.length
+      ? slots
+      : [
+          ...(last ? [run('last', 'ok', last, 'backed up', 'Last')] : []),
+          ...(problems.length ? [run('failed', 'failed', '', `did not finish: ${problems.join('; ')}`, 'Failed')] : []),
+        ]),
     ...(scheduled && sched?.next_run_at ? [run('next', 'next', sched.next_run_at, 'next backup', 'Next')] : []),
   ];
   if (!backupRuns.length)
@@ -214,12 +268,16 @@ export function BackupsSettings() {
   );
   return (
     <>
-      <PageHeader title="Backups" />
-      <PageHelp>
-        <p>Mu3Lab backs up its settings and every app on the schedule you choose, to the backup drive.</p>
-        <p>A copy on another machine is made after each backup, so losing one computer never loses the backups.</p>
-        <p>Change a step to move it: the picture above updates once you save.</p>
-      </PageHelp>
+      <PageHeader
+        title="Backups"
+        help={
+          <>
+            <p>Mu3Lab backs up its settings and every app on the schedule you choose, to the backup drive.</p>
+            <p>A copy on another machine is made after each backup, so losing one computer never loses the backups.</p>
+            <p>Change a step to move it: the picture above updates once you save.</p>
+          </>
+        }
+      />
       {!on ? (
         <Card
           title="Backups"
@@ -238,8 +296,8 @@ export function BackupsSettings() {
         <BackupsAdmin />
       ) : (
         <Summary tone={backup.state === 'verified' ? 'green' : 'gray'}>
-          {backup.last_verified_at
-            ? `Your files were last backed up ${formatWhen(backup.last_verified_at)}.`
+          {backup.newest_backup_at
+            ? `Your files were last backed up ${formatWhen(backup.newest_backup_at)}.`
             : 'Your files are backed up on a schedule an administrator sets.'}
         </Summary>
       )}

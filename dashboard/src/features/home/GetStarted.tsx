@@ -11,8 +11,11 @@ import {
 import { Button, ExternalButton } from '../../components/Button';
 import { CopyField } from '../../components/CopyField';
 import { Dialog } from '../../components/Dialog';
-import { Card, PageHeader } from '../../components/Layout';
+import { PageHeader } from '../../components/Layout';
+import { QrCode } from '../../components/QrCode';
+import { Meter, Summary } from '../../components/Viz';
 import { Link } from '../../lib/router';
+import { toastUndo } from '../../lib/undo';
 import { isInstalled, launchTarget } from '../../lib/services';
 import { useApi } from '../../lib/useApi';
 import { useDashboard } from '../../state/dashboard';
@@ -131,9 +134,12 @@ function DevicesGuide({ onClose, onDone }: { onClose: () => void; onDone: () => 
             On your phone or other computer, install the <b>Tailscale</b> app.
           </li>
           <li>Sign in to the Tailscale network used by your Mu3Lab server and connect the device.</li>
-          <li>Open this address in that device's browser (bookmark it):</li>
+          <li>Open this address in that device's browser (bookmark it), or point the phone's camera at the code:</li>
         </ol>
-        <CopyField value={window.location.origin + '/'} label="Dashboard address" />
+        <div className="devices-address">
+          <QrCode value={window.location.origin + '/'} label="Code with the dashboard address" />
+          <CopyField value={window.location.origin + '/'} label="Dashboard address" />
+        </div>
         <footer className="form-footer">
           <ExternalButton href={TAILSCALE_DOWNLOAD_URL}>Get Tailscale</ExternalButton>
           <span className="spacer" />
@@ -264,34 +270,19 @@ function StepList({
 }: {
   state: NonNullable<ReturnType<typeof useGetStarted>>;
   compact?: boolean;
-  /** Finished steps fold into one row that shows them again, so the next step leads. */
+  /** Only the next step shows, with one row that shows them all, so the board stays near the top. */
   foldDone?: boolean;
 }) {
   const [guide, setGuide] = useState<Guide | null>(null);
-  const [showDone, setShowDone] = useState(false);
-  const { steps, finished, markDone, checking, checkExtension } = state;
+  const [showAll, setShowAll] = useState(false);
+  const { steps, markDone, checking, checkExtension } = state;
   const next = steps.find((step) => !step.done && !step.waiting)?.key;
-  const folded = foldDone && !showDone && finished > 0;
+  const folded = foldDone && !showAll && next !== undefined;
   return (
     <>
       <ol className={`get-started-list${compact ? ' is-compact' : ''}`}>
-        {folded && (
-          <li>
-            <button
-              type="button"
-              className="get-started-item is-done get-started-fold"
-              onClick={() => setShowDone(true)}
-            >
-              <CheckCircle2 className="get-started-done" />
-              <span>
-                {finished} {finished === 1 ? 'step' : 'steps'} done
-              </span>
-              <small>Show</small>
-            </button>
-          </li>
-        )}
         {steps.map((step, index) => {
-          if (folded && step.done) return null;
+          if (folded && step.key !== next) return null;
           const content = (
             <>
               {step.done ? <CheckCircle2 className="get-started-done" /> : <Circle />}
@@ -340,6 +331,13 @@ function StepList({
             </li>
           );
         })}
+        {folded && (
+          <li>
+            <button type="button" className="get-started-item get-started-fold" onClick={() => setShowAll(true)}>
+              <span>Show all {steps.length} steps</span>
+            </button>
+          </li>
+        )}
       </ol>
       {guide === 'extension' && <ExtensionGuide browsers={state.browsers} onClose={() => setGuide(null)} />}
       {guide === 'devices' && <DevicesGuide onClose={() => setGuide(null)} onDone={() => markDone('devices')} />}
@@ -383,16 +381,36 @@ export function GetStarted() {
 /** Settings > Get started: the same steps, compact, with the Home switch. */
 export function GetStartedSettings() {
   const state = useGetStarted();
+  const show = (on: boolean) => {
+    state?.setHidden(!on);
+    toastUndo(
+      on ? 'Home shows Get started' : 'Home no longer shows Get started',
+      () => state?.setHidden(on),
+      'get-started-home',
+    );
+  };
   return (
     <>
       <PageHeader title="Get started" description="The first steps for using Mu3Lab, and whether Home shows them." />
       {!state ? (
         <p className="muted">Checking your progress…</p>
       ) : (
-        <Card
-          title={state.complete ? 'All done' : `${state.finished} of ${state.steps.length} complete`}
-          description={state.complete ? 'Every step is complete, so Home no longer shows this list.' : undefined}
-        >
+        <>
+          <Summary
+            tone={state.complete ? 'green' : 'gray'}
+            picture={
+              <Meter
+                label="Steps"
+                percent={(state.finished / state.steps.length) * 100}
+                detail={`${state.finished} of ${state.steps.length}`}
+                tone="green"
+              />
+            }
+          >
+            {state.complete
+              ? 'All done. Every step is complete, so Home no longer shows this list.'
+              : `${state.finished} of ${state.steps.length} steps complete.`}
+          </Summary>
           <StepList state={state} compact />
           {!state.complete && (
             <label className="switch-field">
@@ -401,11 +419,11 @@ export function GetStartedSettings() {
                 type="checkbox"
                 role="switch"
                 checked={!state.hidden}
-                onChange={(event) => state.setHidden(!event.target.checked)}
+                onChange={(event) => show(event.target.checked)}
               />
             </label>
           )}
-        </Card>
+        </>
       )}
     </>
   );

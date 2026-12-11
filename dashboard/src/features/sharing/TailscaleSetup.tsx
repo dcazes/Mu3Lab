@@ -1,4 +1,4 @@
-import { Eye, EyeOff, ShieldCheck, Unplug } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Eye, EyeOff, ShieldCheck, Unplug } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import {
   deleteApi,
@@ -82,10 +82,21 @@ export function TailscaleConnected({ tailscale, changed }: { tailscale: SharingT
 
 /**
  * Set up file sharing once: connect a limited Tailscale key, so Mu3Lab can find each person's share
- * link, see when they accept it, withdraw it on time, and check what shared users can reach.
+ * link, see when they accept it, withdraw it on time, and check what shared users can reach. Two
+ * steps: make the key in Tailscale, then paste it.
  */
-export function TailscaleConnect({ tailscale, connected }: { tailscale: SharingTailscale; connected: () => void }) {
+export function TailscaleConnect({
+  tailscale,
+  connected,
+  back,
+}: {
+  tailscale: SharingTailscale;
+  connected: () => void;
+  /** Back to the step before this one, beside the main button. */
+  back?: () => void;
+}) {
   const { pending, run } = useAction();
+  const [pasting, setPasting] = useState(false);
   const [clientId, setClientId] = useState('');
   const [secret, setSecret] = useState('');
   const [showSecret, setShowSecret] = useState(false);
@@ -106,35 +117,59 @@ export function TailscaleConnect({ tailscale, connected }: { tailscale: SharingT
       connected();
     }
   };
+  if (!pasting)
+    return (
+      <div className="stack">
+        <p>
+          Once, give Mu3Lab a limited Tailscale key. With it Mu3Lab finds each person’s share link, sees when they
+          accept it, ends their access on time and checks they reach only Nextcloud. It can change nothing else on your
+          private network.
+        </p>
+        <ol className="steps-list">
+          <li>
+            <ExternalButton href={tailscale.clients_page} size="sm">
+              Open Tailscale’s trust credentials
+            </ExternalButton>
+          </li>
+          <li>
+            Click <b>+ Credential</b>, keep <b>OAuth</b>, name it “Mu3Lab sharing” and click <b>Continue</b>.
+          </li>
+          <li>
+            Under Custom scopes tick only these (Policy File Read ticks the two Devices ones by itself):
+            <ul className="scope-list">
+              {tailscale.scopes.map((scope) => (
+                <li key={scope}>
+                  <b>{scope}</b>
+                </li>
+              ))}
+            </ul>
+          </li>
+          <li>
+            Click <b>Generate credential</b> and keep that page open.
+          </li>
+        </ol>
+        <Collapsible title="Why can’t Mu3Lab make the share link itself?">
+          Tailscale lets only a person’s own all-powerful key create share links, and those keys expire within 90 days.
+          A limited key is safer and never expires, so you click Share once per person in Tailscale and Mu3Lab does the
+          rest.
+        </Collapsible>
+        <div className="step-actions">
+          {back && (
+            <Button icon={ArrowLeft} onClick={back}>
+              Back
+            </Button>
+          )}
+          <Button variant="primary" icon={ArrowRight} onClick={() => setPasting(true)}>
+            Paste the key
+          </Button>
+        </div>
+      </div>
+    );
   return (
     <form className="form" onSubmit={connect}>
       <p>
-        Once, give Mu3Lab a limited Tailscale key. With it Mu3Lab finds each person’s share link, sees when they accept
-        it, withdraws it when their time is up, and checks they reach only Nextcloud. It can’t change anything else in
-        your tailnet.
+        Copy the client ID and the client secret from Tailscale’s <b>Credential created</b> page.
       </p>
-      <ol className="steps-list">
-        <li>
-          <ExternalButton href={tailscale.clients_page} size="sm">
-            Open Tailscale’s trust credentials
-          </ExternalButton>
-        </li>
-        <li>
-          Click <b>+ Credential</b>, keep <b>OAuth</b>, describe it as “Mu3Lab sharing” and <b>Continue</b>. Under
-          Custom scopes, tick only these (ticking Policy File Read ticks the two Devices ones by itself):
-          <ul className="scope-list">
-            {tailscale.scopes.map((scope) => (
-              <li key={scope}>
-                <b>{scope}</b>
-              </li>
-            ))}
-          </ul>
-        </li>
-        <li>
-          Click <b>Generate credential</b>. On the <b>Credential created</b> page, copy the client ID and the client
-          secret (it starts with tskey-api- and is shown only once) and paste them here.
-        </li>
-      </ol>
       <label className="field">
         <span>Client ID</span>
         <input
@@ -146,6 +181,7 @@ export function TailscaleConnect({ tailscale, connected }: { tailscale: SharingT
           data-lpignore="true"
           spellCheck={false}
           required
+          data-autofocus
         />
       </label>
       <label className="field">
@@ -172,20 +208,16 @@ export function TailscaleConnect({ tailscale, connected }: { tailscale: SharingT
             onClick={() => setShowSecret(!showSecret)}
           />
         </span>
-        <small>
-          Tailscale shows it once, on the Credential created page. It starts with tskey-api- followed by the client ID.
-        </small>
+        <small>Tailscale shows it only once.</small>
       </label>
-      <div>
+      <div className="step-actions">
+        <Button icon={ArrowLeft} onClick={() => setPasting(false)}>
+          Back
+        </Button>
         <Button type="submit" variant="primary" loading={pending === 'connect'}>
           Connect Tailscale
         </Button>
       </div>
-      <Collapsible title="Why can’t Mu3Lab make the share link itself?">
-        Tailscale lets only a person’s own all-powerful key create share links, and those keys expire within 90 days. A
-        limited key is safer and never expires, so you click Share once per person in Tailscale and Mu3Lab does the
-        rest.
-      </Collapsible>
     </form>
   );
 }

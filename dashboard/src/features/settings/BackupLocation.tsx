@@ -5,6 +5,7 @@ import { postJsonApi } from '../../api/client';
 import { Button } from '../../components/Button';
 import { useConfirm } from '../../components/Dialog';
 import { Callout } from '../../components/Layout';
+import { Picker } from '../../components/Picker';
 import { bytes } from '../../lib/format';
 import { JOB_POLL_MS, jobActive } from '../../lib/jobs';
 import { useAction } from '../../lib/useAction';
@@ -59,7 +60,7 @@ export function BackupLocationSection({ source }: { source?: ApiState<BackupLoca
   };
   return (
     <section className="card-section" aria-labelledby="backup-location">
-      <h3 id="backup-location">Backup drive</h3>
+      <h2 id="backup-location">Backup drive</h2>
       <p className="muted">
         Keep backups on a different drive from your apps’ data, so one failing drive can’t take both.
       </p>
@@ -85,17 +86,18 @@ export function BackupLocationSection({ source }: { source?: ApiState<BackupLoca
       )}
       <div className="form schedule-form">
         <fieldset disabled={moving} className="plain-fieldset">
-          <label className="field">
-            <span>Drive</span>
-            <select value={target?.id ?? ''} onChange={(event) => setPicked(event.target.value)}>
-              {data.drives.map((drive) => (
-                <option key={drive.id} value={drive.id} disabled={Boolean(drive.problem)} title={drive.detail}>
-                  {label(drive)}
-                  {drive.current ? ' (in use)' : ''}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Picker
+            label="Drive"
+            value={target?.id ?? ''}
+            options={data.drives.map((drive) => ({
+              value: drive.id,
+              label: `${label(drive)}${drive.current ? ' (in use)' : ''}`,
+              detail: drive.problem,
+              disabled: Boolean(drive.problem),
+            }))}
+            onChange={setPicked}
+            disabled={moving}
+          />
           {target && !target.current && target.problem && <p className="warning-text">{target.problem}</p>}
           {target && !target.current && target.desktop_only && (
             <p className="warning-text">

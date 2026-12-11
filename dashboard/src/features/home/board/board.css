@@ -7,27 +7,9 @@
 }
 
 .home-header .home-edit {
-  grid-column: 3;
-  grid-row: 1;
   display: flex;
   gap: 6px;
-  justify-content: flex-end;
-}
-
-.home-header {
-  grid-template-columns: minmax(0, 1fr) auto auto;
-}
-
-@media (max-width: 640px) {
-  .home-header {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .home-header .home-edit {
-    grid-column: 1;
-    grid-row: auto;
-    justify-content: flex-start;
-  }
+  margin-left: auto;
 }
 
 /* While editing, the board keeps its width and columns: the panel floats over its right edge
@@ -274,6 +256,11 @@ html:has(.board.is-editing) {
   margin-left: auto;
 }
 
+/* A stacked (phone-width) board can't be moved or resized: grid, placement and Tidy up would do nothing. */
+.home:has(.board-stack) .board-editbar-layout {
+  display: none;
+}
+
 /* A widget left out of the phone board, marked while arranging. */
 .widget-flag {
   display: grid;
@@ -286,13 +273,18 @@ html:has(.board.is-editing) {
   height: 14px;
 }
 
+/* A widget setting's switch: the shared one, as a plain row (no box) inside the pop-over. */
 .board-panel-switch {
-  display: flex;
   align-items: flex-start;
-  gap: 10px;
   margin: 12px 0 4px;
+  padding: 0;
+  border: 0;
   font-size: var(--text-sm);
   cursor: pointer;
+}
+
+.board-panel-switch input {
+  flex: none;
 }
 
 .board-panel-switch input {
@@ -1185,6 +1177,30 @@ body > li[data-kind] .board-kind-detail {
   height: 16px;
 }
 
+.cal-empty {
+  padding: 0 4px 4px;
+  font-size: var(--text-sm);
+}
+
+/* Fingers: the month arrows and every widget tool get a 44px hit area, without growing the widget's bar. */
+@media (pointer: coarse) {
+  .cal-nav button,
+  .widget-tool {
+    position: relative;
+  }
+
+  .cal-nav button::after,
+  .widget-tool::after {
+    content: '';
+    position: absolute;
+    inset: -9px;
+  }
+
+  .cal-nav button::after {
+    inset: -12px;
+  }
+}
+
 .cal-today {
   padding: 2px 6px !important;
 }
@@ -1353,8 +1369,9 @@ body > li[data-kind] .board-kind-detail {
   background: var(--surface-hover);
 }
 
-.cal-body .fc .fc-day-other .fc-daygrid-day-top {
-  opacity: 0.45;
+/* Days from the months either side: the quietest text colour, never faded (the No-Fade Rule). */
+.cal-body .fc .fc-day-other .fc-daygrid-day-number {
+  color: var(--text-3);
 }
 
 /* FullCalendar keeps 2em under each date for events; a small widget's rows can't spare it. */
@@ -1452,8 +1469,8 @@ body > li[data-kind] .board-kind-detail {
   background: var(--accent);
 }
 
-.cal-compact .fc .fc-day-other .cal-dots {
-  opacity: 0.45;
+.cal-compact .fc .fc-day-other .cal-dots i {
+  background: var(--text-3);
 }
 
 /* The week: a heading per day with something on, then its events. */
@@ -3312,11 +3329,11 @@ a.appw-item:hover {
   transition: width 0.4s ease;
 }
 
-.resource-bar.tone-warn i {
+.resource-bar.tone-amber i {
   background: var(--amber);
 }
 
-.resource-bar.tone-bad i {
+.resource-bar.tone-red i {
   background: var(--red);
 }
 

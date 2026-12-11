@@ -142,30 +142,20 @@
   padding: 8px 0;
 }
 
-.move-library label {
+.move-library-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
 }
 
-.move-library label span {
+.move-library-head > span {
   display: flex;
   flex-direction: column;
 }
 
 .move-library small {
   color: var(--text-2);
-}
-
-.move-library select {
-  max-width: 55%;
-  height: 28px;
-  padding: 0 6px;
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--surface);
-  color: var(--text);
 }
 
 .move-warnings {
@@ -563,4 +553,16 @@
 
 .machine-row-head a:last-child {
   margin-left: auto;
+}
+
+/* On a phone a machine's words go under its name, so neither is squeezed into a narrow column. */
+@media (max-width: 560px) {
+  .machine-row-head {
+    flex-wrap: wrap;
+  }
+  .machine-row-head > .muted {
+    order: 3;
+    flex-basis: 100%;
+    padding-left: 16px;
+  }
 }

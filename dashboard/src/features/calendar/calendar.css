@@ -105,6 +105,11 @@
   background: var(--surface-hover);
 }
 
+.calendar-card .fc .fc-daygrid-day:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .calendar-card .fc .fc-daygrid-day-frame {
   min-height: 92px;
   cursor: pointer;
@@ -221,6 +226,11 @@
      shown first, names them. */
   .calendar-layout > .coming-up {
     order: -1;
+  }
+
+  /* Nothing coming: the month alone, so it fits one screen. */
+  .calendar-layout > .coming-up.is-empty {
+    display: none;
   }
 
   .calendar-card .fc .fc-daygrid-event-harness {

@@ -58,9 +58,8 @@ describe('Home and standby', () => {
     fireEvent.click(screen.getByRole('button', { name: /Home and standby/ }));
     expect(screen.getByText(/changes wait for it to be on/)).toBeInTheDocument();
     expect(screen.getByText(/this address follows it/)).toBeInTheDocument();
-    fireEvent.change(screen.getByRole('combobox', { name: /Copy sign-in, passwords and settings/ }), {
-      target: { value: 'hourly' },
-    });
+    fireEvent.click(screen.getByRole('button', { name: /Copy sign-in, passwords and settings/ }));
+    fireEvent.click(screen.getByRole('option', { name: 'Every hour' }));
     await waitFor(() =>
       expect(posts(fetchMock)).toContainEqual(['/api/v1/machines/home-settings', { copy_every: 'hourly' }]),
     );
@@ -81,6 +80,11 @@ describe('Home and standby', () => {
     );
     renderWithDashboard(<HandBackBanner />, dashboardData([], { machines: [BIG, SMALL] }));
     expect(await screen.findByText('Big PC is back. Move home back to it?')).toBeInTheDocument();
+    // Moving back pauses everyone's sign-in, so it asks first.
+    fireEvent.click(screen.getByRole('button', { name: 'Move home back' }));
+    expect(await screen.findByText(/pause for about a minute/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(posts(fetchMock).map(([path]) => path)).not.toContain('/api/v1/machines/big/make-home');
     fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
     await waitFor(() => expect(posts(fetchMock).map(([path]) => path)).toContain('/api/v1/machines/hand-back/snooze'));
   });
@@ -129,7 +133,8 @@ describe('the wake switches', () => {
       dashboardData([]),
     );
     expect(screen.getByRole('switch', { name: /network cable/ })).toBeDisabled();
-    expect(screen.getByText(/turn on Wake on LAN/)).toBeInTheDocument();
+    expect(screen.getByText(/startup settings/)).toBeInTheDocument();
+    expect(screen.getByText(/“Wake on LAN”/)).toBeInTheDocument();
     expect(screen.getByText(/never shut down/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('switch', { name: 'Wake by Wi-Fi' }));
     await waitFor(() =>
@@ -144,7 +149,8 @@ describe('the wake switches', () => {
       dashboardData([]),
     );
     expect(screen.getByRole('switch', { name: /network cable/ })).toBeDisabled();
-    expect(screen.getByText(/run/)).toBeInTheDocument();
+    expect(screen.getByText(/run Mu3Lab’s installer/)).toBeInTheDocument();
+    expect(screen.getByText('./install.sh')).toBeInTheDocument();
   });
 });
 

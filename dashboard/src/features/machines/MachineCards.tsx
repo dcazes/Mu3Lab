@@ -6,6 +6,7 @@ import { Button } from '../../components/Button';
 import { useConfirm } from '../../components/Dialog';
 import { Menu } from '../../components/Menu';
 import { Card, Facts } from '../../components/Layout';
+import { ShowMore } from '../../components/ShowMore';
 import { DriveBar, Meter } from '../../components/Viz';
 import { bytes } from '../../lib/format';
 import { navigate } from '../../lib/router';
@@ -54,45 +55,70 @@ export function AppsCard({ machine }: { machine: MachineDetail }) {
   const isAdmin = useIsAdmin();
   const { select } = useMachine();
   const [moving, setMoving] = useState('');
-  const apps = machine.app_list ?? [];
+  const apps = [...(machine.app_list ?? [])].sort((a, b) => a.name.localeCompare(b.name));
   const moved = data.services.services.find((service) => service.id === moving);
+  const silent = notAnswering(machine);
+  // Running apps (and any that need a look) first; the ones stopped on purpose fold away.
+  const stopped = silent ? [] : apps.filter((app) => app.state === 'stopped');
+  const shown = apps.filter((app) => !stopped.includes(app));
+  const tile = (app: (typeof apps)[number]) => {
+    const service = data.services.services.find((item) => item.id === app.id);
+    return (
+      <li className="machine-app" key={app.id}>
+        <AppIcon id={app.id} size="md" />
+        <span className="machine-app-text">
+          <b>{app.name}</b>
+          <small>
+            {silent
+              ? 'Unknown: machine not answering'
+              : (stateLabel[app.state as keyof typeof stateLabel] ?? app.state)}
+          </small>
+        </span>
+        {isAdmin && service && (
+          <Menu
+            label={`Actions for ${app.name}`}
+            trigger={{ className: 'btn btn-ghost btn-sm btn-icon', children: <MoreHorizontal /> }}
+            items={[{ label: 'Move…', onSelect: () => setMoving(app.id) }]}
+          />
+        )}
+      </li>
+    );
+  };
   return (
     <Card
       title={`Apps on ${displayName(machine.name)}`}
       actions={
         isAdmin && (
-          <Button size="sm" onClick={() => void select(machine.id).then(() => navigate('/apps/discover'))}>
+          <Button
+            size="sm"
+            disabled={silent}
+            title={
+              silent
+                ? `${displayName(machine.name)} isn’t answering, so nothing can be installed on it now.`
+                : undefined
+            }
+            onClick={() => void select(machine.id).then(() => navigate('/apps/discover'))}
+          >
             Install an app here
           </Button>
         )
       }
     >
       {apps.length === 0 && <p className="muted card-note">No apps here yet.</p>}
-      <ul className="machine-app-grid">
-        {apps.map((app) => {
-          const service = data.services.services.find((item) => item.id === app.id);
-          return (
-            <li className="machine-app" key={app.id}>
-              <AppIcon id={app.id} size="md" />
-              <span className="machine-app-text">
-                <b>{app.name}</b>
-                <small>
-                  {notAnswering(machine)
-                    ? 'Unknown: machine not answering'
-                    : (stateLabel[app.state as keyof typeof stateLabel] ?? app.state)}
-                </small>
-              </span>
-              {isAdmin && service && (
-                <Menu
-                  label={`Actions for ${app.name}`}
-                  trigger={{ className: 'btn btn-ghost btn-sm btn-icon', children: <MoreHorizontal /> }}
-                  items={[{ label: 'Move…', onSelect: () => setMoving(app.id) }]}
-                />
-              )}
-            </li>
-          );
-        })}
-      </ul>
+      <ul className="machine-app-grid">{shown.map(tile)}</ul>
+      {stopped.length > 0 && (
+        <div className="rows">
+          <ShowMore
+            count={stopped.length}
+            label={`${stopped.length} stopped`}
+            icons={stopped.slice(0, 8).map((app) => (
+              <AppIcon key={app.id} id={app.id} size="sm" />
+            ))}
+          >
+            <ul className="machine-app-grid">{stopped.map(tile)}</ul>
+          </ShowMore>
+        </div>
+      )}
       {moved && <MoveAppDialog service={moved} onClose={() => setMoving('')} />}
     </Card>
   );
@@ -170,8 +196,8 @@ export function OldCopiesCard({ machine, onChange }: { machine: MachineDetail; o
       !(await confirm({
         title: home ? 'Delete Mu3Lab’s old settings?' : `Delete the old copy of ${name}?`,
         description: home
-          ? `The old settings on ${machine.name} (${bytes(size)}) are deleted for good. Mu3Lab itself runs from the home machine now.`
-          : `The copy on ${machine.name} (${bytes(size)}) is deleted for good. ${name} itself keeps running where it was moved.`,
+          ? `The old settings on ${displayName(machine.name)} (${bytes(size)}) are deleted for good. Mu3Lab itself runs from the home machine now.`
+          : `The copy on ${displayName(machine.name)} (${bytes(size)}) is deleted for good. ${name} itself keeps running where it was moved.`,
         confirmLabel: home ? 'Delete old settings' : 'Delete old copy',
         tone: 'danger',
       }))

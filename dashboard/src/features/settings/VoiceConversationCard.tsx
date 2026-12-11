@@ -1,8 +1,24 @@
 import { useState } from 'react';
 import { putJsonApi, type VoicePage, type VoiceSettingsRequest } from '../../api';
 import { Card } from '../../components/Layout';
+import { Picker } from '../../components/Picker';
+import { Segmented } from '../../components/Segmented';
+import { toastUndo } from '../../lib/undo';
 import { useAction } from '../../lib/useAction';
 import type { ApiState } from '../../lib/useApi';
+
+/** Saves voice settings at once; the toast's Undo puts the earlier values back. */
+export function useVoiceSave({ data, reload }: ApiState<VoicePage>) {
+  const { pending, run } = useAction();
+  const save = async (key: string, body: VoiceSettingsRequest, undo = true): Promise<void> => {
+    const settings: Record<string, unknown> = data?.settings ?? {};
+    const before = Object.fromEntries(Object.keys(body).map((name) => [name, settings[name]])) as VoiceSettingsRequest;
+    if (!(await run(key, () => putJsonApi<VoicePage>('/api/v1/ai/voice/settings', body)))) return;
+    void reload();
+    if (undo) toastUndo('Saved; the next call uses it', () => void save(key, before, false), `voice-${key}`);
+  };
+  return { pending, save };
+}
 
 type Responsiveness = VoicePage['settings']['responsiveness'];
 
@@ -39,8 +55,8 @@ const RESPONSIVENESS: { id: Responsiveness; label: string; hint: string }[] = [
 
 /** How the conversation feels: how long the assistant waits for you, and whether you can talk over it. */
 export function VoiceConversationCard({ api, readOnly = false }: { api: ApiState<VoicePage>; readOnly?: boolean }) {
-  const { data, error, reload } = api;
-  const { pending, run } = useAction();
+  const { data, error } = api;
+  const { pending, save: change } = useVoiceSave(api);
   const title = 'Listening';
   const description =
     'When the voice assistant decides you have finished, whether you can talk over it, and what it says while it thinks.';
@@ -51,30 +67,19 @@ export function VoiceConversationCard({ api, readOnly = false }: { api: ApiState
       </Card>
     );
   const settings = data.settings;
-  const change = async (key: string, body: VoiceSettingsRequest) => {
-    if (await run(key, () => putJsonApi<VoicePage>('/api/v1/ai/voice/settings', body), 'Saved; the next call uses it'))
-      void reload();
-  };
   const chosen = RESPONSIVENESS.find((item) => item.id === settings.responsiveness) ?? RESPONSIVENESS[1];
   return (
     <Card title={title} description={description}>
       <div className="form">
         <div className="field">
-          <span id="voice-responsiveness">Responsiveness</span>
-          <div className="segmented" role="radiogroup" aria-labelledby="voice-responsiveness">
-            {RESPONSIVENESS.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                role="radio"
-                aria-checked={settings.responsiveness === item.id}
-                disabled={readOnly || Boolean(pending)}
-                onClick={() => void change('responsiveness', { responsiveness: item.id })}
-              >
-                {item.label}
-              </button>
-            ))}
-          </div>
+          <span>Responsiveness</span>
+          <Segmented
+            label="Responsiveness"
+            value={settings.responsiveness}
+            disabled={readOnly || Boolean(pending)}
+            options={RESPONSIVENESS.map((item) => ({ value: item.id, label: item.label }))}
+            onChange={(responsiveness) => void change('responsiveness', { responsiveness })}
+          />
           <small className="muted">{chosen.hint}</small>
         </div>
         <label className="switch-field">
@@ -189,25 +194,22 @@ function QuietCalls({
 }) {
   const known = QUIET.some((item) => item.seconds === after);
   return (
-    <label className="field">
-      <span>End a quiet call</span>
-      <select
-        value={after}
+    <div className="field">
+      <Picker
+        label="End a quiet call"
+        value={String(after)}
         disabled={disabled}
-        onChange={(event) => onSave({ silence_after: Number(event.target.value) })}
-      >
-        {!known && <option value={after}>After {after} seconds</option>}
-        {QUIET.map((item) => (
-          <option key={item.seconds} value={item.seconds}>
-            {item.label}
-          </option>
-        ))}
-      </select>
+        options={[
+          ...(known ? [] : [{ value: String(after), label: `After ${after} seconds` }]),
+          ...QUIET.map((item) => ({ value: String(item.seconds), label: item.label })),
+        ]}
+        onChange={(value) => onSave({ silence_after: Number(value) })}
+      />
       <small className="muted">
         {after
           ? 'When nobody has spoken for this long, the assistant asks whether you’re still there, then says goodbye and ends the call. This frees the speech and answer models for others.'
           : 'Calls stay open until you end them, even when nobody is speaking.'}
       </small>
-    </label>
+    </div>
   );
 }

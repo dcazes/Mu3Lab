@@ -151,7 +151,10 @@ class SystemTailscaleContractTests(unittest.TestCase):
                 "ctl.status.host.psutil.virtual_memory",
                 return_value=SimpleNamespace(total=100, used=40, percent=40),
             ),
-            patch("ctl.status.host.psutil.disk_usage", return_value=SimpleNamespace(total=500, used=200, percent=40)),
+            patch(
+                "ctl.status.host.psutil.disk_usage",
+                return_value=SimpleNamespace(total=500, used=200, free=300, percent=40),
+            ),
             patch("ctl.status.host.psutil.cpu_percent", return_value=2.0),
             patch("ctl.status.host.psutil.boot_time", return_value=1),
             patch("ctl.status.host.process.completed", return_value=SimpleNamespace(returncode=0, stdout="active\n")),

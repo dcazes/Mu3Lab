@@ -70,8 +70,34 @@
   background: transparent;
 }
 
-.people-add-back {
-  margin-top: 12px;
+/* The page's picture: a circle per person and what they can use. */
+.people-picture {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.people-picture li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  font-size: var(--text-sm);
+}
+
+.people-picture li > span:last-child {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.people-picture small {
+  color: var(--text-2);
+  font-size: var(--text-xs);
 }
 
 /* Adding someone: the steps in order, each with what to do and who does it. */

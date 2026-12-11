@@ -1,8 +1,11 @@
-import { toast } from 'sonner';
+import { Check } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { Card, PageHeader } from '../../components/Layout';
-import { PageHelp } from '../../components/PageHelp';
+import { Segmented } from '../../components/Segmented';
 import { Summary } from '../../components/Viz';
+import { rovingKeys } from '../../lib/roving';
 import { type Appearance, useAppearance } from '../../lib/theme';
+import { toastUndo } from '../../lib/undo';
 import { ACCENTS, DENSITY as SPACING, ROUNDNESS as ROUND, THEMES, type Theme } from '../../lib/themes';
 
 const MODES: [Appearance['mode'], string][] = [
@@ -78,18 +81,24 @@ function Choices<T extends string>({
   onChange: (value: T) => void;
 }) {
   return (
-    <div className="segmented" role="radiogroup" aria-label={label}>
-      {options.map(([option, text]) => (
-        <button
-          key={option}
-          type="button"
-          role="radio"
-          aria-checked={value === option}
-          onClick={() => onChange(option)}
-        >
-          {text}
-        </button>
-      ))}
+    <Segmented
+      label={label}
+      value={value}
+      options={options.map(([option, text]) => ({ value: option, label: text }))}
+      onChange={onChange}
+    />
+  );
+}
+
+/** One line of the Fine-tune card: what it changes, then its control. */
+function TuneRow({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <div className="row tune-row">
+      <span className="row-text">
+        <b>{label}</b>
+        {hint && <small>{hint}</small>}
+      </span>
+      {children}
     </div>
   );
 }
@@ -101,10 +110,11 @@ function Choices<T extends string>({
  */
 export function AppearanceSettings() {
   const { appearance, resolved, deviceOnly, setAppearance: save, setDeviceOnly } = useAppearance();
-  // Every choice here applies at once, so each says so.
+  // Every choice here applies at once, so each says so, with Undo back to what it was.
   const setAppearance: typeof save = (patch) => {
+    const before = Object.fromEntries(Object.keys(patch).map((key) => [key, appearance[key as keyof Appearance]]));
     save(patch);
-    toast.success('Saved', { id: 'appearance-saved' });
+    toastUndo('Saved', () => save(before), 'appearance-saved');
   };
   const accentName = appearance.accent ? (ACCENT_NAMES[appearance.accent.toLowerCase()] ?? 'Custom') : 'The theme’s';
   return (
@@ -112,21 +122,23 @@ export function AppearanceSettings() {
       <PageHeader
         title="Appearance"
         description="How Mu3Lab looks for you. It follows you to every device you sign in on, unless this one keeps its own."
+        help={
+          <>
+            <p>
+              A theme sets colour, corners, spacing and the Home board's backdrop together. Anything you change after
+              picking one is kept on top of it.
+            </p>
+            <p>
+              Changes apply as you click and follow you to every device you sign in on, unless you choose This device.
+              The preview above is how it looks now.
+            </p>
+          </>
+        }
       />
       <Summary tone="gray" picture={<ThemeSample theme={resolved.theme} accent={resolved.accent} large />}>
         {resolved.theme.name} theme, {resolved.dark ? 'dark' : 'light'} mode, {accentName.toLowerCase()} accent,{' '}
         {deviceOnly ? 'kept on this device only.' : 'on every device you sign in on.'}
       </Summary>
-      <PageHelp>
-        <p>
-          A theme sets colour, corners, spacing and the Home board's backdrop together. Anything you change after
-          picking one is kept on top of it.
-        </p>
-        <p>
-          Changes apply as you click and follow you to every device you sign in on, unless you choose This device. The
-          preview above is how it looks now.
-        </p>
-      </PageHelp>
       <div className="appearance-scope">
         <Choices
           label="Apply changes to"
@@ -137,7 +149,7 @@ export function AppearanceSettings() {
           ]}
           onChange={(scope) => {
             setDeviceOnly(scope === 'device');
-            toast.success('Saved', { id: 'appearance-saved' });
+            toastUndo('Saved', () => setDeviceOnly(scope !== 'device'), 'appearance-saved');
           }}
         />
         <small className="muted">
@@ -147,94 +159,107 @@ export function AppearanceSettings() {
         </small>
       </div>
       <Card title="Theme" description="Colour, corners, spacing and the Home board's backdrop, chosen together.">
-        <div className="theme-choices" role="radiogroup" aria-label="Theme">
-          {THEMES.map((theme) => (
-            <button
-              key={theme.id}
-              type="button"
-              role="radio"
-              aria-checked={resolved.theme.id === theme.id}
-              className="theme-choice"
-              // A new theme brings its own colour, corners and spacing; text size stays.
-              onClick={() => setAppearance({ theme: theme.id, accent: '', roundness: 'theme', density: 'theme' })}
-            >
-              {resolved.theme.id !== theme.id && <ThemeSample theme={theme} />}
-              <strong>
-                {theme.name}
-                {resolved.theme.id === theme.id && <small> · in use, shown above</small>}
-              </strong>
-              <small>{theme.description}</small>
-            </button>
-          ))}
+        <div className="theme-choices" role="radiogroup" aria-label="Theme" onKeyDown={rovingKeys}>
+          {THEMES.map((theme) => {
+            const chosen = resolved.theme.id === theme.id;
+            return (
+              <button
+                key={theme.id}
+                type="button"
+                role="radio"
+                aria-checked={chosen}
+                tabIndex={chosen ? 0 : -1}
+                className="theme-choice"
+                // A new theme brings its own colour, corners and spacing; text size stays.
+                onClick={() =>
+                  !chosen && setAppearance({ theme: theme.id, accent: '', roundness: 'theme', density: 'theme' })
+                }
+              >
+                <ThemeSample theme={theme} />
+                <strong>
+                  {theme.name}
+                  {chosen && <Check className="theme-check" aria-hidden="true" />}
+                </strong>
+                <small>{theme.description}</small>
+              </button>
+            );
+          })}
         </div>
       </Card>
-      <Card title="Light or dark">
-        <Choices
-          label="Light or dark"
-          value={appearance.mode}
-          options={MODES}
-          onChange={(mode) => setAppearance({ mode })}
-        />
-      </Card>
-      <Card title="Accent colour" description="Buttons, links and what is selected. Text on it is kept readable.">
-        <div className="accent-choices" role="radiogroup" aria-label="Accent colour">
-          <button
-            type="button"
-            role="radio"
-            aria-checked={!appearance.accent}
-            className="accent-choice is-theme"
-            title={`The theme's (${resolved.theme.name})`}
-            style={{ background: resolved.theme.accent }}
-            onClick={() => setAppearance({ accent: '' })}
-          >
-            <span className="sr-only">The theme's colour</span>
-          </button>
-          {ACCENTS.map((accent) => (
-            <button
-              key={accent}
-              type="button"
-              role="radio"
-              aria-checked={appearance.accent === accent}
-              aria-label={ACCENT_NAMES[accent] ?? accent}
-              title={ACCENT_NAMES[accent]}
-              className="accent-choice"
-              style={{ background: accent }}
-              onClick={() => setAppearance({ accent })}
+      {/* The finer choices, one line each, on top of the theme. */}
+      <Card title="Fine-tune" flush>
+        <div className="rows">
+          <TuneRow label="Light or dark">
+            <Choices
+              label="Light or dark"
+              value={appearance.mode}
+              options={MODES}
+              onChange={(mode) => setAppearance({ mode })}
             />
-          ))}
-          <label className="accent-custom" title="Any colour">
-            <input
-              type="color"
-              aria-label="Any colour"
-              value={resolved.accent}
-              onChange={(event) => setAppearance({ accent: event.target.value })}
+          </TuneRow>
+          <TuneRow label="Accent colour" hint="Buttons, links and what is selected. Text on it is kept readable.">
+            <div className="accent-choices" role="radiogroup" aria-label="Accent colour" onKeyDown={rovingKeys}>
+              <button
+                type="button"
+                role="radio"
+                aria-checked={!appearance.accent}
+                tabIndex={!appearance.accent || !ACCENTS.includes(appearance.accent) ? 0 : -1}
+                className="accent-choice is-theme"
+                title={`The theme's (${resolved.theme.name})`}
+                style={{ background: resolved.theme.accent }}
+                onClick={() => setAppearance({ accent: '' })}
+              >
+                <span className="sr-only">The theme's colour</span>
+              </button>
+              {ACCENTS.map((accent) => (
+                <button
+                  key={accent}
+                  type="button"
+                  role="radio"
+                  aria-checked={appearance.accent === accent}
+                  tabIndex={appearance.accent === accent ? 0 : -1}
+                  aria-label={ACCENT_NAMES[accent] ?? accent}
+                  title={ACCENT_NAMES[accent]}
+                  className="accent-choice"
+                  style={{ background: accent }}
+                  onClick={() => setAppearance({ accent })}
+                />
+              ))}
+              <label className="accent-custom" title="Any colour">
+                <input
+                  type="color"
+                  aria-label="Any colour"
+                  value={resolved.accent}
+                  onChange={(event) => setAppearance({ accent: event.target.value })}
+                />
+              </label>
+            </div>
+          </TuneRow>
+          <TuneRow label="Corners">
+            <Choices
+              label="Corners"
+              value={appearance.roundness}
+              options={ROUNDNESS}
+              onChange={(roundness) => setAppearance({ roundness })}
             />
-          </label>
+          </TuneRow>
+          <TuneRow label="Spacing" hint="How close together the Home board's widgets sit.">
+            <Choices
+              label="Spacing"
+              value={appearance.density}
+              options={DENSITY}
+              onChange={(density) => setAppearance({ density })}
+            />
+          </TuneRow>
+          <TuneRow label="Text size">
+            <Choices
+              label="Text size"
+              value={appearance.text}
+              options={TEXT}
+              onChange={(text) => setAppearance({ text })}
+            />
+          </TuneRow>
         </div>
-      </Card>
-      <Card title="Corners">
-        <Choices
-          label="Corners"
-          value={appearance.roundness}
-          options={ROUNDNESS}
-          onChange={(roundness) => setAppearance({ roundness })}
-        />
-      </Card>
-      <Card title="Spacing" description="How close together the Home board's widgets sit.">
-        <Choices
-          label="Spacing"
-          value={appearance.density}
-          options={DENSITY}
-          onChange={(density) => setAppearance({ density })}
-        />
-      </Card>
-      <Card title="Text size">
-        <Choices
-          label="Text size"
-          value={appearance.text}
-          options={TEXT}
-          onChange={(text) => setAppearance({ text })}
-        />
       </Card>
     </>
   );

@@ -3,12 +3,14 @@ import { useState } from 'react';
 import { type Job, type JobDetailResponse, type JobResponse, postApi } from '../../api';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
+import { Collapsible } from '../../components/Layout';
 import { StateBadge } from '../../components/Status';
 import { humanize, relativeTime } from '../../lib/format';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
 import { useDashboard } from '../../state/dashboard';
 import { JOB_POLL_MS, jobActive } from '../../lib/jobs';
+import { stepLabel } from '../apps/steps';
 
 /** A readable subject for a job: the app's name, or its chat integration. */
 export function useJobSubject() {
@@ -53,6 +55,8 @@ export function JobDialog({ jobId, onClose }: { jobId: string | null; onClose: (
   const move = job?.action === 'move-app';
   const events = detail.data?.events || [];
   const progress = events.filter((event) => event.event === 'progress').pop()?.detail;
+  // A copy reports "… (77%) …": that figure fills the bar, as an install's steps do.
+  const percent = Number(/\((\d{1,3})%\)/.exec(progress || '')?.[1] ?? NaN);
   const act = async (action: 'retry' | 'cancel') => {
     if (!job) return;
     const done = await run(
@@ -101,18 +105,37 @@ export function JobDialog({ jobId, onClose }: { jobId: string | null; onClose: (
       {job && (
         <>
           <p>{job.detail}</p>
-          {progress && jobActive(job.state) && <p className="muted">{progress}</p>}
+          {jobActive(job.state) && (
+            <section className="stack" aria-live="polite">
+              <p className="muted">{stepLabel(job.step_id ?? '')}</p>
+              {!Number.isNaN(percent) && (
+                <div
+                  className="progress"
+                  role="progressbar"
+                  aria-label={`${subject(job.service_id)} progress`}
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={percent}
+                >
+                  <span style={{ width: `${percent}%` }} />
+                </div>
+              )}
+              {progress && <p className="muted">{progress}</p>}
+            </section>
+          )}
           {move && job.state === 'cancelled' && (
             <p className="muted">
               What was already copied stays on the other machine; Resume move sends only the rest.
             </p>
           )}
-          {job.error_code && <p className="muted">Error code: {job.error_code}</p>}
-          <pre className="log">
-            {events
-              .map((event) => `${new Date(event.created_at).toLocaleTimeString()}  ${event.detail || event.event}`)
-              .join('\n') || 'No events recorded.'}
-          </pre>
+          <Collapsible title="Live activity">
+            {job.error_code && <p className="muted">Error code: {job.error_code}</p>}
+            <pre className="log">
+              {events
+                .map((event) => `${new Date(event.created_at).toLocaleTimeString()}  ${event.detail || event.event}`)
+                .join('\n') || 'No events recorded.'}
+            </pre>
+          </Collapsible>
         </>
       )}
     </Dialog>

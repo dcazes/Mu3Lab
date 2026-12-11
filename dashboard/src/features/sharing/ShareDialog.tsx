@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Copy, Send, UserPlus } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Copy, Send, Settings2, UserPlus } from 'lucide-react';
 import { useState } from 'react';
 import {
   postJsonApi,
@@ -12,6 +12,7 @@ import { copyText } from '../../components/CopyField';
 import { Dialog } from '../../components/Dialog';
 import { Callout, Collapsible } from '../../components/Layout';
 import { QrCode } from '../../components/QrCode';
+import { Segmented } from '../../components/Segmented';
 import { useAction } from '../../lib/useAction';
 import { useIsAdmin } from '../../state/dashboard';
 import { AddPerson } from './AddPerson';
@@ -83,6 +84,8 @@ interface ShareDialogProps {
   overview: SharingOverview;
   personId?: string;
   reload: () => Promise<unknown>;
+  /** Administrators: open the one-time Tailscale setup. */
+  setUp?: () => void;
 }
 
 export function ShareDialog(props: ShareDialogProps) {
@@ -91,7 +94,7 @@ export function ShareDialog(props: ShareDialogProps) {
   return <ShareFlow key={props.personId || ''} {...props} />;
 }
 
-function ShareFlow({ open, onClose, overview, personId, reload }: ShareDialogProps) {
+function ShareFlow({ open, onClose, overview, personId, reload, setUp }: ShareDialogProps) {
   const admin = useIsAdmin();
   const { pending, run } = useAction();
   const [step, setStep] = useState<Step>('files');
@@ -167,6 +170,7 @@ function ShareFlow({ open, onClose, overview, personId, reload }: ShareDialogPro
             days={overview.days}
             defaultDays={overview.default_days}
             machinePage={overview.machine_page}
+            back={() => setAdding(false)}
             onDone={(added) => {
               setWho(added.id);
               setAdding(false);
@@ -178,6 +182,15 @@ function ShareFlow({ open, onClose, overview, personId, reload }: ShareDialogPro
             {people.length === 0 && !admin ? (
               <Callout title="Nobody to send to yet">
                 An administrator adds the people outside the household first, under People.
+              </Callout>
+            ) : people.length === 0 && !overview.tailscale_connected ? (
+              <Callout
+                tone="warning"
+                icon={Settings2}
+                title="Set up file sharing first"
+                action={setUp && <Button onClick={setUp}>Set up</Button>}
+              >
+                Connect Tailscale once, so Mu3Lab can invite people outside the household and end their access on time.
               </Callout>
             ) : (
               <fieldset className="choice-list">
@@ -213,24 +226,15 @@ function ShareFlow({ open, onClose, overview, personId, reload }: ShareDialogPro
             {folders && (
               <div className="field">
                 <span>What they can do</span>
-                <div className="segmented" role="radiogroup" aria-label="What they can do">
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={mode === 'download'}
-                    onClick={() => setMode('download')}
-                  >
-                    Download {picked.length === 1 ? 'it' : 'them'}
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={mode === 'collect'}
-                    onClick={() => setMode('collect')}
-                  >
-                    Add files to {picked.length === 1 ? 'it' : 'them'}
-                  </button>
-                </div>
+                <Segmented
+                  label="What they can do"
+                  value={mode}
+                  options={[
+                    { value: 'download', label: `Download ${picked.length === 1 ? 'it' : 'them'}` },
+                    { value: 'collect', label: `Add files to ${picked.length === 1 ? 'it' : 'them'}` },
+                  ]}
+                  onChange={setMode}
+                />
                 <small>
                   {mode === 'collect'
                     ? 'They can upload into the folder but can’t see or change what’s in it.'

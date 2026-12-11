@@ -1,10 +1,11 @@
 import { AlertTriangle, Moon, Power } from 'lucide-react';
 import { useState } from 'react';
-import { toast } from 'sonner';
 import { type MachineDetail, patchJsonApi, postJsonApi } from '../../api';
 import { Button } from '../../components/Button';
 import { Callout, Card, EmptyState, PageHeader } from '../../components/Layout';
-import { PageHelp } from '../../components/PageHelp';
+import { Picker } from '../../components/Picker';
+import { Segmented } from '../../components/Segmented';
+import { toastUndo } from '../../lib/undo';
 import { errorText } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { DriveBar, Meter, Summary } from '../../components/Viz';
@@ -46,13 +47,13 @@ function DidntWake({ machine, home, onTest }: { machine: MachineDetail; home: st
       <Callout
         tone="warning"
         icon={AlertTriangle}
-        title={`${machine.name} didn’t wake`}
+        title={`${displayName(machine.name)} didn’t wake`}
         action={<Button onClick={onTest}>Test again</Button>}
       />
       <ol className="machine-steps">
         <li>
-          In {machine.name}’s BIOS or UEFI settings, turn on Wake on LAN (sometimes called Power On by PCI-E or Resume
-          by LAN).
+          In {displayName(machine.name)}’s startup settings (the screen before it starts, often opened with Del or F2),
+          turn on waking by network: “Wake on LAN”, sometimes “Power On by PCI-E” or “Resume by LAN”.
         </li>
         <li>Keep it connected by cable to the same router as {home}.</li>
         <li>Some computers only wake from sleep, not when shut down: use Sleep.</li>
@@ -76,52 +77,55 @@ function PowerCard({
   const [error, setError] = useState('');
   const sleeps = machine.power === 'sleeps';
   const on = machine.state === 'on';
-  const attempt = async (work: () => Promise<unknown>) => {
+  const path = `/api/v1/machines/${encodeURIComponent(machine.id)}`;
+  // Each change saves at once; Undo puts back what it was.
+  const attempt = async (work: () => Promise<unknown>, undo: () => Promise<unknown>) => {
     setError('');
     try {
       await work();
-      toast.success('Saved');
       onChange();
+      toastUndo(
+        'Saved',
+        () => void undo().then(onChange, (cause) => setError(errorText(cause))),
+        `machine-${machine.id}`,
+      );
     } catch (cause) {
       setError(errorText(cause));
     }
   };
-  const patch = (changes: Record<string, unknown>) =>
-    attempt(() => patchJsonApi(`/api/v1/machines/${encodeURIComponent(machine.id)}`, changes));
+  const patch = (changes: Record<string, unknown>, before: Record<string, unknown>) =>
+    attempt(
+      () => patchJsonApi(path, changes),
+      () => patchJsonApi(path, before),
+    );
   const saveMinutes = (value: string) => {
     const minutes = Number(value);
     if (minutes === machine.idle_minutes) return;
     if (!Number.isInteger(minutes) || minutes < 10 || minutes > 1440) return setError('Pick a number from 10 to 1440.');
-    void patch({ idle_minutes: minutes });
+    void patch({ idle_minutes: minutes }, { idle_minutes: machine.idle_minutes });
   };
   const keepAwake = (choice: string) =>
-    attempt(() =>
-      postJsonApi(`/api/v1/machines/${encodeURIComponent(machine.id)}/keep-awake`, { until: keepAwakeUntil(choice) }),
+    attempt(
+      () => postJsonApi(`${path}/keep-awake`, { until: keepAwakeUntil(choice) }),
+      () => postJsonApi(`${path}/keep-awake`, { until: machine.keep_awake_until ?? null }),
     );
   const kept = keepAwakeChoice(machine.keep_awake_until);
   const tonight = new Date().getHours() < 23;
   return (
     <Card title="Power">
       <div className="form">
-        <fieldset className="field">
-          <legend>How it runs</legend>
-          {(
-            [
-              ['sleeps', 'Sleeps when idle'],
-              ['always_on', 'Always on'],
-            ] as const
-          ).map(([value, label]) => (
-            <label className="radio-row" key={value}>
-              <input
-                type="radio"
-                name="power"
-                checked={machine.power === value}
-                onChange={() => void patch({ power: value })}
-              />
-              <span>{label}</span>
-            </label>
-          ))}
-        </fieldset>
+        <div className="field">
+          <span>How it runs</span>
+          <Segmented
+            label="How it runs"
+            value={machine.power}
+            options={[
+              { value: 'sleeps', label: 'Sleeps when idle' },
+              { value: 'always_on', label: 'Always on' },
+            ]}
+            onChange={(power) => void patch({ power }, { power: machine.power })}
+          />
+        </div>
         {error && (
           <p className="error-text" role="alert">
             {error}
@@ -148,23 +152,27 @@ function PowerCard({
                 role="switch"
                 aria-label="Wake it for the weekly backup"
                 checked={machine.wake_for_backups}
-                onChange={(event) => void patch({ wake_for_backups: event.target.checked })}
+                onChange={(event) =>
+                  void patch({ wake_for_backups: event.target.checked }, { wake_for_backups: machine.wake_for_backups })
+                }
               />
             </label>
-            <label className="field">
-              <span>Keep awake</span>
-              <select value={kept} onChange={(event) => void keepAwake(event.target.value)}>
-                <option value="none">Not now</option>
-                <option value="1h">1 hour</option>
-                <option value={tonight ? 'tonight' : 'tomorrow'}>
-                  {tonight ? 'Until tonight 23:00' : 'Until tomorrow 23:00'}
-                </option>
-                {kept === 'until' && (
-                  <option value="until">Until {whenText(new Date(machine.keep_awake_until ?? ''))}</option>
-                )}
-                <option value="always">Always</option>
-              </select>
-            </label>
+            <Picker
+              label="Keep awake"
+              value={kept}
+              options={[
+                { value: 'none', label: 'Not now' },
+                { value: '1h', label: '1 hour' },
+                tonight
+                  ? { value: 'tonight', label: 'Until tonight 23:00' }
+                  : { value: 'tomorrow', label: 'Until tomorrow 23:00' },
+                ...(kept === 'until'
+                  ? [{ value: 'until', label: `Until ${whenText(new Date(machine.keep_awake_until ?? ''))}` }]
+                  : []),
+                { value: 'always', label: 'Always' },
+              ]}
+              onChange={(choice) => void keepAwake(choice)}
+            />
             <div className="machine-actions">
               <Button icon={Moon} disabled={!on} onClick={() => void job(machine, 'sleep')}>
                 Put to sleep now
@@ -256,7 +264,8 @@ export function MachinePage({ id }: { id?: string }) {
       </>
     );
   const detail = machine.data;
-  const home = data.machines?.find((item) => item.is_home)?.name ?? 'the home machine';
+  const homeMachine = data.machines?.find((item) => item.is_home);
+  const home = homeMachine ? displayName(homeMachine.name) : 'the home machine';
   // shortcut: job rows have no machine id, so a failed wake is matched by its sentence starting with the machine's name; upgrade when Job carries the machine.
   const lastWake = data.jobs.jobs.find(
     (job) => job.service_id === 'system:machines' && (job.action === 'wake' || job.action === 'test-wake'),
@@ -272,7 +281,7 @@ export function MachinePage({ id }: { id?: string }) {
   // A wake is a network message: it only works when one of the machine's wake switches is on.
   const wakeBlocked =
     detail.facts.wol !== 'enabled' && detail.facts.wowlan !== 'enabled'
-      ? `${displayName(detail.name)} can't be woken over the network: turn on Wake-on-LAN in its settings first.`
+      ? `${displayName(detail.name)} can't be woken from the network yet. Press its power button; once it's on, turn on waking under "Waking over the network" here.`
       : '';
   const dangerous = isAdmin && !detail.is_home && detail.state !== 'joining';
   const apps = detail.apps === 1 ? '1 app' : `${detail.apps} apps`;
@@ -289,19 +298,21 @@ export function MachinePage({ id }: { id?: string }) {
             </Button>
           )
         }
+        help={
+          <>
+            <p>This page shows how one computer is doing and how Mu3Lab treats it.</p>
+            <p>
+              Power decides whether it sleeps when idle or stays on; changes save at once. The apps listed run on this
+              computer, and Move… sends one to another.
+            </p>
+            <p>
+              Remove deletes Mu3Lab from the machine; Forget drops it from the list when it is gone for good. Moving the
+              home here is only offered while it is on.
+            </p>
+          </>
+        }
       />
       {wakeable && wakeBlocked && <p className="muted">{wakeBlocked}</p>}
-      <PageHelp>
-        <p>This page shows how one computer is doing and how Mu3Lab treats it.</p>
-        <p>
-          Power decides whether it sleeps when idle or stays on; changes save at once. The apps listed run on this
-          computer, and Move… sends one to another.
-        </p>
-        <p>
-          Remove deletes Mu3Lab from the machine; Forget drops it from the list when it is gone for good. Moving the
-          home here is only offered while it is on.
-        </p>
-      </PageHelp>
       <MachineSetupStatus machine={detail} onChange={() => void machine.reload()} />
       <Mu3LabStopped machine={detail} onChange={() => void machine.reload()} />
       {detail.state !== 'joining' && (

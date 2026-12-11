@@ -37,6 +37,7 @@ describe('JobDialog for a move', () => {
     });
     renderWithDashboard(<JobDialog jobId="move-1" onClose={() => undefined} />, dashboardData([]));
     expect(await screen.findByText('Copied 52.4 of 68.0 GB (77%), about 13 min left.')).toBeInTheDocument();
+    expect(screen.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '77');
     fireEvent.click(screen.getByRole('button', { name: 'Pause move' }));
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith('/api/v1/jobs/move-1/cancel', expect.objectContaining({ method: 'POST' })),

@@ -1,6 +1,7 @@
 import { ArrowLeftRight } from 'lucide-react';
 import { useState } from 'react';
 import type { RatesResponse } from '../../../api';
+import { Picker } from '../../../components/Picker';
 import { useApi } from '../../../lib/useApi';
 import { useBox } from './size';
 import type { WidgetProps } from './widgets';
@@ -244,17 +245,12 @@ export function UnitEditor({
       />
     );
   return (
-    <select
-      className="widget-input"
-      aria-label={label}
+    <Picker
+      label={label}
+      hideLabel
       value={value}
-      onChange={(event) => onChange(event.target.value)}
-    >
-      {unitsOf(kind).map(([id, name]) => (
-        <option key={id} value={id}>
-          {name}
-        </option>
-      ))}
-    </select>
+      options={unitsOf(kind).map(([id, name]) => ({ value: id, label: name }))}
+      onChange={onChange}
+    />
   );
 }

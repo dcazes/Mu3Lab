@@ -19,7 +19,7 @@ export function groups(password: string): string[] {
 type Opened = RecoverySheet & { qr: string };
 
 function SheetBody({ sheet }: { sheet: Opened }) {
-  const generated = new Date(sheet.generated_at).toLocaleString();
+  const generated = new Date(sheet.generated_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
   return (
     <div className="recovery-sheet">
       <header>
@@ -154,7 +154,7 @@ export function RecoverySheetSection({
 
   return (
     <section className="card-section" aria-labelledby="recovery-sheet">
-      <h3 id="recovery-sheet">Recovery sheet</h3>
+      <h2 id="recovery-sheet">Recovery sheet</h2>
       {status ? (
         <p className="muted">
           The backup password and where the backups are; a new computer needs both. Last opened{' '}

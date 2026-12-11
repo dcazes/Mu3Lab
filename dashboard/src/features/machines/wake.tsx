@@ -6,6 +6,7 @@ import { isRunning, launchTarget } from '../../lib/services';
 import { useAction } from '../../lib/useAction';
 import { useDashboard, useIsAdmin } from '../../state/dashboard';
 import { JobDialog } from '../activity/JobDialog';
+import { displayName } from './machineText';
 
 /** An app opens by itself when its machine is on; it is given up on after this long. */
 const OPEN_FOR_MS = 10 * 60 * 1000;
@@ -34,13 +35,13 @@ export function WakeProvider({ children }: { children: ReactNode }) {
   const wake = useCallback<Wake>(
     async (machine, app) => {
       if (machine.state === 'waking') {
-        toast(`${machine.name} is waking up. It will be ready in a moment.`);
+        toast(`${displayName(machine.name)} is waking up. It will be ready in a moment.`);
         return false;
       }
       if (!isAdmin) {
         if (
           !(await confirm({
-            title: `${machine.name} is asleep. Ask an administrator to wake it?`,
+            title: `${displayName(machine.name)} ${machine.state === 'offline' ? 'isn’t answering' : 'is asleep'}. Ask an administrator to wake it?`,
             confirmLabel: 'Ask',
           }))
         )
@@ -53,7 +54,7 @@ export function WakeProvider({ children }: { children: ReactNode }) {
         return asked !== undefined;
       }
       const confirmed = await confirm({
-        title: `Wake ${machine.name}?`,
+        title: `Wake ${displayName(machine.name)}?`,
         description: app ? `${app.name} will open when it's ready.` : undefined,
         confirmLabel: 'Wake',
       });

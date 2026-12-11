@@ -2,6 +2,8 @@ import { Plus, X } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import type { HomeWidget, HomeWidgetField, HomeWidgetKind } from '../../../api';
 import { Button } from '../../../components/Button';
+import { Picker } from '../../../components/Picker';
+import { Segmented } from '../../../components/Segmented';
 import { LinksEditor, type Link } from './BookmarksWidget';
 import { type Zone, ZonesEditor } from './ClockWidget';
 import { type ConvertSettings, UnitEditor } from './ConvertWidget';
@@ -31,41 +33,41 @@ function Choice({
   onChange: (value: unknown) => void;
 }) {
   const options = field.options ?? [];
-  // A few short choices side by side; more, or longer ones, in a list.
-  const side = options.length <= 4 && options.every((option) => option.label.length <= 14);
-  if (side)
-    return (
-      <div className="segmented" role="radiogroup" aria-label={field.label}>
-        {options.map((option) => (
-          <button
-            key={JSON.stringify(option.value)}
-            type="button"
-            role="radio"
-            aria-checked={same(value, option.value)}
-            onClick={() => onChange(option.value)}
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>
-    );
-  const at = Math.max(
-    0,
-    options.findIndex((option) => same(option.value, value)),
+  // Choices are told apart by their place in the list: their values may be numbers or objects.
+  const at = String(
+    Math.max(
+      0,
+      options.findIndex((option) => same(option.value, value)),
+    ),
   );
+  const choices = options.map((option, index) => ({ value: String(index), label: option.label }));
+  const choose = (index: string) => onChange(options[Number(index)]?.value);
+  // A few short choices side by side; more, or longer ones, in a list.
+  if (options.length <= 4 && options.every((option) => option.label.length <= 14))
+    return <Segmented label={field.label ?? ''} value={at} options={choices} onChange={choose} />;
+  return <Picker label={field.label ?? ''} hideLabel value={at} options={choices} onChange={choose} />;
+}
+
+/** An on/off setting: the same switch as everywhere else in Mu3Lab. */
+export function SwitchRow({
+  label,
+  hint,
+  checked,
+  onChange,
+}: {
+  label: string;
+  hint?: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
   return (
-    <select
-      className="widget-input"
-      aria-label={field.label}
-      value={at}
-      onChange={(event) => onChange(options[Number(event.target.value)]?.value)}
-    >
-      {options.map((option, index) => (
-        <option key={JSON.stringify(option.value)} value={index}>
-          {option.label}
-        </option>
-      ))}
-    </select>
+    <label className="switch-field board-panel-switch">
+      <span className="switch-label">
+        {label}
+        {hint && <small>{hint}</small>}
+      </span>
+      <input type="checkbox" role="switch" checked={checked} onChange={(event) => onChange(event.target.checked)} />
+    </label>
   );
 }
 
@@ -217,17 +219,13 @@ export function FieldsForm({
         )
         .map((field) =>
           field.type === 'switch' ? (
-            <label key={field.key} className="board-panel-switch">
-              <input
-                type="checkbox"
-                checked={valueOf(field, settings) === true}
-                onChange={(event) => set(field, event.target.checked)}
-              />
-              <span>
-                {field.label}
-                {field.hint && <small>{field.hint}</small>}
-              </span>
-            </label>
+            <SwitchRow
+              key={field.key}
+              label={field.label ?? ''}
+              hint={field.hint}
+              checked={valueOf(field, settings) === true}
+              onChange={(checked) => set(field, checked)}
+            />
           ) : (
             <div key={field.key} className="widget-setting">
               <span className="widget-setting-label">{field.label}</span>

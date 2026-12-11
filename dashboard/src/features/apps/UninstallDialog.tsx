@@ -1,16 +1,25 @@
 import { useState } from 'react';
-import { postJsonApi, type Service } from '../../api';
+import { type BackupsResponse, postJsonApi, type Service } from '../../api';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
+import { bytes, relativeTime } from '../../lib/format';
 import { useAction } from '../../lib/useAction';
+import { useApi } from '../../lib/useApi';
 import { useDashboard } from '../../state/dashboard';
 
 /** Uninstall keeps data unless the owner picks deletion and types the app's name. */
 export function UninstallDialog({ service, open, onClose }: { service: Service; open: boolean; onClose: () => void }) {
-  const { refresh } = useDashboard();
+  const { data, refresh } = useDashboard();
   const { pending, run } = useAction();
   const [deleteData, setDeleteData] = useState(false);
   const [typed, setTyped] = useState('');
+  const disk = data.system.disk_usage?.owners?.[service.id];
+  const size = (disk?.data || 0) + (disk?.program || 0);
+  // What deleting loses: how much, and whether a backup still has it.
+  const listing = useApi<BackupsResponse>(
+    open && deleteData && service.stage === 'optional' ? `/api/v1/services/${service.id}/backups` : null,
+  ).data;
+  const latest = listing?.backups?.[0];
   const confirmed = !deleteData || typed.trim().toLowerCase() === service.name.toLowerCase();
   const close = () => {
     setDeleteData(false);
@@ -59,17 +68,23 @@ export function UninstallDialog({ service, open, onClose }: { service: Service; 
           <span>
             <strong>Delete everything</strong>
             <small>
-              Permanently deletes everything stored in {service.name} and frees the disk space. This cannot be undone.
+              Permanently deletes everything stored in {service.name}
+              {size > 0 ? ` (${bytes(size)})` : ''} and frees the disk space. This cannot be undone.
             </small>
           </span>
         </label>
       </fieldset>
+      {deleteData && listing && (
+        <p className={latest ? 'muted' : 'warning-text'}>
+          {latest ? `Last backup ${relativeTime(latest.time)}.` : `${service.name} has no backup.`}
+        </p>
+      )}
       {deleteData && (
         <label className="field">
           <span>
             Type <strong>{service.name}</strong> to confirm
           </span>
-          <input autoComplete="off" data-autofocus value={typed} onChange={(event) => setTyped(event.target.value)} />
+          <input autoComplete="off" autoFocus value={typed} onChange={(event) => setTyped(event.target.value)} />
         </label>
       )}
     </Dialog>

@@ -51,8 +51,8 @@ route:
   audience: operators
 sign_in:
   method: gate
-  note: Authentik admits administrators only, and qBittorrent then opens without a login of its own. It skips its
-    login only for its own Docker network, which only Sonarr and Radarr join besides it.
+  # qBittorrent skips its login only on its own Docker network, which only Sonarr and Radarr join besides it.
+  note: Only administrators can open it, and it needs no extra password.
 resource_guidance: Light on memory; disk and network heavy while downloading. Finished files are in the media
   libraries, which backups include, so allow backup space for what you keep.
 setup_action: Install qBittorrent to download torrents straight into your libraries.

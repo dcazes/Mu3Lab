@@ -1,4 +1,5 @@
 import type { SystemResponse } from '../../../api';
+import { driveFree, meterTone } from '../../../components/Viz';
 import { Link } from '../../../lib/router';
 import { bytes } from '../../../lib/format';
 import { useMachineSystem } from '../../machines/useMachineSystem';
@@ -11,8 +12,6 @@ interface Meter {
   percent: number;
   detail: string;
 }
-
-const tone = (percent: number) => (percent >= 90 ? 'bad' : percent >= 75 ? 'warn' : 'good');
 
 /**
  * A machine's processor, memory, graphics memory and drives, as bars: this board's machine unless the
@@ -46,14 +45,14 @@ export function Meters({ system }: { system: SystemResponse }) {
     key: 'disk',
     label: 'Main drive',
     percent: system.disk.percent,
-    detail: `${bytes(system.disk.total - system.disk.used)} free`,
+    detail: `${bytes(driveFree(system.disk))} free`,
   });
   for (const drive of system.drives ?? [])
     meters.push({
       key: `drive-${drive.mount}`,
       label: drive.name || drive.mount,
       percent: drive.percent,
-      detail: `${bytes(drive.total - drive.used)} free`,
+      detail: `${bytes(driveFree(drive))} free`,
     });
   return (
     <FitList
@@ -66,7 +65,7 @@ export function Meters({ system }: { system: SystemResponse }) {
           <span className="resource-label">{meter.label}</span>
           <span className="resource-detail muted">{meter.detail}</span>
           <span
-            className={`resource-bar tone-${tone(meter.percent)}`}
+            className={`resource-bar tone-${meterTone(meter.percent)}`}
             role="meter"
             aria-label={meter.label}
             aria-valuemin={0}

@@ -12,12 +12,14 @@ import {
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { Callout } from '../../components/Layout';
+import { Picker } from '../../components/Picker';
+import { Link } from '../../lib/router';
 import { bytes } from '../../lib/format';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
 import { useDashboard } from '../../state/dashboard';
 import { JobDialog } from '../activity/JobDialog';
-import { freeBytes, MachineGlyph, STATE } from './machineText';
+import { displayName, freeBytes, MachineGlyph, STATE } from './machineText';
 
 /** Why a machine can't be picked, as the list shows it ('' when it can). */
 function unavailable(machine: MachineView, current: string) {
@@ -92,7 +94,7 @@ export function MoveAppDialog({ service, onClose }: { service: Service; onClose:
             disabled={!current || blockers.length > 0 || Boolean(pending)}
             onClick={() => void start()}
           >
-            {chosen ? `Move to ${chosen.name}` : 'Move'}
+            {chosen ? `Move to ${displayName(chosen.name)}` : 'Move'}
           </Button>
         </>
       }
@@ -116,10 +118,10 @@ export function MoveAppDialog({ service, onClose }: { service: Service; onClose:
               <span>
                 <b className="inline">
                   <MachineGlyph icon={machine.icon} />
-                  {machine.name}
+                  {displayName(machine.name)}
                 </b>
                 <small>
-                  {[STATE[machine.state]?.label ?? machine.state, free ? `${bytes(free)} free` : '', gpu, reason]
+                  {[reason || STATE[machine.state]?.label || machine.state, free ? `${bytes(free)} free` : '', gpu]
                     .filter(Boolean)
                     .join(' · ')}
                 </small>
@@ -127,6 +129,12 @@ export function MoveAppDialog({ service, onClose }: { service: Service; onClose:
             </label>
           );
         })}
+        {machines.data && !machines.data.machines.some((machine) => !unavailable(machine, service.machine ?? '')) && (
+          <p className="muted">
+            No other machine can take it now. <Link to="/settings/machines">Machines</Link> says why and how to wake
+            one.
+          </p>
+        )}
       </fieldset>
       {waiting && (
         <p className="muted inline">
@@ -178,33 +186,35 @@ export function MoveAppDialog({ service, onClose }: { service: Service; onClose:
               <h3>Libraries</h3>
               <p className="muted">
                 A library goes with its apps. Settings and databases always go to Mu3Lab’s own folder on{' '}
-                {chosen?.name ?? 'the new machine'}.
+                {chosen ? displayName(chosen.name) : 'the new machine'}.
               </p>
               {current.libraries.map((library) => {
                 const drive = driveOf(library, picked);
                 const choice = library.choices.find((item) => item.id === drive);
                 return (
                   <div className="move-library" key={library.id}>
-                    <label>
+                    <div className="move-library-head">
                       <span>
                         <b>{library.title}</b>
                         <small>
-                          {bytes(library.bytes)} · now on {library.drive_name} of {library.machine_name}
+                          {bytes(library.bytes)} · now on {library.drive_name} of {displayName(library.machine_name)}
                         </small>
                       </span>
-                      <select
-                        aria-label={`Drive for ${library.title}`}
+                      <Picker
+                        label={`Drive for ${library.title}`}
+                        hideLabel
                         value={drive}
-                        onChange={(event) => setPicked({ ...picked, [library.id]: event.target.value })}
-                      >
-                        {library.choices.map((item) => (
-                          <option key={item.id} value={item.id} disabled={!item.allowed} title={item.reason}>
-                            {item.name}
-                            {item.free_bytes != null ? ` · ${bytes(item.free_bytes)} free` : ''}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
+                        options={library.choices.map((item) => ({
+                          value: item.id,
+                          label: item.name,
+                          detail: [item.free_bytes != null && `${bytes(item.free_bytes)} free`, item.reason]
+                            .filter(Boolean)
+                            .join(' · '),
+                          disabled: !item.allowed,
+                        }))}
+                        onChange={(value) => setPicked({ ...picked, [library.id]: value })}
+                      />
+                    </div>
                     <small className={choice && !choice.allowed ? 'error-text' : 'muted'}>
                       {choice && !choice.allowed
                         ? choice.reason

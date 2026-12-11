@@ -3,6 +3,9 @@ import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { type HomeBoardPicture, type HomeWidgetData, postFileApi } from '../../../api';
 import { Button } from '../../../components/Button';
+import { Picker } from '../../../components/Picker';
+import { Segmented } from '../../../components/Segmented';
+import { rovingKeys } from '../../../lib/roving';
 import { errorText } from '../../../lib/format';
 import { useAppearance } from '../../../lib/theme';
 import { GRADIENTS } from '../../../lib/themes';
@@ -87,19 +90,13 @@ function AlbumPicker({
   if (error || (data && data.state !== 'ok'))
     return <p className="muted widget-setting-hint">{data?.detail || error || 'The photo app could not be read.'}</p>;
   return (
-    <select
-      className="widget-input"
-      aria-label="Album"
+    <Picker
+      label="Album"
+      hideLabel
       value={look.album}
-      onChange={(event) => onChange(event.target.value)}
-    >
-      <option value="">Favourites</option>
-      {albums.map((album) => (
-        <option key={album.id} value={album.id}>
-          {album.name}
-        </option>
-      ))}
-    </select>
+      options={[{ value: '', label: 'Favourites' }, ...albums.map((album) => ({ value: album.id, label: album.name }))]}
+      onChange={onChange}
+    />
   );
 }
 
@@ -122,7 +119,8 @@ export function LookPanel({ board }: { board: Board }) {
     const away = (event: PointerEvent) => {
       if (!panel.current?.contains(event.target as Node)) setOpen(false);
     };
-    const key = (event: KeyboardEvent) => event.key === 'Escape' && setOpen(false);
+    // A picker inside closes itself first (and marks the key used).
+    const key = (event: KeyboardEvent) => event.key === 'Escape' && !event.defaultPrevented && setOpen(false);
     document.addEventListener('pointerdown', away, true);
     document.addEventListener('keydown', key);
     return () => {
@@ -162,27 +160,26 @@ export function LookPanel({ board }: { board: Board }) {
           <div className="board-popover-body">
             <div className="widget-setting">
               <span className="widget-setting-label">Behind the widgets</span>
-              <select
-                className="widget-input"
-                aria-label="Behind the widgets"
+              <Picker
+                label="Behind the widgets"
+                hideLabel
                 value={look.background}
-                onChange={(event) => setLook({ background: event.target.value as Look['background'] })}
-              >
-                {BACKGROUNDS.filter(([value]) => value !== 'album' || slideshow).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {value === 'theme' ? `${label} (${resolved.theme.name})` : label}
-                  </option>
-                ))}
-              </select>
+                options={BACKGROUNDS.filter(([value]) => value !== 'album' || slideshow).map(([value, label]) => ({
+                  value,
+                  label: value === 'theme' ? `${label} (${resolved.theme.name})` : label,
+                }))}
+                onChange={(background) => setLook({ background })}
+              />
             </div>
             {look.background === 'gradient' && (
-              <div className="look-swatches" role="radiogroup" aria-label="Gradient">
+              <div className="look-swatches" role="radiogroup" aria-label="Gradient" onKeyDown={rovingKeys}>
                 {GRADIENTS.map((gradient) => (
                   <button
                     key={gradient}
                     type="button"
                     role="radio"
                     aria-checked={look.gradient === gradient}
+                    tabIndex={look.gradient === gradient ? 0 : -1}
                     aria-label={gradient}
                     title={gradient[0].toUpperCase() + gradient.slice(1)}
                     className={`look-swatch is-${gradient}`}
@@ -233,19 +230,12 @@ export function LookPanel({ board }: { board: Board }) {
             )}
             <div className="widget-setting">
               <span className="widget-setting-label">Widgets</span>
-              <div className="segmented" role="radiogroup" aria-label="Widgets">
-                {TILES.map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    role="radio"
-                    aria-checked={look.tile === value}
-                    onClick={() => setLook({ tile: value })}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+              <Segmented
+                label="Widgets"
+                value={look.tile}
+                options={TILES.map(([value, label]) => ({ value, label }))}
+                onChange={(tile) => setLook({ tile })}
+              />
             </div>
             <Slider
               label="See-through"

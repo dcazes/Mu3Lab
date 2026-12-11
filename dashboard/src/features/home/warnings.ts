@@ -1,11 +1,13 @@
-import { AlertTriangle, DatabaseBackup, HardDrive, type LucideIcon } from 'lucide-react';
+import { AlertTriangle, DatabaseBackup, HardDrive, type LucideIcon, Server } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import type { DismissedResponse, Metric } from '../../api';
 import { postJsonApi } from '../../api/client';
 import { needsAttention, stateLabel } from '../../lib/services';
+import { driveFree, meterTone } from '../../components/Viz';
 import { bytes } from '../../lib/format';
-import { useDashboard, useIsAdmin } from '../../state/dashboard';
+import { useDashboard, useIsAdmin, useMachine } from '../../state/dashboard';
+import { displayName, notAnswering } from '../machines/machineText';
 import { useCoreSetupActive } from './CoreSetupProgress';
 
 export interface HomeNotice {
@@ -41,18 +43,16 @@ function useDismissed() {
   return [dismissed, dismiss] as const;
 }
 
-const GB = 1000 ** 3;
-
-/** Under 10% free, or 20 GB on a small drive: time to make room before installs and backups fail. */
-export function lowOnSpace(drive: Pick<Metric, 'total' | 'used'>) {
-  const free = drive.total - drive.used;
-  return drive.total > 0 && free < Math.max(drive.total * 0.1, 20 * GB);
+/** Amber or red on the same figure and levels as the System chip and every drive bar (the server's percent, meterTone). */
+export function lowOnSpace(drive: Pick<Metric, 'total' | 'percent'>) {
+  return drive.total > 0 && meterTone(drive.percent) !== 'green';
 }
 
 /** Home's warnings and the apps at work; the sidebar's status counts the same warnings. */
 export function useHomeNotices() {
   const { data } = useDashboard();
   const isAdmin = useIsAdmin();
+  const { current } = useMachine();
   const [dismissed, dismiss] = useDismissed();
   const failing = data.services.services.filter(needsAttention);
   // The core apps' own progress card covers them while their setup runs.
@@ -106,16 +106,15 @@ export function useHomeNotices() {
           ),
         ]
       : []),
-    // Administrators can make room; each drive on its own. A dismissal lasts until another percent fills up.
+    // Administrators can make room; each drive on its own. A dismissal lasts until it turns from amber to red.
     ...(isAdmin && data.system.ok
       ? [{ mount: 'main', name: 'The main drive', role: '', ...data.system.disk }, ...(data.system.drives || [])]
           .filter(lowOnSpace)
           .map((drive) => {
-            const free = bytes(Math.max(0, drive.total - drive.used));
-            const percent = Math.floor(((drive.total - drive.used) / drive.total) * 100);
+            const free = bytes(driveFree(drive));
             return warning(
               `disk-${drive.mount}`,
-              `disk|${drive.mount}|${percent}`,
+              `disk|${drive.mount}|${meterTone(drive.percent)}`,
               drive.role === 'backups'
                 ? `${drive.name}, the backup drive, has ${free} left. Backups stop once it is full.`
                 : `${drive.name} has ${free} left. Installs and updates fail once it is full; Settings, System shows what uses it.`,
@@ -124,6 +123,18 @@ export function useHomeNotices() {
             );
           })
       : []),
+    // Another machine that stopped answering (the selected one has its own banner above).
+    ...(data.machines ?? [])
+      .filter((machine) => notAnswering(machine) && machine.id !== current.id)
+      .map((machine) =>
+        warning(
+          `machine-${machine.id}`,
+          `machine|${machine.id}|${machine.state_since}`,
+          `${displayName(machine.name)} isn’t answering, so its apps can’t be opened.`,
+          `/settings/machine/${encodeURIComponent(machine.id)}`,
+          Server,
+        ),
+      ),
     ...failing.map((service) =>
       warning(
         service.id,

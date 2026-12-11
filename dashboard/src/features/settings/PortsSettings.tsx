@@ -4,7 +4,6 @@ import type { PortsResponse, Service } from '../../api';
 import { AppIcon } from '../../components/AppIcon';
 import { Card, EmptyState, PageHeader } from '../../components/Layout';
 import { copyText } from '../../components/CopyField';
-import { PageHelp } from '../../components/PageHelp';
 import { Summary } from '../../components/Viz';
 import { Link } from '../../lib/router';
 import { launcherSections } from '../../lib/services';
@@ -185,14 +184,16 @@ export function PortsSettings() {
         title={many ? `Ports on ${displayName(current.name)}` : 'Ports'}
         description={`Every port each installed app uses on ${where}, and how to reach it.`}
         breadcrumb={{ label: 'System', to: '/settings/system' }}
+        help={
+          <>
+            <p>
+              A port is the numbered door an app listens on. Each app can have a door for your devices, one for the home
+              network, and one for this server only.
+            </p>
+            <p>This page only shows them; use the copy buttons to share an address.</p>
+          </>
+        }
       />
-      <PageHelp>
-        <p>
-          A port is the numbered door an app listens on. Each app can have a door for your devices, one for the home
-          network, and one for this server only.
-        </p>
-        <p>This page only shows them; use the copy buttons to share an address.</p>
-      </PageHelp>
       {data && (
         <Summary tone="gray" picture={<ReachBar counts={counts} />}>
           {data.apps.length} {data.apps.length === 1 ? 'app uses' : 'apps use'}{' '}

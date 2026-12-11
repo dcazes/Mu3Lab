@@ -1,8 +1,9 @@
-import { CheckCircle2, Link2, Loader2, UserPlus } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Link2, Loader2, UserPlus } from 'lucide-react';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { postJsonApi, type SharingPerson, type SharingPersonResponse } from '../../api';
 import { Button, ExternalButton } from '../../components/Button';
 import { Callout } from '../../components/Layout';
+import { Segmented } from '../../components/Segmented';
 import { errorText } from '../../lib/format';
 import { useAction } from '../../lib/useAction';
 import { DAY_TEXT } from './message';
@@ -21,19 +22,12 @@ export function DaysChoice({
   onChange: (days: number) => void;
 }) {
   return (
-    <div className="segmented" role="radiogroup" aria-label="How long they can open files">
-      {days.map((option) => (
-        <button
-          key={option}
-          type="button"
-          role="radio"
-          aria-checked={value === option}
-          onClick={() => onChange(option)}
-        >
-          {DAY_TEXT[option] ?? `${option} days`}
-        </button>
-      ))}
-    </div>
+    <Segmented
+      label="How long they can open files"
+      value={String(value)}
+      options={days.map((option) => ({ value: String(option), label: DAY_TEXT[option] ?? `${option} days` }))}
+      onChange={(chosen) => onChange(Number(chosen))}
+    />
   );
 }
 
@@ -138,11 +132,14 @@ export function AddPerson({
   defaultDays,
   machinePage,
   onDone,
+  back,
 }: {
   days: number[];
   defaultDays: number;
   machinePage: string;
   onDone: (person: SharingPerson) => void;
+  /** Back to the step before, beside the main button. */
+  back?: () => void;
 }) {
   const { pending, run } = useAction();
   const [name, setName] = useState('');
@@ -162,8 +159,8 @@ export function AddPerson({
         <Callout tone="success" icon={CheckCircle2} title={`${ready.name} is ready`}>
           Mu3Lab has their Tailscale invite. It goes in the message with the files you send them.
         </Callout>
-        <div>
-          <Button variant="primary" onClick={() => onDone(ready)}>
+        <div className="step-actions">
+          <Button variant="primary" onClick={() => onDone(ready)} data-autofocus>
             Continue
           </Button>
         </div>
@@ -189,7 +186,12 @@ export function AddPerson({
         <DaysChoice days={days} value={length} onChange={setLength} />
         <small>When it ends, Mu3Lab withdraws their Tailscale access and stops every link sent to them.</small>
       </div>
-      <div>
+      <div className="step-actions">
+        {back && (
+          <Button icon={ArrowLeft} onClick={back}>
+            Back
+          </Button>
+        )}
         <Button type="submit" variant="primary" icon={UserPlus} loading={pending === 'add'}>
           Add and share this server
         </Button>

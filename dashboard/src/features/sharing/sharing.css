@@ -42,6 +42,23 @@
   align-self: center;
 }
 
+/* A step's own buttons, where its dialog's footer would be (last in the dialog): Back, then the main one. */
+.dialog-body .step-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 8px -20px -20px;
+  padding: 14px 20px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+  border-radius: 0 0 var(--radius-lg) var(--radius-lg);
+}
+
+.step-actions .share-footer-note {
+  margin-right: auto;
+}
+
 /* ---------- File picker ---------- */
 
 .file-picker {

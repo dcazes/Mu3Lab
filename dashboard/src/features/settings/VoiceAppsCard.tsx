@@ -4,8 +4,10 @@ import { putJsonApi, type VoiceApps, type VoicePage, type VoiceToolChecks } from
 import { Button, LinkButton } from '../../components/Button';
 import { Card } from '../../components/Layout';
 import { Badge } from '../../components/Status';
+import { toastUndo } from '../../lib/undo';
 import { useAction } from '../../lib/useAction';
 import { type ApiState, useApi } from '../../lib/useApi';
+import { useVoiceSave } from './VoiceConversationCard';
 
 /** One app's check, as a badge: how many tools answered, or why none did. */
 function CheckBadge({ checks, app }: { checks: ApiState<VoiceToolChecks>; app: VoiceApps['apps'][number] }) {
@@ -73,6 +75,7 @@ export function VoiceAppsCard({ page, readOnly = false }: { page: ApiState<Voice
   const { data, error, reload } = useApi<VoiceApps>('/api/v1/ai/voice/apps');
   const checks = useApi<VoiceToolChecks>(data?.installed ? '/api/v1/ai/voice/apps/check' : null);
   const { pending, run } = useAction();
+  const { pending: saving, save: saveVoice } = useVoiceSave(page);
   const title = 'Tools';
   const description =
     'What the voice assistant can use. An app’s assistant acts as the person talking, with their own access, and changes something only after they say yes.';
@@ -88,11 +91,11 @@ export function VoiceAppsCard({ page, readOnly = false }: { page: ApiState<Voice
         )}
       </Card>
     );
-  const change = async (id: string, on: boolean) => {
-    if (await run(`app-${id}`, () => putJsonApi<VoiceApps>(`/api/v1/ai/voice/apps/${id}`, { on }), 'Saved')) {
-      void reload();
-      void checks.reload();
-    }
+  const change = async (id: string, on: boolean, undo = true): Promise<void> => {
+    if (!(await run(`app-${id}`, () => putJsonApi<VoiceApps>(`/api/v1/ai/voice/apps/${id}`, { on })))) return;
+    void reload();
+    void checks.reload();
+    if (undo) toastUndo('Saved', () => void change(id, !on, false), `voice-app-${id}`);
   };
   /** Every app in a group to one setting, one request each, one "Saved". */
   const changeAll = async (group: string, apps: VoiceApps['apps'], on: boolean) => {
@@ -111,10 +114,7 @@ export function VoiceAppsCard({ page, readOnly = false }: { page: ApiState<Voice
       void checks.reload();
     }
   };
-  const changeSearch = async (on: boolean) => {
-    if (await run('search', () => putJsonApi<VoicePage>('/api/v1/ai/voice/settings', { search: on }), 'Saved'))
-      void page.reload();
-  };
+  const changeSearch = (on: boolean) => saveVoice('search', { search: on });
   const voice = page.data;
   const ready = data.apps.filter((app) => app.ready !== false);
   const waiting = data.apps.filter((app) => app.ready === false);
@@ -187,7 +187,7 @@ export function VoiceAppsCard({ page, readOnly = false }: { page: ApiState<Voice
               role="switch"
               aria-label="Voice can search the web"
               checked={voice.settings.search}
-              disabled={readOnly || pending === 'search'}
+              disabled={readOnly || saving === 'search'}
               onChange={(event) => void changeSearch(event.target.checked)}
             />
           </label>

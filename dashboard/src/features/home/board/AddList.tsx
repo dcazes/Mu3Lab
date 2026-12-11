@@ -98,6 +98,10 @@ interface KindGroup {
   kinds: HomeWidgetKind[];
 }
 
+// Mu3Lab's own widgets in two groups: about the server and its apps, and everyday ones.
+const SERVER_KINDS = new Set(['apps', 'resources', 'machine', 'ask', 'search', 'group']);
+const OWN_GROUPS: Record<string, string> = { mu3lab: 'Mu3Lab and your apps', everyday: 'Everyday' };
+
 /**
  * "Add a widget": a short list of names, grouped as the Apps page groups apps (Mu3Lab's own first),
  * with a search box. Choosing a name shows its preview, what it does and Add; any name can also be
@@ -115,9 +119,9 @@ function AddList({
   footer: ReactNode;
 }) {
   const [query, setQuery] = useState('');
-  // The one name showing its preview, and the groups opened (Mu3Lab's own start open).
+  // The one name showing its preview, and the groups opened (Mu3Lab's own two start open).
   const [chosen, setChosen] = useState<string | null>(null);
-  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set(['mu3lab']));
+  const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set(['mu3lab', 'everyday']));
   const services = useDashboard().data.services.services;
   const list = useRef<HTMLElement>(null);
   const onBoard = new Map<string, number>();
@@ -126,15 +130,19 @@ function AddList({
 
   const groups: KindGroup[] = [];
   const byId = new Map<string, KindGroup>();
-  const order = ['mu3lab', ...CATEGORIES.map((category) => category.id)];
+  const order = ['mu3lab', 'everyday', ...CATEGORIES.map((category) => category.id)];
   for (const kind of board.kinds) {
     const info = widgetInfo(kind.kind, board.kinds);
     const text = `${info.title} ${info.description} ${info.appName ?? 'Mu3Lab'}`.toLowerCase();
     if (wanted && !text.includes(wanted)) continue;
-    const category = info.appId ? services.find((service) => service.id === info.appId)?.category || 'other' : 'mu3lab';
+    const category = info.appId
+      ? services.find((service) => service.id === info.appId)?.category || 'other'
+      : SERVER_KINDS.has(kind.kind)
+        ? 'mu3lab'
+        : 'everyday';
     let group = byId.get(category);
     if (!group) {
-      group = { id: category, label: category === 'mu3lab' ? 'Mu3Lab' : categoryLabel(category), kinds: [] };
+      group = { id: category, label: OWN_GROUPS[category] ?? categoryLabel(category), kinds: [] };
       byId.set(category, group);
       groups.push(group);
     }
@@ -167,6 +175,11 @@ function AddList({
       }),
     );
   }, [board.kinds, board.columns, board.base, wanted, openKey, chosen, onBoard.size]);
+
+  // A preview opened near the bottom would leave its Add button below the panel's fold.
+  useEffect(() => {
+    list.current?.querySelector('li.is-chosen')?.scrollIntoView?.({ block: 'nearest' });
+  }, [chosen]);
 
   const toggle = (id: string) =>
     setOpened((current) => {

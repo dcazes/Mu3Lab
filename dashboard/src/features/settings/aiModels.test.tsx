@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AiModels } from '../../api';
 import { aiModels, dashboardData, renderWithDashboard, stubFetch } from '../../test/fixtures';
@@ -147,9 +147,9 @@ describe('Where AI runs', () => {
     const puts = setup(aiModels({ sources: ['outside', 'local'], chat_model: 'qwen3.5-9b' }));
     const local = await screen.findByRole('checkbox', { name: /Use local models/ });
     const step = () => local.closest('li') as HTMLElement;
-    expect(step()).toHaveTextContent('2 This server');
+    expect(step()).toHaveTextContent('ThenThis server');
     fireEvent.click(screen.getByRole('button', { name: 'Put local models first' }));
-    expect(step()).toHaveTextContent('1 This server');
+    expect(step()).toHaveTextContent('FirstThis server');
     fireEvent.click(screen.getByRole('button', { name: 'Save and apply' }));
     expect(await screen.findByText(/Chat will answer on this server with Qwen 3.5 9B/)).toBeInTheDocument();
     await confirmDialog();
@@ -219,11 +219,11 @@ describe('Where AI runs', () => {
       },
     );
     const puts = setup(installed);
-    const picker = (await screen.findByLabelText('Model runner')) as HTMLSelectElement;
-    expect(picker.value).toBe('ollama');
-    const missing = screen.getByRole('option', { name: /Missing runner \(install it from Apps first\)/ });
-    expect((missing as HTMLOptionElement).disabled).toBe(true);
-    fireEvent.change(picker, { target: { value: 'other' } });
+    const picker = await screen.findByRole('radiogroup', { name: 'Model runner' });
+    expect(within(picker).getByRole('radio', { name: 'Ollama' })).toHaveAttribute('aria-checked', 'true');
+    expect(within(picker).getByRole('radio', { name: 'Missing runner' })).toBeDisabled();
+    expect(screen.getByText(/Missing runner: install it from Apps first/)).toBeInTheDocument();
+    fireEvent.click(within(picker).getByRole('radio', { name: 'Other runner' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save and apply' }));
     expect(await screen.findByText(/Other runner downloads the chosen models first/)).toBeInTheDocument();
     await confirmDialog();

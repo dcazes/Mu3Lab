@@ -5,6 +5,7 @@ import { Callout } from '../../components/Layout';
 import { useIsAdmin, useMachine } from '../../state/dashboard';
 import { HandBackBanner } from './HomeStandby';
 import { useWake } from './wake';
+import { displayName } from './machineText';
 
 // Callout draws its icon without a class, so the spin is on this one.
 export const Spinner = (({ className }: { className?: string }) => (
@@ -28,7 +29,8 @@ function MachineStateBanner() {
   const wake = useWake();
   const [asked, setAsked] = useState(false);
   if (!many) return null;
-  const { name, state } = machine;
+  const { state } = machine;
+  const name = displayName(machine.name);
   if (state === 'asleep' || state === 'going_to_sleep')
     return (
       <Callout

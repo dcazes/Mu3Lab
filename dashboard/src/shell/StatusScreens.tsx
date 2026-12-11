@@ -1,6 +1,40 @@
-import { CircleAlert, LogIn, RefreshCw, WifiOff } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { CircleAlert, LogIn, type LucideIcon, RefreshCw, WifiOff } from 'lucide-react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { Button } from '../components/Button';
+
+/**
+ * The one card for every full-screen state (also the wake page's, ctl/power_wake.py): a small
+ * Mu3Lab mark with the state's icon, a title, one sentence, one action.
+ */
+export function StatusCard({
+  icon: Icon,
+  title,
+  children,
+  action,
+  inPage = false,
+}: {
+  icon: LucideIcon;
+  title: string;
+  children?: ReactNode;
+  action?: ReactNode;
+  /** Inside the dashboard's own page (which has the <main>), rather than in place of it. */
+  inPage?: boolean;
+}) {
+  const Card = inPage ? 'div' : 'main';
+  return (
+    <div className={`status-screen${inPage ? ' is-in-page' : ''}`}>
+      <Card className="status-screen-card">
+        <div className="status-screen-mark">
+          <Icon aria-hidden="true" />
+          Mu3Lab
+        </div>
+        <h1>{title}</h1>
+        {children}
+        {action}
+      </Card>
+    </div>
+  );
+}
 
 const RELOADED_KEY = 'mu3lab.signInReloadedAt';
 // One automatic retry per this long, so a sign-in that really ended never reloads in a loop.
@@ -96,59 +130,56 @@ export function OfflineScreen({ retry }: { retry: () => void }) {
     retry();
   };
   return (
-    <div className="status-screen">
-      <div className="status-screen-card">
-        <span className="status-screen-icon">
-          <WifiOff />
-        </span>
-        <h1>Can’t reach Mu3Lab</h1>
-        <p>Check that Tailscale is on for this device. If it is, the Mu3Lab computer may be off or restarting.</p>
+    <StatusCard
+      icon={WifiOff}
+      title="Can’t reach Mu3Lab"
+      action={
         <Button variant="primary" icon={RefreshCw} loading={looking} onClick={() => void tryAgain()}>
           Try again
         </Button>
-      </div>
-    </div>
+      }
+    >
+      <p>Check that Tailscale is on for this device. If it is, the Mu3Lab computer may be off or restarting.</p>
+    </StatusCard>
   );
 }
 
 export function SignedOutScreen() {
   useSilentSignIn();
   return (
-    <div className="status-screen">
-      <div className="status-screen-card">
-        <span className="status-screen-icon">
-          <LogIn />
-        </span>
-        <h1>Your session ended</h1>
-        <p>Sign in again to carry on.</p>
+    <StatusCard
+      icon={LogIn}
+      title="Your session ended"
+      action={
         <Button variant="primary" icon={LogIn} onClick={() => window.location.reload()}>
           Sign in again
         </Button>
-      </div>
-    </div>
+      }
+    >
+      <p>Sign in again to carry on.</p>
+    </StatusCard>
   );
 }
 
 export function ServerErrorScreen({ retry, status }: { retry: () => void; status?: number }) {
   return (
-    <div className="status-screen">
-      <div className="status-screen-card">
-        <span className="status-screen-icon">
-          <CircleAlert />
-        </span>
-        <h1>Mu3Lab could not load your dashboard</h1>
-        <p>Try again. If it keeps happening, restart the Mu3Lab computer, or ask the person who looks after it.</p>
-        {status ? (
-          <details className="status-screen-details">
-            <summary>Technical details</summary>
-            The dashboard’s data request failed (HTTP {status}). The Mu3Lab service logs say why.
-          </details>
-        ) : null}
+    <StatusCard
+      icon={CircleAlert}
+      title="Mu3Lab could not load your dashboard"
+      action={
         <Button variant="primary" icon={RefreshCw} onClick={retry}>
           Try again
         </Button>
-      </div>
-    </div>
+      }
+    >
+      <p>Try again. If it keeps happening, restart the Mu3Lab computer, or ask the person who looks after it.</p>
+      {status ? (
+        <details className="status-screen-details">
+          <summary>Technical details</summary>
+          The dashboard’s data request failed (HTTP {status}). The Mu3Lab service logs say why.
+        </details>
+      ) : null}
+    </StatusCard>
   );
 }
 

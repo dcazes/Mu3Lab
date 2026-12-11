@@ -33,7 +33,8 @@
 
 .you-stack-bar i.is-unavailable,
 .you-legend i.is-unavailable {
-  background: var(--red);
+  /* Usually apps on a machine that is off: something to look at, not a failure. */
+  background: var(--amber);
 }
 
 .you-legend {
@@ -109,33 +110,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Notifications: the devices that get alerts, as chips, and a group's All on / All off. */
-.you-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.you-chips .chip {
-  height: 28px;
-  padding: 0 10px;
-  font-size: var(--text-sm);
-  background: var(--surface);
-  color: var(--text);
-}
-
-.you-chips .chip svg {
-  width: 14px;
-  height: 14px;
-}
-
-.you-chips .chip small {
-  color: var(--text-2);
-}
-
+/* Notifications: a group's All on / All off. */
 .you-group-head {
   display: flex;
   align-items: center;
@@ -146,12 +121,6 @@
 .you-group-head span {
   display: flex;
   gap: 2px;
-}
-
-/* Appearance: the chosen theme is the big preview above, so its own tile carries no picture. */
-.theme-choice[aria-checked='true'] {
-  border-color: var(--accent);
-  justify-content: center;
 }
 
 /* Phone: Settings is an index of the same groups, and each page has a way back to it. */

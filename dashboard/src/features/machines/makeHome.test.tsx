@@ -131,8 +131,8 @@ describe('the Move home dialog', () => {
     forGood();
     expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
     fireEvent.click(await screen.findByRole('radio', { name: /Copy them to a drive/ }));
-    const drive = await screen.findByRole('combobox', { name: 'Drive for the backups' });
-    fireEvent.change(drive, { target: { value: '/mnt/big' } });
+    fireEvent.click(await screen.findByRole('button', { name: /^Drive for the backups/ }));
+    fireEvent.click(screen.getByRole('option', { name: /^Big/ }));
     await waitFor(() =>
       expect(calls(fetchMock).map(([, path]) => path)).toContain(
         '/api/v1/machines/mini/make-home?usual=true&backup=copy&backup_drive=%2Fmnt%2Fbig',
@@ -172,7 +172,8 @@ describe('the Move home dialog', () => {
     forGood();
     fireEvent.click(await screen.findByRole('radio', { name: /Start new backups/ }));
     next();
-    next();
+    // Checks and the name share the last step, with a one-line recap of what moves.
+    expect(screen.getByText(/Mu3Lab is unavailable for about/)).toBeInTheDocument();
     const start = screen.getByRole('button', { name: 'Move home to Mini PC' });
     expect(start).toBeDisabled();
     fireEvent.change(screen.getByLabelText(/Type Mini PC to confirm/), { target: { value: 'Mini' } });

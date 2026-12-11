@@ -1,8 +1,8 @@
 import { useState } from 'react';
-import { putJsonApi, type VoicePage, type VoiceSettingsRequest } from '../../api';
+import type { VoicePage, VoiceSettingsRequest } from '../../api';
 import { Card } from '../../components/Layout';
-import { useAction } from '../../lib/useAction';
 import type { ApiState } from '../../lib/useApi';
+import { useVoiceSave } from './VoiceConversationCard';
 
 type Key = 'vad_silence' | 'min_delay' | 'max_delay' | 'eot_threshold' | 'interrupt_after';
 
@@ -57,20 +57,11 @@ const FIELDS: { key: Key; label: string; hint: string; min: number; max: number;
  * agent logs on every turn. Folded away, since the presets suit most homes.
  */
 export function VoiceTimingCard({ api }: { api: ApiState<VoicePage> }) {
-  const { data, reload } = api;
-  const { pending, run } = useAction();
+  const { pending, save: change } = useVoiceSave(api);
+  const { data } = api;
   if (!data) return null;
   const settings = data.settings;
-  const save = async (body: VoiceSettingsRequest) => {
-    if (
-      await run(
-        'timing',
-        () => putJsonApi<VoicePage>('/api/v1/ai/voice/settings', body),
-        'Saved; the next call uses it',
-      )
-    )
-      void reload();
-  };
+  const save = (body: VoiceSettingsRequest) => change('timing', body);
   return (
     <Card
       title="Advanced: turn timing"

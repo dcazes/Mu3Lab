@@ -40,8 +40,8 @@ route:
   audience: operators
 sign_in:
   method: gate
-  note: Authentik admits administrators only, and Cleanuparr then opens without a login of its own (its "disable
-    authentication for local addresses" setting; it sees every visitor as Caddy on this computer).
+  # Cleanuparr's "disable authentication for local addresses" setting: it sees every visitor as Caddy on this computer.
+  note: Only administrators can open it, and it needs no extra password.
 secrets:
 # Cleanuparr's own administrator login, used only by Mu3Lab's setup; nobody signs in with it.
 - env: CLEANUPARR_PASSWORD

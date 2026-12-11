@@ -24,6 +24,12 @@ const catalogItem = (id: string, name: string, extra: Partial<ProviderCatalogIte
   ...extra,
 });
 
+/** Choose in the "Which provider is this key for?" picker. */
+function chooseProvider(name: string) {
+  fireEvent.click(screen.getByRole('button', { name: /Which provider is this key for/ }));
+  fireEvent.click(screen.getByRole('option', { name }));
+}
+
 const catalog = [
   catalogItem('openrouter', 'OpenRouter', { prefixes: ['sk-or-v1-'] }),
   catalogItem('groq', 'Groq', { recommended: true, prefixes: ['gsk_'] }),
@@ -88,9 +94,8 @@ describe('AI provider checklist', () => {
       <AiProvidersSettings />,
       dashboardData([service('litellm', 'LiteLLM', 'core', { display_state: 'stopped' })]),
     );
-    expect(await screen.findByText('The AI router is stopped')).toBeInTheDocument();
     expect(
-      screen.getByText(
+      await screen.findByText(
         'Chat works through Google AI Studio. NVIDIA and Groq couldn’t be checked: the AI router is stopped.',
       ),
     ).toBeInTheDocument();
@@ -187,7 +192,7 @@ describe('One key field for every provider', () => {
     renderWithDashboard(<AiProvidersSettings />, dashboardData([]));
     fireEvent.paste(await screen.findByLabelText('API key'), { clipboardData: { getData: () => 'gsk_abc' } });
     fireEvent.click(screen.getByRole('button', { name: 'Not Groq? Change' }));
-    fireEvent.change(screen.getByLabelText(/Which provider is this key for/), { target: { value: 'cerebras' } });
+    chooseProvider('Cerebras');
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
     await waitFor(() =>
       expect(posted(fetchMock, '/api/v1/providers')).toEqual([{ provider_id: 'cerebras', api_key: 'gsk_abc' }]),
@@ -199,7 +204,7 @@ describe('One key field for every provider', () => {
     renderWithDashboard(<AiProvidersSettings />, dashboardData([]));
     fireEvent.change(await screen.findByLabelText('API key'), { target: { value: 'mystery-key' } });
     expect(screen.getByRole('button', { name: 'Connect' })).toBeDisabled();
-    fireEvent.change(screen.getByLabelText(/Which provider is this key for/), { target: { value: 'cerebras' } });
+    chooseProvider('Cerebras');
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
     await waitFor(() =>
       expect(posted(fetchMock, '/api/v1/providers')).toEqual([{ provider_id: 'cerebras', api_key: 'mystery-key' }]),
@@ -212,7 +217,7 @@ describe('One key field for every provider', () => {
     const text = 'CEREBRAS_API_KEY = csk-abc';
     fireEvent.paste(await screen.findByLabelText('API key'), { clipboardData: { getData: () => text } });
     expect(screen.getByText(/spaces or line breaks/)).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText(/Which provider is this key for/), { target: { value: 'cerebras' } });
+    chooseProvider('Cerebras');
     fireEvent.click(screen.getByRole('button', { name: 'Connect' }));
     await waitFor(() =>
       expect(posted(fetchMock, '/api/v1/providers')).toEqual([{ provider_id: 'cerebras', api_key: text }]),
@@ -271,6 +276,9 @@ describe('Get started', () => {
     renderWithDashboard(<HomePage />, dashboardData([]));
     const first = await screen.findByRole('button', { name: /1\. Add Bitwarden/ });
     expect(first.closest('.get-started-item')).toHaveClass('is-next');
+    // Home shows only the next step until asked for the rest.
+    expect(screen.queryByRole('link', { name: /2\. Choose how your AI runs/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 5 steps' }));
     expect(screen.getByRole('link', { name: /2\. Choose how your AI runs/ })).toHaveAttribute('href', '/settings/ai');
     expect(screen.getByRole('link', { name: /3\. Install your first personal app/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /4\. Use Mu3Lab on your phone or laptop/ })).toBeInTheDocument();
@@ -284,7 +292,8 @@ describe('Get started', () => {
     vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
     stubFetch(api(true, []));
     renderWithDashboard(<HomePage />, dashboardData([]));
-    fireEvent.click(await screen.findByRole('link', { name: /Start chatting/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show all 5 steps' }));
+    fireEvent.click(screen.getByRole('link', { name: /Start chatting/ }));
     expect(await screen.findByText('1 of 5 complete')).toBeInTheDocument();
   });
 
@@ -314,7 +323,8 @@ describe('Get started', () => {
     const { HomePage } = await import('../home/HomePage');
     stubFetch(api(true, []));
     renderWithDashboard(<HomePage />, dashboardData([]));
-    fireEvent.click(await screen.findByRole('button', { name: /Use Mu3Lab on your phone or laptop/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Show all 5 steps' }));
+    fireEvent.click(screen.getByRole('button', { name: /Use Mu3Lab on your phone or laptop/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Mark as complete' }));
     expect(await screen.findByText('1 of 5 complete')).toBeInTheDocument();
   });
@@ -336,9 +346,9 @@ describe('Get started', () => {
     signedIn = true;
     fireEvent.click(check);
     expect(await screen.findByText('1 of 5 complete')).toBeInTheDocument();
-    // Home folds finished steps into one row that shows them again.
+    // Home shows only the next step, with one row that shows them all again.
     expect(screen.queryByText(/Sign in to Bitwarden/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /1 step done/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 5 steps' }));
     expect(screen.getByText(/Sign in to Bitwarden/).closest('.get-started-item')).toHaveClass('is-done');
   });
 
@@ -347,9 +357,9 @@ describe('Get started', () => {
     stubFetch(api(true, [], ['Google Chrome'], true));
     renderWithDashboard(<HomePage />, dashboardData([]));
     expect(await screen.findByText('1 of 5 complete')).toBeInTheDocument();
-    // Home folds finished steps into one row that shows them again.
+    // Home shows only the next step, with one row that shows them all again.
     expect(screen.queryByText(/Sign in to Bitwarden/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /1 step done/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 5 steps' }));
     expect(screen.getByText(/Sign in to Bitwarden/).closest('.get-started-item')).toHaveClass('is-done');
   });
 
@@ -362,6 +372,7 @@ describe('Get started', () => {
     ];
     renderWithDashboard(<HomePage />, dashboardData(preinstalled));
     expect(await screen.findByText('0 of 5 complete')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 5 steps' }));
     expect(screen.getByRole('link', { name: /Install your first personal app/ })).toBeInTheDocument();
   });
 

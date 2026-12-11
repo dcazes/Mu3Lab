@@ -2,6 +2,7 @@ import { Droplets, Flame, type LucideIcon, Minus, Plus, Power, Snowflake, SunSno
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { postJsonApi, type ThermostatStatus } from '../../../api';
+import { Segmented } from '../../../components/Segmented';
 import { errorText } from '../../../lib/format';
 import { Link } from '../../../lib/router';
 import { useApi } from '../../../lib/useApi';
@@ -173,29 +174,23 @@ export function ThermostatWidget(_props: WidgetProps) {
         </div>
       ) : null}
       {modes && (
-        <div
-          className={`segmented thermostat-modes${icons ? ' is-icons' : ''}`}
-          role="radiogroup"
-          aria-label="Thermostat mode"
-        >
-          {(view.modes ?? []).map((mode) => {
+        <Segmented
+          label="Thermostat mode"
+          className={`thermostat-modes${icons ? ' is-icons' : ''}`}
+          // No mode reported: none is shown as chosen.
+          value={(view.mode ?? '') as Mode}
+          disabled={pending}
+          options={(view.modes ?? []).map((mode) => {
             const ModeIcon = MODE_ICON[mode];
-            return (
-              <button
-                key={mode}
-                type="button"
-                role="radio"
-                aria-checked={view.mode === mode}
-                aria-label={icons ? MODE_LABEL[mode] : undefined}
-                title={icons ? MODE_LABEL[mode] : undefined}
-                disabled={pending}
-                onClick={() => void change({ mode })}
-              >
-                {icons ? <ModeIcon aria-hidden /> : MODE_LABEL[mode]}
-              </button>
-            );
+            return {
+              value: mode,
+              // An icon alone is named by its title.
+              label: icons ? <ModeIcon aria-hidden /> : MODE_LABEL[mode],
+              title: icons ? MODE_LABEL[mode] : undefined,
+            };
           })}
-        </div>
+          onChange={(mode) => void change({ mode })}
+        />
       )}
     </div>
   );

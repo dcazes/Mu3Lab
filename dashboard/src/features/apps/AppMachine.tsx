@@ -9,6 +9,20 @@ import { JobDialog } from '../activity/JobDialog';
 import { MachineGlyph } from '../machines/machineText';
 import { MoveAppDialog } from '../machines/MoveAppDialog';
 
+const AWAY: Record<string, string> = {
+  asleep: 'is asleep',
+  going_to_sleep: 'is asleep',
+  waking: 'is waking up',
+  offline: 'isn’t answering',
+};
+
+/** Why nothing can be done to the app on its machine right now ("Dak PC isn't answering."), or ''. */
+export function awayReason(service: Service): string {
+  const state = service.machine_state ?? '';
+  if (state === 'lost') return 'Its machine was removed.';
+  return AWAY[state] ? `${service.machine_name || 'Its machine'} ${AWAY[state]}.` : '';
+}
+
 /** Which machine the app runs on, with Move… for administrators; null while there is only one machine. */
 export function RunsOn({ service }: { service: Service }) {
   const { data } = useDashboard();
@@ -62,7 +76,14 @@ export function OldCopy({ service }: { service: Service }) {
     <p className="muted inline wrap">
       An old copy is still on {copy.machine_name} ({bytes(copy.bytes)}).
       {isAdmin && (
-        <Button size="sm" variant="ghost" loading={pending === 'delete-old'} onClick={() => void remove()}>
+        <Button
+          size="sm"
+          variant="ghost"
+          loading={pending === 'delete-old'}
+          disabled={Boolean(awayReason(service))}
+          title={awayReason(service) || undefined}
+          onClick={() => void remove()}
+        >
           Delete old copy
         </Button>
       )}

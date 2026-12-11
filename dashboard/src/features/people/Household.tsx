@@ -1,4 +1,4 @@
-import { Copy, ExternalLink, EyeOff, Send, UserPlus, Users } from 'lucide-react';
+import { ArrowLeft, Copy, ExternalLink, EyeOff, Send, UserPlus, Users } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { postJsonApi } from '../../api';
 import { Button } from '../../components/Button';
@@ -6,6 +6,7 @@ import { CopyField, copyText } from '../../components/CopyField';
 import { Dialog, useConfirm } from '../../components/Dialog';
 import { Card, Collapsible, EmptyState } from '../../components/Layout';
 import { Menu } from '../../components/Menu';
+import { ShowMore } from '../../components/ShowMore';
 import { QrCode } from '../../components/QrCode';
 import { Badge } from '../../components/Status';
 import { relativeTime } from '../../lib/format';
@@ -17,7 +18,7 @@ import { PersonChatDialog } from './ChatRights';
 
 type Role = 'admin' | 'member';
 
-interface Person {
+export interface Person {
   username: string;
   name: string;
   email: string;
@@ -151,7 +152,7 @@ function InviteLink({ invite, name }: { invite: Invite; name: string }) {
 }
 
 /** Add someone to the household: name, email and role, then the invite to send them. */
-export function AddHouseholdPerson({ added }: { added: () => void }) {
+export function AddHouseholdPerson({ added, back }: { added: () => void; back?: () => void }) {
   const { pending, run } = useAction();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -200,7 +201,12 @@ export function AddHouseholdPerson({ added }: { added: () => void }) {
           </label>
         ))}
       </fieldset>
-      <div>
+      <div className="step-actions">
+        {back && (
+          <Button icon={ArrowLeft} onClick={back}>
+            Back
+          </Button>
+        )}
         <Button type="submit" variant="primary" icon={UserPlus} loading={pending === 'add'}>
           Add and make their invite
         </Button>
@@ -218,6 +224,10 @@ export function HouseholdSection({ household, add }: { household: Household; add
   const [folders, setFolders] = useState<{ username: string; name: string } | null>(null);
   const [chat, setChat] = useState<{ username: string; name: string } | null>(null);
   const list = household.data?.people || [];
+  // Removed people stay listed so they can be brought back, folded under the household itself
+  // (one whose access is still being taken back stays in view).
+  const shown = list.filter((person) => person.active || person.access?.state === 'pending');
+  const removed = list.filter((person) => !shown.includes(person));
 
   const change = async (person: Person, action: 'role' | 'invite' | 'deactivate' | 'reactivate', role?: Role) => {
     const who = person.name || person.username;
@@ -244,6 +254,77 @@ export function HouseholdSection({ household, add }: { household: Household; add
     void household.reload();
   };
 
+  const row = (person: Person) => {
+    const self = person.username === data.identity.username;
+    const name = person.name || person.username;
+    return (
+      <div className={`row${person.active ? '' : ' row-faded'}`} key={person.username}>
+        <span className="share-avatar" aria-hidden="true">
+          {name.slice(0, 1).toUpperCase()}
+        </span>
+        <span className="row-text">
+          <b>
+            {name}
+            {self && <Badge>You</Badge>}
+            {/* Beside the name, so a phone row keeps its width for the details. Members are the usual
+                case, so only the exceptions get a badge. */}
+            {!person.active ? (
+              <Badge tone="gray">Removed</Badge>
+            ) : (
+              person.role === 'admin' && <Badge tone="blue">{ROLE_TEXT.admin.label}</Badge>
+            )}
+          </b>
+          <small>
+            {person.email}
+            {person.active &&
+              (person.last_login ? ` · last signed in ${relativeTime(person.last_login)}` : ' · hasn’t signed in yet')}
+            {person.active && person.devices !== undefined
+              ? person.devices
+                ? ` · ${person.devices} device${person.devices === 1 ? '' : 's'} on the private network`
+                : ' · not on the private network yet'
+              : ''}
+          </small>
+          {person.access?.state === 'pending' && (
+            <small className="warning-text" role="status" title={person.access.detail}>
+              {person.access.kind === 'deactivated'
+                ? 'Still removing their access to some apps. Mu3Lab keeps trying.'
+                : 'Still taking back their administrator access. Mu3Lab keeps trying.'}
+            </small>
+          )}
+        </span>
+        <Menu
+          label={`${name} actions`}
+          items={
+            person.active
+              ? [
+                  {
+                    label: person.role === 'admin' ? 'Make household member' : 'Make administrator',
+                    onSelect: () => void change(person, 'role', person.role === 'admin' ? 'member' : 'admin'),
+                    disabled: self,
+                  },
+                  { label: 'Make a new invite', onSelect: () => void change(person, 'invite') },
+                  {
+                    label: 'Shared folders',
+                    onSelect: () => setFolders({ username: person.username, name }),
+                  },
+                  {
+                    label: 'What chat may change',
+                    onSelect: () => setChat({ username: person.username, name }),
+                  },
+                  {
+                    label: 'Remove',
+                    danger: true,
+                    disabled: self,
+                    onSelect: () => void change(person, 'deactivate'),
+                  },
+                ]
+              : [{ label: 'Bring back', onSelect: () => void change(person, 'reactivate') }]
+          }
+        />
+      </div>
+    );
+  };
+
   return (
     <section className="people-section" aria-labelledby="household-title">
       <div className="section-title">
@@ -251,11 +332,7 @@ export function HouseholdSection({ household, add }: { household: Household; add
           <Users /> Household
         </h2>
       </div>
-      <Card
-        title={list.length ? `${list.length} ${list.length === 1 ? 'person' : 'people'}` : undefined}
-        description="Everyone here has their own account and signs in to every app."
-        flush
-      >
+      <Card flush>
         {household.error && !household.data ? (
           <p className="error-text card-pad">Could not load the household: {household.error}</p>
         ) : !household.data ? (
@@ -274,77 +351,10 @@ export function HouseholdSection({ household, add }: { household: Household; add
           </EmptyState>
         ) : (
           <div className="rows">
-            {list.map((person) => {
-              const self = person.username === data.identity.username;
-              const name = person.name || person.username;
-              return (
-                <div className={`row${person.active ? '' : ' row-faded'}`} key={person.username}>
-                  <span className="share-avatar" aria-hidden="true">
-                    {name.slice(0, 1).toUpperCase()}
-                  </span>
-                  <span className="row-text">
-                    <b>
-                      {name}
-                      {self && <Badge>You</Badge>}
-                    </b>
-                    <small>
-                      {person.email}
-                      {' · '}
-                      {!person.active
-                        ? 'removed'
-                        : person.last_login
-                          ? `last signed in ${relativeTime(person.last_login)}`
-                          : 'hasn’t signed in yet'}
-                      {person.active && person.devices !== undefined
-                        ? person.devices
-                          ? ` · ${person.devices} device${person.devices === 1 ? '' : 's'} on the private network`
-                          : ' · not on the private network yet'
-                        : ''}
-                    </small>
-                    {person.access?.state === 'pending' && (
-                      <small className="warning-text" role="status">
-                        {person.access.detail}
-                      </small>
-                    )}
-                  </span>
-                  {/* Members are the usual case, so only the exceptions get a badge. */}
-                  {!person.active ? (
-                    <Badge tone="gray">Removed</Badge>
-                  ) : (
-                    person.role === 'admin' && <Badge tone="blue">{ROLE_TEXT.admin.label}</Badge>
-                  )}
-                  <Menu
-                    label={`${name} actions`}
-                    items={
-                      person.active
-                        ? [
-                            {
-                              label: person.role === 'admin' ? 'Make household member' : 'Make administrator',
-                              onSelect: () => void change(person, 'role', person.role === 'admin' ? 'member' : 'admin'),
-                              disabled: self,
-                            },
-                            { label: 'Make a new invite', onSelect: () => void change(person, 'invite') },
-                            {
-                              label: 'Shared folders',
-                              onSelect: () => setFolders({ username: person.username, name }),
-                            },
-                            {
-                              label: 'What chat may change',
-                              onSelect: () => setChat({ username: person.username, name }),
-                            },
-                            {
-                              label: 'Remove',
-                              danger: true,
-                              disabled: self,
-                              onSelect: () => void change(person, 'deactivate'),
-                            },
-                          ]
-                        : [{ label: 'Bring back', onSelect: () => void change(person, 'reactivate') }]
-                    }
-                  />
-                </div>
-              );
-            })}
+            {shown.map(row)}
+            <ShowMore count={removed.length} label={`${removed.length} removed`}>
+              {removed.map(row)}
+            </ShowMore>
           </div>
         )}
       </Card>

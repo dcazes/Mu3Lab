@@ -1,16 +1,15 @@
 import { ChevronDown } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Dot } from '../../components/Status';
+import { driveFree, meterTone } from '../../components/Viz';
 import { bytes } from '../../lib/format';
 import type { Tone } from '../../lib/services';
+import { usePopover } from '../../lib/usePopover';
 import { useDashboard, useMachine } from '../../state/dashboard';
 import { displayName } from '../machines/machineText';
 import { useMachineSystem } from '../machines/useMachineSystem';
 import { ResourceCharts } from './ResourceCharts';
 
-/** Amber, then red, as a figure passes its warning and critical levels. */
-const toneFor = (percent: number, warn: number, critical: number): Tone =>
-  percent >= critical ? 'red' : percent >= warn ? 'amber' : 'green';
 const RANK: Record<Tone, number> = { green: 0, gray: 0, blue: 1, amber: 2, red: 3 };
 /** Why a machine has no live figures; its last report would read as how it is now. */
 const AWAY: Partial<Record<string, string>> = {
@@ -27,6 +26,8 @@ export function SystemStatus() {
   const { many } = useMachine();
   const { machine, system, error } = useMachineSystem();
   const [open, setOpen] = useState(false);
+  const root = useRef<HTMLElement>(null);
+  usePopover(open, () => setOpen(false), root);
   if (!data.system.ok) return null;
   const name = many ? displayName(machine.name) : 'System';
   const missing = (!machine.is_home && AWAY[machine.state]) || (!system?.ok && (error ? 'not available' : 'reading…'));
@@ -47,11 +48,12 @@ export function SystemStatus() {
   const cpu = Math.round(system.cpu_percent);
   // Graphics memory is not in the warning colour: a loaded model fills it on purpose.
   const gpu = system.gpu ? Math.round((system.gpu.used / (system.gpu.total || 1)) * 100) : null;
-  const tone = [toneFor(ram, 90, 97), toneFor(disk, 85, 95), toneFor(cpu, 95, 101)].reduce((worst, current) =>
-    RANK[current] > RANK[worst] ? current : worst,
-  );
+  // The same levels as every other meter and drive bar (meterTone), over every drive.
+  const tone = [ram, cpu, ...[system.disk, ...(system.drives ?? [])].map((drive) => drive.percent)]
+    .map(meterTone)
+    .reduce((worst, current) => (RANK[current] > RANK[worst] ? current : worst));
   return (
-    <section className="status-strip" aria-label="System status">
+    <section className="status-strip" aria-label="System status" ref={root}>
       <div className="status-chips">
         <button
           type="button"
@@ -60,7 +62,7 @@ export function SystemStatus() {
           aria-controls="status-panel-system"
           title={[
             `Memory ${bytes(system.memory.used)} of ${bytes(system.memory.total)}`,
-            `Disk ${bytes(system.disk.used)} of ${bytes(system.disk.total)}`,
+            `Disk ${bytes(driveFree(system.disk))} free`,
             system.gpu ? `Graphics memory ${bytes(system.gpu.used)} of ${bytes(system.gpu.total)}` : '',
           ]
             .filter(Boolean)
@@ -76,8 +78,8 @@ export function SystemStatus() {
         </button>
       </div>
       {open && (
-        <div className="status-panel-system" id="status-panel-system">
-          <ResourceCharts system={system} />
+        <div className="status-panel-system" id="status-panel-system" data-popover tabIndex={-1}>
+          <ResourceCharts system={system} top={5} />
         </div>
       )}
     </section>
