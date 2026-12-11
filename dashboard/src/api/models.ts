@@ -96,6 +96,7 @@ export type HomeBoard = components['schemas']['HomeBoard'];
 export type HomeBoardData = components['schemas']['HomeBoardData'];
 export type HomeBoardLook = components['schemas']['HomeBoardLook'];
 export type HomeBoardPicture = components['schemas']['HomeBoardPicture'];
+export type HomeBoardPreset = components['schemas']['HomeBoardPreset'];
 export type HomeBoardRequest = components['schemas']['HomeBoardRequest'];
 export type HomeBoardShown = components['schemas']['HomeBoardShown'];
 export type HomeBoardTab = components['schemas']['HomeBoardTab'];

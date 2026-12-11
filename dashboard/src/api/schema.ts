@@ -5170,6 +5170,11 @@ export interface components {
     };
     /** HomeBoard */
     HomeBoard: {
+      /**
+       * Addable
+       * @default []
+       */
+      addable?: components['schemas']['HomeBoardPreset'][];
       /** Base Columns */
       base_columns: number;
       /** Column Choices */
@@ -5297,6 +5302,13 @@ export interface components {
       /** Picture */
       picture: string;
     };
+    /** HomeBoardPreset */
+    HomeBoardPreset: {
+      /** Id */
+      id: string;
+      /** Name */
+      name: string;
+    };
     /** HomeBoardRequest */
     HomeBoardRequest: {
       /**
@@ -5332,15 +5344,30 @@ export interface components {
     /** HomeBoardTab */
     HomeBoardTab: {
       /**
+       * Auto
+       * @default false
+       */
+      auto?: boolean;
+      /**
        * Id
        * @default
        */
       id?: string;
       /** Name */
       name: string;
+      /**
+       * Preset
+       * @default
+       */
+      preset?: string;
     };
     /** HomeBoardTabs */
     HomeBoardTabs: {
+      /**
+       * Addable
+       * @default []
+       */
+      addable?: components['schemas']['HomeBoardPreset'][];
       /**
        * Ok
        * @default true

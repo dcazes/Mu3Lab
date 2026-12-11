@@ -3139,6 +3139,26 @@ a.appw-item:hover {
   padding: 0 2px 0 4px;
 }
 
+/* The board on screen carries its menu (rename, move, refill, remove) beside its name. */
+.board-tab-wrap {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  border-radius: var(--radius-sm);
+}
+
+.board-tab-wrap.is-current {
+  padding-right: 2px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.board-tab-wrap.is-current .board-tab {
+  padding-right: 4px;
+  background: transparent;
+  box-shadow: none;
+}
+
 .board-tab-name {
   min-width: 4ch;
   height: 24px;

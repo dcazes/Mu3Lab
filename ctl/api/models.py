@@ -263,6 +263,15 @@ class HomeBoardTab(ApiModel):
     # Empty in a request: a new board.
     id: str = Field(default="", max_length=40)
     name: str = Field(max_length=60)
+    # A ready-made board (media, money, focus, household, system); in a request with no id, it is added back.
+    preset: str = Field(default="", max_length=20)
+    # It fills itself (a ready-made board) or follows the household board, until changed by hand.
+    auto: bool = False
+
+
+class HomeBoardPreset(ApiModel):
+    id: str
+    name: str
 
 
 class HomeBoardLook(ApiModel):
@@ -297,6 +306,8 @@ class HomeBoard(ApiModel):
     # Which of the person's boards this is, and all of them (tabs), in their order.
     tab: str = "home"
     tabs: list[HomeBoardTab] = []
+    # Ready-made boards "+" can add (removed earlier, or no room).
+    addable: list[HomeBoardPreset] = []
 
 
 class HomeBoardRequest(ApiModel):
@@ -327,6 +338,7 @@ class HomeBoardTabsRequest(ApiModel):
 class HomeBoardTabs(ApiModel):
     ok: bool = True
     tabs: list[HomeBoardTab]
+    addable: list[HomeBoardPreset] = []
 
 
 class WeatherDay(ApiModel):

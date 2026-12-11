@@ -47,6 +47,7 @@ def _board(uid: str, is_admin: bool, tab: str = "", machine: str = "") -> models
             "tabs": list(board.tabs),
             "look": board.look or {},
             "household": board.household,
+            "addable": list(board.addable),
         }
     )
 
@@ -83,7 +84,7 @@ def reset_board(
     """Back to the household board, or the starter set when there is none (that board only, when the
     person keeps several)."""
     machine = _machine(machine, person)
-    home_board.reset(str(person["subject_id"]), tab, machine)
+    home_board.reset(str(person["subject_id"]), tab, machine, is_admin=bool(person.get("is_admin")))
     return _board(str(person["subject_id"]), bool(person.get("is_admin")), tab, machine)
 
 
@@ -93,12 +94,15 @@ def save_board_tabs(
 ) -> models.HomeBoardTabs:
     """The person's boards renamed, reordered, added or removed, all at once."""
     try:
-        tabs = home_board.save_tabs(
-            str(person["subject_id"]), [tab.model_dump() for tab in payload.tabs], _machine(machine, person)
+        tabs, addable = home_board.save_tabs(
+            str(person["subject_id"]),
+            [tab.model_dump() for tab in payload.tabs],
+            _machine(machine, person),
+            is_admin=bool(person.get("is_admin")),
         )
     except home_board.BoardError as exc:
         raise ApiError(400, str(exc), code="board_invalid") from None
-    return models.HomeBoardTabs.model_validate({"tabs": list(tabs)})
+    return models.HomeBoardTabs.model_validate({"tabs": list(tabs), "addable": list(addable)})
 
 
 def _read(kind: str, settings: dict[str, Any], person: IdentityData, states: dict[str, str]) -> dict[str, Any] | None:
@@ -174,7 +178,9 @@ async def board_data(
 @router.put("/board/shown", response_model=models.HomeBoardShown)
 def show_board(payload: models.HomeBoardShown, person: OwnerMutation, machine: Machine = "") -> models.HomeBoardShown:
     """The board the person has open: Home opens on it next time, on any device."""
-    home_board.show(str(person["subject_id"]), payload.tab, _machine(machine, person))
+    home_board.show(
+        str(person["subject_id"]), payload.tab, _machine(machine, person), is_admin=bool(person.get("is_admin"))
+    )
     return payload
 
 

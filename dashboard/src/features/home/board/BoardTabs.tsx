@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, House, Plus, Trash2, Undo2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, House, LayoutGrid, Pencil, Plus, RotateCcw, Trash2, Undo2 } from 'lucide-react';
 import { useState } from 'react';
 import type { HomeBoardTab } from '../../../api';
 import { useConfirm } from '../../../components/Dialog';
@@ -7,9 +7,9 @@ import { useIsAdmin } from '../../../state/dashboard';
 import type { Board } from './useBoard';
 
 /**
- * The person's boards as tabs above Home. Outside edit mode they only switch boards (and show at all
- * only once there are two). While arranging, the board on screen can be renamed right in its tab,
- * moved left or right and removed, and "New board" adds an empty one.
+ * The person's boards as tabs above Home, edit mode or not: the board on screen has a menu to rename,
+ * move, refill or remove it, and "+" adds an empty board or brings back a ready-made one (Media,
+ * Money…) that was removed. Ready-made boards fill themselves as apps are installed until changed.
  */
 export function BoardTabs({ board }: { board: Board }) {
   const confirm = useConfirm();
@@ -17,7 +17,7 @@ export function BoardTabs({ board }: { board: Board }) {
   const { tabs, tab, editing } = board;
   // The name being typed for the board on screen; saved when the field is left.
   const [naming, setNaming] = useState<string | null>(null);
-  if (!board.loaded || (!editing && tabs.length < 2)) return null;
+  if (!board.loaded) return null;
 
   const save = (next: HomeBoardTab[]) => void board.saveTabs(next);
   const index = tabs.findIndex((item) => item.id === tab);
@@ -58,26 +58,44 @@ export function BoardTabs({ board }: { board: Board }) {
     )
       await board.shareHousehold();
   };
-  const add = async () => {
-    const result = await board.saveTabs([...tabs, { name: `Board ${tabs.length + 1}` }]);
+  const add = async (preset?: { id: string; name: string }) => {
+    const result = await board.saveTabs([
+      ...tabs,
+      preset ? { name: preset.name, preset: preset.id } : { name: `Board ${tabs.length + 1}` },
+    ]);
     const made = result?.[result.length - 1];
     if (made?.id) await board.switchTab(made.id);
   };
+  const current = tabs[index];
+  const actions = [
+    { label: 'Rename', icon: Pencil, onSelect: () => setNaming(current?.name ?? '') },
+    ...(index > 0 ? [{ label: 'Move left', icon: ArrowLeft, onSelect: () => move(-1) }] : []),
+    ...(index < tabs.length - 1 ? [{ label: 'Move right', icon: ArrowRight, onSelect: () => move(1) }] : []),
+    ...(current?.preset && !current.auto
+      ? [{ label: 'Fill it again from my apps', icon: RotateCcw, onSelect: () => void board.reset() }]
+      : []),
+    ...(isAdmin ? [{ label: 'Share with the household', icon: House, onSelect: () => void share() }] : []),
+    ...(isAdmin && board.household
+      ? [{ label: 'Stop sharing the household board', icon: Undo2, onSelect: () => void board.stopHousehold() }]
+      : []),
+    ...(tabs.length > 1 ? [{ label: 'Remove board', icon: Trash2, danger: true, onSelect: () => void remove() }] : []),
+  ];
 
   return (
     <nav className="board-tabs" aria-label="Your boards">
       <div className="board-tabs-list" role="tablist">
         {tabs.map((item) => {
           const shown = item.id === tab;
-          if (shown && editing)
+          if (shown && naming !== null)
             return (
               <span key={item.id} className="board-tab is-current is-editing" role="tab" aria-selected>
                 <input
                   className="board-tab-name"
                   aria-label="Board name"
                   maxLength={30}
-                  value={naming ?? item.name}
-                  size={Math.max(4, (naming ?? item.name).length + 1)}
+                  autoFocus
+                  value={naming}
+                  size={Math.max(4, naming.length + 1)}
                   onChange={(event) => setNaming(event.target.value)}
                   onBlur={rename}
                   onKeyDown={(event) => {
@@ -85,55 +103,44 @@ export function BoardTabs({ board }: { board: Board }) {
                     if (event.key === 'Escape') setNaming(null);
                   }}
                 />
-                <Menu
-                  compact
-                  label={`${item.name} actions`}
-                  items={[
-                    ...(index > 0 ? [{ label: 'Move left', icon: ArrowLeft, onSelect: () => move(-1) }] : []),
-                    ...(index < tabs.length - 1
-                      ? [{ label: 'Move right', icon: ArrowRight, onSelect: () => move(1) }]
-                      : []),
-                    ...(isAdmin
-                      ? [{ label: 'Share with the household', icon: House, onSelect: () => void share() }]
-                      : []),
-                    ...(isAdmin && board.household
-                      ? [
-                          {
-                            label: 'Stop sharing the household board',
-                            icon: Undo2,
-                            onSelect: () => void board.stopHousehold(),
-                          },
-                        ]
-                      : []),
-                    ...(tabs.length > 1
-                      ? [{ label: 'Remove board', icon: Trash2, danger: true, onSelect: () => void remove() }]
-                      : []),
-                  ]}
-                />
               </span>
             );
           return (
-            <button
-              key={item.id}
-              type="button"
-              role="tab"
-              aria-selected={shown}
-              className={`board-tab${shown ? ' is-current' : ''}`}
-              disabled={board.saving}
-              title={editing && !shown ? 'Saves this board, then arranges that one' : undefined}
-              onClick={() => void board.switchTab(item.id ?? '')}
-            >
-              {item.name}
-            </button>
+            <span key={item.id} className={`board-tab-wrap${shown ? ' is-current' : ''}`}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={shown}
+                className={`board-tab${shown ? ' is-current' : ''}`}
+                disabled={board.saving}
+                title={editing && !shown ? 'Saves this board, then arranges that one' : undefined}
+                onClick={() => void board.switchTab(item.id ?? '')}
+                onDoubleClick={() => shown && setNaming(item.name)}
+              >
+                {item.name}
+              </button>
+              {shown && <Menu compact label={`${item.name} actions`} items={actions} />}
+            </span>
           );
         })}
       </div>
-      {editing && tabs.length < 12 && (
-        <button type="button" className="board-tab board-tab-add" onClick={() => void add()}>
-          <Plus aria-hidden />
-          New board
-        </button>
+      {tabs.length < 12 && (
+        <Menu
+          label="Add a board"
+          items={[
+            { label: 'Empty board', icon: Plus, onSelect: () => void add() },
+            ...board.addable.map((preset, position) => ({
+              label: preset.name,
+              icon: LayoutGrid,
+              detail: 'fills itself from your apps',
+              divider: position === 0,
+              onSelect: () => void add(preset),
+            })),
+          ]}
+          trigger={{ className: 'board-tab board-tab-add', title: 'Add a board', children: <Plus aria-hidden /> }}
+        />
       )}
     </nav>
   );
 }
+

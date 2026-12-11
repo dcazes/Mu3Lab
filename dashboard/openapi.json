@@ -3530,6 +3530,14 @@
       },
       "HomeBoard": {
         "properties": {
+          "addable": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/HomeBoardPreset"
+            },
+            "title": "Addable",
+            "type": "array"
+          },
           "base_columns": {
             "title": "Base Columns",
             "type": "integer"
@@ -3724,6 +3732,24 @@
         "title": "HomeBoardPicture",
         "type": "object"
       },
+      "HomeBoardPreset": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "HomeBoardPreset",
+        "type": "object"
+      },
       "HomeBoardRequest": {
         "properties": {
           "columns": {
@@ -3793,6 +3819,11 @@
       },
       "HomeBoardTab": {
         "properties": {
+          "auto": {
+            "default": false,
+            "title": "Auto",
+            "type": "boolean"
+          },
           "id": {
             "default": "",
             "maxLength": 40,
@@ -3802,6 +3833,12 @@
           "name": {
             "maxLength": 60,
             "title": "Name",
+            "type": "string"
+          },
+          "preset": {
+            "default": "",
+            "maxLength": 20,
+            "title": "Preset",
             "type": "string"
           }
         },
@@ -3813,6 +3850,14 @@
       },
       "HomeBoardTabs": {
         "properties": {
+          "addable": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/HomeBoardPreset"
+            },
+            "title": "Addable",
+            "type": "array"
+          },
           "ok": {
             "default": true,
             "title": "Ok",

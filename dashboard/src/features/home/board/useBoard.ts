@@ -659,6 +659,8 @@ export function useBoard() {
   return {
     tab: shownTab || tab,
     tabs: data?.tabs ?? [],
+    /** Ready-made boards "+" can add (removed earlier). */
+    addable: data?.addable ?? [],
     switchTab,
     saveTabs,
     setSetting,

@@ -638,6 +638,8 @@ class Board:
     look: dict[str, Any] | None = None
     # Whether an administrator has shared a household board (to start from, or go back to).
     household: bool = False
+    # Ready-made boards the person removed (or never had room for) that "+" can bring back.
+    addable: tuple[dict[str, str], ...] = ()
 
 
 def _tab_name(value: Any, fallback: str = "Board") -> str:
@@ -731,11 +733,18 @@ def _saved_tabs(uid: str, machine: str = "") -> list[dict[str, Any]]:
     return []
 
 
-def _store(uid: str, tabs: list[dict[str, Any]], machine: str = "", shown: str | None = None) -> None:
+def _store(
+    uid: str,
+    tabs: list[dict[str, Any]],
+    machine: str = "",
+    shown: str | None = None,
+    dismissed: list[str] | None = None,
+) -> None:
     boards = _upgrade_record(_record(uid))
     key = machine or _home_id()
     keep = boards.get(key, {}).get("shown") if shown is None else shown
-    boards[key] = {"tabs": tabs} | ({"shown": keep} if keep else {})
+    gone = boards.get(key, {}).get("dismissed") or [] if dismissed is None else dismissed
+    boards[key] = {"tabs": tabs} | ({"shown": keep} if keep else {}) | ({"dismissed": gone} if gone else {})
     records.put(SCOPE, uid, {"machines": boards})
 
 
@@ -743,8 +752,16 @@ def _pick(tabs: list[dict[str, Any]], tab: str) -> dict[str, Any] | None:
     return next((item for item in tabs if item["id"] == tab), tabs[0] if tabs else None)
 
 
-def _names(tabs: list[dict[str, Any]]) -> tuple[dict[str, str], ...]:
-    return tuple({"id": str(item["id"]), "name": _tab_name(item.get("name"), "Home")} for item in tabs)
+def _names(tabs: list[dict[str, Any]]) -> tuple[dict[str, Any], ...]:
+    return tuple(
+        {
+            "id": str(item["id"]),
+            "name": _tab_name(item.get("name"), "Home"),
+            "preset": str(item.get("preset") or ""),
+            "auto": bool(item.get("auto") or item.get("start")),
+        }
+        for item in tabs
+    )
 
 
 def _shape(tab: dict[str, Any], *, is_admin: bool) -> tuple[list[dict[str, Any]], int]:
@@ -753,6 +770,103 @@ def _shape(tab: dict[str, Any], *, is_admin: bool) -> tuple[list[dict[str, Any]]
     columns = columns_of(saved)
     widgets = _rescaled(tab.get("widgets") or [], saved, columns) if saved > 0 else tab.get("widgets") or []
     return clean(widgets, is_admin=is_admin, columns=columns), columns
+
+
+# --- Ready-made boards -------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Preset:
+    """A board that fills itself with the widgets of the apps in ``categories`` (manifest ``category``)
+    as they are installed, after Mu3Lab's own ``own`` widgets, until the person changes it."""
+
+    id: str
+    name: str
+    categories: tuple[str, ...]
+    own: tuple[str, ...] = ()
+    admin_only: bool = False
+
+
+PRESETS = (
+    Preset("media", "Media", ("media",)),
+    Preset("money", "Money", ("finance",), ("stocks",)),
+    Preset("focus", "Focus & journal", ("documents",), ("pomodoro", "dictate")),
+    Preset("household", "Household", ("home", "places")),
+    Preset("system", "System", ("system", "ai", "automation"), ("resources", "app-switches"), admin_only=True),
+)
+PRESET_BY_ID = {preset.id: preset for preset in PRESETS}
+# The first few widgets of each app (its most useful, in manifest order), so a board stays easy to read.
+PER_APP = 2
+
+
+def _auto_id(kind: str) -> str:
+    return re.sub(r"[^a-z0-9-]", "-", kind.lower())[:34] + "-auto"
+
+
+def preset_widgets(preset: Preset, *, is_admin: bool) -> list[dict[str, Any]]:
+    """The preset's widgets now, at their starting sizes, packed in order; none while it has no app."""
+    taken: dict[str, int] = {}
+    found = []
+    for widget in app_widgets.offered(is_admin=is_admin):
+        if widget.app.manifest.category in preset.categories and taken.get(widget.app.id, 0) < PER_APP:
+            taken[widget.app.id] = taken.get(widget.app.id, 0) + 1
+            found.append(widget.kind)
+    if not found:
+        return []
+    own = [kind for kind in preset.own if kind in KINDS and (is_admin or not KINDS[kind].admin_only)]
+    return clean([{"id": _auto_id(kind), "kind": kind, "settings": {}} for kind in own + found], is_admin=is_admin)
+
+
+def _on_home(machine: str) -> bool:
+    return not machine or machine == _home_id()
+
+
+def _tabs(uid: str, *, is_admin: bool, machine: str = "") -> tuple[list[dict[str, Any]], list[str]]:
+    """The person's boards as they see them: their own tabs (or where boards start), with each
+    ready-made board that has widgets and was not removed; boards that follow the household board or
+    a preset are filled afresh. Also the presets "+" can add back."""
+    stored = _saved_tabs(uid, machine)
+    tabs = [dict(item) for item in stored] or _first_tabs(machine)
+    for tab in tabs:
+        if tab.get("start"):
+            tab.update({key: value for key, value in _start(machine).items() if key != "name"})
+    if not _on_home(machine):
+        return tabs, []
+    dismissed = set(_entry(_record(uid), machine).get("dismissed") or [])
+    shown: list[dict[str, Any]] = []
+    for tab in tabs:
+        preset = PRESET_BY_ID.get(str(tab.get("preset") or ""))
+        if preset is not None and preset.admin_only and not is_admin:
+            continue
+        if preset is not None and tab.get("auto"):
+            tab["widgets"] = preset_widgets(preset, is_admin=is_admin)
+            if not tab["widgets"]:
+                continue
+        shown.append(tab)
+    addable = []
+    for preset in PRESETS:
+        if (preset.admin_only and not is_admin) or any(tab.get("preset") == preset.id for tab in shown):
+            continue
+        widgets = preset_widgets(preset, is_admin=is_admin)
+        if not widgets:
+            continue
+        if preset.id in dismissed or len(shown) >= MAX_TABS:
+            addable.append(preset.id)
+            continue
+        shown.append(_preset_tab(preset, widgets))
+    return shown, addable
+
+
+def _preset_tab(preset: Preset, widgets: list[dict[str, Any]]) -> dict[str, Any]:
+    return {
+        "id": f"preset-{preset.id}",
+        "name": preset.name,
+        "preset": preset.id,
+        "auto": True,
+        "columns": BASE_COLUMNS,
+        "placement": PLACEMENTS[0],
+        "widgets": widgets,
+    }
 
 
 # --- The household board ---------------------------------------------------------------
@@ -774,7 +888,14 @@ def share_household(uid: str, tab: str = "", machine: str = "") -> None:
         widgets, columns = _shape(chosen, is_admin=True)
         placement, look = placement_of(chosen.get("placement")), look_of(chosen.get("look"))
     shared = _upgrade_record(records.get(SCOPE, HOUSEHOLD))
-    shared[machine or _home_id()] = {"widgets": widgets, "columns": columns, "placement": placement, "look": look}
+    name = _tab_name(chosen.get("name"), "Home") if chosen else "Home"
+    shared[machine or _home_id()] = {
+        "widgets": widgets,
+        "columns": columns,
+        "placement": placement,
+        "look": look,
+        "name": name,
+    }
     records.put(SCOPE, HOUSEHOLD, {"machines": shared})
 
 
@@ -814,6 +935,7 @@ def _start(machine: str = "") -> dict[str, Any]:
         "columns": columns_of(shared.get("columns")),
         "placement": placement_of(shared.get("placement")),
         "look": look_of(shared.get("look")),
+        "name": _tab_name(shared.get("name"), "Home"),
     }
 
 
@@ -821,20 +943,9 @@ def load(uid: str, *, is_admin: bool, tab: str = "", machine: str = "") -> Board
     """One of the person's boards (``tab``, else the one they had open last, else the first): its
     widgets, columns, placement and look, the names of all their tabs, and whether they changed
     anything from where they started. ``machine``: whose boards ("" is the home machine's)."""
-    tabs = _saved_tabs(uid, machine)
+    tabs, addable = _tabs(uid, is_admin=is_admin, machine=machine)
     shared = household(machine) is not None
-    chosen = _pick(tabs, tab or str(_entry(_record(uid), machine).get("shown") or ""))
-    if chosen is None:
-        start = _start(machine)
-        columns = start["columns"]
-        return Board(
-            clean(start["widgets"], is_admin=is_admin, columns=columns),
-            columns,
-            start["placement"],
-            False,
-            look=look_of(start.get("look")),
-            household=shared,
-        )
+    chosen = _pick(tabs, tab or str(_entry(_record(uid), machine).get("shown") or "")) or tabs[0]
     try:
         board, columns = _shape(chosen, is_admin=is_admin)
     except BoardError:
@@ -843,16 +954,19 @@ def load(uid: str, *, is_admin: bool, tab: str = "", machine: str = "") -> Board
         board,
         columns,
         placement_of(chosen.get("placement")),
-        True,
+        # Changed from where it started: not following the household board (or starter set), nor a preset.
+        not (chosen.get("start") or chosen.get("auto")),
         str(chosen["id"]),
         _names(tabs),
         look_of(chosen.get("look")),
         shared,
+        tuple({"id": key, "name": PRESET_BY_ID[key].name} for key in addable),
     )
 
 
 def _first_tabs(machine: str = "") -> list[dict[str, Any]]:
-    return [{"id": FIRST_TAB, "name": "Home"} | _start(machine)]
+    """Where boards start: one board that follows the household board (or the starter set) until changed."""
+    return [{"id": FIRST_TAB, "name": "Home", "start": True} | _start(machine)]
 
 
 def save(
@@ -870,29 +984,39 @@ def save(
     out keeps the tab's look."""
     chosen = columns_of(columns)
     board = clean(widgets, is_admin=is_admin, columns=chosen)
-    tabs = _saved_tabs(uid, machine) or _first_tabs(machine)
+    tabs, _addable = _tabs(uid, is_admin=is_admin, machine=machine)
     target = _pick(tabs, tab)
     if target is None or (tab and target["id"] != tab):
         raise BoardError("That board was removed. Reload the page.")
-    target.update({"columns": chosen, "placement": placement_of(placement), "widgets": board})
+    # Changed by hand: it stops following the household board or filling itself.
+    target.update({"columns": chosen, "placement": placement_of(placement), "widgets": board, "start": False})
+    target.pop("auto", None)
     if look is not None:
         target["look"] = look_of(look)
     _store(uid, tabs, machine)
     return board
 
 
-def show(uid: str, tab: str, machine: str = "") -> None:
+def show(uid: str, tab: str, machine: str = "", *, is_admin: bool = False) -> None:
     """Remember the board the person has open, so Home opens there next time, on any device."""
-    tabs = _saved_tabs(uid, machine)
+    tabs, _addable = _tabs(uid, is_admin=is_admin, machine=machine)
+    # Nothing to remember while the person has only ever looked at where boards start.
+    if not _saved_tabs(uid, machine) and tabs and tab == tabs[0]["id"]:
+        return
     if any(item["id"] == tab for item in tabs) and _entry(_record(uid), machine).get("shown") != tab:
         _store(uid, tabs, machine, shown=tab)
 
 
-def reset(uid: str, tab: str = "", machine: str = "") -> None:
-    """Back to where boards start (the household board, else the starter set): the whole record when
-    there is one tab, else only that tab's widgets."""
-    tabs = _saved_tabs(uid, machine)
-    if len(tabs) <= 1:
+def reset(uid: str, tab: str = "", machine: str = "", *, is_admin: bool = False) -> None:
+    """Back to where that board started: a ready-made board fills itself again; any other follows
+    the household board (else the starter set) again."""
+    tabs, _addable = _tabs(uid, is_admin=is_admin, machine=machine)
+    target = _pick(tabs, tab)
+    if target is None:
+        return
+    preset = PRESET_BY_ID.get(str(target.get("preset") or ""))
+    if preset is None and len(_saved_tabs(uid, machine)) <= 1:
+        # Their only board: forget it all, so it starts again as a first visit would.
         boards = _upgrade_record(_record(uid))
         boards.pop(machine or _home_id(), None)
         if boards:
@@ -900,20 +1024,25 @@ def reset(uid: str, tab: str = "", machine: str = "") -> None:
         else:
             records.delete(SCOPE, uid)
         return
-    target = _pick(tabs, tab)
-    if target is not None:
-        target.update(_start(machine))
-        _store(uid, tabs, machine)
+    if preset is not None:
+        target.update(_preset_tab(preset, preset_widgets(preset, is_admin=is_admin)) | {"id": target["id"]})
+        target["name"] = _tab_name(target.get("name"), preset.name)
+    else:
+        target.update({key: value for key, value in _start(machine).items() if key != "name"} | {"start": True})
+    _store(uid, tabs, machine)
 
 
-def save_tabs(uid: str, wanted: Any, machine: str = "") -> tuple[dict[str, str], ...]:
+def save_tabs(
+    uid: str, wanted: Any, machine: str = "", *, is_admin: bool = False
+) -> tuple[tuple[dict[str, Any], ...], tuple[dict[str, str], ...]]:
     """Rename, reorder, add and remove tabs in one go: ``wanted`` is the whole list, in order. A tab
-    without a known id is new (and empty); a tab left out is removed with its widgets."""
+    without a known id is new: empty, or a ready-made board (``preset``) brought back. A tab left out
+    is removed with its widgets; a ready-made one stays away until "+" adds it again."""
     if not isinstance(wanted, list) or not wanted:
         raise BoardError("Keep at least one board.")
     if len(wanted) > MAX_TABS:
         raise BoardError(f"Keep at most {MAX_TABS} boards.")
-    tabs = _saved_tabs(uid, machine) or _first_tabs(machine)
+    tabs, _addable = _tabs(uid, is_admin=is_admin, machine=machine)
     known = {item["id"]: item for item in tabs}
     result: list[dict[str, Any]] = []
     for value in wanted:
@@ -924,12 +1053,22 @@ def save_tabs(uid: str, wanted: Any, machine: str = "") -> tuple[dict[str, str],
         if tab_id in known and all(item["id"] != tab_id for item in result):
             result.append({**known[tab_id], "name": name})
             continue
+        preset = PRESET_BY_ID.get(str(value.get("preset") or ""))
+        if preset is not None and not (preset.admin_only and not is_admin):
+            if all(item.get("preset") != preset.id for item in result):
+                result.append(_preset_tab(preset, preset_widgets(preset, is_admin=is_admin)) | {"name": name})
+            continue
         new = new_id("board")
         result.append({"id": new, "name": name, "columns": BASE_COLUMNS, "placement": PLACEMENTS[0], "widgets": []})
     if not result:
         raise BoardError("Keep at least one board.")
-    _store(uid, result, machine)
-    return _names(result)
+    dismissed = set(_entry(_record(uid), machine).get("dismissed") or [])
+    kept = {str(item.get("preset") or "") for item in result}
+    dismissed |= {str(item["preset"]) for item in tabs if item.get("preset") and item["preset"] not in kept}
+    dismissed -= kept
+    _store(uid, result, machine, dismissed=sorted(dismissed))
+    _shown, addable = _tabs(uid, is_admin=is_admin, machine=machine)
+    return _names(result), tuple({"id": key, "name": PRESET_BY_ID[key].name} for key in addable)
 
 
 def kinds(*, is_admin: bool) -> list[dict[str, Any]]:
