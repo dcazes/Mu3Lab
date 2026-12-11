@@ -27,6 +27,15 @@ widgets:
   refresh_seconds: 300
   largest: [12, 10]
   start: [4, 4]
+- id: player
+  title: Now playing
+  description: What you are watching or listening to in Jellyfin, on any device, with play, pause and skip.
+  personal: true
+  view: player
+  refresh_seconds: 15
+  smallest: [3, 2]
+  largest: [12, 8]
+  start: [4, 3]
 version: "12.4"
 upstream: jellyfin/jellyfin
 media:

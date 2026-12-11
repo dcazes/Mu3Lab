@@ -8,6 +8,7 @@ import {
   Gauge,
   Group,
   LayoutGrid,
+  ToggleRight,
   Mic,
   AudioLines,
   type LucideIcon,
@@ -43,7 +44,9 @@ import { NotesSettings, NotesWidget } from './NotesWidget';
 import { JournalWidget } from './JournalWidget';
 import { DreamsWidget } from './DreamsWidget';
 import { BudgetWidget } from './BudgetWidget';
+import { PlayerWidget } from './PlayerWidget';
 import { PomodoroWidget } from './PomodoroWidget';
+import { AppSwitchesWidget, AppSwitchesSettings } from './AppSwitchesWidget';
 import { DictateWidget } from './DictateWidget';
 import { TalkWidget } from './TalkWidget';
 import { SlideshowSettings, SlideshowWidget } from './SlideshowWidget';
@@ -124,6 +127,14 @@ export const WIDGETS: Record<string, WidgetInfo> = {
     description: 'The temperature at home. Administrators can change it.',
     icon: Thermometer,
     Component: ThermostatWidget,
+  },
+  'app-switches': {
+    title: 'App switches',
+    description: 'Start and stop apps from Home, with a switch for each (administrators only).',
+    icon: ToggleRight,
+    Component: AppSwitchesWidget,
+    Settings: AppSwitchesSettings,
+    setUpOnAdd: false,
   },
   dictate: {
     title: 'Dictate',
@@ -215,6 +226,7 @@ const VIEWS: Partial<Record<string, ComponentType<WidgetProps & { kind?: HomeWid
   journal: JournalWidget,
   dreams: DreamsWidget,
   budget: BudgetWidget,
+  player: PlayerWidget,
 };
 
 /**

@@ -213,6 +213,13 @@ KINDS: dict[str, Kind] = {
     ),
     "thermostat": Kind((2, 2), (6, 8), (4, 5)),
     "dictate": Kind((2, 2), (12, 8), (4, 3)),
+    "app-switches": Kind(
+        (2, 2),
+        (12, 12),
+        (4, 4),
+        admin_only=True,
+        fields=(Field("apps", "list", hidden=True, max_items=40, pattern=r"^[a-z0-9-]{1,40}$"),),
+    ),
     "talk": Kind((2, 2), (12, 10), (4, 4)),
     # Focus and break lengths are changed on the widget itself, a minute at a time.
     "pomodoro": Kind(

@@ -18,6 +18,7 @@ from typing import Any
 
 import httpx
 
+from ctl.catalog.platform_apps import by_capability
 from ctl.home.app_widgets import WidgetError
 from ctl.home.home_widgets import model_proxy
 from ctl.host.runtime import RuntimePaths
@@ -27,7 +28,7 @@ SPEECH_MODEL = "mu3lab-stt"
 # About five minutes of speech from a browser recording.
 MAX_AUDIO = 8 * 1024 * 1024
 TRANSCRIBE_SECONDS = 120
-VOICE_APP = "livekit"
+VOICE_APP = "voice_assistant"  # the capability; the app is found by it
 AGENT = "mu3lab-agent"
 TOKEN_SECONDS = 15 * 60
 
@@ -73,7 +74,11 @@ def talk_token(email: str, name: str, *, paths: RuntimePaths | None = None) -> d
     """Where to join and a token for a new call with the voice assistant, naming this person."""
     if not email:
         raise WidgetError("Talking to the assistant needs a Mu3Lab sign-in with an email address.")
-    env = read_runtime_env((paths or RuntimePaths()).projects / VOICE_APP / ".env")
+    try:
+        app = by_capability(VOICE_APP)
+    except (KeyError, ValueError):
+        raise WidgetError("The voice assistant is not available on this server.") from None
+    env = read_runtime_env((paths or RuntimePaths()).projects / app.id / ".env")
     key, secret, url = (
         env.get("LIVEKIT_API_KEY", ""),
         env.get("LIVEKIT_API_SECRET", ""),
