@@ -1346,6 +1346,17 @@
             ],
             "title": "Legacy Repository"
           },
+          "newest_backup_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Newest Backup At"
+          },
           "off_device": {
             "anyOf": [
               {
@@ -1361,6 +1372,13 @@
             "default": true,
             "title": "Ok",
             "type": "boolean"
+          },
+          "recent_backups": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Recent Backups",
+            "type": "array"
           },
           "repository_path": {
             "default": "",
