@@ -34,14 +34,22 @@ with session_context() as db:
         kept = json.loads(base64.b64decode(MU3LAB_PAYLOAD))  # noqa: F821 - prepended by the hooks
         back = 0
         for item in kept:
-            recipe = db.execute(
-                select(RecipeModel).where(RecipeModel.slug == item["slug"], RecipeModel.group_id == user.group_id)
-            ).scalars().first()
+            recipe = (
+                db.execute(
+                    select(RecipeModel).where(RecipeModel.slug == item["slug"], RecipeModel.group_id == user.group_id)
+                )
+                .scalars()
+                .first()
+            )
             if recipe is None:
                 continue  # the household deleted it meanwhile
-            row = db.execute(
-                select(UserToRecipe).where(UserToRecipe.user_id == user.id, UserToRecipe.recipe_id == recipe.id)
-            ).scalars().first()
+            row = (
+                db.execute(
+                    select(UserToRecipe).where(UserToRecipe.user_id == user.id, UserToRecipe.recipe_id == recipe.id)
+                )
+                .scalars()
+                .first()
+            )
             if row is None:
                 row = UserToRecipe(session=db, user_id=user.id, recipe_id=recipe.id, is_favorite=False)
                 db.add(row)

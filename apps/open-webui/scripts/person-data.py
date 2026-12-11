@@ -1,12 +1,12 @@
 """One person's Open WebUI for leaving for good (apps/open-webui/hooks.py), Python on stdin.
 
-  exists <email>            exists=yes|no
-  export <email>            their chats (with folders), memories and notes as a JSON file in
-                            data/mu3lab-exports, for the hooks to carry out
-  import <email> <name>     puts that file back on their new account (what is there stays; a repeat
-                            adds nothing)
-  delete <email>            deletes their memories, notes and account (Open WebUI removes their chats)
-  clean <name>              removes data/mu3lab-exports/<name>
+exists <email>            exists=yes|no
+export <email>            their chats (with folders), memories and notes as a JSON file in
+                          data/mu3lab-exports, for the hooks to carry out
+import <email> <name>     puts that file back on their new account (what is there stays; a repeat
+                          adds nothing)
+delete <email>            deletes their memories, notes and account (Open WebUI removes their chats)
+clean <name>              removes data/mu3lab-exports/<name>
 """
 
 import asyncio
@@ -59,7 +59,11 @@ async def main() -> None:
                 }
             )
         memories = [
-            {"content": memory.content, "type": getattr(memory, "memory_type", None), "path": getattr(memory, "path", None)}
+            {
+                "content": memory.content,
+                "type": getattr(memory, "memory_type", None),
+                "path": getattr(memory, "path", None),
+            }
             for memory in await Memories.get_memories_by_user_id(user.id)
         ]
         notes = [
@@ -69,7 +73,9 @@ async def main() -> None:
         os.makedirs(PASSING, exist_ok=True)
         target = f"{secrets.token_hex(8)}.json"
         with open(safe(target), "w") as out:
-            json.dump({"chats": chats, "folders": sorted(set(folders.values())), "memories": memories, "notes": notes}, out)
+            json.dump(
+                {"chats": chats, "folders": sorted(set(folders.values())), "memories": memories, "notes": notes}, out
+            )
         print(f"MU3LAB_OUTPUT file={target}")
         print(f"MU3LAB_OUTPUT count={len(chats)}")
     elif step == "import":
@@ -106,7 +112,9 @@ async def main() -> None:
         known = {memory.content for memory in await Memories.get_memories_by_user_id(user.id)}
         for memory in data.get("memories") or []:
             if memory["content"] not in known:
-                await Memories.insert_new_memory(user.id, memory["content"], memory_type=memory.get("type"), path=memory.get("path"))
+                await Memories.insert_new_memory(
+                    user.id, memory["content"], memory_type=memory.get("type"), path=memory.get("path")
+                )
         titles = {note.title for note in await Notes.get_notes_by_user_id(user.id)}
         for note in data.get("notes") or []:
             if note["title"] not in titles:

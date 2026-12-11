@@ -194,7 +194,6 @@ class AppHooks:
         sentence; raise ``RuntimeError`` with a safe sentence when it cannot be done."""
         raise RuntimeError(f"{ctx.app.manifest.name} has no importer called {import_id}.")
 
-
     # Leaving for good (ctl/household/departures.py). ``person`` has ``email``, ``username`` (Mu3Lab's),
     # ``name`` and ``uid``; ``folder`` is this app's own folder in the export, on the host, written
     # and read as the desktop login. Each returns what was done, in a sentence, and raises
