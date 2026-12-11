@@ -201,6 +201,9 @@ def delete(endpoint: Endpoint, log: Log) -> None:
         if rc and "no such volume" not in output.lower():
             raise TransferError(f"A volume could not be deleted: {output.strip()[-400:]}")
         return
+    if place.name in {"", ".", ".."}:
+        # `/parent/` + "" or ".." is the parent itself or the folder above it: never what a caller means to delete.
+        raise TransferError(f"Mu3Lab will not delete {place}: it is not a folder of its own.")
     name = shlex.quote(place.name)
     script = f"[ -d /parent/{name} ] && find /parent/{name} -mindepth 1 -delete && rmdir /parent/{name}; true"
     mover([script], [(place.parent, "/parent", False)], log, shell=True, timeout=COPY_TIMEOUT, context=context)

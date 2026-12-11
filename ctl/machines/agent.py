@@ -55,6 +55,9 @@ from ctl.status.host import observe_machine
 MAX_REQUEST = 256 * 1024  # a JSON request body, such as home's hand-over to a machine that becomes home
 MAX_UPLOAD = 200 * 1024 * 1024
 MAX_UNPACKED = 2 * 1024**3  # a gzip bomb must not fill the disk
+# How long one read or write on a connection may stall. The check of who is asking comes after the request
+# line and headers are read, so without a limit any device on the tailnet could hold a thread open for ever.
+REQUEST_TIMEOUT = 30.0
 BIND_WAIT_SECONDS = 120  # the tailnet address can appear late after a boot
 SAMPLE_SECONDS = 10  # how often the background thread looks at the processor and the connections
 CPU_WINDOW = 30  # samples in the 5 minutes the processor average covers
@@ -710,6 +713,7 @@ def handler(agent: Agent) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         server_version = "Mu3Lab"
         sys_version = ""
+        timeout = REQUEST_TIMEOUT  # ``StreamRequestHandler`` puts it on the connection's socket
 
         def log_message(self, format: str, *args: Any) -> None:
             pass  # home polls often; a journal line for each would bury real ones
@@ -726,7 +730,10 @@ def handler(agent: Agent) -> type[BaseHTTPRequestHandler]:
 
         def _body(self, limit: int) -> dict[str, Any]:
             try:
-                body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), limit)))
+                length = int(self.headers.get("Content-Length") or 0)
+                if length < 0:  # ``read(-1)`` would wait for the other end to close
+                    raise ValueError(length)
+                body = json.loads(self.rfile.read(min(length, limit)))
             except ValueError as exc:
                 raise BadRequest("That is not a request.") from exc
             if not isinstance(body, dict):

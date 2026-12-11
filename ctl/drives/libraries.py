@@ -23,6 +23,7 @@ import json
 import os
 import re
 import secrets
+import shlex
 import time
 from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
@@ -663,7 +664,7 @@ def delete_old(library_id: str, old_path: str, log: Log, paths: RuntimePaths | N
         transfer.mover([command], [(folder, "/old", False)], log, shell=True, timeout=COPY_TIMEOUT, context=context)
         if folder != library.default:
             transfer.mover(
-                [f"rmdir '/parent/{folder.name}' 2>/dev/null; true"],
+                [f"rmdir /parent/{shlex.quote(folder.name)} 2>/dev/null; true"],
                 [(folder.parent, "/parent", False)],
                 log,
                 shell=True,

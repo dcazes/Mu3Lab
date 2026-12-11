@@ -23,6 +23,22 @@ def intel_video(drm: Path = Path("/sys/class/drm"), dev: Path = Path("/dev/dri")
     return ""
 
 
+def nvidia_card() -> str:
+    """The first NVIDIA card's name as ``nvidia-smi`` gives it ("NVIDIA GeForce GTX 1060 6GB"), or "".
+
+    Video apps on the NVIDIA build convert on the first card, and what that card can decode
+    depends on its generation (``apps/jellyfin/hooks.py``).
+    """
+    try:
+        done = process.completed(
+            ["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"], capture_output=True, text=True, timeout=4
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    names = [line.strip() for line in done.stdout.splitlines() if line.strip()] if done.returncode == 0 else []
+    return names[0] if names else ""
+
+
 def detect() -> str:
     try:
         if process.completed(["nvidia-smi", "-L"], capture_output=True, text=True, timeout=4).returncode == 0:

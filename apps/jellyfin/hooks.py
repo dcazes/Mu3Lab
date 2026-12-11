@@ -22,6 +22,7 @@ library access and parental limits apply; no administrator key is shared.
 from __future__ import annotations
 
 import json
+import re
 import secrets
 import time
 import urllib.error
@@ -51,8 +52,20 @@ LIBRARIES = (
     ("Shows", "tvshows", "/media/shows"),
 )
 MUSIC = ("Music", "music", "/media/music")
-# What the RTX-class cards decode; Jellyfin skips any the card lacks.
-NVDEC_CODECS = ["h264", "hevc", "mpeg2video", "vc1", "vp8", "vp9", "av1"]
+# What every card Jellyfin's NVIDIA build supports decodes (Maxwell 2nd gen and later). Jellyfin hands
+# each ticked codec to the card and does not check that the card can decode it; its NVIDIA guide says
+# to tick only what the card decodes, so an AV1 film fails to convert on a card without AV1.
+NVDEC_CODECS = ["h264", "hevc", "mpeg2video", "vc1", "vp8", "vp9"]
+# AV1 decoding came with Ampere: GeForce RTX 30, 40 and 50, RTX A-series, Ada and Blackwell workstation
+# cards. Not GTX 10/16 or RTX 20 (Quadro RTX 4000 is Turing too). Anything else stays on the processor.
+AV1_DECODING = re.compile(r"GeForce RTX [345]0\d\d|\bRTX A\d{3,4}\b|\bAda Generation\b|\bBlackwell\b", re.IGNORECASE)
+
+
+def nvdec_codecs(card: str) -> list[str]:
+    """The codecs Jellyfin hands to this NVIDIA card (its name as ``nvidia-smi`` gives it, or "none")."""
+    return [*NVDEC_CODECS, "av1"] if AV1_DECODING.search(card) else list(NVDEC_CODECS)
+
+
 # Quick Sync since 7th-gen Core (Kaby Lake); AV1 only from 11th-gen, so left to the processor.
 QSV_CODECS = ["h264", "hevc", "mpeg2video", "vc1", "vp8", "vp9"]
 
@@ -146,7 +159,7 @@ def _configure(port: int, token: str, env: dict[str, str]) -> None:
         encoding |= {
             "HardwareAccelerationType": "nvenc",
             "EnableHardwareEncoding": True,
-            "HardwareDecodingCodecs": NVDEC_CODECS,
+            "HardwareDecodingCodecs": nvdec_codecs(env.get("JELLYFIN_VIDEO_CARD", "")),
             "EnableDecodingColorDepth10Hevc": True,
             "EnableDecodingColorDepth10Vp9": True,
             "EnableTonemapping": True,

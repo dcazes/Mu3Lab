@@ -1,9 +1,11 @@
 # Several machines: plan
 
 Status: plan, written 2026-12-01 on `feature/multi-machine`, with Phase 10 added 2026-12-02.
-Nothing here is built yet. Phases 1–9 are option A (the small machine is always home). Phase 10 is
-option B (home can move to whichever machine is on), and it waits for the owner's tests of
-Phases 1–9.
+**Updated 2026-12-08: Phases 1–9 are built on `feature/multi-machine`; Phase 10 is not.** The text below
+is still the plan as written, so where the code differs the code wins (the review in
+`REVIEW-feature-multi-machine.md` lists the differences that matter). Phases 1–9 are option A (the
+small machine is always home). Phase 10 is option B (home can move to whichever machine is on), and it
+waits for the owner's tests of Phases 1–9.
 
 This plan lets one Mu3Lab run across several computers in the same home. It is written so that a
 smaller model can build it phase by phase. Every phase says which files to add or change, what
@@ -990,7 +992,12 @@ Save name, icon and power with `PATCH` when leaving steps 3 and 4.
     ```caddy
     http://{this_tailnet_ip}:{port} {
         bind {this_tailnet_ip}
-        @link header X-Mu3Lab-Link {env.MU3LAB_LINK_TOKEN}
+        # The token alone is not enough: the caller must also be one of the other machines.
+        # `remote_ip` is the direct peer, which is what Caddy sees on this listener.
+        @link {
+            remote_ip {other_tailnet_ip} ...
+            header X-Mu3Lab-Link {env.MU3LAB_LINK_TOKEN}
+        }
         handle @link {
             request_header -X-Mu3Lab-Link
             reverse_proxy 127.0.0.1:{port}

@@ -15,6 +15,8 @@
 			# Identity comes only from the successful forward-auth response.
 			request_header -X-Authentik-*
 			request_header -X-Mu3Lab-Proxy-Token
+			# Only home's link control port may vouch for a join request (ctl/machines/link.py).
+			request_header -X-Mu3Lab-Join-Token
 			reverse_proxy /outpost.goauthentik.io/* 127.0.0.1:9001
 			forward_auth 127.0.0.1:9001 {
 				uri /outpost.goauthentik.io/auth/caddy
