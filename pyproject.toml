@@ -14,7 +14,6 @@ dependencies = [
     "cryptography==50.0.1",
     "icalendar==7.3.0",
     "recurring-ical-events==3.8.2",
-    "jsonschema==4.26.0",
     "aiohomekit==4.0.1",
     "python-overseerr==0.10.1",
     "aiomealie==2.1.4",
