@@ -38,19 +38,6 @@
   min-width: 0;
 }
 
-.stat-row {
-  display: flex;
-  gap: 24px;
-  color: var(--text-2);
-}
-
-.stat-row b {
-  color: var(--text);
-  font-size: var(--text-xl);
-  font-weight: 600;
-  margin-right: 4px;
-}
-
 .provider {
   border-bottom: 1px solid var(--border);
 }
@@ -82,13 +69,6 @@
 
 .credential .row {
   border-bottom: 0;
-}
-
-.credential-body {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  padding: 0 20px 16px;
 }
 
 .checklist {
@@ -181,22 +161,6 @@
 }
 
 /* Where chat runs: each source turned on or off, in the owner's order. */
-.source-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.source-row .choice {
-  flex: 1;
-}
-
-.source-row .choice strong {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
 
 /* ---------- Ports: every app's addresses and ports ---------- */
 .ports-toolbar {
@@ -205,60 +169,6 @@
 }
 
 /* How each kind of port is reached: the address in front of every port number below. */
-.ports-prefixes {
-  display: grid;
-  gap: 10px;
-  margin: 0;
-}
-
-.ports-prefixes > div {
-  display: grid;
-  grid-template-columns: 96px minmax(0, 1fr);
-  align-items: baseline;
-  gap: 10px;
-}
-
-.ports-prefixes dd {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0;
-  font-size: var(--text-sm);
-}
-
-.ports-prefixes code {
-  font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: var(--text-sm);
-  word-break: break-all;
-}
-
-.ports-prefixes em {
-  color: var(--accent-text);
-  font-style: normal;
-}
-
-.ports-section {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.ports-section h3 {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin: 0;
-  font-size: inherit;
-  font-weight: 400;
-}
-
-.ports-section h3 .muted {
-  font-size: var(--text-xs);
-}
-
-.ports-section .launcher-toggle svg.is-closed {
-  transform: rotate(-90deg);
-}
 
 .ports-table {
   width: 100%;
@@ -313,11 +223,6 @@
   .ports-number {
     width: auto;
   }
-
-  .ports-prefixes > div {
-    grid-template-columns: 1fr;
-    gap: 4px;
-  }
 }
 
 /* ---------- Home devices ---------- */
@@ -343,88 +248,8 @@
 }
 
 /* ---------- Appearance ---------- */
-.appearance-choices {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-  gap: 12px;
-}
-
-.appearance-choice {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.appearance-choice:hover {
-  border-color: var(--border-strong);
-}
-
-.appearance-choice[aria-checked='true'] {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 1px var(--accent);
-}
-
-.appearance-choice small {
-  color: var(--text-3);
-  font-size: var(--text-xs);
-}
-
-.appearance-sample {
-  display: flex;
-  gap: 8px;
-  width: 100%;
-  margin-bottom: 6px;
-  padding: 10px;
-  border-radius: var(--radius);
-  background: var(--surface-2);
-}
-
-.appearance-sample-group {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  padding: 6px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-}
-
-.appearance-sample.is-framed .appearance-sample-group {
-  border-color: var(--border-strong);
-}
 
 /* Full rows: each section stretches across the page. */
-.appearance-sample.is-full {
-  flex-direction: column;
-}
-
-.appearance-sample-group i {
-  width: 28px;
-  height: 4px;
-  border-radius: 2px;
-  background: var(--text-3);
-}
-
-.appearance-sample-group > span {
-  display: flex;
-  gap: 4px;
-}
-
-.appearance-sample-group b {
-  width: 16px;
-  height: 16px;
-  border-radius: 4px;
-  background: var(--surface);
-  box-shadow: 0 0 0 1px var(--border);
-}
 
 /* Voice call reports: one row per call, then the call line by line in a drawer. */
 .voice-reports {

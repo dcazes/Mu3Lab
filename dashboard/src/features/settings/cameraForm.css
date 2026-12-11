@@ -32,10 +32,3 @@
   display: flex;
   gap: 8px;
 }
-
-.device-picture {
-  max-width: 480px;
-  width: 100%;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-}

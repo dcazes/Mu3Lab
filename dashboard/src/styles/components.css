@@ -623,11 +623,6 @@ a.chip:hover {
   color: var(--red-text);
 }
 
-.row-meta {
-  display: flex;
-  gap: 6px;
-}
-
 .row-time {
   color: var(--text-3);
   font-size: var(--text-xs);
@@ -1126,20 +1121,6 @@ a.row-main:hover b,
 }
 
 /* One line under a page title saying how something stands now. */
-.status-line {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
-  margin: 0 0 16px;
-  color: var(--text-2);
-  font-size: var(--text-sm);
-}
-
-.status-line strong {
-  color: var(--text);
-  font-weight: 500;
-}
 
 /* A switch row whose label also carries a status. */
 .switch-field .switch-label {

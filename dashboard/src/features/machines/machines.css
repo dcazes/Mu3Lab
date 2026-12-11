@@ -31,14 +31,9 @@
   overflow-wrap: anywhere;
 }
 
-.machine-title p,
-.machine-card > p {
+.machine-title p {
   margin: 0;
   font-size: var(--text-sm);
-}
-
-.machine-card {
-  gap: 8px;
 }
 
 .machine-progress,

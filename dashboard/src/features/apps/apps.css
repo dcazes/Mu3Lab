@@ -429,15 +429,6 @@
   justify-content: center;
 }
 
-.installed-head {
-  min-height: 0;
-  padding-top: 8px;
-  padding-bottom: 8px;
-  color: var(--text-3);
-  font-size: var(--text-xs);
-  font-weight: 500;
-}
-
 @media (max-width: 760px) {
   .installed-row {
     grid-template-columns: minmax(0, 1fr) auto auto 28px;
