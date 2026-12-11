@@ -37,7 +37,12 @@ def _admin(ctx: HookContext) -> tuple[urllib.request.OpenerDirector, str]:
 
 
 def _call(opener: urllib.request.OpenerDirector, url: str, method: str = "GET") -> Any:
-    request = urllib.request.Request(url, method=method, headers={"Accept": "application/json"})
+    request = urllib.request.Request(
+        url,
+        data=b"" if method == "POST" else None,
+        method=method,
+        headers={"Accept": "application/json", "Content-Type": "application/json"},
+    )
     try:
         with opener.open(request, timeout=30) as response:
             raw = response.read()
@@ -61,6 +66,7 @@ class Hooks(AppHooks):
         found = next((user for user in users if str(user.get("email", "")).lower() == person["email"].lower()), None)
         if not found:
             return "They had no Vaultwarden account."
+        # Vaultwarden's own admin page posts here, with a JSON content type (without it the route isn't found).
         _call(opener, f"{base}/admin/users/{found['id']}/delete", method="POST")
         return "Their Vaultwarden account and vault are deleted."
 
