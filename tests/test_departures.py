@@ -3,9 +3,11 @@ them, and bringing someone back puts each app's part back once their account the
 
 from __future__ import annotations
 
+import io
 import json
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -114,6 +116,14 @@ class DepartureTests(unittest.TestCase):
         self.assertEqual(said, "Sam's export is missing Notes.")
         listed = departures.exports(self.paths)[0]
         self.assertEqual((listed["id"], listed["state"]), (export_id, "partial"))
+
+    def test_an_export_downloads_as_one_zip(self) -> None:
+        export_id, _said = departures.export("sam", print, self.paths)
+        name, pieces = departures.zipped(export_id, self.paths)
+        self.assertEqual(name, f"{export_id}.zip")
+        with zipfile.ZipFile(io.BytesIO(b"".join(pieces))) as archive:
+            self.assertEqual(archive.read(f"{export_id}/photos/beach.jpg"), b"jpeg")
+            self.assertIn(f"{export_id}/export.json", archive.namelist())
 
     def test_an_export_id_is_never_a_path(self) -> None:
         with self.assertRaises(departures.DepartureError):

@@ -3483,3 +3483,62 @@ class PhotoResult(ApiModel):
     # What the photo showed: receipt, groceries, product or other.
     kind: str
     message: str
+
+
+# ---------------------------------------------------------------- leaving for good (ctl/household/departures.py)
+
+
+class DeparturePart(ApiModel):
+    app: str
+    name: str
+    # done, or failed with why
+    state: str
+    detail: str = ""
+
+
+class DeparturePerson(ApiModel):
+    uid: str = ""
+    username: str = ""
+    name: str = ""
+    email: str = ""
+    role: str = ""
+
+
+class DepartureExport(ApiModel):
+    id: str
+    person: DeparturePerson
+    created_at: str
+    # running, complete (every part) or partial
+    state: Literal["running", "complete", "partial"]
+    size: int = 0
+    deleted_at: str = ""
+    restored_at: str = ""
+    apps: list[DeparturePart] = Field(default_factory=list)
+    # Set when someone's passwords can't be exported: what to ask them to do.
+    passwords: str = ""
+
+
+class DepartureApp(ApiModel):
+    app: str
+    name: str
+    what: str
+
+
+class DeparturesResponse(ApiModel):
+    ok: bool
+    exports: list[DepartureExport]
+    # What an export covers here, what stays with the household, and the passwords note.
+    exported: list[DepartureApp]
+    shared: list[DepartureApp]
+    passwords: str = ""
+
+
+class DepartureExportRequest(RequestModel):
+    username: str = Field(min_length=1, max_length=150)
+
+
+class DepartureDeleteRequest(RequestModel):
+    username: str = Field(min_length=1, max_length=150)
+    export: str = Field(min_length=1, max_length=200)
+    # Delete even though part of the export didn't finish (the administrator saw which).
+    accept_missing: bool = False

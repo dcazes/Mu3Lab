@@ -29,6 +29,8 @@ import json
 import re
 import shutil
 import time
+import zipfile
+from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -420,6 +422,58 @@ def upkeep(log, paths: RuntimePaths | None = None) -> None:
                 "/",
             )
     records.put(SCOPE, PENDING, waiting)
+
+
+class _Pipe:
+    """Where the zip is written: collects what zipfile writes, handed out as it comes (never seeked)."""
+
+    def __init__(self) -> None:
+        self.parts: list[bytes] = []
+        self.written = 0
+
+    def write(self, data: bytes) -> int:
+        self.parts.append(bytes(data))
+        self.written += len(data)
+        return len(data)
+
+    def tell(self) -> int:
+        return self.written
+
+    def flush(self) -> None:
+        return None
+
+    def take(self) -> bytes:
+        data, self.parts = b"".join(self.parts), []
+        return data
+
+
+CHUNK = 1024 * 1024
+# Photos and videos are compressed already; zipping them again only costs time.
+STORED = frozenset({".jpg", ".jpeg", ".heic", ".png", ".gif", ".webp", ".mp4", ".mov", ".m4v", ".zip", ".gz"})
+
+
+def zipped(export_id: str, paths: RuntimePaths | None = None) -> tuple[str, Iterator[bytes]]:
+    """An export as one zip, made while it is downloaded: (its file name, its bytes in pieces)."""
+    paths = paths or RuntimePaths()
+    folder = _folder(export_id, paths)
+
+    def pieces() -> Iterator[bytes]:
+        pipe = _Pipe()
+        with zipfile.ZipFile(pipe, "w", allowZip64=True) as archive:  # type: ignore[arg-type]
+            for path in sorted(folder.rglob("*")):
+                if not path.is_file() or path.is_symlink() or path.name.startswith(f".{MANIFEST}"):
+                    continue
+                kind = zipfile.ZIP_STORED if path.suffix.lower() in STORED else zipfile.ZIP_DEFLATED
+                info = zipfile.ZipInfo.from_file(path, f"{export_id}/{path.relative_to(folder)}")
+                info.compress_type = kind
+                with path.open("rb") as source, archive.open(info, "w", force_zip64=True) as target:
+                    while chunk := source.read(CHUNK):
+                        target.write(chunk)
+                        yield pipe.take()
+                yield pipe.take()
+        yield pipe.take()
+
+    return f"{export_id}.zip", pieces()
 
 
 def remove_export(export_id: str, paths: RuntimePaths | None = None) -> None:

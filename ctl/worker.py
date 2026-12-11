@@ -44,7 +44,7 @@ from ctl.engine.install import run_periodic
 from ctl.engine.service_ops import execute_claimed as execute_service_claimed
 from ctl.engine.service_state import tailnet_dns_name, tailnet_ip
 from ctl.host import job_guard, resource_locks
-from ctl.household import access, people
+from ctl.household import access, departures, people
 from ctl.machines import jobs as machine_jobs
 from ctl.machines import registry as machine_registry
 from ctl.machines import upkeep as machine_upkeep
@@ -207,6 +207,8 @@ def _dispatch(store: JobStore, job: dict, worker_id: str) -> None:
         libraries.execute_claimed(store, job, worker_id, ROOT)
     elif job.get("service_id") == imports.SERVICE_ID:
         imports.execute_claimed(store, job, worker_id, ROOT)
+    elif job.get("service_id") == departures.SERVICE_ID:
+        departures.execute_claimed(store, job, worker_id, ROOT)
     elif job.get("service_id") == local_models.SERVICE_ID:
         local_models.execute_claimed(store, job, worker_id, ROOT)
     elif job.get("service_id") == machines.SERVICE_ID:
@@ -581,6 +583,12 @@ def run() -> int:
                 automation_engine.run_due(log.info)
             except Exception as exc:
                 log.warning(f"Mu3Lab automations deferred: {exc}")
+        # Someone brought back from an export: each app's part goes back once their account there exists.
+        if upkeep and event_due("departures"):
+            try:
+                departures.upkeep(log.info)
+            except Exception as exc:
+                log.warning(f"Mu3Lab bring-back deferred: {exc}")
         if upkeep and event_due("mcp"):
             try:
                 from ctl.chat.mcp_ops import reconcile_lifecycle
