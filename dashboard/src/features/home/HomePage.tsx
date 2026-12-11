@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '../../components/Button';
 import { useConfirm } from '../../components/Dialog';
 import { Segmented } from '../../components/Segmented';
-import { Link, navigate } from '../../lib/router';
+import { Link, navigate, setLeaveGuard } from '../../lib/router';
 import { jobQueue, JobQueueNotice } from '../apps/JobQueue';
 import { useDashboard } from '../../state/dashboard';
 import { BoardView, type Panel, usePanelRoom } from './board/Board';
@@ -164,8 +164,8 @@ function EditBar({
 }
 
 /**
- * While arranging: links on the board do nothing, and leaving Home by a link (or closing the page)
- * with changes asks first. Leaving with nothing changed just stops arranging.
+ * While arranging: links on the board do nothing, and leaving Home any way (a link, Back, a button
+ * or closing the page) with changes asks first. Leaving with nothing changed just stops arranging.
  */
 function useLeaveGuard(board: Board) {
   const confirm = useConfirm();
@@ -176,15 +176,20 @@ function useLeaveGuard(board: Board) {
       const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[href]') : null;
       if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey) return;
       const onBoard = Boolean(link.closest('.board, .board-panel'));
-      const to = link.getAttribute('href') || '';
-      if (!onBoard && (!changed || !to.startsWith('/') || link.target === '_blank')) return;
+      if (!onBoard) return; // leaving Home goes through the guard below
       event.preventDefault();
       event.stopPropagation();
-      if (onBoard) return;
-      void confirm({ title: 'Save changes to this board first?', confirmLabel: 'Save and leave' }).then(
-        async (yes) => yes && (await save()) && navigate(to),
-      );
     };
+    // Links, Back and buttons that change page all ask first while there are changes.
+    setLeaveGuard((to) => {
+      if (!changed) return true;
+      void confirm({ title: 'Save changes to this board first?', confirmLabel: 'Save and leave' }).then(async (yes) => {
+        if (!yes || !(await save())) return;
+        setLeaveGuard(null);
+        navigate(to);
+      });
+      return false;
+    });
     const unload = (event: BeforeUnloadEvent) => {
       if (changed) event.preventDefault();
     };
@@ -192,6 +197,7 @@ function useLeaveGuard(board: Board) {
     window.addEventListener('click', click, true);
     window.addEventListener('beforeunload', unload);
     return () => {
+      setLeaveGuard(null);
       window.removeEventListener('click', click, true);
       window.removeEventListener('beforeunload', unload);
     };
