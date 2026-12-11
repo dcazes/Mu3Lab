@@ -95,10 +95,10 @@
   border-color: var(--border-strong);
 }
 
-/* A calm card with an amber mark, so a warning is easy to spot without tinting the whole page. */
+/* A soft amber card with an amber icon, like the status bands on other pages: easy to spot, still calm. */
 .attention-warning {
   border-color: color-mix(in srgb, var(--amber) 35%, var(--border));
-  box-shadow: inset 3px 0 0 var(--amber);
+  background: var(--amber-soft);
 }
 
 .attention-more {

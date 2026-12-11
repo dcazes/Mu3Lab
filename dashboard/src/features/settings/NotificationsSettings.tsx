@@ -308,13 +308,13 @@ export function NotificationsSettings() {
                               <span>Warn when a drive is</span>
                               <Segmented
                                 label="Warn when a drive is"
-                                value={String(shown.drive_warning)}
+                                value={String(shown.drive_warning ?? 85)}
                                 options={[75, 85, 90].map((level) => ({
                                   value: String(level),
                                   label: `${level}% full`,
                                 }))}
                                 disabled={pending === 'drive'}
-                                onChange={(value) => void saveDriveWarning(Number(value), shown.drive_warning)}
+                                onChange={(value) => void saveDriveWarning(Number(value), shown.drive_warning ?? 85)}
                               />
                             </div>
                           )}

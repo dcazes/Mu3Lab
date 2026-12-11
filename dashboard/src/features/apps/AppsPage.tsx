@@ -138,7 +138,10 @@ function AppsPicture({ groups }: { groups: ReturnType<typeof appsStatus>['groups
             <Dot tone={tone} />
             {label} <b>{apps.length}</b>
           </span>
-          <span className="apps-picture-icons" title={apps.map((service) => service.name).join(', ')}>
+          <span
+            className={`apps-picture-icons${tone === 'gray' ? ' is-off' : ''}`}
+            title={apps.map((service) => service.name).join(', ')}
+          >
             {apps.map((service) => (
               <AppIcon key={service.id} id={service.id} size="sm" />
             ))}
