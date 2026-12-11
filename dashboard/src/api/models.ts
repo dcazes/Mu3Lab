@@ -68,6 +68,7 @@ export type ChatProvider = components['schemas']['ChatProvider'];
 export type ChatStatus = components['schemas']['ChatStatus'];
 export type ChecklistRequest = components['schemas']['ChecklistRequest'];
 export type ChecklistResponse = components['schemas']['ChecklistResponse'];
+export type ChecklistSeenRequest = components['schemas']['ChecklistSeenRequest'];
 export type CleanupRequest = components['schemas']['CleanupRequest'];
 export type ClientErrorRequest = components['schemas']['ClientErrorRequest'];
 export type ComputeRequest = components['schemas']['ComputeRequest'];

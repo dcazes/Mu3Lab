@@ -110,6 +110,16 @@ class SnapshotTests(unittest.TestCase):
         checklist.update("subject", {"devices": False})
         self.assertEqual(checklist.read("subject"), {"extension": True})
 
+    def test_a_second_browser_ticks_the_devices_step(self):
+        def seen(device):
+            return self.client.post("/api/v1/me/checklist/seen", headers=OPERATOR | MUTATION, json={"device": device})
+
+        first = "0f3c2a1b-aaaa-4bbb-8ccc-1234567890ab"
+        self.assertEqual(seen(first).json()["items"], {})
+        self.assertEqual(seen(first).json()["items"], {})  # the same browser again
+        self.assertEqual(seen("9e8d7c6b-aaaa-4bbb-8ccc-1234567890ab").json()["items"], {"devices": True})
+        self.assertEqual(seen("not a device id!").status_code, 422)
+
     def test_validation_does_not_echo_secret_inputs(self):
         secret = "do-not-return-this-master-password"
         response = self.client.post(

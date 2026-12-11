@@ -2544,6 +2544,11 @@ class Appearance(ApiModel):
     text: Literal["small", "default", "large"] = "default"
 
 
+class ChecklistSeenRequest(RequestModel):
+    # A random id this browser keeps for itself; it tells one device from another, nothing more.
+    device: str = Field(pattern=r"^[a-f0-9-]{8,40}$")
+
+
 class ChecklistResponse(ApiModel):
     ok: bool
     items: dict[str, bool]

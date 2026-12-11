@@ -53,6 +53,14 @@ def put_checklist(payload: models.ChecklistRequest, person: OwnerMutation) -> mo
     )
 
 
+@router.post("/me/checklist/seen", response_model=models.ChecklistResponse)
+def checklist_seen(payload: models.ChecklistSeenRequest, person: OwnerMutation) -> models.ChecklistResponse:
+    """This browser opened Mu3Lab; from a second one the devices step ticks itself."""
+    return models.ChecklistResponse.model_validate(
+        {"ok": True, "items": checklist.seen_on(str(person["subject_id"]), payload.device)}
+    )
+
+
 @router.get("/me/appearance", response_model=models.Appearance)
 def get_appearance(person: Owner) -> models.Appearance:
     return models.Appearance.model_validate(appearance.read(str(person["subject_id"])))

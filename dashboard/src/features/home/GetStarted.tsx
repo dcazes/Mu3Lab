@@ -2,6 +2,7 @@ import { ArrowRight, CheckCircle2, Circle } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
+  postJsonApi,
   putJsonApi,
   type AiModels,
   type ChecklistResponse,
@@ -26,6 +27,16 @@ const TAILSCALE_DOWNLOAD_URL = 'https://tailscale.com/download';
 const STORAGE_KEY = 'mu3lab.getStarted';
 
 type Guide = 'extension' | 'devices';
+
+/** A random id this browser keeps, so Mu3Lab can tell a second device from the first. */
+function browserId(): string {
+  let id = localStorage.getItem('mu3lab-browser');
+  if (!id) {
+    id = crypto.randomUUID();
+    localStorage.setItem('mu3lab-browser', id);
+  }
+  return id;
+}
 
 export function useGetStartedChecklist() {
   const { data: checklist, reload } = useApi<ChecklistResponse>('/api/v1/me/checklist');
@@ -56,6 +67,17 @@ export function useGetStartedChecklist() {
       .finally(() => {
         migrating.current = false;
       });
+  }, [checklist, reload]);
+  // Opened from a second browser (a phone, another laptop): the server ticks the devices step itself.
+  const reported = useRef(false);
+  useEffect(() => {
+    if (!checklist || checklist.items?.devices || reported.current) return;
+    reported.current = true;
+    void postJsonApi<ChecklistResponse>('/api/v1/me/checklist/seen', { device: browserId() })
+      .then((next) => {
+        if (next?.items?.devices) void reload();
+      })
+      .catch(() => undefined); // a convenience: the step can still be ticked by hand
   }, [checklist, reload]);
   const setItem = (key: string, value: boolean) => {
     void putJsonApi('/api/v1/me/checklist', { items: { [key]: value } })
