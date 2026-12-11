@@ -15,7 +15,7 @@ import { copyText } from '../../components/CopyField';
 import { useConfirm } from '../../components/Dialog';
 import { Callout, Card, Facts, PageHeader } from '../../components/Layout';
 import { Badge, Dot, StateBadge } from '../../components/Status';
-import { meterTone, Summary } from '../../components/Viz';
+import { driveTone, Summary } from '../../components/Viz';
 import type { Tone } from '../../lib/services';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
@@ -84,7 +84,7 @@ function ServerSummary({
     percent: drive.percent,
   }));
   const fullest = [...drives].sort((a, b) => b.percent - a.percent)[0];
-  const full = fullest ? meterTone(fullest.percent) : 'green';
+  const full = fullest ? driveTone(fullest.percent) : 'green';
   const network = tailscale.state === 'connected';
   const updateTrouble = update?.last_update?.state === 'needs_attention';
   const tone: Tone =

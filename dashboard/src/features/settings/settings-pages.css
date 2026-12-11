@@ -252,6 +252,16 @@
   border-top: 1px solid var(--border);
 }
 
+.notify-level {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 0 14px 12px 42px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
 .notify-row {
   display: flex;
   align-items: center;

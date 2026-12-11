@@ -922,6 +922,8 @@ class SystemResponse(ApiModel):
     disk: Metric
     drives: list[Drive] = Field(default_factory=list)
     backup: BackupReadiness
+    # Percent full at which drives turn amber and raise an alert (Settings > Notifications).
+    drive_warning: int = 85
 
 
 class IntegrationsResponseIntegrationsItem(ApiModel):
@@ -2233,6 +2235,7 @@ class AlertSettingsResponse(ApiModel):
     push_available: bool
     public_key: str
     devices: list[AlertDevice]
+    drive_warning: int
 
 
 class AlertsReadRequest(RequestModel):
@@ -2242,6 +2245,8 @@ class AlertsReadRequest(RequestModel):
 
 class AlertSettingsRequest(RequestModel):
     muted: list[AlertCategory] = Field(max_length=10)
+    # Administrators only: the household's drive warning level.
+    drive_warning: Literal[75, 85, 90] | None = None
 
 
 class PushKeys(RequestModel):

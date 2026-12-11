@@ -16,6 +16,7 @@ from fastapi import APIRouter, Request
 from fastapi.responses import HTMLResponse
 
 from ctl.alerts import checks as alert_checks
+from ctl.alerts import store as alert_store
 from ctl.api import machine_view, models, runtime
 from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
@@ -550,7 +551,9 @@ def machine_system(machine_id: str, person: Member) -> models.SystemResponse:
     report = records.get("status", f"system:{machine.id}")
     if not report:
         raise ApiError(404, f"{machine.name} hasn't reported yet.", code="no_report")
-    return models.SystemResponse.model_validate({"backup": {}, "tailnet_dns_name": machine.dns_name} | report)
+    return models.SystemResponse.model_validate(
+        {"backup": {}, "tailnet_dns_name": machine.dns_name} | report | {"drive_warning": alert_store.drive_warning()}
+    )
 
 
 def _refuse_wake(machine: registry.Machine) -> None:

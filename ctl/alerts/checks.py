@@ -31,7 +31,7 @@ log = logging.getLogger(__name__)
 ROOT = Path(__file__).resolve().parents[2]
 GB = 1000**3
 # Under 10% free, or 20 GB on a small drive (as Home's warning): time to make room.
-LOW_FRACTION, LOW_BYTES = 0.10, 20 * GB
+LOW_BYTES = 20 * GB
 # An app that stopped by itself is reported once it has stayed down this long (not for a blip).
 DOWN_FOR = timedelta(minutes=10)
 # The server's Tailscale sign-in ending: every device loses Mu3Lab that day.
@@ -135,11 +135,12 @@ def machine_backups(paths: RuntimePaths) -> list[Alert]:
 def space(paths: RuntimePaths) -> list[Alert]:
     """Drives Mu3Lab can use that are almost full."""
     found = []
+    warn_at = store.drive_warning(paths)
     for drive in storage.drives(paths):
         total, free = int(drive.get("size_bytes") or 0), int(drive.get("free_bytes") or 0)
         if drive.get("state") != "ok" or drive.get("new") or total <= 0:
             continue
-        if free < max(total * LOW_FRACTION, LOW_BYTES):
+        if free < max(total * (100 - warn_at) / 100, LOW_BYTES):
             found.append(
                 Alert(
                     f"storage:{drive['id']}",

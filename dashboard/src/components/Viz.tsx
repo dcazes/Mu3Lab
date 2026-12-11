@@ -13,6 +13,15 @@ import { Dot } from './Status';
 const clamp = (percent: number) => Math.min(100, Math.max(0, percent));
 export const meterTone = (percent: number): Tone => (percent >= 90 ? 'red' : percent >= 75 ? 'amber' : 'green');
 
+// Drives turn amber at the household's level (Settings > Notifications) and red at 95%. The level
+// arrives with every snapshot, before anything that draws a drive renders.
+let driveWarning = 85;
+export function setDriveWarning(level: number | undefined) {
+  driveWarning = level || 85;
+}
+export const driveTone = (percent: number): Tone =>
+  percent >= 95 ? 'red' : percent >= driveWarning ? 'amber' : 'green';
+
 /**
  * The sentence a page opens with, then its picture: what is true now, before any control. ``tone``
  * follows the Tone Rule: grey (the default) stopped or asleep on purpose, or information; amber
@@ -135,12 +144,14 @@ export function DriveBar({
         <span className="viz-drive-figure">
           {bytes(free)} free of {bytes(total)}
         </span>
-        {full >= 75 && <span className={`viz-drive-full tone-${meterTone(full)}`}>{Math.round(full)}% full</span>}
+        {driveTone(full) !== 'green' && (
+          <span className={`viz-drive-full tone-${driveTone(full)}`}>{Math.round(full)}% full</span>
+        )}
         {action}
       </div>
       {detail && <p className="viz-drive-detail">{detail}</p>}
       <div
-        className={`viz-drive-bar tone-${meterTone(full)}`}
+        className={`viz-drive-bar tone-${driveTone(full)}`}
         role="img"
         aria-label={`${bytes(used)} used of ${bytes(total)}${segments.map((s) => `, ${s.label} ${bytes(s.bytes)}`).join('')}`}
       >

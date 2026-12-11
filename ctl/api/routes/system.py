@@ -15,6 +15,7 @@ from pydantic import JsonValue
 from starlette.concurrency import run_in_threadpool
 
 from ctl import __version__, power, self_update
+from ctl.alerts import store as alert_store
 from ctl.api import models, runtime
 from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
@@ -112,18 +113,21 @@ def catalog(_member: Member) -> models.CatalogResponse:
 @router.get("/system", response_model=models.SystemResponse, response_model_exclude_none=True)
 def system(_member: Member) -> models.SystemResponse:
     return models.SystemResponse.model_validate(
-        records.get("status", "system")
-        or {
-            "ok": True,
-            "cpu_percent": 0,
-            "docker_ready": False,
-            "tailnet_dns_name": "",
-            "runtime_root": str(RuntimePaths().root),
-            "memory": {"total": 0, "used": 0, "percent": 0},
-            "disk": {"total": 0, "used": 0, "percent": 0},
-            "backup": {},
-            "observed_at": "",
-        }
+        (
+            records.get("status", "system")
+            or {
+                "ok": True,
+                "cpu_percent": 0,
+                "docker_ready": False,
+                "tailnet_dns_name": "",
+                "runtime_root": str(RuntimePaths().root),
+                "memory": {"total": 0, "used": 0, "percent": 0},
+                "disk": {"total": 0, "used": 0, "percent": 0},
+                "backup": {},
+                "observed_at": "",
+            }
+        )
+        | {"drive_warning": alert_store.drive_warning()}
     )
 
 

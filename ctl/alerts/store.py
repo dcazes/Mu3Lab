@@ -199,6 +199,23 @@ def set_muted(subject: str, kinds: Iterable[str], paths: RuntimePaths | None = N
     return set(chosen)
 
 
+# How full a drive gets before it is amber and raises an alert; red is always 95%. Household-wide.
+DRIVE_WARNINGS = (75, 85, 90)
+DRIVE_WARNING = 85
+HOUSEHOLD = "household"
+
+
+def drive_warning(paths: RuntimePaths | None = None) -> int:
+    level = records.get(SETTINGS, HOUSEHOLD, paths or RuntimePaths()).get("drive_warning")
+    return level if level in DRIVE_WARNINGS else DRIVE_WARNING
+
+
+def set_drive_warning(level: int, paths: RuntimePaths | None = None) -> None:
+    if level not in DRIVE_WARNINGS:
+        raise ValueError(f"choose one of {DRIVE_WARNINGS}")
+    records.put(SETTINGS, HOUSEHOLD, {"drive_warning": level}, paths or RuntimePaths())
+
+
 # ------------------------------------------------------------------ phones and computers
 
 

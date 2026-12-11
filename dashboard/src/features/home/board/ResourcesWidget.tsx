@@ -1,5 +1,5 @@
 import type { SystemResponse } from '../../../api';
-import { driveFree, meterTone } from '../../../components/Viz';
+import { driveFree, driveTone, meterTone } from '../../../components/Viz';
 import { Link } from '../../../lib/router';
 import { bytes } from '../../../lib/format';
 import { useMachineSystem } from '../../machines/useMachineSystem';
@@ -65,7 +65,7 @@ export function Meters({ system }: { system: SystemResponse }) {
           <span className="resource-label">{meter.label}</span>
           <span className="resource-detail muted">{meter.detail}</span>
           <span
-            className={`resource-bar tone-${meterTone(meter.percent)}`}
+            className={`resource-bar tone-${(meter.key === 'disk' || meter.key.startsWith('drive-') ? driveTone : meterTone)(meter.percent)}`}
             role="meter"
             aria-label={meter.label}
             aria-valuemin={0}

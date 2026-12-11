@@ -384,6 +384,22 @@
       "AlertSettingsRequest": {
         "additionalProperties": false,
         "properties": {
+          "drive_warning": {
+            "anyOf": [
+              {
+                "enum": [
+                  75,
+                  85,
+                  90
+                ],
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Drive Warning"
+          },
           "muted": {
             "items": {
               "enum": [
@@ -417,6 +433,10 @@
             "title": "Devices",
             "type": "array"
           },
+          "drive_warning": {
+            "title": "Drive Warning",
+            "type": "integer"
+          },
           "kinds": {
             "items": {
               "$ref": "#/components/schemas/AlertKind"
@@ -442,7 +462,8 @@
           "kinds",
           "push_available",
           "public_key",
-          "devices"
+          "devices",
+          "drive_warning"
         ],
         "title": "AlertSettingsResponse",
         "type": "object"
@@ -13066,6 +13087,11 @@
           "docker_ready": {
             "title": "Docker Ready",
             "type": "boolean"
+          },
+          "drive_warning": {
+            "default": 85,
+            "title": "Drive Warning",
+            "type": "integer"
           },
           "drives": {
             "items": {

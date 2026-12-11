@@ -16,7 +16,7 @@ import { Picker } from '../../components/Picker';
 import { Segmented } from '../../components/Segmented';
 import { Callout, Card, EmptyState, PageHeader } from '../../components/Layout';
 import { Badge } from '../../components/Status';
-import { DriveBar, driveFree, meterTone, Summary, type Segment } from '../../components/Viz';
+import { DriveBar, driveFree, driveTone, Summary, type Segment } from '../../components/Viz';
 import { displayName, drivesOf } from '../machines/machineText';
 import { bytes } from '../../lib/format';
 import { JOB_POLL_MS, jobActive } from '../../lib/jobs';
@@ -426,7 +426,7 @@ export function StorageSettings() {
   const fullest = usable
     .map((drive) => ({ drive, percent: 100 - (figures(drive).free / Math.max(figures(drive).total, 1)) * 100 }))
     .sort((a, b) => b.percent - a.percent)[0];
-  const fullTone = fullest ? meterTone(fullest.percent) : 'green';
+  const fullTone = fullest ? driveTone(fullest.percent) : 'green';
   const missing = data.drives.some((drive) => drive.state === 'missing');
   // Everything with a known size, on its drive. A media library is both a folder and a library: one segment.
   const sized = new Map<string, Segment[]>();

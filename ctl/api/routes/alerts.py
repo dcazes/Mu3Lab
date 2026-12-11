@@ -66,6 +66,7 @@ def _settings(subject: str, is_admin: bool) -> models.AlertSettingsResponse:
             "push_available": available,
             "public_key": push.public_key() if available else "",
             "devices": devices,
+            "drive_warning": store.drive_warning(),
         }
     )
 
@@ -81,6 +82,10 @@ async def change_settings(
     payload: models.AlertSettingsRequest, identity: OwnerMutation
 ) -> models.AlertSettingsResponse:
     subject, is_admin = _who(identity)
+    if payload.drive_warning is not None:
+        if not is_admin:
+            raise ApiError(403, "Only an administrator can change when drives warn.")
+        await run_in_threadpool(store.set_drive_warning, payload.drive_warning)
     await run_in_threadpool(store.set_muted, subject, payload.muted)
     return await run_in_threadpool(_settings, subject, is_admin)
 

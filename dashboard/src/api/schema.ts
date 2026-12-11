@@ -3815,6 +3815,8 @@ export interface components {
     };
     /** AlertSettingsRequest */
     AlertSettingsRequest: {
+      /** Drive Warning */
+      drive_warning?: (75 | 85 | 90) | null;
       /** Muted */
       muted: ('backups' | 'storage' | 'apps' | 'updates' | 'network' | 'machines' | 'personal')[];
     };
@@ -3822,6 +3824,8 @@ export interface components {
     AlertSettingsResponse: {
       /** Devices */
       devices: components['schemas']['AlertDevice'][];
+      /** Drive Warning */
+      drive_warning: number;
       /** Kinds */
       kinds: components['schemas']['AlertKind'][];
       /**
@@ -8909,6 +8913,11 @@ export interface components {
       disk_usage?: components['schemas']['DiskUsage'] | null;
       /** Docker Ready */
       docker_ready: boolean;
+      /**
+       * Drive Warning
+       * @default 85
+       */
+      drive_warning?: number;
       /** Drives */
       drives?: components['schemas']['Drive'][];
       gpu?: components['schemas']['GpuMemory'] | null;

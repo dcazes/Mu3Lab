@@ -19,7 +19,8 @@ import type { AlertSettingsResponse, OkResponse } from '../../api';
 import { postJsonApi, putJsonApi } from '../../api/client';
 import { Button } from '../../components/Button';
 import { Callout, Card, PageHeader } from '../../components/Layout';
-import { Flow, Summary } from '../../components/Viz';
+import { Segmented } from '../../components/Segmented';
+import { Flow, setDriveWarning, Summary } from '../../components/Viz';
 import { toastUndo } from '../../lib/undo';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
@@ -77,6 +78,18 @@ export function NotificationsSettings() {
     if (!next) return;
     update(next);
     if (before) toastUndo('Saved', () => void saveMuted(before), 'alert-kinds');
+  };
+  // Household-wide (administrators only): how full a drive gets before it turns amber and alerts.
+  const saveDriveWarning = async (level: number, before: number) => {
+    if (!shown) return;
+    const muted = shown.kinds.filter((item) => item.muted).map((item) => item.id);
+    const next = await run('drive', () =>
+      putJsonApi<AlertSettingsResponse>('/api/v1/alerts/settings', { muted, drive_warning: level }),
+    );
+    if (!next) return;
+    update(next);
+    setDriveWarning(level);
+    toastUndo('Saved', () => void saveDriveWarning(before, level), 'drive-warning');
   };
   const toggle = (kinds: string[], hear: boolean) => {
     if (!shown) return;
@@ -290,6 +303,21 @@ export function NotificationsSettings() {
                               onChange={(event) => toggle([kind.id], event.target.checked)}
                             />
                           </label>
+                          {kind.id === 'storage' && (
+                            <div className="notify-level">
+                              <span>Warn when a drive is</span>
+                              <Segmented
+                                label="Warn when a drive is"
+                                value={String(shown.drive_warning)}
+                                options={[75, 85, 90].map((level) => ({
+                                  value: String(level),
+                                  label: `${level}% full`,
+                                }))}
+                                disabled={pending === 'drive'}
+                                onChange={(value) => void saveDriveWarning(Number(value), shown.drive_warning)}
+                              />
+                            </div>
+                          )}
                         </li>
                       );
                     })}

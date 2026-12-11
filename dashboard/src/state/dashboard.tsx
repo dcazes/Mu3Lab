@@ -8,6 +8,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react';
+import { setDriveWarning } from '../components/Viz';
 import { jobActive } from '../lib/jobs';
 import { resolvePath, usePath } from '../lib/router';
 import { isWorking } from '../lib/services';
@@ -291,6 +292,7 @@ export function useDashboardLoader(): DashboardValue {
           ? '/api/v1/snapshot?status=true'
           : '/api/v1/snapshot';
         const snapshot = await api<SnapshotResponse>(path, undefined, POLL_TIMEOUT_MS);
+        setDriveWarning(snapshot.system.drive_warning);
         setData(snapshot);
         setFailedSources([]);
       } catch (error) {

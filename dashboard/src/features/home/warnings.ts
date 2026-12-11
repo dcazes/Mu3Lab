@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import type { DismissedResponse, Metric } from '../../api';
 import { postJsonApi } from '../../api/client';
 import { needsAttention, stateLabel } from '../../lib/services';
-import { driveFree, meterTone } from '../../components/Viz';
+import { driveFree, driveTone } from '../../components/Viz';
 import { bytes } from '../../lib/format';
 import { useDashboard, useIsAdmin, useMachine } from '../../state/dashboard';
 import { displayName, notAnswering } from '../machines/machineText';
@@ -43,9 +43,9 @@ function useDismissed() {
   return [dismissed, dismiss] as const;
 }
 
-/** Amber or red on the same figure and levels as the System chip and every drive bar (the server's percent, meterTone). */
+/** Amber or red on the same figure and levels as the System chip and every drive bar (the server's percent, driveTone). */
 export function lowOnSpace(drive: Pick<Metric, 'total' | 'percent'>) {
-  return drive.total > 0 && meterTone(drive.percent) !== 'green';
+  return drive.total > 0 && driveTone(drive.percent) !== 'green';
 }
 
 /** Home's warnings and the apps at work; the sidebar's status counts the same warnings. */
@@ -114,7 +114,7 @@ export function useHomeNotices() {
             const free = bytes(driveFree(drive));
             return warning(
               `disk-${drive.mount}`,
-              `disk|${drive.mount}|${meterTone(drive.percent)}`,
+              `disk|${drive.mount}|${driveTone(drive.percent)}`,
               drive.role === 'backups'
                 ? `${drive.name}, the backup drive, has ${free} left. Backups stop once it is full.`
                 : `${drive.name} has ${free} left. Installs and updates fail once it is full; Settings, System shows what uses it.`,

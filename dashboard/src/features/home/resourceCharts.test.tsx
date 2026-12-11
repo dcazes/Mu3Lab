@@ -1,6 +1,7 @@
 import { cleanup, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { SystemResponse } from '../../api';
+import { driveTone, setDriveWarning } from '../../components/Viz';
 import { bytes } from '../../lib/format';
 import { dashboardData, renderWithDashboard } from '../../test/fixtures';
 import { ResourceCharts, buildShares } from './ResourceCharts';
@@ -66,11 +67,14 @@ describe('disk on two drives', () => {
 });
 
 describe('low on space', () => {
-  it('warns from 75% full, as the System chip and every drive bar turn amber', () => {
-    expect(lowOnSpace({ total: 467.9 * GB, percent: 67 })).toBe(false);
-    expect(lowOnSpace({ total: 467.9 * GB, percent: 77.6 })).toBe(true);
-    expect(lowOnSpace({ total: 100 * GB, percent: 92 })).toBe(true);
+  it('warns from the household level (85% unless changed), as every drive bar turns amber', () => {
+    expect(lowOnSpace({ total: 467.9 * GB, percent: 77.6 })).toBe(false);
+    expect(lowOnSpace({ total: 100 * GB, percent: 86 })).toBe(true);
     expect(lowOnSpace({ total: 0, percent: 0 })).toBe(false);
+    setDriveWarning(75);
+    expect(lowOnSpace({ total: 467.9 * GB, percent: 77.6 })).toBe(true);
+    expect(driveTone(96)).toBe('red');
+    setDriveWarning(undefined);
   });
 });
 

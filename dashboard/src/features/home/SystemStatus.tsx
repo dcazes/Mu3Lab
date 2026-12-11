@@ -1,7 +1,7 @@
 import { ChevronDown } from 'lucide-react';
 import { useRef, useState } from 'react';
 import { Dot } from '../../components/Status';
-import { driveFree, meterTone } from '../../components/Viz';
+import { driveFree, driveTone, meterTone } from '../../components/Viz';
 import { bytes } from '../../lib/format';
 import type { Tone } from '../../lib/services';
 import { usePopover } from '../../lib/usePopover';
@@ -48,10 +48,11 @@ export function SystemStatus() {
   const cpu = Math.round(system.cpu_percent);
   // Graphics memory is not in the warning colour: a loaded model fills it on purpose.
   const gpu = system.gpu ? Math.round((system.gpu.used / (system.gpu.total || 1)) * 100) : null;
-  // The same levels as every other meter and drive bar (meterTone), over every drive.
-  const tone = [ram, cpu, ...[system.disk, ...(system.drives ?? [])].map((drive) => drive.percent)]
-    .map(meterTone)
-    .reduce((worst, current) => (RANK[current] > RANK[worst] ? current : worst));
+  // The same levels as every other meter (meterTone) and drive bar (driveTone).
+  const tone = [
+    ...[ram, cpu].map(meterTone),
+    ...[system.disk, ...(system.drives ?? [])].map((drive) => driveTone(drive.percent)),
+  ].reduce((worst, current) => (RANK[current] > RANK[worst] ? current : worst));
   return (
     <section className="status-strip" aria-label="System status" ref={root}>
       <div className="status-chips">

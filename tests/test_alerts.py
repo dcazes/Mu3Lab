@@ -119,7 +119,7 @@ class PushTests(Runtime):
 
 
 class CheckTests(Runtime):
-    def test_a_drive_under_ten_percent_or_twenty_gigabytes_is_almost_full(self):
+    def test_a_drive_past_the_warning_level_or_under_twenty_gigabytes_is_almost_full(self):
         drives = [
             {"id": "main", "name": "Main drive", "size_bytes": 500e9, "free_bytes": 30e9, "state": "ok"},
             {"id": "/mnt/storage", "name": "Storage", "size_bytes": 100e9, "free_bytes": 19e9, "state": "ok"},
@@ -132,6 +132,19 @@ class CheckTests(Runtime):
             found = checks.space(self.paths)
         self.assertEqual([alert.key for alert in found], ["storage:main", "storage:/mnt/storage"])
         self.assertIn("30 GB left of 500 GB", found[0].body)
+
+    def test_the_household_drive_warning_level_decides_when_a_drive_is_almost_full(self):
+        drives = [{"id": "main", "name": "Main drive", "size_bytes": 500e9, "free_bytes": 70e9, "state": "ok"}]  # 86%
+        with (
+            patch("ctl.alerts.checks.storage.drives", return_value=drives),
+            patch("ctl.alerts.checks.libraries.catalog", return_value=[]),
+        ):
+            self.assertEqual(store.drive_warning(self.paths), 85)
+            self.assertEqual(len(checks.space(self.paths)), 1)
+            store.set_drive_warning(90, self.paths)
+            self.assertEqual(checks.space(self.paths), [])
+        with self.assertRaises(ValueError):
+            store.set_drive_warning(50, self.paths)
 
     def test_the_tailscale_key_warns_two_weeks_ahead(self):
         def run(soon):
