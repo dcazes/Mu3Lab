@@ -374,6 +374,13 @@ class ContextForge:
             raise
         return data if isinstance(data, dict) else {}
 
+    def delete_user(self, email: str) -> bool:
+        """Delete someone's ContextForge account; False when they had none."""
+        if self.user(email) is None:
+            return False
+        self.request("DELETE", f"/v1/auth/email/admin/users/{email}")
+        return True
+
     def remove_admin(self, email: str) -> None:
         """Take ContextForge's administrator rights from someone, if they have an account and the rights."""
         current = self.user(email)
