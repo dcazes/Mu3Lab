@@ -130,22 +130,22 @@ def proposals(reply: dict[str, Any], photo: str, settings: dict[str, Any]) -> li
                     },
                 )
             )
-    if kind in ("receipt", "groceries") and items and settings.get("grocy", True):
+    if kind in ("receipt", "groceries") and items and settings.get("stock", True):
         found.append(
             Proposal(
-                f"{photo}:grocy",
+                f"{photo}:stock",
                 f"Add {len(items)} to Grocy: {named}",
-                data={"step": "grocy", "photo": photo, "items": items},
+                data={"step": "stock", "photo": photo, "items": items},
             )
         )
     product = reply.get("product") if isinstance(reply.get("product"), dict) else {}
-    if kind == "product" and product.get("name") and settings.get("homebox", True):
+    if kind == "product" and product.get("name") and settings.get("things", True):
         until = str(product.get("warranty_until") or "")
         found.append(
             Proposal(
-                f"{photo}:homebox",
+                f"{photo}:things",
                 f"Add {product['name']} to HomeBox" + (f", warranty until {until}" if until else ""),
-                data={"step": "homebox", "photo": photo, "product": product},
+                data={"step": "things", "photo": photo, "product": product},
             )
         )
     return found
@@ -176,9 +176,9 @@ def _apply(run: Run, data: dict[str, Any]) -> str:
             float(data["amount"]), str(data.get("payee") or ""), day, "Receipt photo"
         )
         return f"Added to {account} in Actual Budget"
-    if step == "grocy":
+    if step == "stock":
         return run.step("inventory", "add_items")(list(data.get("items") or []))
-    if step == "homebox":
+    if step == "things":
         return run.step("home_inventory", "add_item")(dict(data.get("product") or {}))
     raise AutomationError("Mu3Lab does not know that step.")
 
@@ -193,8 +193,8 @@ PHOTOS = Automation(
     fields=(
         Field("paperless", "switch", "File receipts in Paperless", default=True),
         Field("budget", "switch", "Add receipts to Actual Budget", default=True),
-        Field("grocy", "switch", "Add what was bought to Grocy", default=True),
-        Field("homebox", "switch", "Add products to HomeBox with their warranty", default=True),
+        Field("stock", "switch", "Add what was bought to Grocy", default=True),
+        Field("things", "switch", "Add products to HomeBox with their warranty", default=True),
     ),
 )
 

@@ -184,7 +184,7 @@ class PhotoTests(unittest.TestCase):
             "total": "23.5",
             "items": [{"name": "Milk", "quantity": "2"}, {"name": ""}],
         }
-        found = photos.proposals(reply, "abc.jpg", {"paperless": True, "budget": True, "grocy": True})
+        found = photos.proposals(reply, "abc.jpg", {"paperless": True, "budget": True, "stock": True})
         self.assertEqual(
             [item.title for item in found],
             [
@@ -195,7 +195,7 @@ class PhotoTests(unittest.TestCase):
         )
         self.assertEqual(found[2].data["items"], [{"name": "Milk", "quantity": 2}])
         self.assertEqual(
-            len(photos.proposals(reply, "abc.jpg", {"paperless": False, "budget": False, "grocy": False})), 0
+            len(photos.proposals(reply, "abc.jpg", {"paperless": False, "budget": False, "stock": False})), 0
         )
 
     def test_a_product_label_goes_to_homebox(self) -> None:
