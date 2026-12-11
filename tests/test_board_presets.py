@@ -92,6 +92,11 @@ class PresetTests(unittest.TestCase):
         self.assertNotIn("System", self.names())
         self.assertIn("System", self.names(is_admin=True))
 
+    def test_someone_who_kept_only_an_admin_board_still_has_a_board(self) -> None:
+        self.offered += _offered("system", "keys", "clock")
+        home_board.save_tabs("u", [{"id": "preset-system", "name": "System"}], is_admin=True)
+        self.assertEqual(self.names(is_admin=False)[0], "Home")
+
     def test_the_household_board_keeps_its_name(self) -> None:
         home_board.save("admin", [{"id": "a", "kind": "clock"}], is_admin=True)
         home_board.save_tabs("admin", [{"id": "home", "name": "Our home"}], is_admin=True)

@@ -20,6 +20,15 @@ from ctl.chat import chat_ops, chat_recent
 from ctl.home import app_widgets, home_board, home_search, home_widgets, thermostat, voice
 from ctl.host.runtime import RuntimePaths
 
+
+def _length(request: Request) -> int:
+    """The body's declared size (0 when not given or not a number; the body is checked again once read)."""
+    try:
+        return int(request.headers.get("content-length") or 0)
+    except ValueError:
+        return 0
+
+
 router = APIRouter(prefix="/api/v1/home", tags=["home"], route_class=ContractRoute)
 
 
@@ -395,7 +404,7 @@ async def transcribe(request: Request, person: OwnerMutation) -> models.Transcri
     media_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
     if not media_type.startswith("audio/"):
         raise ApiError(415, "Send the recording as audio.", code="not_audio")
-    if int(request.headers.get("content-length") or 0) > voice.MAX_AUDIO:
+    if _length(request) > voice.MAX_AUDIO:
         raise ApiError(413, "That recording is too long; keep it to a few minutes.", code="too_long")
     audio = await request.body()
     try:

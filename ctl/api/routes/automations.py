@@ -17,6 +17,15 @@ from ctl.catalog.platform_apps import by_capability
 from ctl.home.app_widgets import NeedsSetup, WidgetContext, WidgetError
 from ctl.host.runtime import RuntimePaths
 
+
+def _length(request: Request) -> int:
+    """The body's declared size (0 when not given or not a number; the body is checked again once read)."""
+    try:
+        return int(request.headers.get("content-length") or 0)
+    except ValueError:
+        return 0
+
+
 router = APIRouter(prefix="/api/v1/automations", tags=["automations"], route_class=ContractRoute)
 FLOW_ID = re.compile(r"^[A-Za-z0-9]{1,40}$")
 
@@ -81,7 +90,7 @@ async def send_photo(request: Request, person: OwnerMutation) -> models.PhotoRes
     from ctl.automations import photos
 
     media_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
-    if int(request.headers.get("content-length") or 0) > photos.MAX_PHOTO:
+    if _length(request) > photos.MAX_PHOTO:
         raise ApiError(413, "That photo is too large (12 MB at most).", code="too_large")
     image = await request.body()
     uid, is_admin = _who(person)

@@ -853,6 +853,9 @@ def _tabs(uid: str, *, is_admin: bool, machine: str = "") -> tuple[list[dict[str
             if not tab["widgets"]:
                 continue
         shown.append(tab)
+    if not shown:
+        # Every board they kept is one they may no longer see (an administrator's System board).
+        shown = _first_tabs(machine)
     addable = []
     for preset in PRESETS:
         if (preset.admin_only and not is_admin) or any(tab.get("preset") == preset.id for tab in shown):
