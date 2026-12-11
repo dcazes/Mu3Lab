@@ -18,7 +18,7 @@ def bills(ctx: WidgetContext, tag: str) -> list[dict[str, Any]]:
         ctx.get(
             "/api/documents/",
             params={"tags__name__iexact": tag, "ordering": "-added", "page_size": NEWEST},
-            headers={"Authorization": f"Token {key}", "Accept": "application/json; version=5"},
+            headers={"Authorization": f"Token {key}", "Accept": "application/json; version=9"},
         )
         or {}
     )

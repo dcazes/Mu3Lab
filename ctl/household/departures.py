@@ -476,7 +476,7 @@ def zipped(export_id: str, paths: RuntimePaths | None = None) -> tuple[str, Iter
         pipe = _Pipe()
         with zipfile.ZipFile(pipe, "w", allowZip64=True) as archive:  # type: ignore[arg-type]
             for path in sorted(folder.rglob("*")):
-                if not path.is_file() or path.is_symlink() or path.name.startswith(f".{MANIFEST}"):
+                if not path.is_file() or path.is_symlink() or path.name.startswith("."):
                     continue
                 kind = zipfile.ZIP_STORED if path.suffix.lower() in STORED else zipfile.ZIP_DEFLATED
                 info = zipfile.ZipInfo.from_file(path, f"{export_id}/{path.relative_to(folder)}")
