@@ -183,9 +183,9 @@ KINDS: dict[str, Kind] = {
                 "view",
                 "choice",
                 "Opens on",
-                hint="By size: a wide, short widget opens on the week, a square or tall one on the month. "
-                "A small widget shows your next events instead.",
-                options=(("auto", "By size"), ("month", "Month"), ("week", "Week")),
+                hint="Upcoming lists your next events day by day. You can switch right on the widget too; "
+                "a small widget always shows Upcoming.",
+                options=(("upcoming", "Upcoming"), ("week", "Week"), ("month", "Month")),
             ),
             Field("week_start", "choice", "Weeks start on", options=(("sunday", "Sunday"), ("monday", "Monday"))),
         ),

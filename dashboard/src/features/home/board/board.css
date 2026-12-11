@@ -1214,12 +1214,32 @@ body > li[data-kind] .board-kind-detail {
   font-size: var(--text-xs);
 }
 
-/* A small calendar: today's date, then the next events (CalendarWidget's Agenda). */
-.cal-agenda {
+/* Upcoming (CalendarWidget): today's date large, then the next events day by day. */
+.cal-wrap {
   display: flex;
   flex-direction: column;
   gap: 6px;
   height: 100%;
+}
+
+.cal-switch {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.cal-upcoming {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.cal-upcoming-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .cal-agenda-date {
@@ -1227,6 +1247,7 @@ body > li[data-kind] .board-kind-detail {
   align-items: baseline;
   gap: 8px;
   min-width: 0;
+  margin: 0;
   color: var(--text-2);
   font-size: var(--text-sm);
   white-space: nowrap;
@@ -1251,77 +1272,149 @@ body > li[data-kind] .board-kind-detail {
   font-size: inherit;
 }
 
-/* Wide and short: the date on the left, the events in columns beside it. */
-.cal-agenda.is-side {
-  flex-direction: row;
-  gap: 16px;
-}
-
-.cal-agenda.is-side .cal-agenda-date {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  flex: none;
-  width: 88px;
-}
-
-.cal-agenda.is-side .cal-agenda-date strong {
-  font-size: var(--text-4xl);
-}
-
-.cal-agenda.is-side .cal-agenda-date small {
-  display: block;
-  margin: 0;
-}
-
-.cal-agenda.is-side .cal-agenda-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-  gap: 4px 16px;
-}
-
-.cal-agenda.is-side .cal-agenda-list li + li {
-  margin-top: 0;
-}
-
-.cal-agenda.is-short {
-  gap: 4px;
-}
-
-.cal-agenda.is-short .cal-agenda-date strong {
+.cal-upcoming.is-short .cal-agenda-date strong {
   font-size: var(--text-xl);
 }
 
-.cal-agenda-list li {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  min-height: 22px;
-  padding: 2px 0 2px 8px;
-  border-left: 2px solid var(--accent);
+.cal-add-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
   font-size: var(--text-sm);
+  cursor: pointer;
 }
 
-.cal-agenda-list li + li {
-  margin-top: 4px;
+.cal-add-button svg {
+  width: 14px;
+  height: 14px;
 }
 
-.cal-agenda-when {
-  flex: none;
-  color: var(--text-3);
-  font-variant-numeric: tabular-nums;
+.cal-days {
+  display: grid;
+  gap: 10px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
 }
 
-.cal-agenda-title {
-  min-width: 0;
+.cal-days h4 {
+  margin: 0 0 4px;
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.cal-days h4.is-today {
+  color: var(--accent-text);
+}
+
+.cal-days ul {
+  display: grid;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cal-event {
+  border-left: 3px solid var(--accent);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: var(--accent-soft);
+}
+
+.cal-event.is-all-day {
+  border-left-color: var(--green);
+  background: color-mix(in srgb, var(--green) 10%, transparent);
+}
+
+.cal-event-main {
+  display: grid;
+  width: 100%;
+  padding: 4px 8px;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.cal-event-title {
   overflow: hidden;
+  font-size: var(--text-sm);
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+.cal-event-time {
+  color: var(--text-2);
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.cal-event-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 8px 6px;
+  font-size: var(--text-xs);
+}
+
+.cal-event-delete {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: none;
+  color: var(--red);
+  font: inherit;
+  cursor: pointer;
+}
+
+.cal-event-delete svg {
+  width: 13px;
+  height: 13px;
+}
+
 .cal-agenda-empty {
   font-size: var(--text-sm);
+}
+
+.cal-add {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
+
+.cal-add input,
+.cal-add select {
+  min-height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+}
+
+.cal-add-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .cal-problem {

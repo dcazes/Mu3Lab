@@ -3,19 +3,21 @@ import dayGridPlugin from '@fullcalendar/daygrid';
 import interactionPlugin from '@fullcalendar/interaction';
 import listPlugin from '@fullcalendar/list';
 import FullCalendar from '@fullcalendar/react';
-import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import { api, type CalendarEvents } from '../../../api';
+import { ChevronLeft, ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react';
+import { toast } from 'sonner';
+import { api, type CalendarEvents, deleteApi, postJsonApi } from '../../../api';
+import { Button } from '../../../components/Button';
 import { Segmented } from '../../../components/Segmented';
 import { useApi } from '../../../lib/useApi';
 import { errorText } from '../../../lib/format';
 import { Link } from '../../../lib/router';
-import { FitList, useBox } from './size';
+import { useBox } from './size';
 import type { WidgetProps } from './widgets';
 
 type View = 'month' | 'week';
 interface CalendarWidgetSettings {
-  view?: 'auto' | View;
+  view?: 'upcoming' | View;
   week_start?: 'sunday' | 'monday';
 }
 
@@ -52,57 +54,204 @@ export const parseWhen = (value: string) => new Date(/^\d{4}-\d{2}-\d{2}$/.test(
 
 const dayKey = (date: Date) => `${date.getFullYear()}-${date.getMonth()}-${date.getDate()}`;
 
-/** "3:00 PM" today, "Thu 27" after; "All day" for all-day events today. */
-function when(event: CalendarEvents['events'][number], start: Date, first: Date) {
-  const sameDay = dayKey(start) === dayKey(first);
-  if (sameDay) return event.all_day ? 'All day' : clock(start);
-  return start.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric' });
+const addDays = (date: Date, days: number) => {
+  const next = new Date(date);
+  next.setDate(next.getDate() + days);
+  return next;
+};
+const isoDay = (date: Date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+
+/** "Today", "Tomorrow", then "Sat 13 Dec". */
+function dayName(day: Date, today: Date) {
+  if (dayKey(day) === dayKey(today)) return 'Today';
+  if (dayKey(day) === dayKey(addDays(today, 1))) return 'Tomorrow';
+  return day.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+type Event = CalendarEvents['events'][number];
+
+/** A new event in a few taps: what, which day, and a start time (none: all day) with a length. */
+function QuickAdd({ onDone }: { onDone: (added: boolean) => void }) {
+  const [title, setTitle] = useState('');
+  const [day, setDay] = useState(() => isoDay(new Date()));
+  const [time, setTime] = useState('');
+  const [minutes, setMinutes] = useState('60');
+  const [saving, setSaving] = useState(false);
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setSaving(true);
+    try {
+      const start = time ? new Date(`${day}T${time}`) : null;
+      await postJsonApi('/api/v1/calendar/events', {
+        title: title.trim(),
+        all_day: !start,
+        start: start ? start.toISOString() : day,
+        end: start
+          ? new Date(start.getTime() + Number(minutes) * 60_000).toISOString()
+          : isoDay(addDays(parseWhen(day), 1)),
+      });
+      toast.success(`Added ${title.trim()}`);
+      onDone(true);
+    } catch (cause) {
+      toast.error(`Not added: ${errorText(cause)}`);
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <form className="cal-add" onSubmit={(event) => void submit(event)}>
+      <input
+        aria-label="What"
+        placeholder="What’s happening?"
+        required
+        maxLength={256}
+        autoFocus
+        value={title}
+        onChange={(event) => setTitle(event.target.value)}
+      />
+      <div className="cal-add-row">
+        <input type="date" aria-label="Day" required value={day} onChange={(event) => setDay(event.target.value)} />
+        <input
+          type="time"
+          aria-label="Starts at (leave empty for all day)"
+          title="Leave empty for all day"
+          value={time}
+          onChange={(event) => setTime(event.target.value)}
+        />
+        {time && (
+          <select aria-label="How long" value={minutes} onChange={(event) => setMinutes(event.target.value)}>
+            <option value="30">30 min</option>
+            <option value="60">1 hour</option>
+            <option value="90">1½ hours</option>
+            <option value="120">2 hours</option>
+            <option value="180">3 hours</option>
+          </select>
+        )}
+      </div>
+      <div className="cal-add-row">
+        <Button type="submit" variant="primary" size="sm" loading={saving}>
+          Add {time ? 'event' : 'all-day event'}
+        </Button>
+        <Button size="sm" onClick={() => onDone(false)}>
+          Cancel
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** One event: its time, title and a coloured edge; tapping it shows what can be done with it. */
+function EventRow({ event, start, end, onDeleted }: { event: Event; start: Date; end: Date; onDeleted: () => void }) {
+  const [open, setOpen] = useState(false);
+  const time = event.all_day ? 'All day' : `${clock(start)} – ${clock(end)}`;
+  const remove = async () => {
+    try {
+      await deleteApi(`/api/v1/calendar/events/${encodeURIComponent(event.id)}`, { revision: event.revision ?? '' });
+      toast.success(`Deleted ${event.title || 'the event'}`);
+      onDeleted();
+    } catch (cause) {
+      toast.error(`Not deleted: ${errorText(cause)}`);
+    }
+  };
+  return (
+    <li className={`cal-event${open ? ' is-open' : ''}${event.all_day ? ' is-all-day' : ''}`}>
+      <button type="button" className="cal-event-main" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <span className="cal-event-title">{event.title || 'Untitled'}</span>
+        <span className="cal-event-time">{time}</span>
+      </button>
+      {open && (
+        <span className="cal-event-actions">
+          <Link to="/calendar" className="widget-link">
+            Open in Calendar
+          </Link>
+          {event.editable !== false && (
+            <button type="button" className="cal-event-delete" onClick={() => void remove()}>
+              <Trash2 aria-hidden />
+              Delete
+            </button>
+          )}
+        </span>
+      )}
+    </li>
+  );
 }
 
 /**
- * A small calendar: today's date, then the next events as rows, as many as fit, then "+N more".
- * Used when the widget is too narrow or short for a month (or a week list) to read well.
+ * Upcoming: today's date large, then the next events day by day ("Today", "Tomorrow", "Sat 13 Dec"),
+ * as many days as fit, with Add for a new one. Tapping an event opens it, or deletes it.
  */
-function Agenda({ short, side }: { short: boolean; side: boolean }) {
+function Upcoming({ short }: { short: boolean }) {
   const now = useMinute();
+  const [adding, setAdding] = useState(false);
   const first = new Date(now);
   first.setHours(0, 0, 0, 0);
-  const until = new Date(first);
-  until.setDate(until.getDate() + 30);
-  const params = new URLSearchParams({ start: first.toISOString(), end: until.toISOString(), limit: '50' });
-  const { data, error } = useApi<CalendarEvents>(`/api/v1/calendar/events?${params}`, { interval: 5 * 60_000 });
+  const until = addDays(first, 30);
+  const params = new URLSearchParams({ start: first.toISOString(), end: until.toISOString(), limit: '60' });
+  const { data, error, reload } = useApi<CalendarEvents>(`/api/v1/calendar/events?${params}`, {
+    interval: 5 * 60_000,
+  });
   const events = (data?.events ?? [])
     .map((event) => ({ event, start: parseWhen(event.start), end: parseWhen(event.end || event.start) }))
     // Still on: an all-day event lasts the day, a timed one until it ends.
     .filter(({ event, end }) => (event.all_day ? end.getTime() > first.getTime() : end.getTime() > now))
     .sort((a, b) => a.start.getTime() - b.start.getTime());
-  const heading = new Date(now);
+  // Each event under the day it starts on (or today, for one that began before and is still on).
+  const days = new Map<string, { day: Date; items: typeof events }>();
+  for (const item of events) {
+    const day = item.start < first ? first : new Date(item.start.getFullYear(), item.start.getMonth(), item.start.getDate());
+    const entry = days.get(dayKey(day)) ?? { day, items: [] };
+    entry.items.push(item);
+    days.set(dayKey(day), entry);
+  }
+  const today = new Date(now);
+  if (adding)
+    return (
+      <QuickAdd
+        onDone={(added) => {
+          setAdding(false);
+          if (added) void reload();
+        }}
+      />
+    );
   return (
-    <div className={`cal-agenda${short ? ' is-short' : ''}${side ? ' is-side' : ''}`}>
-      <p className="cal-agenda-date">
-        <strong>{heading.getDate()}</strong>
-        <span>
-          {heading.toLocaleDateString(undefined, { weekday: short && !side ? 'short' : 'long' })}
-          {!short && <small>{heading.toLocaleDateString(undefined, { month: 'long' })}</small>}
-        </span>
-      </p>
+    <div className={`cal-upcoming${short ? ' is-short' : ''}`}>
+      <div className="cal-upcoming-head">
+        <p className="cal-agenda-date">
+          <strong>{today.getDate()}</strong>
+          <span>
+            {today.toLocaleDateString(undefined, { weekday: 'long' })}
+            {!short && <small>{today.toLocaleDateString(undefined, { month: 'long' })}</small>}
+          </span>
+        </p>
+        <button type="button" className="cal-add-button" onClick={() => setAdding(true)} aria-label="Add an event">
+          <Plus aria-hidden />
+          {!short && 'Add'}
+        </button>
+      </div>
       {error || data?.ok === false ? (
         <p className="widget-error">{error || data?.error || 'The calendar could not be loaded.'}</p>
       ) : !data ? (
         <p className="muted">Loading…</p>
-      ) : events.length ? (
-        <FitList
-          className="cal-agenda-list"
-          label="Coming up"
-          more={(hidden) => <Link to="/calendar">+{hidden} more</Link>}
-        >
-          {events.map(({ event, start }) => (
-            <li key={`${event.id}-${event.start}`} title={event.title || 'Untitled'}>
-              <span className="cal-agenda-when">{when(event, start < first ? first : start, first)}</span>
-              <span className="cal-agenda-title">{event.title || 'Untitled'}</span>
+      ) : days.size ? (
+        <ol className="cal-days" aria-label="Coming up">
+          {[...days.values()].map(({ day, items }) => (
+            <li key={dayKey(day)}>
+              <h4 className={dayKey(day) === dayKey(today) ? 'is-today' : undefined}>{dayName(day, today)}</h4>
+              <ul>
+                {items.map(({ event, start, end }) => (
+                  <EventRow
+                    key={`${event.id}-${event.start}`}
+                    event={event}
+                    start={start}
+                    end={end}
+                    onDeleted={() => void reload()}
+                  />
+                ))}
+              </ul>
             </li>
           ))}
-        </FitList>
+        </ol>
       ) : (
         <p className="muted cal-agenda-empty">Nothing in the next 30 days.</p>
       )}
@@ -115,28 +264,50 @@ function Agenda({ short, side }: { short: boolean; side: boolean }) {
  * (as the page does): a month with as many events as each day has room for, or the week as a list;
  * picking a day, or a day's "+ more", opens its week. Without room for that, the next events.
  */
-export function CalendarWidget({ widget }: WidgetProps) {
+export function CalendarWidget({ widget, onSetting }: WidgetProps) {
   const { width, height } = useBox();
   const measured = width > 0;
-  if (measured && (width < 300 || height < 200))
-    return <Agenda short={height < 120 || width < 220} side={width >= 440} />;
-  return <FullCalendarWidget widget={widget} width={width} height={height} />;
+  const chosen = (widget.settings as CalendarWidgetSettings).view;
+  const roomy = !measured || (width >= 300 && height >= 200);
+  const view: 'upcoming' | View = roomy && (chosen === 'month' || chosen === 'week') ? chosen : 'upcoming';
+  const switcher = roomy && onSetting && (
+    <Segmented
+      label="Calendar view"
+      className="cal-views"
+      value={view}
+      options={(['upcoming', 'week', 'month'] as const).map((value) => ({
+        value,
+        label: width < 380 ? value[0].toUpperCase() : value[0].toUpperCase() + value.slice(1),
+        title: value[0].toUpperCase() + value.slice(1),
+      }))}
+      onChange={(value) => onSetting({ view: value })}
+    />
+  );
+  if (view === 'upcoming')
+    return (
+      <div className="cal-wrap">
+        {switcher && <div className="cal-switch">{switcher}</div>}
+        <Upcoming short={measured && (height < 160 || width < 220)} />
+      </div>
+    );
+  return <FullCalendarWidget key={view} widget={widget} view={view} width={width} height={height} switcher={switcher} />;
 }
 
 function FullCalendarWidget({
   widget,
+  view: opensOn,
   width,
   height,
+  switcher,
 }: {
   widget: WidgetProps['widget'];
+  view: View;
   width: number;
   height: number;
+  switcher: ReactNode;
 }) {
   const settings = widget.settings as CalendarWidgetSettings;
   const calendar = useRef<FullCalendar>(null);
-  // By size: a wide, short widget opens on its week, a square or tall one on the month.
-  const opensOn: View =
-    settings.view === 'month' || settings.view === 'week' ? settings.view : width > height * 1.8 ? 'week' : 'month';
   // A month in a small widget leaves each day about one line: it marks its events with dots instead.
   const compact = width < 440 || height < 320;
   const narrow = width < 380;
@@ -182,17 +353,7 @@ function FullCalendarWidget({
             <ChevronRight />
           </button>
         </div>
-        <Segmented
-          label="Calendar view"
-          className="cal-views"
-          value={view}
-          options={(['month', 'week'] as const).map((value) => ({
-            value,
-            label: narrow ? (value === 'month' ? 'M' : 'W') : value === 'month' ? 'Month' : 'Week',
-            title: value === 'month' ? 'Month' : 'Week',
-          }))}
-          onChange={(value) => show(value)}
-        />
+        {switcher}
       </div>
       {problem && (
         <p className="cal-problem">
