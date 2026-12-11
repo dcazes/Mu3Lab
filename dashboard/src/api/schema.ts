@@ -1095,6 +1095,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/home/talk': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Talk
+     * @description A new call with the voice assistant, as this person (the Talk widget).
+     */
+    post: operations['talk_api_v1_home_talk_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/home/thermostat': {
     parameters: {
       query?: never;
@@ -1110,6 +1130,26 @@ export interface paths {
      * @description Everyone sees the thermostat; administrators change it.
      */
     post: operations['change_thermostat_api_v1_home_thermostat_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/home/transcribe': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Transcribe
+     * @description The words in a short recording (the body: audio/webm, ogg, mp4 or wav), from the speech model.
+     */
+    post: operations['transcribe_api_v1_home_transcribe_post'];
     delete?: never;
     options?: never;
     head?: never;
@@ -9014,6 +9054,20 @@ export interface components {
       /** State */
       state: 'connected' | 'disconnected' | 'unavailable';
     };
+    /** TalkResponse */
+    TalkResponse: {
+      /**
+       * Ok
+       * @default true
+       */
+      ok?: boolean;
+      /** Room */
+      room: string;
+      /** Server Url */
+      server_url: string;
+      /** Token */
+      token: string;
+    };
     /** ThermostatChange */
     ThermostatChange: {
       /** Comfort */
@@ -9135,6 +9189,16 @@ export interface components {
        * @enum {string}
        */
       units?: 'celsius' | 'fahrenheit';
+    };
+    /** TranscriptResponse */
+    TranscriptResponse: {
+      /**
+       * Ok
+       * @default true
+       */
+      ok?: boolean;
+      /** Text */
+      text: string;
     };
     /** UpdateResponse */
     UpdateResponse: {
@@ -16137,6 +16201,89 @@ export interface operations {
       };
     };
   };
+  talk_api_v1_home_talk_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TalkResponse'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
   read_thermostat_api_v1_home_thermostat_get: {
     parameters: {
       query?: never;
@@ -16240,6 +16387,93 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['ThermostatStatus'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  transcribe_api_v1_home_transcribe_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        'audio/webm': string;
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['TranscriptResponse'];
         };
       };
       /** @description Bad Request */

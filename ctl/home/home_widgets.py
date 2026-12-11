@@ -234,8 +234,8 @@ def _system(name: str) -> str:
     )
 
 
-def complete(system: str, text: str, *, uid: str, paths: RuntimePaths | None = None, max_tokens: int = 600) -> str:
-    """One short answer from the household's chat model (through LiteLLM, as ``uid``)."""
+def model_proxy(paths: RuntimePaths | None = None) -> tuple[Any, str, str]:
+    """LiteLLM, where it answers on this server, and its master key; for the household's models."""
     try:
         proxy = by_capability("model_proxy")
     except (KeyError, ValueError):
@@ -243,9 +243,15 @@ def complete(system: str, text: str, *, uid: str, paths: RuntimePaths | None = N
     master = read_runtime_env((paths or RuntimePaths()).projects / proxy.id / ".env").get("LITELLM_MASTER_KEY", "")
     if not master:
         raise WidgetError("Chat is not set up on this server yet.")
+    return proxy, f"http://127.0.0.1:{proxy.manifest.service.local_port}", master
+
+
+def complete(system: str, text: str, *, uid: str, paths: RuntimePaths | None = None, max_tokens: int = 600) -> str:
+    """One short answer from the household's chat model (through LiteLLM, as ``uid``)."""
+    proxy, base, master = model_proxy(paths)
     try:
         response = httpx.post(
-            f"http://127.0.0.1:{proxy.manifest.service.local_port}/v1/chat/completions",
+            f"{base}/v1/chat/completions",
             headers={"Authorization": f"Bearer {master}"},
             json={
                 "model": ASK_MODEL,

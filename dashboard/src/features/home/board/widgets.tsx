@@ -8,6 +8,8 @@ import {
   Gauge,
   Group,
   LayoutGrid,
+  Mic,
+  AudioLines,
   type LucideIcon,
   MessageCircle,
   Newspaper,
@@ -41,6 +43,8 @@ import { NotesSettings, NotesWidget } from './NotesWidget';
 import { JournalWidget } from './JournalWidget';
 import { DreamsWidget } from './DreamsWidget';
 import { PomodoroWidget } from './PomodoroWidget';
+import { DictateWidget } from './DictateWidget';
+import { TalkWidget } from './TalkWidget';
 import { SlideshowSettings, SlideshowWidget } from './SlideshowWidget';
 
 export interface WidgetProps {
@@ -119,6 +123,20 @@ export const WIDGETS: Record<string, WidgetInfo> = {
     description: 'The temperature at home. Administrators can change it.',
     icon: Thermometer,
     Component: ThermostatWidget,
+  },
+  dictate: {
+    title: 'Dictate',
+    description: 'Speak and it writes it down, to copy, add to your journal or a note, or ask the assistant.',
+    icon: Mic,
+    Component: DictateWidget,
+    setUpOnAdd: false,
+  },
+  talk: {
+    title: 'Talk',
+    description: 'A voice conversation with the assistant right here, with captions as you both speak.',
+    icon: AudioLines,
+    Component: TalkWidget,
+    setUpOnAdd: false,
   },
   pomodoro: {
     title: 'Pomodoro',

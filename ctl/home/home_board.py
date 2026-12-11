@@ -212,6 +212,8 @@ KINDS: dict[str, Kind] = {
         (3, 2), (12, 14), (6, 4), fields=(Field("mode", "choice", hidden=True, options=(("web", ""), ("fetch", ""))),)
     ),
     "thermostat": Kind((2, 2), (6, 8), (4, 5)),
+    "dictate": Kind((2, 2), (12, 8), (4, 3)),
+    "talk": Kind((2, 2), (12, 10), (4, 4)),
     # Focus and break lengths are changed on the widget itself, a minute at a time.
     "pomodoro": Kind(
         (2, 2),

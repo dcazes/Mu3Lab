@@ -4,6 +4,8 @@ import { toast } from 'sonner';
 import { type HomeWidgetActionResult, type HomeWidgetKind, postJsonApi } from '../../../api';
 import { errorText } from '../../../lib/format';
 import { refreshWidget, SavedBanner, Unavailable } from './AppWidget';
+import { MicButton } from './DictateWidget';
+import { useDictation } from '../../../lib/useDictation';
 import { useWidgetData } from './boardData';
 import { useBox } from './size';
 import type { WidgetProps } from './widgets';
@@ -213,6 +215,20 @@ export function JournalWidget({ widget, kind, onConfigure }: WidgetProps & { kin
       toast.error(`Your journal was not saved: ${errorText(cause)}`);
     }
   };
+  const type = (text: string) => {
+    setDraft(text);
+    latest.current = text;
+    setState('waiting');
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => void save(), PAUSE);
+  };
+  const dictation = useDictation(
+    (words) => {
+      const before = latest.current ?? entry?.text ?? '';
+      type(before.trim() ? `${before.trimEnd()}\n\n${words}` : words);
+    },
+    (message) => toast.error(message),
+  );
   useEffect(
     () => () => {
       window.clearTimeout(timer.current);
@@ -247,18 +263,13 @@ export function JournalWidget({ widget, kind, onConfigure }: WidgetProps & { kin
             value={draft ?? entry?.text ?? ''}
             readOnly={saved}
             placeholder="A few lines about today…"
-            onChange={(event) => {
-              setDraft(event.target.value);
-              latest.current = event.target.value;
-              setState('waiting');
-              window.clearTimeout(timer.current);
-              timer.current = window.setTimeout(() => void save(), PAUSE);
-            }}
+            onChange={(event) => type(event.target.value)}
             onBlur={() => {
               if (latest.current !== null) void save();
             }}
           />
           <p className="notes-foot muted">
+            {!saved && <MicButton {...dictation} onClick={dictation.toggle} />}
             <span className={`notes-state is-${state}`} role="status">
               {state === 'saving'
                 ? 'Saving…'

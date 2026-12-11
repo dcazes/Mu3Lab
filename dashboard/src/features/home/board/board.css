@@ -4221,3 +4221,257 @@ a.appw-item:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* ---------- Speech: the mic button, Dictate and Talk ---------- */
+.mic-button {
+  --level: 0;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.mic-button svg {
+  width: 15px;
+  height: 15px;
+}
+
+.mic-button.is-large {
+  width: 64px;
+  height: 64px;
+  border-color: transparent;
+  background: var(--accent);
+  color: #fff;
+}
+
+.mic-button.is-large svg {
+  width: 26px;
+  height: 26px;
+}
+
+.mic-button.is-recording {
+  border-color: transparent;
+  background: var(--red);
+  color: #fff;
+}
+
+/* A ring that grows with the voice while recording. */
+.mic-button.is-recording::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border: 2px solid var(--red);
+  border-radius: 50%;
+  opacity: calc(0.25 + var(--level) * 0.75);
+  transform: scale(calc(1 + var(--level) * 0.35));
+  transition: transform 0.1s linear;
+}
+
+.mic-button.is-recording svg {
+  width: 12px;
+  height: 12px;
+  fill: currentColor;
+}
+
+.dictate,
+.talk {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  height: 100%;
+}
+
+.dictate:not(.has-text) {
+  justify-content: center;
+}
+
+.dictate-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: var(--text-sm);
+}
+
+.dictate:not(.has-text) .dictate-top {
+  flex-direction: column;
+}
+
+.dictate .notes-text {
+  resize: none;
+}
+
+.dictate-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+
+.dictate-actions > button,
+.dictate-actions .dictate-menu {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.dictate-actions svg {
+  width: 14px;
+  height: 14px;
+}
+
+.dictate-answer {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  font-size: var(--text-sm);
+  white-space: pre-wrap;
+}
+
+.talk-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.talk-start {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.talk-start svg {
+  width: 18px;
+  height: 18px;
+}
+
+.talk-orb {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.talk.is-speaking .talk-orb {
+  background: var(--accent);
+  color: #fff;
+}
+
+.talk.is-thinking .talk-orb svg {
+  animation: talk-think 1.2s ease-in-out infinite;
+}
+
+@keyframes talk-think {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+.talk-orb svg {
+  width: 18px;
+  height: 18px;
+}
+
+.talk-state {
+  font-weight: 600;
+}
+
+.talk-round {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.talk-round[aria-pressed='true'] {
+  background: var(--surface-2);
+}
+
+.talk-round.is-end {
+  border-color: transparent;
+  background: var(--red);
+  color: #fff;
+}
+
+.talk-round svg {
+  width: 16px;
+  height: 16px;
+}
+
+.talk-captions {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+.talk-captions li {
+  align-self: flex-start;
+  max-width: 85%;
+  padding: 6px 10px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.talk-captions li.is-you {
+  align-self: flex-end;
+  background: var(--accent-soft);
+}
+
+.talk-hint {
+  margin: 0;
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mic-button.is-recording::after {
+    transition: none;
+  }
+
+  .talk.is-thinking .talk-orb svg {
+    animation: none;
+  }
+}

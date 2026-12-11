@@ -226,6 +226,10 @@ def journal_action(ctx: WidgetContext, action: str) -> dict[str, Any] | None:
             ctx.uid, quote if isinstance(quote, dict) else {}, bool(ctx.payload.get("keep")), paths=ctx.paths
         )
         return {"quotes": quotes.today(ctx.uid, paths=ctx.paths)}
+    if action == "documents":
+        return {"documents": _recent(ctx)}
+    if action == "append":
+        return _append(ctx)
     if action != "write":
         raise WidgetError("Outline was asked for something it does not do here.")
     text = str(ctx.payload.get("text") or "")
@@ -259,6 +263,46 @@ def journal_action(ctx: WidgetContext, action: str) -> dict[str, Any] | None:
     top = current[: len(current) - len(_entry_of(current))].rstrip("\n")
     updated = _call(ctx, "documents.update", {"id": page["id"], "text": f"{top}\n\n{text}" if top else text}) or {}
     return {"id": str(page["id"]), "updated_at": str(updated.get("updatedAt") or ""), "url": _url(ctx, page)}
+
+
+def _append(ctx: WidgetContext) -> dict[str, Any]:
+    """Add words (the Dictate widget's) to the end of a document the person chose, or of today's
+    journal page, made with the day's quote when there is none yet."""
+    from ctl.home import quotes
+
+    text = str(ctx.payload.get("text") or "").strip()
+    if not text:
+        raise WidgetError("There is nothing to add yet.")
+    if len(text) > MAX_ENTRY:
+        raise WidgetError("That is too long to add from Home.")
+    chosen = str(ctx.payload.get("document_id") or "")
+    if chosen:
+        if not DOCUMENT_ID.match(chosen):
+            raise WidgetError("Choose a document again.")
+        page = _call(ctx, "documents.info", {"id": chosen}) or {}
+    else:
+        day = date.today()
+        collection = _private_collection(ctx, JOURNAL, "My journal: one page a day, with the day's quote.")
+        page = _today_page(ctx, str(collection["id"]), day) or {}
+        if not page.get("id"):
+            made = _call(
+                ctx,
+                "documents.create",
+                {
+                    "title": _day_title(day),
+                    "text": f"{_quote_block(quotes.built_in(day))}\n\n{text}",
+                    "collectionId": collection["id"],
+                    "publish": True,
+                },
+            )
+            if not (made or {}).get("id"):
+                raise WidgetError("Outline did not make today's page.")
+            return {"title": str(made.get("title") or ""), "url": _url(ctx, made)}
+    if not page.get("id"):
+        raise WidgetError("That document is gone, or you can no longer open it.")
+    current = str(page.get("text") or "").rstrip()
+    _call(ctx, "documents.update", {"id": page["id"], "text": f"{current}\n\n{text}" if current else text})
+    return {"title": str(page.get("title") or ""), "url": _url(ctx, page)}
 
 
 def _dream_title(day: date, text: str) -> str:

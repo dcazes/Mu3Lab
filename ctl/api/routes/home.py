@@ -17,7 +17,7 @@ from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
 from ctl.api.security import IdentityData, Member, MemberMutation, Operator, OperatorMutation, Owner, OwnerMutation
 from ctl.chat import chat_ops, chat_recent
-from ctl.home import app_widgets, home_board, home_search, home_widgets, thermostat
+from ctl.home import app_widgets, home_board, home_search, home_widgets, thermostat, voice
 from ctl.host.runtime import RuntimePaths
 
 router = APIRouter(prefix="/api/v1/home", tags=["home"], route_class=ContractRoute)
@@ -377,6 +377,36 @@ async def ask(payload: models.AskRequest, person: OwnerMutation) -> models.AskRe
     except home_widgets.WidgetError as exc:
         raise ApiError(503, str(exc), code="ask_unavailable") from None
     return models.AskResponse(answer=answer)
+
+
+@router.post(
+    "/transcribe",
+    response_model=models.TranscriptResponse,
+    openapi_extra={"requestBody": {"content": {"audio/webm": {"schema": {"type": "string", "format": "binary"}}}}},
+)
+async def transcribe(request: Request, person: OwnerMutation) -> models.TranscriptResponse:
+    """The words in a short recording (the body: audio/webm, ogg, mp4 or wav), from the speech model."""
+    media_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if not media_type.startswith("audio/"):
+        raise ApiError(415, "Send the recording as audio.", code="not_audio")
+    if int(request.headers.get("content-length") or 0) > voice.MAX_AUDIO:
+        raise ApiError(413, "That recording is too long; keep it to a few minutes.", code="too_long")
+    audio = await request.body()
+    try:
+        text = await run_in_threadpool(lambda: voice.transcribe(audio, media_type, uid=str(person["subject_id"])))
+    except home_widgets.WidgetError as exc:
+        raise ApiError(503, str(exc), code="transcribe_unavailable") from None
+    return models.TranscriptResponse(text=text)
+
+
+@router.post("/talk", response_model=models.TalkResponse)
+async def talk(person: OwnerMutation) -> models.TalkResponse:
+    """A new call with the voice assistant, as this person (the Talk widget)."""
+    try:
+        details = voice.talk_token(str(person.get("email") or ""), str(person.get("display_name") or ""))
+    except home_widgets.WidgetError as exc:
+        raise ApiError(503, str(exc), code="talk_unavailable") from None
+    return models.TalkResponse.model_validate(details)
 
 
 @router.get("/ask/chats", response_model=models.AskChats)

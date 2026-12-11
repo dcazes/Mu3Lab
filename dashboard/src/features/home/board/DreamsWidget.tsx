@@ -6,7 +6,9 @@ import { Button } from '../../../components/Button';
 import { errorText } from '../../../lib/format';
 import { refreshWidget, SavedBanner, Unavailable } from './AppWidget';
 import { useWidgetData } from './boardData';
+import { MicButton } from './DictateWidget';
 import { act } from './JournalWidget';
+import { useDictation } from '../../../lib/useDictation';
 import { useBox } from './size';
 import type { WidgetProps } from './widgets';
 
@@ -26,6 +28,10 @@ export function DreamsWidget({ widget, kind, onConfigure }: WidgetProps & { kind
   const view = (data?.view ?? {}) as DreamsView;
   const [text, setText] = useState('');
   const [saving, setSaving] = useState(false);
+  const dictation = useDictation(
+    (words) => setText((current) => (current.trim() ? `${current.trimEnd()} ${words}` : words)),
+    (message) => toast.error(message),
+  );
 
   if (!data) return error ? <p className="appw-state appw-error">{error}</p> : <p className="muted">Loading…</p>;
   const stale = data.state !== 'ok' && Boolean(data.saved);
@@ -64,6 +70,7 @@ export function DreamsWidget({ widget, kind, onConfigure }: WidgetProps & { kind
         onChange={(event) => setText(event.target.value)}
       />
       <div className="dreams-bar">
+        <MicButton {...dictation} onClick={dictation.toggle} />
         <Button size="sm" disabled={!text.trim() || saving || stale} onClick={() => void save()}>
           <MoonStar aria-hidden />
           {saving ? 'Saving…' : 'Save dream'}

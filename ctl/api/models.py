@@ -592,6 +592,19 @@ class AskResponse(ApiModel):
     answer: str
 
 
+class TranscriptResponse(ApiModel):
+    ok: bool = True
+    text: str
+
+
+class TalkResponse(ApiModel):
+    ok: bool = True
+    # Where the browser joins (LiveKit's address on the tailnet), and a token for a new room.
+    server_url: str
+    token: str
+    room: str
+
+
 class ServiceCheck(ApiModel):
     state: Literal["pass", "checking", "fail", "pending", "stale", "not_required"]
     detail: str
