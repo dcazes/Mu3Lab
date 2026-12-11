@@ -242,18 +242,12 @@ describe('boards per machine', () => {
     kinds: [],
   };
 
-  it('asks for the selected machine’s board, and for home’s without a machine', async () => {
+  it('shows the same boards whichever machine is chosen', async () => {
     const fetchMock = stubFetch((path) => (path.startsWith('/api/v1/home/board') ? BOARD : {}));
     localStorage.setItem('mu3lab.machine', 'power-pc');
     renderWithDashboard(<HomePage />, dashboardData([], { machines: MACHINES }));
-    await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith('/api/v1/home/board?machine=power-pc', expect.anything()),
-    );
-    expect(fetchMock).not.toHaveBeenCalledWith('/api/v1/home/board', expect.anything());
-    cleanup();
-    localStorage.setItem('mu3lab.machine', 'home');
-    renderWithDashboard(<HomePage />, dashboardData([], { machines: MACHINES }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/v1/home/board', expect.anything()));
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/v1/home/board?machine=power-pc', expect.anything());
   });
 
   it('shows why the apps are unavailable when the machine is asleep', async () => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 import {
   api,
@@ -12,10 +12,8 @@ import {
   postApi,
   putJsonApi,
 } from '../../../api';
-import { useConfirm } from '../../../components/Dialog';
 import { errorText } from '../../../lib/format';
 import { useApi } from '../../../lib/useApi';
-import { guardMachineSwitch, machineQuery, useMachine } from '../../../state/dashboard';
 
 export type Widget = HomeWidget;
 export type WidgetKind = HomeWidgetKind;
@@ -208,9 +206,9 @@ interface Editor {
  * remembers it).
  */
 export function useBoard() {
-  // Each machine has its own boards, so the tab chosen on one means nothing on another.
-  const machine = machineQuery(useMachine().current);
-  const confirm = useConfirm();
+  // One set of boards on every machine (the home machine's): choosing a machine changes what the
+  // machine widgets show, never which boards are there.
+  const machine = '';
   const [chosen, setChosen] = useState({ machine, tab: '' });
   const tab = chosen.machine === machine ? chosen.tab : '';
   const setTabState = useCallback((next: string) => setChosen({ machine, tab: next }), [machine]);
@@ -634,27 +632,6 @@ export function useBoard() {
       toast.error(`That did not change: ${errorText(cause)}`);
     }
   }, [reload, machine]);
-
-  // Switching machine while arranging: save this board first (or stay); with nothing changed, just stop arranging.
-  const changedNow = useRef(false);
-  const saveNow = useRef(save);
-  useEffect(() => {
-    changedNow.current = changed;
-    saveNow.current = save;
-  });
-  useEffect(
-    () =>
-      guardMachineSwitch(async () => {
-        if (!changedNow.current) {
-          cancel();
-          return true;
-        }
-        if (!(await confirm({ title: 'Save changes to this board first?', confirmLabel: 'Save and switch' })))
-          return false;
-        return saveNow.current();
-      }),
-    [confirm, cancel],
-  );
 
   return {
     tab: shownTab || tab,
