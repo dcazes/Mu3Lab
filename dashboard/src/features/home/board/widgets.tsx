@@ -42,6 +42,7 @@ import { MoversWidget } from './MoversWidget';
 import { NotesSettings, NotesWidget } from './NotesWidget';
 import { JournalWidget } from './JournalWidget';
 import { DreamsWidget } from './DreamsWidget';
+import { BudgetWidget } from './BudgetWidget';
 import { PomodoroWidget } from './PomodoroWidget';
 import { DictateWidget } from './DictateWidget';
 import { TalkWidget } from './TalkWidget';
@@ -213,6 +214,7 @@ const VIEWS: Partial<Record<string, ComponentType<WidgetProps & { kind?: HomeWid
   slideshow: SlideshowWidget,
   journal: JournalWidget,
   dreams: DreamsWidget,
+  budget: BudgetWidget,
 };
 
 /**

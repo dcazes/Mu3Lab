@@ -4475,3 +4475,184 @@ a.appw-item:hover {
     animation: none;
   }
 }
+
+/* ---------- Budget ---------- */
+.budget {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+}
+
+.budget-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.budget-ring {
+  flex: none;
+  width: 56px;
+  height: 56px;
+  transform: rotate(-90deg);
+}
+
+.budget-ring circle {
+  fill: none;
+  stroke-width: 10;
+}
+
+.budget-ring-track {
+  stroke: var(--surface-2);
+}
+
+.budget-ring-spent {
+  stroke: var(--accent);
+  stroke-linecap: round;
+}
+
+.budget-ring.is-over .budget-ring-spent {
+  stroke: var(--amber);
+}
+
+.budget-figures {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+
+.budget-figures strong {
+  font-size: var(--text-xl);
+  font-variant-numeric: tabular-nums;
+}
+
+.budget-figures strong.is-over {
+  color: var(--amber-text);
+}
+
+.budget-figures span {
+  font-size: var(--text-xs);
+}
+
+.budget-add-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.budget-add-button svg {
+  width: 14px;
+  height: 14px;
+}
+
+.budget-bars,
+.budget-recent {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-sm);
+}
+
+.budget-bars li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 3px 8px;
+}
+
+.budget-bar-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.budget-bar-amount {
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.budget-bar {
+  grid-column: 1 / -1;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-2);
+}
+
+.budget-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--accent);
+}
+
+.budget-bar span.is-over {
+  background: var(--amber);
+}
+
+.budget-recent {
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.budget-recent li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.budget-recent li span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.budget-recent li span:last-child {
+  font-variant-numeric: tabular-nums;
+}
+
+.budget-recent .is-in {
+  color: var(--green);
+}
+
+.budget-add {
+  display: grid;
+  align-content: start;
+  gap: 8px;
+}
+
+.budget-add label {
+  display: grid;
+  gap: 2px;
+  font-size: var(--text-xs);
+  color: var(--text-2);
+}
+
+.budget-add input {
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--text-md);
+}
+
+.budget-add-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
