@@ -15,11 +15,13 @@ import { type ApiState, useApi } from '../../lib/useApi';
 import { useDashboard } from '../../state/dashboard';
 import { PersonFoldersDialog } from '../settings/StorageSettings';
 import { PersonChatDialog } from './ChatRights';
+import { DeleteForGood, startExport, useDepartures } from './Departures';
 
 type Role = 'admin' | 'member';
 
 export interface Person {
   username: string;
+  uid: string;
   name: string;
   email: string;
   role: Role;
@@ -223,6 +225,9 @@ export function HouseholdSection({ household, add }: { household: Household; add
   const [invite, setInvite] = useState<{ invite: Invite; name: string } | null>(null);
   const [folders, setFolders] = useState<{ username: string; name: string } | null>(null);
   const [chat, setChat] = useState<{ username: string; name: string } | null>(null);
+  // Leaving for good: whose deletion is being confirmed, and the exports it needs.
+  const [leaving, setLeaving] = useState<{ username: string; uid: string; name: string } | null>(null);
+  const departures = useDepartures(Boolean(household.data));
   const list = household.data?.people || [];
   // Removed people stay listed so they can be brought back, folded under the household itself
   // (one whose access is still being taken back stays in view).
@@ -311,6 +316,7 @@ export function HouseholdSection({ household, add }: { household: Household; add
                     label: 'What chat may change',
                     onSelect: () => setChat({ username: person.username, name }),
                   },
+                  { label: 'Export their data', onSelect: () => void startExport(person.username, name) },
                   {
                     label: 'Remove',
                     danger: true,
@@ -318,7 +324,16 @@ export function HouseholdSection({ household, add }: { household: Household; add
                     onSelect: () => void change(person, 'deactivate'),
                   },
                 ]
-              : [{ label: 'Bring back', onSelect: () => void change(person, 'reactivate') }]
+              : [
+                  { label: 'Bring back', onSelect: () => void change(person, 'reactivate') },
+                  { label: 'Export their data', onSelect: () => void startExport(person.username, name) },
+                  {
+                    label: 'Delete for good…',
+                    danger: true,
+                    divider: true,
+                    onSelect: () => setLeaving({ username: person.username, uid: person.uid, name }),
+                  },
+                ]
           }
         />
       </div>
@@ -368,6 +383,17 @@ export function HouseholdSection({ household, add }: { household: Household; add
       </p>
       <PersonFoldersDialog person={folders} onClose={() => setFolders(null)} />
       <PersonChatDialog person={chat} onClose={() => setChat(null)} />
+      {leaving && (
+        <DeleteForGood
+          person={leaving}
+          departures={departures}
+          onClose={() => {
+            setLeaving(null);
+            void household.reload();
+            void departures.reload();
+          }}
+        />
+      )}
       <Dialog open={Boolean(invite)} onClose={() => setInvite(null)} title={`Invite for ${invite?.name || ''}`}>
         {invite && <InviteLink invite={invite.invite} name={invite.name} />}
       </Dialog>

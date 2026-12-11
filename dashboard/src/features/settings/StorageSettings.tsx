@@ -23,7 +23,8 @@ import { JOB_POLL_MS, jobActive } from '../../lib/jobs';
 import { Link } from '../../lib/router';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
-import { machineQuery, useMachine } from '../../state/dashboard';
+import { machineQuery, useIsAdmin, useMachine } from '../../state/dashboard';
+import { ExportsCard } from '../people/Departures';
 
 type Level = StorageAccess['everyone'];
 
@@ -372,6 +373,7 @@ export function StorageSettings() {
   const { current, many } = useMachine();
   // Another machine has its drives and libraries here; shared folders and people are the household's, shown for home.
   const home = current.is_home;
+  const admin = useIsAdmin();
   const machine = machineQuery(current);
   const status = useApi<StorageStatus>(
     `/api/v1/system/storage${machine ? `?machine=${encodeURIComponent(machine)}` : ''}`,
@@ -613,6 +615,7 @@ export function StorageSettings() {
               any folder or file someone can see.
             </span>
           </p>
+          {admin && <ExportsCard />}
         </>
       )}
       {editing && (

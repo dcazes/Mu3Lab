@@ -117,3 +117,59 @@
   margin-bottom: 8px;
   color: var(--text-2);
 }
+
+/* ---------- Leaving for good (Departures.tsx) ---------- */
+.departure {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.departure h4 {
+  margin-top: 4px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.departure-parts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.departure-part {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.departure-part b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.departure-part svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 2px;
+  color: var(--green);
+}
+
+.departure-part.is-missing svg {
+  color: var(--red);
+}
+
+.departure-note {
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--amber-soft);
+  color: var(--text);
+  font-size: var(--text-sm);
+}
