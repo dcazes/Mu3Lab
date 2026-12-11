@@ -20,6 +20,8 @@ ACCENT = re.compile(r"^#[0-9a-fA-F]{6}$")
 ROUNDNESS = ("theme", "sharp", "soft", "round")
 DENSITY = ("theme", "compact", "comfortable", "spacious")
 TEXT = ("small", "default", "large")
+# App icons: on a tinted tile (the default), the glyph alone, or one quiet colour.
+ICONS = ("tiles", "plain", "mono")
 DEFAULTS: dict[str, Any] = {
     "mode": "system",
     "theme": "mu3lab",
@@ -27,6 +29,7 @@ DEFAULTS: dict[str, Any] = {
     "roundness": "theme",
     "density": "theme",
     "text": "default",
+    "icons": "tiles",
 }
 
 
@@ -46,6 +49,7 @@ def checked(value: Any) -> dict[str, Any]:
         "roundness": one("roundness", ROUNDNESS),
         "density": one("density", DENSITY),
         "text": one("text", TEXT),
+        "icons": one("icons", ICONS),
     }
 
 

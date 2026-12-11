@@ -5051,3 +5051,57 @@ a.appw-item:hover {
   margin: 0;
   font-size: var(--text-sm);
 }
+
+/* ---------- A widget's own look (its settings): a tint, and card, tinted or plain ---------- */
+/* Each colour sets --group-tint ([data-colour='blue'] and the rest, above). */
+.widget[data-colour] {
+  border-color: color-mix(in srgb, var(--group-tint, var(--accent)) 35%, var(--border));
+}
+
+.widget[data-colour] .widget-head h3 {
+  color: color-mix(in srgb, var(--group-tint, var(--accent)) 70%, var(--text));
+}
+
+.board-grid .grid-stack-item-content > .widget[data-look='tinted'],
+.widget[data-look='tinted'] {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--group-tint, var(--accent)) 14%, var(--surface));
+}
+
+.board-grid .grid-stack-item-content > .widget[data-look='plain'],
+.widget[data-look='plain'] {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.board.is-editing .widget[data-look='plain'] {
+  border: 1px dashed var(--border-strong);
+}
+
+.tint-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.tint-choice {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--group-tint, var(--surface));
+  cursor: pointer;
+}
+
+.tint-choice:not([data-colour]) {
+  background: linear-gradient(135deg, var(--surface) 45%, var(--border-strong) 45% 55%, var(--surface) 55%);
+}
+
+.tint-choice[aria-checked='true'] {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}

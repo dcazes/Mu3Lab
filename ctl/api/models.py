@@ -122,6 +122,9 @@ class HomeWidget(ApiModel):
     # The person's own name for the widget ("" = its kind's name), and no title bar outside edit mode.
     title: str = ""
     hide_title: bool = False
+    # Its own look: a tint ("" none, or a group colour) and how it sits on the board.
+    tint: Literal["", "blue", "green", "amber", "red", "violet", "teal", "pink"] = ""
+    style: Literal["", "plain", "tinted"] = ""
     # Each kind's own settings (ctl/home/home_board.py checks them): weather {units, days, place}, stocks
     # {symbols, range}, calendar {view, week_start}, an app's {show}, a group's {title, collapsed}.
     settings: dict[str, JsonValue] = {}
@@ -2585,6 +2588,8 @@ class Appearance(ApiModel):
     roundness: Literal["theme", "sharp", "soft", "round"] = "theme"
     density: Literal["theme", "compact", "comfortable", "spacious"] = "theme"
     text: Literal["small", "default", "large"] = "default"
+    # App icons on a tinted tile, the glyph alone, or one quiet colour.
+    icons: Literal["tiles", "plain", "mono"] = "tiles"
 
 
 class ChecklistSeenRequest(RequestModel):

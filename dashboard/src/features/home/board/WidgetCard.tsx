@@ -166,6 +166,8 @@ export function WidgetCard({
     <article
       className={classes}
       data-widget-id={widget.id}
+      data-colour={widget.tint || undefined}
+      data-look={widget.style || undefined}
       // Stacked on a phone, the widget is as tall as its rows would be.
       style={stacked ? ({ height: heightOf(widget.h, row, gap) } as CSSProperties) : undefined}
       aria-label={title}

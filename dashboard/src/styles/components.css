@@ -2175,3 +2175,15 @@ main:focus {
 .automation-runs li.is-failed svg {
   color: var(--red);
 }
+
+/* App icons (Settings > Appearance): the glyph alone, or one quiet colour. */
+[data-icons='plain'] .app-icon {
+  border-color: transparent;
+  background: none;
+}
+
+[data-icons='mono'] .app-icon {
+  border-color: var(--border);
+  background: var(--surface-2);
+  color: var(--text-2);
+}

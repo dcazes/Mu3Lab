@@ -40,6 +40,7 @@ export const DEFAULT_APPEARANCE: Appearance = {
   roundness: 'theme',
   density: 'theme',
   text: 'default',
+  icons: 'tiles',
 };
 
 function read(key: string) {
@@ -114,6 +115,7 @@ export function applyAppearance(value: Appearance) {
   root.dataset.theme = look.dark ? 'dark' : 'light';
   root.dataset.density = look.density;
   root.dataset.tile = look.theme.tile;
+  root.dataset.icons = value.icons ?? 'tiles';
   for (const [name, token] of Object.entries(accentTokens(look.accent, look.dark))) root.style.setProperty(name, token);
   root.style.setProperty('--round', String(ROUNDNESS[look.roundness]));
   root.style.setProperty('--text-scale', String(TEXT_SCALE[value.text] ?? 1));

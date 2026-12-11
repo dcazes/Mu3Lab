@@ -99,5 +99,23 @@ class PresetTests(unittest.TestCase):
         self.assertEqual(self.names()[0], "Our home")
 
 
+class WidgetLookTests(unittest.TestCase):
+    def test_a_widget_keeps_a_known_tint_and_style_only(self) -> None:
+        board = home_board.clean(
+            [
+                {"id": "a", "kind": "clock", "tint": "teal", "style": "plain"},
+                {"id": "b", "kind": "clock", "tint": "chartreuse", "style": "glowing"},
+            ],
+            is_admin=False,
+        )
+        self.assertEqual([(item["tint"], item["style"]) for item in board], [("teal", "plain"), ("", "")])
+
+    def test_app_icons_have_three_styles(self) -> None:
+        from ctl.home import appearance
+
+        self.assertEqual(appearance.checked({"icons": "mono"})["icons"], "mono")
+        self.assertEqual(appearance.checked({"icons": "neon"})["icons"], "tiles")
+
+
 if __name__ == "__main__":
     unittest.main()

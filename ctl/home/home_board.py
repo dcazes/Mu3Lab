@@ -88,6 +88,8 @@ CONVERT_KINDS = (
 MOVER_LISTS = (("gainers", "Top gainers"), ("losers", "Top losers"), ("active", "Most traded"), ("mine", "My tickers"))
 # What an app's widget shows: its figures and its list, or only one of them.
 APP_SHOWS = (("both", "Both"), ("figures", "Figures"), ("list", "List"))
+# A widget's own look: "" a card, "plain" no box (its contents on the backdrop), "tinted" filled with its tint.
+WIDGET_STYLES = ("", "plain", "tinted")
 GROUP_COLOURS = (
     ("", "None"),
     ("blue", "Blue"),
@@ -98,6 +100,7 @@ GROUP_COLOURS = (
     ("teal", "Teal"),
     ("pink", "Pink"),
 )
+TINTS = tuple(value for value, _label in GROUP_COLOURS)
 
 
 @dataclass(frozen=True)
@@ -455,6 +458,9 @@ def _widget(value: Any, *, is_admin: bool, columns: int, space: int, nested: boo
         # The person's own name for it (a group's is in its settings), and no title bar outside edit mode.
         "title": "" if value.get("kind") == GROUP else " ".join(str(value.get("title") or "").split())[:MAX_TITLE],
         "hide_title": value.get("hide_title") is True and value.get("kind") != GROUP,
+        # Its own look on the board: a tint (one of the group colours) and how it sits there.
+        "tint": value.get("tint") if value.get("tint") in TINTS and value.get("kind") != GROUP else "",
+        "style": value.get("style") if value.get("style") in WIDGET_STYLES else "",
         "settings": settings(str(value["kind"]), value.get("settings")),
     }
 

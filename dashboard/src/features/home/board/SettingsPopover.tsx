@@ -3,12 +3,25 @@ import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom';
 import type { HomeWidget } from '../../../api';
 import { Button } from '../../../components/Button';
+import { Segmented } from '../../../components/Segmented';
 import { type Board, groupTitle, isGroup } from './useBoard';
 import { FieldsForm, SwitchRow } from './fields';
 import { widgetInfo } from './widgets';
 
 /** The gear that opens a widget's settings, found on the page (it is drawn by the grid, not here). */
 export const gearOf = (id: string) => document.querySelector<HTMLElement>(`[data-settings-for="${CSS.escape(id)}"]`);
+
+// A widget's own tint: the same colours a group takes.
+const TINTS: [NonNullable<HomeWidget['tint']>, string][] = [
+  ['', 'None'],
+  ['blue', 'Blue'],
+  ['green', 'Green'],
+  ['amber', 'Amber'],
+  ['red', 'Red'],
+  ['violet', 'Violet'],
+  ['teal', 'Teal'],
+  ['pink', 'Pink'],
+];
 
 const WIDTH = 300;
 const MARGIN = 8;
@@ -157,6 +170,37 @@ export function SettingsPopover({ board, widget, onClose }: { board: Board; widg
               checked={!widget.hide_title}
               onChange={(checked) => board.update(widget.id, { hide_title: !checked })}
             />
+            <div className="widget-setting">
+              <span className="widget-setting-label">Colour</span>
+              <div className="tint-choices" role="radiogroup" aria-label="Colour">
+                {TINTS.map(([value, label]) => (
+                  <button
+                    key={value || 'none'}
+                    type="button"
+                    role="radio"
+                    aria-checked={(widget.tint ?? '') === value}
+                    aria-label={label}
+                    title={label}
+                    data-colour={value || undefined}
+                    className="tint-choice"
+                    onClick={() => board.update(widget.id, { tint: value })}
+                  />
+                ))}
+              </div>
+            </div>
+            <div className="widget-setting">
+              <span className="widget-setting-label">Style</span>
+              <Segmented
+                label="Style"
+                value={widget.style ?? ''}
+                options={[
+                  { value: '', label: 'Card' },
+                  { value: 'tinted', label: 'Tinted' },
+                  { value: 'plain', label: 'Plain' },
+                ]}
+                onChange={(style) => board.update(widget.id, { style })}
+              />
+            </div>
           </>
         )}
         <FieldsForm widget={widget} kind={kind} onChange={change} />

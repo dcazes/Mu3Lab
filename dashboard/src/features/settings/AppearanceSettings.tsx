@@ -30,6 +30,11 @@ const TEXT: [Appearance['text'], string][] = [
   ['default', 'Default'],
   ['large', 'Large'],
 ];
+const ICONS: [Appearance['icons'], string][] = [
+  ['tiles', 'Tiles'],
+  ['plain', 'Plain'],
+  ['mono', 'Mono'],
+];
 
 /** Plain names for the offered accent colours, so a screen reader says "Teal" and not "#0e8f8a". */
 const ACCENT_NAMES: Record<string, string> = {
@@ -257,6 +262,14 @@ export function AppearanceSettings() {
               value={appearance.text}
               options={TEXT}
               onChange={(text) => setAppearance({ text })}
+            />
+          </TuneRow>
+          <TuneRow label="App icons">
+            <Choices
+              label="App icons"
+              value={appearance.icons}
+              options={ICONS}
+              onChange={(icons) => setAppearance({ icons })}
             />
           </TuneRow>
         </div>

@@ -4152,6 +4152,12 @@ export interface components {
        */
       density?: 'theme' | 'compact' | 'comfortable' | 'spacious';
       /**
+       * Icons
+       * @default tiles
+       * @enum {string}
+       */
+      icons?: 'tiles' | 'plain' | 'mono';
+      /**
        * Mode
        * @default system
        * @enum {string}
@@ -5777,6 +5783,18 @@ export interface components {
       settings?: {
         [key: string]: components['schemas']['JsonValue'];
       };
+      /**
+       * Style
+       * @default
+       * @enum {string}
+       */
+      style?: '' | 'plain' | 'tinted';
+      /**
+       * Tint
+       * @default
+       * @enum {string}
+       */
+      tint?: '' | 'blue' | 'green' | 'amber' | 'red' | 'violet' | 'teal' | 'pink';
       /**
        * Title
        * @default

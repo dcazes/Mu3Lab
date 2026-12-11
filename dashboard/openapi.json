@@ -718,6 +718,16 @@
             "title": "Density",
             "type": "string"
           },
+          "icons": {
+            "default": "tiles",
+            "enum": [
+              "tiles",
+              "plain",
+              "mono"
+            ],
+            "title": "Icons",
+            "type": "string"
+          },
           "mode": {
             "default": "system",
             "enum": [
@@ -4411,6 +4421,31 @@
             "default": {},
             "title": "Settings",
             "type": "object"
+          },
+          "style": {
+            "default": "",
+            "enum": [
+              "",
+              "plain",
+              "tinted"
+            ],
+            "title": "Style",
+            "type": "string"
+          },
+          "tint": {
+            "default": "",
+            "enum": [
+              "",
+              "blue",
+              "green",
+              "amber",
+              "red",
+              "violet",
+              "teal",
+              "pink"
+            ],
+            "title": "Tint",
+            "type": "string"
           },
           "title": {
             "default": "",
