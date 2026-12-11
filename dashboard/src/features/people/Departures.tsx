@@ -153,6 +153,18 @@ export function DeleteForGood({
             </ul>
           </>
         )}
+        {Boolean(data?.uncovered?.length) && (
+          <>
+            <h4>Not covered yet</h4>
+            <ul className="departure-parts">
+              {data?.uncovered?.map((item) => (
+                <Part key={item.app} done={false}>
+                  <b>{item.name}</b> Their account stays there with what is in it; they can no longer sign in to it.
+                </Part>
+              ))}
+            </ul>
+          </>
+        )}
         {(latest?.passwords || data?.passwords) && (
           <p className="departure-note">{latest?.passwords || data?.passwords}</p>
         )}

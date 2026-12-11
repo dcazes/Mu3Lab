@@ -3576,6 +3576,13 @@
             },
             "title": "Shared",
             "type": "array"
+          },
+          "uncovered": {
+            "items": {
+              "$ref": "#/components/schemas/DepartureApp"
+            },
+            "title": "Uncovered",
+            "type": "array"
           }
         },
         "required": [

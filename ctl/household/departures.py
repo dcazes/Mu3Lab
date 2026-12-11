@@ -156,15 +156,30 @@ def _apps(paths: RuntimePaths) -> list[tuple[App, AppHooks]]:
 def overview(paths: RuntimePaths | None = None) -> dict[str, Any]:
     """What leaving for good covers here: each installed app's part, what stays, and passwords."""
     paths = paths or RuntimePaths()
-    kept, shared, passwords = [], [], ""
+    kept, shared, uncovered, passwords = [], [], [], ""
     for app, hooks in _apps(paths):
+        if _has_accounts(app) and not (hooks.person_data or hooks.shared_data or hooks.locked_data):
+            uncovered.append({"app": app.id, "name": app.manifest.name, "what": "Their account and what is in it"})
         if hooks.person_data:
             kept.append({"app": app.id, "name": app.manifest.name, "what": hooks.person_data})
         if hooks.shared_data:
             shared.append({"app": app.id, "name": app.manifest.name, "what": hooks.shared_data})
         if hooks.locked_data:
             passwords = hooks.locked_data
-    return {"exported": kept, "shared": shared, "passwords": passwords, "place": str(place(paths))}
+    return {
+        "exported": kept,
+        "shared": shared,
+        "uncovered": uncovered,
+        "passwords": passwords,
+        "place": str(place(paths)),
+    }
+
+
+def _has_accounts(app: App) -> bool:
+    """Whether people each have their own account in the app (signed in by Authentik, or their own logins)."""
+    method = app.manifest.sign_in.method
+    rules = {rule.rule for rule in app.manifest.rules}
+    return method in ("oidc", "trusted_header") or "per_person_logins" in rules
 
 
 def _context(app: App, log, paths: RuntimePaths) -> HookContext:

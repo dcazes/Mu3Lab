@@ -3530,6 +3530,9 @@ class DeparturesResponse(ApiModel):
     # What an export covers here, what stays with the household, and the passwords note.
     exported: list[DepartureApp]
     shared: list[DepartureApp]
+    # Apps where people have their own accounts that leaving for good doesn't cover yet: the account
+    # and what is in it stay there (they can no longer sign in to it).
+    uncovered: list[DepartureApp] = Field(default_factory=list)
     passwords: str = ""
 
 

@@ -5490,6 +5490,8 @@ export interface components {
       passwords?: string;
       /** Shared */
       shared: components['schemas']['DepartureApp'][];
+      /** Uncovered */
+      uncovered?: components['schemas']['DepartureApp'][];
     };
     /** DiskShare */
     DiskShare: {
