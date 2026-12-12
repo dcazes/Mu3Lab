@@ -557,3 +557,15 @@ class JoinHomeTests(JoinCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RootFileTests(unittest.TestCase):
+    def test_the_target_folder_is_made_before_the_file_is_copied_into_it(self) -> None:
+        from ctl.host import actions
+
+        with patch("ctl.host.actions.privilege.run_privileged", return_value={"ok": True}) as run:
+            result = actions.write_root_file("/usr/local/libexec/mu3lab-wake", "#!/bin/sh\n", lambda _line: None, "755")
+        self.assertTrue(result["ok"])
+        commands = [call.args[0][0] for call in run.call_args_list]
+        self.assertEqual(commands, ["mkdir", "cp", "chmod"])
+        self.assertEqual(run.call_args_list[0].args[0], ["mkdir", "-p", "/usr/local/libexec"])

@@ -825,6 +825,11 @@ def write_root_bytes(path: str, data: bytes, log: Callable[[str], None], mode: s
     else:
         staged.write_bytes(data)
     lines.append(f"staged {len(data)} bytes for {path}")
+    # Some systems have no /usr/local/libexec (or another target folder) until something makes it.
+    folder = privilege.run_privileged(["mkdir", "-p", str(Path(path).parent)], lines.append)
+    if folder.get("need_terminal") or not folder["ok"]:
+        lines.append(f"could not make the folder for {path}")
+        return _fail(lines, **({"terminal_command": folder["terminal_command"]} if folder.get("need_terminal") else {}))
     cp = privilege.run_privileged(["cp", str(staged), path], lines.append)
     if cp.get("need_terminal") or not cp["ok"]:
         lines.append(f"could not place {path}")
