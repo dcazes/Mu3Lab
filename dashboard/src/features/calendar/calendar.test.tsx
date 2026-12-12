@@ -74,3 +74,29 @@ describe('keyboard', () => {
     expect(within(dialog).getByLabelText('Starts')).toHaveValue(`${next.dataset.date}T09:00`);
   });
 });
+
+describe('while Nextcloud is off', () => {
+  it('shows its last copy, takes new events, and says they go to Nextcloud when it is back', async () => {
+    const fetchMock = stubFetch((path) =>
+      path.startsWith('/api/v1/calendar/events')
+        ? {
+            ok: true,
+            state: 'offline',
+            fetched_at: new Date().toISOString(),
+            calendar: { id: 'cal', name: 'Personal' },
+            events: [
+              { id: 'n1', title: 'Dentist', start: `${TODAY}T10:00:00`, end: `${TODAY}T11:00:00`, editable: false },
+            ],
+          }
+        : undefined,
+    );
+    renderWithDashboard(<CalendarPage />, dashboardData([]));
+    expect(await screen.findByText(/Nextcloud is off, so this is your calendar as of/)).toBeInTheDocument();
+    expect((await screen.findAllByText('Dentist')).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: /New event/ }));
+    const dialog = screen.getByRole('dialog', { name: 'New event' });
+    fireEvent.change(within(dialog).getByLabelText('Title'), { target: { value: 'Haircut' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Add event' }));
+    await waitFor(() => expect(sent(fetchMock, 'POST')).toMatchObject({ title: 'Haircut' }));
+  });
+});

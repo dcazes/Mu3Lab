@@ -13,6 +13,7 @@ import { Callout, EmptyState } from '../../components/Layout';
 import { Segmented } from '../../components/Segmented';
 import { errorText } from '../../lib/format';
 import { Link } from '../../lib/router';
+import { whenText } from '../machines/machineText';
 import { StartApp } from '../settings/StartApp';
 import { type CalendarRange, useCalendarEvents } from './useCalendarEvents';
 
@@ -189,7 +190,9 @@ export function CalendarView({
   const confirm = useConfirm();
   const local = state === 'local';
   const stale = state === 'stale';
-  const ready = Boolean(result?.ok) && (state === 'connected' || local);
+  // Nextcloud is off: its last copy shows, and new events wait on Mu3Lab until it is back.
+  const offline = state === 'offline';
+  const ready = Boolean(result?.ok) && (state === 'connected' || local || offline);
 
   const draftAt = (date: Date, roundUp = false) => {
     const start = new Date(date);
@@ -205,9 +208,11 @@ export function CalendarView({
   const openEvent = (event: CalendarEvent) => {
     if (!event.editable || stale) {
       toast.info(
-        event.local
-          ? 'Repeating events can be changed once Nextcloud is connected again.'
-          : 'Recurring events and offline snapshots are edited in Nextcloud Calendar.',
+        offline && !event.local
+          ? 'Events from Nextcloud can be changed once Nextcloud is on again.'
+          : event.local
+            ? 'Repeating events can be changed once Nextcloud is connected again.'
+            : 'Recurring events and offline snapshots are edited in Nextcloud Calendar.',
       );
       return;
     }
@@ -302,6 +307,12 @@ export function CalendarView({
   // Where events live, said once, in the page's description.
   const status = local ? (
     <>Your events are kept privately on Mu3Lab. {syncHint ?? installHint}</>
+  ) : offline ? (
+    <>
+      Nextcloud is off, so this is your calendar as of{' '}
+      {result?.fetched_at ? whenText(new Date(result.fetched_at)) : 'its last sync'}. New events wait here and go to
+      Nextcloud when it’s back on.
+    </>
   ) : stale ? (
     'Showing your last sync from Nextcloud.'
   ) : (
