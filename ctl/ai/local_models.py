@@ -386,20 +386,6 @@ def in_use(paths: RuntimePaths | None = None) -> set[Model]:
     return {embedding_model(paths)} | ({chat} if chat else set())
 
 
-def chat_list(paths: RuntimePaths | None = None) -> str:
-    """LobeChat's model list, each name saying where the model runs (R31: honest labels in chat)."""
-    chosen = settings(paths)
-    model = chat_model(paths)
-    if chosen["sources"] == ["local"]:
-        return f"-all,+mu3lab-chat={model.name} (local only, on this server)" if model else "-all"
-    if chosen["sources"][0] == "local" and model:
-        return f"-all,+mu3lab-chat={model.name} (private, on this server),+{OUTSIDE_ALIAS}=Outside providers"
-    outside = "-all,+mu3lab-chat=Mu3Lab chat (outside providers)"
-    if model is None:
-        return outside
-    return f"{outside},+{LOCAL_ALIAS}={model.name} (private, on this server)"
-
-
 # A route to a model runner or speech app on another machine, which may be asleep or off: one fast failure
 # (the link refuses in under 2 s), then a minute's rest before trying it again, and never a background check
 # (LiteLLM's are off unless switched on; this keeps them off for these if anyone does).
@@ -570,7 +556,7 @@ def _voice_routes(
 # --- Apps that follow these settings ------------------------------------------
 
 # Rules whose generated settings depend on the chosen models.
-FOLLOWING_RULES = frozenset({"hide_model_providers", "needs_embedding_model"})
+FOLLOWING_RULES = frozenset({"needs_embedding_model"})
 
 
 def index_tied(catalog, paths: RuntimePaths) -> list[str]:

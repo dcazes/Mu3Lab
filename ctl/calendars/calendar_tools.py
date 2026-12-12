@@ -2,7 +2,7 @@
 
 There is one calendar for each person: Nextcloud's once they connect it, Mu3Lab's own store until
 then (``ctl/calendars/local_calendar.py``). Chat reads and changes that same calendar, so the phone, the
-dashboard, Nextcloud and chat always agree; Open WebUI's own calendar is switched off.
+dashboard, Nextcloud and chat always agree.
 
 - Each person has a calendar key that Mu3Lab makes for them. It reaches only their own calendar,
   through ``/api/v1/chat-tools/calendar`` on the control plane, which refuses anything that came
@@ -11,8 +11,7 @@ dashboard, Nextcloud and chat always agree; Open WebUI's own calendar is switche
   holds no secret of its own: every call carries the caller's key.
 - Each person gets a ContextForge gateway and virtual server holding their key, kept to their own
   team (``ctl/chat/person_connectors.py``), so nobody else can call it.
-- Chat gives each person their calendar tools: Open WebUI on the main assistant, LobeChat as a
-  Calendar assistant (``chat_ops.desired_assistants``).
+- Chat gives each person their calendar tools on the main assistant (``chat_ops.desired_assistants``).
 """
 
 from __future__ import annotations
@@ -217,7 +216,7 @@ def forget(uid: str, log: Log) -> None:
 
 
 def assistants(uid: str = "") -> list[dict[str, Any]]:
-    """Calendar tools for chat: everyone's for Open WebUI, or one person's for LobeChat (``uid``)."""
+    """Calendar tools for chat: everyone's, or one person's (``uid``)."""
     from ctl.chat import person_connectors
 
     found = []
@@ -239,7 +238,7 @@ def assistants(uid: str = "") -> list[dict[str, Any]]:
                 "person": str(record["email"]),
                 "team_id": str(record["team_id"]),
                 "server_id": str(record["server_id"]),
-                # Open WebUI gives these to the main assistant rather than a Calendar assistant of their own.
+                # Chat gives these to the main assistant rather than a Calendar assistant of their own.
                 "tools_only": True,
             }
         )

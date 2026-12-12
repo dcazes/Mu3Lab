@@ -62,7 +62,7 @@ configuration:
   label: Default voice
   default: af_heart
 env:
-  # What apps using speech connect to (see integrates_with in LiteLLM and Open WebUI).
+  # What apps using speech connect to (see integrates_with in LiteLLM).
   MU3LAB_SPEECH_URL: http://speaches:8000/v1
 resource_guidance: The best recognition model uses about 2.5 GB of graphics memory while in use and is unloaded after
   five idle minutes. Models need about 2 GB of disk.

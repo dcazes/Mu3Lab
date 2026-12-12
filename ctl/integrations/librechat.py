@@ -10,7 +10,7 @@ each person's own in theirs, keyed by their LibreChat account. A profile's
 ``modelSpecs`` (the assistants in the menu) replaces the one beneath it, so each
 person's profile carries their whole menu; its ``mcpServers`` (the app tools) adds
 to the ones beneath it. Every app tool passes the signed-in person's own Authentik
-sign-in on to ContextForge, as Open WebUI's do.
+sign-in on to ContextForge.
 
 API error bodies and the password never reach logs.
 """

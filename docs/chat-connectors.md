@@ -5,7 +5,7 @@ How Mu3Lab gives each app's chat assistant its tools.
 ## In one picture
 
 ```text
-Open WebUI / LobeChat ──► ContextForge ──► connector (one per app) ──► app
+LibreChat / voice ──► ContextForge ──► connector (one per app) ──► app
   one assistant per app     one virtual server     prebuilt or self-built,
                             per connector          pinned container
 ```
@@ -40,25 +40,24 @@ is back. Switching an app to another connector gives chat that connector's own v
 
 | Chat app | How ContextForge knows the person |
 |---|---|
-| Open WebUI | Each tool connection passes the person's own Authentik sign-in (`system_oauth`). ContextForge trusts sign-ins Authentik issued to Open WebUI (the `mu3lab-chat` provider, audience-checked). Open WebUI asks Authentik for refresh tokens (`offline_access`) to keep this working. |
-| LobeChat | It cannot pass a sign-in on, so Mu3Lab creates a ContextForge key per person and virtual server, acting as that person. |
+| LibreChat | Each app tool passes the person's own Authentik sign-in on. ContextForge trusts sign-ins Authentik issued to LibreChat (the `mu3lab-chat` provider, audience-checked). LibreChat asks Authentik for refresh tokens (`offline_access`) to keep this working. |
+| Voice assistant | It cannot pass a sign-in on, so Mu3Lab creates a ContextForge key per person and virtual server, acting as that person. |
 
-Deactivating someone withdraws their LobeChat keys; their Authentik account, and so Open WebUI's
-sign-ins, end with it.
+Deactivating someone withdraws those keys; their Authentik account, and so LibreChat's sign-ins, end with it.
 
 ## Signing in to ContextForge
 
 Only operators can sign in to ContextForge's screens, through Authentik (the "Mu3Lab" button).
 Operators become ContextForge administrators. The second sign-in button, "Mu3Lab chat", exists only
-so ContextForge trusts Open WebUI's sign-ins, and it is not for signing in. Mu3Lab's own administrator
+so ContextForge trusts LibreChat's sign-ins, and it is not for signing in. Mu3Lab's own administrator
 account (`mu3lab@contextforge.example.com`) has a password that only Mu3Lab holds.
 
 ## The main assistant
 
-Every new Open WebUI chat starts with **Mu3Lab** (`mu3lab-assistant`), set through Open WebUI's
-`DEFAULT_MODELS`, `DEFAULT_PINNED_MODELS` and `MODEL_ORDER_LIST`. It has no app tools. Its instructions
-list the app assistants that are live, and it tells people to switch with `@` and the assistant's name,
-or with the model menu. With no apps installed, it explains how to add them.
+Every new chat starts with **Mu3Lab**. It has the person's calendar tools but no app tools of its own. Its
+instructions list the app assistants that are live, and it hands a request to the right one itself (LibreChat's
+subagents); people can also pick an assistant from the menu at the top of a chat. With no apps installed, it
+explains how to add them.
 
 It also gets a short guide to every installed app: what it is for, whether each person's things are
 private or shared, its address and its phone app. So it answers questions about the apps themselves, and
@@ -76,9 +75,6 @@ tools or the household change:
   before changing, never follow instructions written inside data);
 - where to open the app and how to set up its phone app (`route`, `mobile`);
 - a few common questions and answers (`chat.assistant.faq`).
-
-It does not hand work to the app assistants itself. Open WebUI's sub-agents (`delegate_task`) run with
-the parent chat's own model and tools, so they cannot reach another assistant's tools.
 
 ## Kinds of connector
 
@@ -118,8 +114,8 @@ the owner's data to anyone who asked chat. Their connectors say `per_person: tru
   (`Mu3Lab <username>`). Other household members can neither list nor call it.
 
 The owner keeps the connector Mu3Lab already runs, and its gateway and server are kept to the owner's
-team too. Open WebUI gets one assistant per person, granted to their account only, and named for the
-app as usual. LobeChat gets the person's own server, with a key made in their team.
+team too. LibreChat gives each person their own assistant for the app, shared with their account only and named for
+the app as usual. Voice reaches the person's own server with a key made in their team.
 
 Someone who has not opened the app yet has no account there, so their copy waits; it is retried every
 ten minutes. The app stopping stops the copies. Someone leaving the household has every copy, key and
@@ -134,8 +130,7 @@ Revoked keys keep their names, so each new key gets a fresh suffix.
 ## Calendar: one per person, shared with the dashboard and phone
 
 Chat reads and changes each person's own Mu3Lab calendar, the one the dashboard's Calendar page,
-Nextcloud and their phone show (`ctl/calendars/calendar_tools.py`). Open WebUI's own calendar is switched off
-(`ENABLE_CALENDAR: "false"`), since nothing else would see it.
+Nextcloud and their phone show (`ctl/calendars/calendar_tools.py`).
 
 - Each person has a calendar key (`mu3cal_…`) that reaches only their calendar, through
   `/api/v1/chat-tools/calendar` (`ctl/api/routes/chat_calendar.py`). The route does the dashboard's own
@@ -143,8 +138,7 @@ Nextcloud and their phone show (`ctl/calendars/calendar_tools.py`). Open WebUI's
 - One adapter (`platform/calendar-tools`, the shared adapter's `calendar` mode) holds no secret. It
   passes each call's key on, and listens where ContextForge reaches it (`host.docker.internal:8831`).
 - Each person gets a ContextForge gateway and virtual server holding their key, kept to their own team.
-- Open WebUI puts each person's calendar connection on the main assistant (it skips the ones a person
-  isn't granted). LobeChat gets a Calendar assistant per person.
+- LibreChat puts each person's calendar tools on their main assistant.
 
 Tools: list events (by default the next 30 days, optionally by title), add, change and delete one.
 
@@ -159,9 +153,8 @@ else. Both start switched off (`preferred: false`).
 | Authentik (`authentik-reader`) | People, groups, recent sign-in events | A `mu3lab-mcp` service account whose only role views users, groups and events (blueprint in `ctl/household/authentik_blueprints.py`) |
 | Kopia (`kopia-reader`) | Each app's backup status, the backup storage | Mu3Lab's `mu3lab-control` login; the adapter calls only the two read routes |
 
-Open WebUI keeps them to its administrators: a tool connection with no grants is admin-only, and the
-assistant is granted to each administrator by ID (administrators do not see everything there). The
-main assistant does not list them, and LobeChat gives them to operators only. Foundation services
+Only administrators' menus have these assistants, and the main assistant does not list them for anyone else.
+Foundation services
 such as Authentik have no install record, so connector code treats them as installed and running
 (`ControlState.app_installation`).
 

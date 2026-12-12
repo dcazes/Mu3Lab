@@ -12,7 +12,7 @@ from ctl.chat.mcp_catalog import load as load_mcp_catalog
 from ctl.chat.mcp_registry import snapshot
 from ctl.store.control_state import ControlState
 
-INFRASTRUCTURE = {"vaultwarden", "ingress", "ollama", "litellm", "freellmapi", "lobehub"}
+INFRASTRUCTURE = {"vaultwarden", "ingress", "ollama", "litellm", "freellmapi", "librechat"}
 # Platform services whose connector only reads, for administrators only (catalog-enforced).
 READ_ONLY_INFRASTRUCTURE = {"authentik", "kopia-ui"}
 

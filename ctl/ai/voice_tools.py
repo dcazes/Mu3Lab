@@ -116,8 +116,8 @@ def _slug(name: str) -> str:
 def build(log: Log) -> dict[str, Any]:
     """Everyone's voice assistants, keyed by email; raises PeopleError when people cannot be read."""
     from ctl.chat import chat_ops
+    from ctl.chat.assistants import guide
     from ctl.chat.contextforge import ContextForgeError
-    from ctl.chat.openwebui_ops import _guide
     from ctl.household.people import list_people
 
     off = {app_id for app_id, on in switches().items() if not on}
@@ -152,7 +152,7 @@ def build(log: Log) -> dict[str, Any]:
                 }
             )
         people[email] = {"name": str(person.get("name") or email.split("@")[0]), "agents": agents}
-    return {"guide": _guide(every_app), "people": people}
+    return {"guide": guide(every_app), "people": people}
 
 
 def folder(paths: RuntimePaths | None = None) -> Path:

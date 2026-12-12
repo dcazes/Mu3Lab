@@ -22,8 +22,8 @@ from ctl.install import common
 # "core_images" step only waits for whatever is still downloading. A new
 # install downloads only the foundation (vault, sign-in, gateway): the core
 # apps download inside the worker's core job, after the terminal hands off to
-# the dashboard. Core apps already installed are included, so an update has
-# their new images ready before it restarts them.
+# the dashboard. For an app already installed it is the release this computer
+# runs, as running the installer again keeps it: an update downloads its own.
 # ---------------------------------------------------------------------------
 
 # Docker and its GPU runtime are final once this step is done; downloads that
@@ -39,8 +39,16 @@ def core_images(root: Path = common.ROOT) -> list[tuple[str, str, str | None]]:
     The context is the machine the app runs on: the foundation is always on home, but an installed
     core app (Ollama, LiteLLM...) may have been placed on another machine, which needs its images.
     """
+    from ctl.catalog.registry import load as load_registry
+    from ctl.lifecycle import app_releases
     from ctl.manifest.catalog import compose_images, load
     from ctl.store.control_state import ControlState
+
+    registry = load_registry()
+
+    def images(app) -> dict[str, str]:
+        release = app_releases.installed(registry.get(app.id), root)
+        return compose_images(app.folder / "docker-compose.yml") | (release.images if release else {})
 
     control = ControlState.runtime()
     projects = RuntimePaths().projects
@@ -49,7 +57,7 @@ def core_images(root: Path = common.ROOT) -> list[tuple[str, str, str | None]]:
         for app in load(root / "apps").apps
         if app.manifest.tier == "foundation"
         or (app.manifest.tier == "core" and control is not None and control.installation(app.id))
-        for image in compose_images(app.folder / "docker-compose.yml").values()
+        for image in images(app).values()
     ]
 
 

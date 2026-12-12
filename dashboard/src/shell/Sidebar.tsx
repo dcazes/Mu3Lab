@@ -35,7 +35,7 @@ const COLLAPSED_KEY = 'mu3lab.sidebarCollapsed';
 
 /**
  * Whether the menu is folded to icons: as the person last left it (remembered on this browser),
- * except on Chat, where it folds by itself so Open WebUI's own menu has room. Opening it on
+ * except on Chat, where it folds by itself so the chat app's own menu has room. Opening it on
  * Chat lasts until they leave Chat.
  */
 // A page can ask for the sidebar's width for a while (Home's edit panel); the person's own choice is kept.

@@ -1,6 +1,6 @@
 """Re-render apps that work with another app when that app arrives or leaves.
 
-An app's manifest can declare ``integrates_with`` a capability (Open WebUI
+An app's manifest can declare ``integrates_with`` a capability (LiteLLM
 uses speech when a speech app is installed). After a provider is installed
 or uninstalled, each installed consumer's project is rendered again, its
 rules refresh anything they generate, and its containers restart only if a

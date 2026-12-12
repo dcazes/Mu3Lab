@@ -151,7 +151,7 @@ class RouteTests(unittest.TestCase):
         text = render("", [self.service], frozenset({"livekit"}))
         self.assertEqual(text.count("handle_errors 502 503 504 {"), len(self.service.route_targets))
         self.assertIn("rewrite * /machine-asleep?app=livekit", text)
-        # Only page loads: an app's own POST keeps its 502, as the page refuses POSTs (LobeChat's sign-in).
+        # Only page loads: an app's own POST keeps its 502, as the page refuses POSTs (an app's own sign-in).
         self.assertIn("@page method GET HEAD\n\t\thandle @page {\n\t\t\trewrite * /machine-asleep", text)
         self.assertIn("header_up X-Mu3Lab-Proxy-Token {env.MU3LAB_INGRESS_TOKEN}", text)
         self.assertIn("header_up X-Mu3Lab-Return https://{http.request.hostport}{http.request.orig_uri}", text)

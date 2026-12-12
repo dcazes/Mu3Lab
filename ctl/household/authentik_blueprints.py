@@ -375,7 +375,7 @@ def _forwarded_tokens(app: OidcApp) -> str:
 
     Authentik copies the sign-in's nonce into the first access token, and ContextForge
     refuses any token with a nonce as an ID token. Refreshed access tokens carry none, and
-    Open WebUI refreshes any token within 5 minutes of expiry, so a 4-minute token is always
+    A chat app may refresh any token within 5 minutes of expiry, so a 4-minute token is always
     refreshed before it is passed on. Refresh tokens are kept (not replaced on every use)
     until their last week, so tool calls refreshing at the same moment do not revoke each other.
     """
@@ -462,7 +462,7 @@ entries:
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, openid]]
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, email]]
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, profile]]
-        # Refresh tokens, for clients that keep acting for a signed-in person (Open WebUI's tool calls).
+        # Refresh tokens, for clients that keep acting for a signed-in person (chat's tool calls).
         - !Find [authentik_providers_oauth2.scopemapping, [scope_name, offline_access]]
         - !KeyOf mu3lab-{app.id}-claims{"" if not app.role_claim else chr(10) + f"        - !KeyOf mu3lab-{app.id}-roles"}
       redirect_uris:

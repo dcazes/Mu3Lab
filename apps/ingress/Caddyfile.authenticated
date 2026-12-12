@@ -36,7 +36,7 @@
 
 :19461 {
 	bind 127.0.0.1
-	# LobeChat completes its native OIDC flow inside the dashboard iframe. Permit
+	# LibreChat completes its native OIDC flow inside the dashboard iframe. Permit
 	# only Authentik's OAuth authorization and authentication-flow documents to
 	# be framed by the dashboard on this same private tailnet hostname. All other
 	# Authentik routes, including its administration UI, retain X-Frame-Options.

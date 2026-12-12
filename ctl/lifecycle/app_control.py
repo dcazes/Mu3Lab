@@ -111,7 +111,7 @@ def start(service: Service, root: Path, log: Log, *, build: bool = False) -> tup
 def refresh_chat(service: Service, root: Path, log: Log, *, running: bool) -> None:
     """Bring chat in step after an app chat depends on started or stopped.
 
-    A chat app starts without Mu3Lab's tool connections (Open WebUI keeps none): give them back
+    A chat app starts without Mu3Lab's tool connections (it keeps none): give them back
     now. ContextForge connects chat to every app: while it is stopped every assistant says so, and
     once it is back the connectors that could not reach it meanwhile are linked again. A
     convenience: the worker tries again within the hour, so a failure never fails the job.

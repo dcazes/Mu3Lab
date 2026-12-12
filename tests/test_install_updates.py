@@ -19,6 +19,7 @@ from ctl.install import runner as install_runner
 from ctl.install import services as install_services
 from ctl.install import steps as install_steps
 from ctl.install import tailscale as install_tailscale
+from ctl.lifecycle import app_releases
 
 
 def _checkout(tmp: str) -> Path:
@@ -115,16 +116,31 @@ class CoreImageTests(unittest.TestCase):
         with patch("ctl.store.control_state.ControlState.runtime", return_value=None):
             names = {name for name, _image, _context in install_images.core_images()}
         self.assertTrue({"Authentik", "Vaultwarden"} <= names)
-        self.assertFalse(names & {"Ollama", "LiteLLM", "FreeLLMAPI", "Open WebUI", "Immich"})
+        self.assertFalse(names & {"Ollama", "LiteLLM", "FreeLLMAPI", "LibreChat", "Immich"})
 
-    def test_installed_core_apps_are_included_so_updates_have_their_images(self):
+    def test_installed_core_apps_are_included(self):
         control = Mock()
         control.installation.side_effect = lambda app_id: {"state": "running"} if app_id == "ollama" else None
         control.placed_on.return_value = None  # every app on the home machine
         with patch("ctl.store.control_state.ControlState.runtime", return_value=control):
             names = {name for name, _image, _context in install_images.core_images()}
         self.assertIn("Ollama", names)
-        self.assertNotIn("Open WebUI", names)
+        self.assertNotIn("LibreChat", names)
+
+    def test_an_installed_app_needs_the_release_it_runs_not_the_repositorys(self):
+        # A server updated past the repository's version once downloaded the older one again on every install.
+        runs = app_releases.Release("99", {"ollama": "ollama/ollama:99@sha256:" + "a" * 64}, "cpu")
+        control = Mock()
+        control.installation.side_effect = lambda app_id: {"state": "running"} if app_id == "ollama" else None
+        control.placed_on.return_value = None
+        with (
+            patch("ctl.store.control_state.ControlState.runtime", return_value=control),
+            patch.object(
+                app_releases, "installed", side_effect=lambda service, _root: runs if service.id == "ollama" else None
+            ),
+        ):
+            found = [image for name, image, _context in install_images.core_images() if name == "Ollama"]
+        self.assertEqual(found, list(runs.images.values()))
 
     def test_check_lists_what_is_still_downloading(self):
         with (

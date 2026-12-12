@@ -1,4 +1,4 @@
-"""An app that starts its Authentik sign-in through a JSON call (LobeChat), checked right after a start or move."""
+"""An app that starts its Authentik sign-in through a JSON call (Immich), checked right after a start or move."""
 
 from __future__ import annotations
 
@@ -34,18 +34,16 @@ class JsonLaunchTests(unittest.TestCase):
 
     def test_an_app_still_warming_up_is_asked_again(self) -> None:
         http, asked = client(502, 503, 200)
-        response = signin_check._json_launch("lobehub", http, ORIGIN)
+        response = signin_check._json_launch("immich", http, ORIGIN)
         self.assertEqual((response.headers["location"], asked), (AUTHORIZE, [502, 503, 200]))
 
     def test_one_that_keeps_failing_says_how(self) -> None:
         http, _asked = client(*[500] * signin_check.LAUNCH_TRIES)
-        with self.assertRaisesRegex(
-            signin_check.SignInError, r"LobeChat did not start an Authentik sign-in \(HTTP 500"
-        ):
-            signin_check._json_launch("lobehub", http, ORIGIN)
+        with self.assertRaisesRegex(signin_check.SignInError, r"Immich did not start an Authentik sign-in \(HTTP 500"):
+            signin_check._json_launch("immich", http, ORIGIN)
 
     def test_a_refusal_is_not_asked_again(self) -> None:
         http, asked = client(403)
         with self.assertRaises(signin_check.SignInError):
-            signin_check._json_launch("lobehub", http, ORIGIN)
+            signin_check._json_launch("immich", http, ORIGIN)
         self.assertEqual(asked, [403])

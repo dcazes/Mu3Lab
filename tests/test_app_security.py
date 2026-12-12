@@ -105,7 +105,7 @@ class IdentityBoundaryTests(unittest.TestCase):
             "/api/v1/providers",
             "/api/v1/mcp/servers",
             "/api/v1/system/config",
-            "/api/v1/services/lobehub/logs",
+            "/api/v1/services/librechat/logs",
             "/api/v1/chat/status",
         ):
             with self.subTest(path=path):

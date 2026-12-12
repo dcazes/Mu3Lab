@@ -1,15 +1,14 @@
 # LibreChat — see ctl/manifest/models.py for every field.
 id: librechat
 name: LibreChat
-tier: optional
+tier: core
 capabilities: [chat]
 group: ai
 category: ai
 stack: chat
-tagline: A third chat app, with app assistants
-summary: An AI chat app with an assistant for each of your apps. Mu3Lab connects LibreChat to its models through
-  LiteLLM, signs everyone in with Authentik, and passes each person's own sign-in on to their app tools, as it does for
-  Open WebUI. Choose it as the household chat in Settings > AI.
+tagline: AI chat with an assistant for each app
+summary: Mu3Lab's chat, with an assistant for each of your apps. Mu3Lab connects LibreChat to its models through
+  LiteLLM, signs everyone in with Authentik, and passes each person's own sign-in on to their app tools.
 version: "v0.8.9"
 upstream: LibreChat-AI/LibreChat
 depends_on:
@@ -93,8 +92,6 @@ rules:
     key_env: MU3LAB_LLM_API_KEY
     models: [mu3lab-chat, mu3lab-fast, mu3lab-local, mu3lab-outside]
     rpm_limit: 3000
-# Stays stopped until an outside provider or a local chat model can answer; the card says what to open.
-- rule: needs_chat_model
 # Mu3Lab's administrator account, made before anyone signs in, so it is LibreChat's first
 # (administrator) account; Mu3Lab's operators become administrators through Authentik.
 - rule: container_script
@@ -128,8 +125,6 @@ mobile:
     - Connect your phone to the Mu3Lab tailnet.
     - Open the private LibreChat address; Authentik signs you in.
     - Use the browser's share or menu button and choose Add to Home Screen.
-chat:
-  workspace: libre
 resource_guidance: Runs LibreChat, MongoDB and Meilisearch (chat search). The first install downloads about 5 GB;
   expect moderate memory use. Models run through LiteLLM.
 setup_action: Connect LibreChat to LiteLLM, sign in with Authentik, and add an assistant for each app.

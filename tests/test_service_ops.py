@@ -37,19 +37,19 @@ class ServiceOperationTests(unittest.TestCase):
         self.assertEqual(allowed_actions(load().get("actual-budget"), "stopped"), ["start", "uninstall"])
 
     def test_app_waiting_on_setup_offers_start_to_check_again(self):
-        self.assertEqual(allowed_actions(load().get("lobehub"), "setup_required"), ["start", "uninstall"])
+        self.assertEqual(allowed_actions(load().get("surfsense"), "setup_required"), ["start", "uninstall"])
 
     def test_start_checks_setup_again_and_stays_stopped_until_nothing_is_missing(self):
-        sentence = "LobeChat is set to use outside providers, but none is connected."
+        sentence = "SurfSense needs a search model. Choose one in Settings, AI."
         with tempfile.TemporaryDirectory() as tmp:
             paths = RuntimePaths(Path(tmp))
             store = JobStore(paths.runtime / "control.sqlite")
-            project = paths.projects / "lobehub"
+            project = paths.projects / "surfsense"
             project.mkdir(parents=True)
             (project / "docker-compose.yml").write_text("services: {}")
 
             def start(missing):
-                created = store.create(kind="lifecycle", service_id="lobehub", action="start", actor="owner")
+                created = store.create(kind="lifecycle", service_id="surfsense", action="start", actor="owner")
                 claimed = store.claim("worker")
                 assert claimed is not None
                 with (
@@ -62,23 +62,21 @@ class ServiceOperationTests(unittest.TestCase):
                     execute_claimed(store, claimed, "worker", Path(__file__).resolve().parents[1])
                 return store.get(created["id"]), action
 
-            job, action = start(SetupNeeded("chat_check", "no_outside_provider", sentence))
-            self.assertEqual(
-                (job["state"], job["error_code"], job["detail"]), ("failed", "no_outside_provider", sentence)
-            )
+            job, action = start(SetupNeeded("search_model", "model_not_chosen", sentence))
+            self.assertEqual((job["state"], job["error_code"], job["detail"]), ("failed", "model_not_chosen", sentence))
             action.assert_not_called()
-            self.assertEqual(waiting("lobehub", paths), sentence)
+            self.assertEqual(waiting("surfsense", paths), sentence)
             job, action = start(None)
             self.assertEqual(job["state"], "succeeded")
             action.assert_called_once()
-            self.assertEqual(waiting("lobehub", paths), "")
+            self.assertEqual(waiting("surfsense", paths), "")
 
     def test_only_catalog_apps_can_be_uninstalled(self):
         self.assertIn("uninstall", allowed_actions(load().get("nextcloud"), "ready"))
         self.assertIn("uninstall", allowed_actions(load().get("nextcloud"), "failed"))
         self.assertNotIn("uninstall", allowed_actions(load().get("nextcloud"), "planned"))
         self.assertNotIn("uninstall", allowed_actions(load().get("ollama"), "ready"))
-        self.assertNotIn("uninstall", allowed_actions(load().get("open-webui"), "stopped"))
+        self.assertNotIn("uninstall", allowed_actions(load().get("librechat"), "stopped"))
 
     def test_core_apps_never_offer_uninstall_and_respect_stoppable(self):
         for service in load().services:
@@ -93,7 +91,7 @@ class ServiceOperationTests(unittest.TestCase):
                         self.assertNotIn("stop", actions)
 
     def test_stopped_core_chat_starts_from_runtime_project(self):
-        service = load().get("open-webui")
+        service = load().get("librechat")
         with tempfile.TemporaryDirectory() as tmp:
             paths = RuntimePaths(Path(tmp))
             project = paths.projects / service.id

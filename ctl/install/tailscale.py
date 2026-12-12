@@ -148,13 +148,6 @@ def fix_authentik_serve(check: dict, ctx: dict) -> dict:
     )
 
 
-def fix_lobehub_serve(check: dict, ctx: dict) -> dict:
-    """Reserve LobeChat's stable private origin before core reconciliation."""
-    return _tailscale_serve_port(
-        common.LOBEHUB_SERVE_PORT, f"http://127.0.0.1:{common.LOBEHUB_PROXY_PORT}", ctx["log_fn"]("lobehub_serve")
-    )
-
-
 def _join_prompt(login_url: str) -> dict:
     """Guided Tailscale connection prompt (shown in the waiting row).
 

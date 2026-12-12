@@ -51,8 +51,7 @@ of the checked-out release.
 
 First-release acceptance still requires publishing a real tag, checking GHCR
 package access, and exercising installation and update in disposable machines.
-Local tests do not prove GitHub publishing permissions. Tasks A–J are
-implemented; full real-device and published-release acceptance remains pending. See [acceptance.md](acceptance.md).
+Local tests do not prove GitHub publishing permissions.
 
 API changes start in `ctl/api/models.py`. Request models forbid unknown fields;
 response models validate public data, including custom JSON responses. Errors
@@ -70,5 +69,4 @@ the household runtime. Lifecycle testing belongs in the disposable VM.
 
 Feature CSS lives next to its feature, with shared tokens, base, components and
 responsive rules in `styles/`. `src/index.css` imports them in the original order
-so eager and lazy page loading cannot change the cascade. The Playwright visual
-check and its test environment are described in [acceptance.md](acceptance.md).
+so eager and lazy page loading cannot change the cascade.

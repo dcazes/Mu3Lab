@@ -12,13 +12,13 @@ afterEach(() => {
 
 const stopped: Partial<Service> = { display_state: 'stopped', allowed_actions: ['start', 'uninstall'] };
 
-/** SurfSense needs LiteLLM, which needs Ollama and FreeLLMAPI; Open WebUI needs LiteLLM too. */
+/** SurfSense needs LiteLLM, which needs Ollama and FreeLLMAPI; LibreChat needs LiteLLM too. */
 function apps(overrides: Record<string, Partial<Service>> = {}) {
   return [
     service('ollama', 'Ollama', 'core', overrides.ollama),
     service('freellmapi', 'FreeLLMAPI', 'core', overrides.freellmapi),
     service('litellm', 'LiteLLM', 'core', { dependencies: ['ollama', 'freellmapi'], ...overrides.litellm }),
-    service('open-webui', 'Open WebUI', 'core', { dependencies: ['litellm'], ...overrides['open-webui'] }),
+    service('librechat', 'LibreChat', 'core', { dependencies: ['litellm'], ...overrides.librechat }),
     service('surfsense', 'SurfSense', 'optional', { dependencies: ['litellm'], ...overrides.surfsense }),
   ];
 }
@@ -35,13 +35,13 @@ describe('apps that need each other', () => {
 
   it('warns about running apps that need the one stopping', () => {
     const all = apps({ surfsense: stopped });
-    expect(ids(runningDependents(pick(all, 'ollama'), all))).toEqual(['litellm', 'open-webui']);
+    expect(ids(runningDependents(pick(all, 'ollama'), all))).toEqual(['litellm', 'librechat']);
   });
 
   it('offers only helpers nothing else running needs', () => {
-    // Open WebUI still uses LiteLLM, and so Ollama and FreeLLMAPI.
+    // LibreChat still uses LiteLLM, and so Ollama and FreeLLMAPI.
     expect(ids(unneededAfterStop(pick(apps(), 'surfsense'), apps()))).toEqual([]);
-    const alone = apps({ 'open-webui': stopped });
+    const alone = apps({ librechat: stopped });
     expect(ids(unneededAfterStop(pick(alone, 'surfsense'), alone))).toEqual(['ollama', 'freellmapi', 'litellm']);
   });
 });

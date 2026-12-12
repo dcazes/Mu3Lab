@@ -31,7 +31,7 @@ class ManifestContractTests(unittest.TestCase):
 
     def test_owner_accounts_are_created_at_install_not_on_first_sign_in(self):
         catalog = load()
-        for app_id in ("outline", "dawarich", "open-webui"):
+        for app_id in ("outline", "dawarich"):
             with self.subTest(app=app_id):
                 manifest = catalog.get(app_id).manifest
                 assert manifest.sign_in.oidc is not None
@@ -46,7 +46,7 @@ class ManifestContractTests(unittest.TestCase):
             "beaver-habits/scripts/sync-people.py": "MU3LAB_BEAVER_PEOPLE_OK",
             "outline/scripts/adopt-owner.js": "MU3LAB_OUTLINE_OWNER_OK",
             "dawarich/scripts/adopt-owner.rb": "MU3LAB_DAWARICH_OWNER_OK",
-            "open-webui/scripts/adopt-owner.py": "MU3LAB_OPEN_WEBUI_OWNER_OK",
+            "librechat/scripts/service-admin.js": "MU3LAB_LIBRECHAT_ADMIN_OK",
         }
         for script, marker in markers.items():
             with self.subTest(script=script):

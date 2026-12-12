@@ -60,8 +60,6 @@ class RegistryV3Tests(unittest.TestCase):
                 "romm",
                 "livekit",
                 "dawarich",
-                "lobehub",
-                "librechat",
                 "speaches",
                 "searxng",
                 "firecrawl",
@@ -100,7 +98,7 @@ class RegistryV3Tests(unittest.TestCase):
         registry = load()
         servers = load_mcp_catalog(registry)
         # Authentik and Kopia have read-only, administrators-only connectors (tests/test_mcp_registry.py).
-        excluded = {"vaultwarden", "ingress", "ollama", "litellm", "lobehub"}
+        excluded = {"vaultwarden", "ingress", "ollama", "litellm", "librechat"}
         self.assertFalse(excluded.intersection(server.service_id for server in servers))
         preferred: dict[str, int] = {}
         for server in servers:

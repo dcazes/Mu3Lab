@@ -1,6 +1,6 @@
 # App updates
 
-Catalog apps (Mealie, Immich, Paperless-ngx and the rest) update only to versions the maintainer has tested with Mu3Lab. Core services (Authentik, Vaultwarden, LobeHub, LiteLLM, Ollama, Caddy) stay pinned and change only when Mu3Lab itself is updated.
+Each Mu3Lab version approves one release of every app. Between Mu3Lab versions, your server also looks for newer releases from each app's makers about once a day, and offers one only after its own checks: no new major version, no warnings about breaking changes or required steps, and images that run the same way (`ctl/lifecycle/upstream.py`). Databases and other helper images keep Mu3Lab's versions. Nothing updates until you ask.
 
 ## Updating Mu3Lab
 

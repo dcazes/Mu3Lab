@@ -23,7 +23,6 @@ class MobileClientTests(unittest.TestCase):
             {
                 "vaultwarden",
                 "surfsense",
-                "lobehub",
                 "librechat",
                 "actual-budget",
                 "immich",
@@ -38,7 +37,6 @@ class MobileClientTests(unittest.TestCase):
                 "audiobookshelf",
                 "romm",
                 "dawarich",
-                "open-webui",
                 "navidrome",
                 "qbittorrent",
                 "jellyfin",
@@ -52,7 +50,7 @@ class MobileClientTests(unittest.TestCase):
                 "homebox",
             },
         )
-        self.assertEqual(mobile["lobehub"]["primary"], "lobechat-pwa")
+        self.assertEqual(mobile["librechat"]["primary"], "librechat-pwa")
         self.assertEqual(mobile["navidrome"]["primary"], "substreamer")
         self.assertEqual(mobile["paperless-ngx"]["primary"], "papernext")
 

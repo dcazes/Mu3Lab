@@ -1,6 +1,6 @@
 # ContextForge — see ctl/manifest/models.py for every field.
-# The one front door between chat and every app's MCP connector: Open WebUI and
-# LobeChat reach each app's tools through its virtual server here, and operators
+# The one front door between chat and every app's MCP connector: LibreChat
+# reaches each app's tools through its virtual server here, and operators
 # see, switch and audit those tools in ContextForge's own screens.
 id: contextforge
 capabilities: [tool_gateway]

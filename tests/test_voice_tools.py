@@ -45,7 +45,7 @@ class VoiceToolsTests(unittest.TestCase):
         for patcher in (
             patch("ctl.household.people.list_people", return_value=PEOPLE),
             patch("ctl.chat.chat_ops.desired_assistants", side_effect=desired),
-            patch("ctl.chat.openwebui_ops._guide", return_value="- Beaver Habits: habits."),
+            patch("ctl.chat.assistants.guide", return_value="- Beaver Habits: habits."),
             patch(
                 "ctl.ai.voice_tools._reads",
                 return_value={"calendar": ["list_events"], "beaver-habits": ["list_habits"]},

@@ -6,7 +6,7 @@ WHAT: Settings > Storage lists every usable drive and the top-level folders on i
       folder. Nextcloud then shows each folder to exactly those people, where the
       files already are: nothing is copied.
 WHY:  One place decides where files live and who sees them, on any computer, with
-      any number of drives (docs/storage-plan.md).
+      any number of drives.
 
 How it is enforced:
 

@@ -161,7 +161,7 @@ def _uninstall(
     if state:
         state.reset_service(service.id)
     setup_checks.forget(service.id, RuntimePaths())
-    # Apps that used this one (Open WebUI using speech) drop those settings now.
+    # Apps that used this one (LiteLLM using speech) drop those settings now.
     rewire_consumers(registry.catalog.get(service.id), registry.catalog, log)
     _sync_chat_assistants(log)
     store.transition(job_id, "succeeded", actor=actor, detail=detail, step_id="complete")

@@ -34,7 +34,7 @@ from ctl.store.secrets import SecretStore
 Log = Callable[[str], None]
 # Per connector: its gateway and virtual server IDs in ContextForge.
 SCOPE = "tool-gateway"
-# Per person and connector: the LobeChat key (secret store).
+# Per person and connector: the voice assistant's key (secret store).
 KEY_SCOPE = "contextforge-key"
 
 
@@ -209,7 +209,7 @@ def server_team(connector_id: str) -> str:
 
 
 def ensure_accounts(emails: list[str]) -> None:
-    """A ContextForge account for each person, so the sign-in Open WebUI passes on finds them.
+    """A ContextForge account for each person, so the sign-in LibreChat passes on finds them.
 
     ContextForge does not create accounts for sign-ins reaching its MCP endpoint.
     """
@@ -236,7 +236,7 @@ def _active_keys(api: ContextForge, email: str) -> set[str]:
 def person_key(
     uid: str, email: str, connector_id: str, server_id: str, paths: RuntimePaths | None = None, *, team_id: str = ""
 ) -> str:
-    """This person's LobeChat key for one virtual server, created the first time.
+    """This person's key for one virtual server, created the first time.
 
     A saved key is reused only while ContextForge still lists it as active, so a key
     an operator revoked in ContextForge's screens is replaced on the next sync.
@@ -272,7 +272,7 @@ def person_key(
 
 
 def revoke_person(uid: str, email: str, paths: RuntimePaths | None = None) -> None:
-    """Withdraw every LobeChat key Mu3Lab made for this person.
+    """Withdraw every key Mu3Lab made for this person.
 
     Raises when keys were saved for them but no email is known to find those keys by,
     so the revocation stays pending instead of leaving the keys working.

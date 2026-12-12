@@ -84,25 +84,23 @@ class HouseholdReadingTests(unittest.TestCase):
 
 class StoppedChatAppTests(unittest.TestCase):
     def test_a_stopped_chat_app_is_left_alone_until_it_starts(self):
-        apps = [SimpleNamespace(id="open-webui", manifest=SimpleNamespace(name="Open WebUI"))]
-        running = MagicMock()
-        running.sync_agents.return_value = (True, "ok")
-        state = FakeState({"open-webui": "stopped"})
+        apps = [SimpleNamespace(id="librechat", manifest=SimpleNamespace(name="LibreChat"))]
+        state = FakeState({"librechat": "stopped"})
         with (
             patch("ctl.chat.chat_ops.ControlState.runtime", return_value=state),
             patch("ctl.chat.chat_ops.chat_apps", return_value=apps),
             patch("ctl.chat.chat_ops.selected", return_value=apps[0]),
-            patch("ctl.chat.chat_ops.backend", return_value=running),
+            patch("ctl.chat.librechat_ops.sync_agents", return_value=(True, "ok")) as sync,
             patch("ctl.calendars.calendar_tools.sync"),
             patch("ctl.ai.voice_tools.sync"),
         ):
             ok, detail = chat_ops.sync_agents(lambda _line: None)
-            running.sync_agents.assert_not_called()
+            sync.assert_not_called()
             self.assertTrue(ok)
             self.assertIn("is stopped", detail)
-            state.states["open-webui"] = "running"
+            state.states["librechat"] = "running"
             chat_ops.sync_agents(lambda _line: None)
-            running.sync_agents.assert_called_once()
+            sync.assert_called_once()
 
 
 class StoppedContextForgeTests(unittest.TestCase):

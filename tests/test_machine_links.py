@@ -328,7 +328,7 @@ class AliasTests(LinkCase):
         self.assertIn(":9001", text)
 
     def test_a_name_one_of_this_machines_own_apps_uses_is_never_an_alias(self) -> None:
-        # LobeChat on Power PC calls its own "app"; an alias "app" for home's AdventureLog took some calls.
+        # An app on Power PC once called its own "app"; an alias "app" for home's AdventureLog took some calls.
         self.add("adventure", port=8015, services={"app": _service("8015:80", "mu3lab_frontend")})
         self.add(
             "lobe",

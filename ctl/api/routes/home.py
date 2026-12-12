@@ -440,7 +440,7 @@ async def ask_chats(person: Owner, app: str = "") -> models.AskChats:
     reply |= {
         "app_id": chosen.id,
         "app_name": chosen.manifest.name,
-        "prompt_url": await run_in_threadpool(chat_recent.prompt_url, chosen, uid),
+        "prompt_url": await run_in_threadpool(chat_recent.prompt_url, chosen),
     }
     try:
         reply["chats"] = await run_in_threadpool(

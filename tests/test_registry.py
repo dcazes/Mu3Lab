@@ -152,23 +152,14 @@ class RegistryTests(unittest.TestCase):
                 self.assertTrue(values[key])
             self.assertEqual((project / ".env").stat().st_mode & 0o777, 0o600)
 
-    def test_lobechat_is_an_optional_persistent_oidc_chat(self):
+    def test_chat_comes_with_setup_and_keeps_its_own_gateway_key(self):
         from ctl.engine.runtime import render_service as materialize
         from ctl.household.identity import mode_for
         from ctl.store.env_secrets import read_runtime_env
 
-        service = load().get("lobehub")
-        # Open WebUI is the chat the installer sets up; LobeChat is installed from Discover.
-        self.assertFalse(service.required)
-        self.assertEqual(service.stage, "optional")
-        self.assertEqual(service.dependencies, ("litellm", "authentik"))
-        self.assertEqual(mode_for(service), "native_oidc")
-        compose = yaml.safe_load((ROOT / service.compose_dir / "docker-compose.yml").read_text(encoding="utf-8"))
-        self.assertEqual(
-            set(compose["services"]), {"app", "edge", "postgres", "redis", "rustfs", "rustfs-init", "storage-init"}
-        )
-        self.assertTrue(all("@sha256:" in item["image"] for item in compose["services"].values()))
-        self.assertEqual(compose["services"]["app"]["environment"]["OPENAI_PROXY_URL"], "http://litellm:4000/v1")
+        service = load().get("librechat")
+        self.assertTrue(service.required)
+        self.assertEqual((service.stage, mode_for(service)), ("core", "native_oidc"))
         with tempfile.TemporaryDirectory() as tmp:
             paths = RuntimePaths(Path(tmp))
             litellm = paths.projects / "litellm"
@@ -178,27 +169,30 @@ class RegistryTests(unittest.TestCase):
                 runtime_paths(paths),
                 patch("ctl.engine.runtime.tailnet_dns_name", return_value="mu3lab.example.ts.net"),
             ):
-                project = materialize(service, ROOT)
-            values = read_runtime_env(project / ".env")
-            launcher = (project / "Caddyfile").read_text()
-            self.assertIn("handle /__mu3lab/login", launcher)
-            self.assertIn("/api/auth/sign-in/social", launcher)
-            self.assertIn("/api/auth/get-session", launcher)
-            self.assertIn("Content-Security-Policy", launcher)
-            self.assertNotIn("{{sign_in_launch}}", launcher)
-            self.assertEqual(values["AUTH_SSO_PROVIDERS"], "authentik")
-            self.assertEqual(values["AUTH_DISABLE_EMAIL_PASSWORD"], "1")
-            # LobeChat gets its own gateway key, never LiteLLM's master key.
-            self.assertNotIn("LITELLM_MASTER_KEY", values)
-            self.assertRegex(values["MU3LAB_LLM_API_KEY"], r"^sk-[0-9a-f]{48}$")
-            self.assertEqual(values["APP_URL"], "https://mu3lab.example.ts.net:8457")
-            self.assertIn("/api/auth/callback/authentik", service.manifest.sign_in.oidc.redirect_paths)
-            self.assertFalse((paths.projects / "authentik" / "blueprints").exists())
+                values = read_runtime_env(materialize(service, ROOT) / ".env")
+        # Its own gateway key, never LiteLLM's master key.
+        self.assertNotIn("LITELLM_MASTER_KEY", values)
+        self.assertRegex(values["MU3LAB_LLM_API_KEY"], r"^sk-[0-9a-f]{48}$")
+        self.assertEqual(values["DOMAIN_CLIENT"], "https://mu3lab.example.ts.net:8472")
+
+    def test_a_core_app_never_waits_for_the_owners_choice(self):
+        # Setup installs them in one go, before an AI provider or a model is chosen; one that stops to ask fails setup.
+        from ctl import rules
+
+        rules.names()  # loads every rule
+        for service in load().services:
+            if service.stage == "core":
+                asks = [
+                    ref.rule
+                    for ref in service.manifest.rules
+                    if rules._RULES[ref.rule].setup_check is not rules.Rule.setup_check
+                ]
+                self.assertEqual(asks, [], service.id)
 
     def test_foundation_images_are_pinned_and_planned_services_are_not_routable(self):
         registry = load()
         self.assertTrue(compose_images(ROOT / "apps" / "vaultwarden" / "docker-compose.yml"))
-        self.assertEqual(registry.get("lobehub").route, "pending")
+        self.assertEqual(registry.get("librechat").route, "pending")
 
     def test_runtime_paths_are_outside_checkout(self):
         from ctl.host.runtime import PRODUCTION_RUNTIME_ROOT
@@ -226,7 +220,7 @@ class RegistryTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         core = [service for service in registry.services if service.manifest.tier == "core"]
         self.assertEqual(
-            {service.id for service in core}, {"ollama", "freellmapi", "litellm", "open-webui", "contextforge"}
+            {service.id for service in core}, {"ollama", "freellmapi", "litellm", "librechat", "contextforge"}
         )
         for service in core:
             images = compose_images(service.compose_path(root) / "docker-compose.yml")
@@ -275,7 +269,7 @@ class RegistryTests(unittest.TestCase):
         from ctl.api.routes.system import catalog
 
         profile = catalog({}).model_dump()["profiles"][0]
-        self.assertEqual(set(profile["services"]), {"ollama", "freellmapi", "litellm", "open-webui", "contextforge"})
+        self.assertEqual(set(profile["services"]), {"ollama", "freellmapi", "litellm", "librechat", "contextforge"})
 
     def test_nextcloud_is_a_curated_documents_app_with_unique_private_ports(self):
         registry = load()
@@ -338,7 +332,7 @@ class RegistryTests(unittest.TestCase):
         self.assertFalse({"db", "redis", "broker", "app"}.intersection(generic_aliases))
 
     def test_healthy_service_without_private_route_needs_setup(self):
-        service = load().get("lobehub")
+        service = load().get("librechat")
         root = Path(__file__).resolve().parents[1]
         with (
             patch("ctl.engine.service_state._compose_state", return_value="running"),
@@ -351,11 +345,11 @@ class RegistryTests(unittest.TestCase):
         self.assertEqual(state["route_state"], "pending")
         self.assertEqual(state["user_action"], "Private HTTPS route pending")
 
-    def test_core_lobechat_status_uses_its_materialized_compose_project(self):
-        service = load().get("lobehub")
+    def test_core_chat_status_uses_its_materialized_compose_project(self):
+        service = load().get("librechat")
         with tempfile.TemporaryDirectory() as tmp:
             paths = RuntimePaths(Path(tmp))
-            project = paths.projects / "lobehub"
+            project = paths.projects / "librechat"
             project.mkdir(parents=True)
             (project / "docker-compose.yml").write_text("services: {}\n", encoding="utf-8")
             with (
@@ -364,10 +358,10 @@ class RegistryTests(unittest.TestCase):
                 patch("ctl.engine.service_state._healthy", return_value=(True, "HTTP 200")),
                 patch("ctl.engine.service_state.route_probe", return_value=(True, time.time())),
             ):
-                state = service_status(service, "mu3lab.example.ts.net", ROOT, {8457})
+                state = service_status(service, "mu3lab.example.ts.net", ROOT, {8472})
         self.assertEqual(compose.call_args.args[0], project / "docker-compose.yml")
         self.assertEqual(state["state"], "ready")
-        self.assertEqual(state["url"], "https://mu3lab.example.ts.net:8457")
+        self.assertEqual(state["url"], "https://mu3lab.example.ts.net:8472")
 
     def test_stack_started_from_the_checkout_is_not_reported_missing(self):
         # Older installers started Vaultwarden from apps/ even though a rendered project also exists.

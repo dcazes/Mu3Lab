@@ -88,17 +88,16 @@ class McpVerificationTests(unittest.TestCase):
         self.assertEqual(result["id"], 1)
 
 
-class LobeChatIdentityTests(unittest.TestCase):
+class ChatIdentityTests(unittest.TestCase):
     def test_chat_uses_authentik_oidc_and_can_be_embedded(self):
-        compose = (ROOT / "apps/lobehub/docker-compose.yml").read_text(encoding="utf-8")
-        caddy = (ROOT / "apps/ingress/Caddyfile.authenticated").read_text(encoding="utf-8")
-        self.assertIn("AUTH_SSO_PROVIDERS", compose)
         from ctl.catalog.registry import load
         from ctl.engine.routes import render
 
-        self.assertIn(":19474 {", render(caddy, [load().get("lobehub")]))
+        chat = load().get("librechat")
+        caddy = (ROOT / "apps/ingress/Caddyfile.authenticated").read_text(encoding="utf-8")
+        self.assertTrue(chat.manifest.route.dashboard_frame)
         self.assertIn("frame-ancestors", caddy)
-        self.assertIn(":19474 {", render(caddy, [load().get("lobehub")]))
+        self.assertIn(":19489 {", render(caddy, [chat]))
 
 
 class ComputeOverrideTests(unittest.TestCase):

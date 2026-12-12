@@ -83,7 +83,7 @@ workspace "Mu3Lab" "A private home cloud: household apps, sign-in, passwords, AI
                 }
                 ai = component "AI and chat" "Model providers and local models, chat apps and assistants, ContextForge tools, voice." "Python" {
                     properties {
-                        "code" "ctl/ai/*,ctl/chat/*,ctl/integrations/litellm.py,ctl/integrations/lobehub.py,ctl/integrations/librechat.py,ctl/integrations/openwebui*"
+                        "code" "ctl/ai/*,ctl/chat/*,ctl/integrations/litellm.py,ctl/integrations/librechat.py"
                     }
                 }
                 home = component "Home board" "Per-person widget boards, household board, search, cameras and thermostat." "Python" {
@@ -150,7 +150,7 @@ workspace "Mu3Lab" "A private home cloud: household apps, sign-in, passwords, AI
             freellmapi = container "FreeLLMAPI" "Routes requests to hosted inference providers." "FreeLLMAPI" "Core"
             ollama = container "Ollama" "Local chat and embedding models." "Ollama" "Core"
             contextforge = container "ContextForge" "The front door between chat and every app's MCP connector." "IBM ContextForge" "Core"
-            chats = container "Chat apps" "Open WebUI, LobeChat and LibreChat." "" "Core"
+            chats = container "Chat" "LibreChat." "" "Core"
             voice = container "Voice" "Speaches speech models and the LiveKit voice agent." "Speaches, LiveKit" "Optional"
             connectors = container "App connectors" "One MCP server per app, speaking to that app's own API." "MCP" "Optional"
             apps = container "Household apps" "Nextcloud, Immich, Jellyfin, Actual Budget, Outline, Paperless and the rest of the catalog." "" "Optional"
