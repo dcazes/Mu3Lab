@@ -40,7 +40,7 @@ def launch_core_setup(ctx: dict) -> None:
             {"type": "log", "id": "_install_", "line": "core-platform launch deferred: bootstrap root unavailable"}
         )
         return
-    # Core apps that create the owner's own account (Open WebUI) need to know who that is.
+    # Core apps that create the owner's own account need to know who that is.
     owner = owner_identity()
     if owner and workflow_secrets.job_identity(job_id) is None:
         workflow_secrets.save_job_identity(

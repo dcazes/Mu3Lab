@@ -43,7 +43,7 @@ class SideBySideTests(unittest.TestCase):
         self.assertFalse(self.together(_job("seerr"), [_job("jellyfin")]))
 
     def test_core_chat_and_backup_apps_update_alone(self):
-        for alone in ("litellm", "open-webui", "lobehub", "kopia-ui"):
+        for alone in ("litellm", "librechat", "kopia-ui"):
             with self.subTest(alone):
                 self.assertFalse(self.together(_job(alone), [_job("wallos")]))
                 self.assertFalse(self.together(_job("wallos"), [_job(alone)]))

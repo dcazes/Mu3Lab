@@ -17,8 +17,7 @@ questions itself and send people to the right app assistant for anything done in
 
 While an app's tools are out of reach (the app is stopped, its connector needs attention, or
 ContextForge, which connects chat to every app, is stopped), its assistant is told so first,
-with how to fix it (``status_section``). Open WebUI's status filter says the same for a single
-message whose tools did not connect (``filter_entry``, ctl/integrations/openwebui_filter.py).
+with how to fix it (``status_section``).
 """
 
 from __future__ import annotations
@@ -28,23 +27,12 @@ from typing import Any
 from ctl.manifest.catalog import App
 
 PLATFORMS = {"ios": "iPhone", "android": "Android", "web": "browser"}
-# Open WebUI fills this in with the person's role in chat: "admin" for Mu3Lab's administrators.
-ROLE_VARIABLE = "{{USER_ROLE}}"
-# Open WebUI fills these in from the person's browser with each message; without them a model guesses
-# the date, and booked "tomorrow" a year early.
-NOW = (
-    'Now: {{CURRENT_WEEKDAY}}, {{CURRENT_DATE}}, {{CURRENT_TIME}} ({{CURRENT_TIMEZONE}}). Work out "today", '
-    '"tomorrow" and every other date from this, in this time zone; never assume another year.'
-)
 
 
 def who_fixes(operator: bool | None) -> str:
-    """Whether the person can do the fix themselves: known for one person's assistants, else left to Open WebUI."""
+    """Whether the person can do the fix themselves; ``None`` when the instructions serve everyone."""
     if operator is None:
-        return (
-            f'The person you are talking to has the role "{ROLE_VARIABLE}" in chat: "admin" means they are a '
-            "Mu3Lab administrator and can do this themselves; anyone else needs to ask one."
-        )
+        return "A Mu3Lab administrator can do this themselves; anyone else needs to ask one."
     if operator:
         return "The person you are talking to is an administrator, so they can do this themselves."
     return "The person you are talking to is not an administrator, so they need to ask one."
@@ -105,27 +93,6 @@ def status_section(
         f"need {name}. Never guess at what is in {name}, and never use another tool (notes, tasks, web search or "
         "anything else) in its place."
     )
-
-
-def filter_entry(
-    name: str, status: str, *, gateway: str, connector_state: str = "", person: str = "", machine: str = ""
-) -> dict:
-    """What Open WebUI's status filter says when this tool connection did not connect for a message."""
-    cause, fix = out_of_reach(name, status, gateway=gateway, connector_state=connector_state, machine=machine)
-    if status == "ready":
-        # Mu3Lab's last check found them connected: they failed for this one message.
-        note = f"{name}'s tools did not connect for this message"
-        line = f"{name}'s tools did not connect for this message. Try again in a minute."
-    else:
-        note = f"{cause}, so {name}'s tools did not connect for this message"
-        line = f"{cause}, so this chat can't reach {name} right now."
-    return {
-        "name": name,
-        "person": person,
-        "note": f"{note}, and you cannot see or change anything in {name}. How to fix it: {fix}",
-        # "your calendar" opens a sentence; an app's own name keeps its spelling (qBittorrent).
-        "line": "Y" + line[1:] if line.startswith("your ") else line,
-    }
 
 
 def _address(app: App, dns_name: str) -> str:
@@ -199,7 +166,7 @@ def app_instructions(
 ) -> str:
     """One app assistant's full instructions; ``status`` is whether its tools are in reach now (``status_section``).
 
-    ``now`` is the chat app's own way of giving the date and time (``NOW`` for Open WebUI). Without
+    ``now`` is the chat app's own way of giving the date and time. Without
     ``changes`` the person may only look things up in this shared app (``ctl.chat.chat_rights``).
     """
     manifest = app.manifest

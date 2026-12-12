@@ -94,12 +94,12 @@ describe('AdvancedTab updates', () => {
   });
 
   it('after an interrupted core app update offers undoing it', async () => {
-    const openWebUi = service('open-webui', 'Open WebUI', 'core', {
+    const libreChat = service('librechat', 'LibreChat', 'core', {
       group: 'ai',
-      update: { ...mealie.update!, repository: 'open-webui/open-webui' },
+      update: { ...mealie.update!, repository: 'danny-avila/LibreChat' },
       recovery: { kind: 'update' as const, detail: 'An update was interrupted.', since: '', can_keep: false },
     });
-    const posts = setup(release(), openWebUi);
+    const posts = setup(release(), libreChat);
     fireEvent.click(await screen.findByRole('button', { name: 'Undo update' }));
     await vi.waitFor(() => expect(posts).toEqual([{ action: 'recover' }]));
     expect(screen.queryByRole('button', { name: /Update to/ })).not.toBeInTheDocument();

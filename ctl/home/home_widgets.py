@@ -211,7 +211,7 @@ def stocks(symbols: list[str], span: str = "1d") -> list[dict[str, Any]]:
 
 
 def _guide() -> str:
-    from ctl.chat.openwebui_ops import _guide as household
+    from ctl.chat.assistants import guide as household
 
     with_assistant = {app.id for app in cached().apps if app.manifest.chat.assistant}
     return household(with_assistant)

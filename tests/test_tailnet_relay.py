@@ -101,7 +101,7 @@ class AppMappingTests(unittest.TestCase):
                 self.assertTrue(mapped, "no service can reach Authentik")
 
     def test_every_app_is_told_this_servers_private_name_and_it_is_never_stored(self):
-        app = load().get("open-webui")
+        app = load().get("librechat")
         with tempfile.TemporaryDirectory() as tmp:
             facts = Facts(HOST, RuntimePaths(Path(tmp)), load())
             self.assertEqual(build_env(app, facts, {}, [])[TAILNET_HOST], HOST)

@@ -1,4 +1,4 @@
-"""ContextForge: connectors registered once, tools chosen in its screens, per-person keys for LobeChat."""
+"""ContextForge: connectors registered once, tools chosen in its screens, per-person keys for voice."""
 
 from __future__ import annotations
 
@@ -42,7 +42,7 @@ class SignInTests(unittest.TestCase):
         everyone = render_oidc_blueprint("home.example.ts.net", self.app("household"))
         self.assertIn("mu3lab-household", everyone)
 
-    def test_the_contextforge_manifest_is_operator_only_and_trusts_open_webui(self):
+    def test_the_contextforge_manifest_is_operator_only_and_trusts_chat(self):
         app = next(item for item in load_catalog().apps if item.id == "contextforge")
         self.assertEqual(app.manifest.route.audience, "operators")
         compose = yaml.safe_load((ROOT / "apps/contextforge/docker-compose.yml").read_text())
@@ -59,8 +59,8 @@ class SignInTests(unittest.TestCase):
         self.assertNotIn("SSRF_ALLOW_PRIVATE_NETWORKS", env)
         self.assertIn("CONTEXTFORGE_CONNECTOR_NETWORKS", env["SSRF_ALLOWED_NETWORKS"])
         self.assertEqual(app.manifest.env["CONTEXTFORGE_CONNECTOR_NETWORKS"], "{{connector_networks}}")
-        owui = yaml.safe_load((ROOT / "apps/open-webui/docker-compose.yml").read_text())
-        self.assertIn("offline_access", owui["services"]["open-webui"]["environment"]["OAUTH_SCOPES"])
+        chat = yaml.safe_load((ROOT / "apps/librechat/docker-compose.yml").read_text())
+        self.assertIn("offline_access", chat["services"]["api"]["environment"]["OPENID_SCOPE"])
 
 
 class ConnectorNetworkTests(unittest.TestCase):

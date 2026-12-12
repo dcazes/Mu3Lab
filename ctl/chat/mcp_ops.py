@@ -895,13 +895,13 @@ def execute_claimed(store: JobStore, job: dict, worker_id: str, root: Path) -> N
             actor=actor,
             detail=link_detail,
             error_code="contextforge_registration_failed",
-            step_id="register_lobehub",
+            step_id="register_chat",
         )
         return
     store.transition(
         job_id,
         "succeeded",
         actor=actor,
-        detail=f"{server.name} is live and registered with LobeChat.",
+        detail=f"{server.name} is live and registered with chat.",
         step_id="complete",
     )

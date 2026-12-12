@@ -14,15 +14,12 @@ import { FitList, useBox } from './size';
 import type { WidgetProps } from './widgets';
 
 /** Opens a chat app with the question typed in (see ``prompt_url``). */
-const withQuestion = (url: string, question: string) =>
-  url
-    .replace('{question2}', encodeURIComponent(encodeURIComponent(question)))
-    .replace('{question}', encodeURIComponent(question));
+const withQuestion = (url: string, question: string) => url.replace('{question}', encodeURIComponent(question));
 
 /**
- * A quick question to the household's assistant, answered right here. A switch picks which chat app
- * the conversation goes on in (Open WebUI, LobeChat or LibreChat, whichever are installed), and while
- * nothing is asked the widget lists the person's own newest chats there.
+ * A quick question to the household's assistant, answered right here. The conversation goes on in
+ * the chat app (a switch picks one, should there be several), and while nothing is asked the widget
+ * lists the person's own newest chats there.
  */
 export function AskWidget({ widget }: WidgetProps) {
   const { width, height } = useBox();

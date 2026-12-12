@@ -1,6 +1,6 @@
 """Keep everyone's app assistants in LibreChat, through its admin configuration API.
 
-Like Open WebUI, nobody connects chat by hand. Mu3Lab's own LibreChat administrator
+Nobody connects chat by hand. Mu3Lab's own LibreChat administrator
 (``ctl.integrations.librechat``) keeps:
 
 * the Base profile: the household's menu (the main Mu3Lab assistant, one assistant per
@@ -28,12 +28,12 @@ from typing import Any
 
 from ctl.catalog.registry import load as load_registry
 from ctl.chat import chat_ops, contextforge, contextforge_ops
+from ctl.chat.assistants import connection_id, guide, main_instructions, menu_name
 from ctl.chat.contextforge import ContextForgeError
 from ctl.chat.mcp_catalog import load as load_connectors
 from ctl.host.runtime import RuntimePaths
 from ctl.household.people import PeopleError, chat_people
 from ctl.integrations.librechat import ADMIN_EMAIL, BASE, PASSWORD_ENV, ChatError, LibreChat
-from ctl.integrations.openwebui import connection_id, main_model, menu_name
 from ctl.manifest.catalog import App, cached
 from ctl.store import records
 from ctl.store.control_state import ControlState
@@ -78,7 +78,7 @@ MAIN_STARTERS = [
 
 
 def _app() -> App:
-    return chat_ops.by_workspace("libre")
+    return chat_ops.default_app()
 
 
 def client(paths: RuntimePaths | None = None) -> LibreChat:
@@ -217,39 +217,38 @@ def _ensure_agents(
 
 
 def _choices() -> list[dict[str, Any]]:
-    """The second-ranked source, offered beside the main assistant (as in Open WebUI)."""
+    """The second-ranked source, offered beside the main assistant."""
     from ctl.ai import local_models
-    from ctl.integrations.openwebui import LOCAL, OUTSIDE
 
     chosen, local = local_models.settings(), local_models.chat_model()
     specs = []
     if chosen["privacy"] == "local_first":
         specs.append(
             {
-                "name": OUTSIDE,
+                "name": local_models.OUTSIDE_ALIAS,
                 "label": "Outside providers",
                 "description": "For harder questions: sends your messages to the outside AI providers set up in "
                 "Mu3Lab.",
                 "group": "Models",
-                "preset": {"endpoint": ENDPOINT, "model": OUTSIDE},
+                "preset": {"endpoint": ENDPOINT, "model": local_models.OUTSIDE_ALIAS},
             }
         )
     if local and chosen["sources"][0] == "outside":
         specs.append(
             {
-                "name": LOCAL,
+                "name": local_models.LOCAL_ALIAS,
                 "label": f"{local.name} (private, on this server)",
                 "description": "Answers on this server: nothing you send leaves it. Slower and less capable than "
                 "outside providers.",
                 "group": "Models",
-                "preset": {"endpoint": ENDPOINT, "model": LOCAL},
+                "preset": {"endpoint": ENDPOINT, "model": local_models.LOCAL_ALIAS},
             }
         )
     return specs
 
 
 def _menu(
-    items: list[dict[str, Any]], guide: str, gateway_down: str, agents: dict[str, dict[str, Any]] | None = None
+    items: list[dict[str, Any]], apps_guide: str, gateway_down: str, agents: dict[str, dict[str, Any]] | None = None
 ) -> tuple[list[dict], dict[str, dict]]:
     """One person's (or the household's) menu and app tools from ``chat_ops.desired_assistants``.
 
@@ -271,10 +270,10 @@ def _menu(
     callable_ids = [
         str(agents[str(item["id"])]["id"]) for item in apps if item.get("active", True) and str(item["id"]) in agents
     ]
-    main = main_model(
+    instructions = main_instructions(
         list(listed.values()),
-        guide,
-        tool_ids=[connection_id(str(item["id"])) for item in calendar],
+        apps_guide,
+        calendar_tools=bool(calendar),
         gateway_down=gateway_down,
         now=NOW,
         pick=DELEGATE if callable_ids else PICK,
@@ -287,7 +286,7 @@ def _menu(
             "default": True,
             "description": "General help, your calendar, and every app through its assistant."
             if callable_ids
-            else main["meta"]["description"],
+            else "General help, your calendar, and directions to the right app assistant.",
             "conversation_starters": MAIN_STARTERS,
             **({"mcpServers": [connection_id(str(item["id"])) for item in calendar]} if calendar else {}),
             **({"subagents": {"enabled": True, "allowSelf": False, "agent_ids": callable_ids}} if callable_ids else {}),
@@ -295,7 +294,7 @@ def _menu(
                 "endpoint": ENDPOINT,
                 "model": BASE_MODEL,
                 "modelLabel": "Mu3Lab",
-                "promptPrefix": main["params"]["system"],
+                "promptPrefix": instructions,
             },
         },
         *_choices(),
@@ -319,8 +318,6 @@ def _desired(uid: str = "", *, operator: bool = False, gateway: bool) -> list[di
 
 def _sync(log: Log) -> tuple[bool, str]:
     """Bring LibreChat in step with what is running now; it never needs ContextForge to be up to do that."""
-    from ctl.chat.openwebui_ops import _guide
-
     paths = RuntimePaths()
     gateway, up = chat_ops.gateway_name(), chat_ops.gateway_up()
     gateway_down = "" if up else gateway
@@ -329,10 +326,10 @@ def _sync(log: Log) -> tuple[bool, str]:
         people = chat_people()
         household = _desired(gateway=up)
         everyone = chat_ops.desired_assistants(gateway=up)
-        guide = _guide({str(item["id"]).split("--")[0] for item in everyone})
+        apps_guide = guide({str(item["id"]).split("--")[0] for item in everyone})
         if any(item["active"] for item in everyone):
             _ensure_accounts(log, people)
-        base_specs, base_servers = _menu(household, guide, gateway_down)
+        base_specs, base_servers = _menu(household, apps_guide, gateway_down)
         with client() as api:
             api.save_profile(*BASE, {"modelSpecs": {"list": base_specs}, "mcpServers": base_servers})
             # Nobody browses or publishes agents: Mu3Lab's assistants are the menu (administrators included).
@@ -348,7 +345,7 @@ def _sync(log: Log) -> tuple[bool, str]:
             # server, so Mu3Lab's administrator carries the name of every server anyone has.
             every_server: dict[str, dict] = {}
             for items in menus.values():
-                every_server.update(_menu(items, guide, gateway_down)[1])
+                every_server.update(_menu(items, apps_guide, gateway_down)[1])
             if admin := accounts.get(ADMIN_EMAIL):
                 api.save_profile("user", str(admin["id"]), {"mcpServers": every_server})
             failures = []
@@ -363,7 +360,7 @@ def _sync(log: Log) -> tuple[bool, str]:
                 agents: dict[str, dict[str, Any]] = {}
                 try:
                     _ensure_agents(api, str(account["id"]), items, previous.get("agents") or {}, agents)
-                    specs, servers = _menu(items, guide, gateway_down, agents)
+                    specs, servers = _menu(items, apps_guide, gateway_down, agents)
                     own = {name: server for name, server in servers.items() if base_servers.get(name) != server}
                     api.save_profile("user", str(account["id"]), {"modelSpecs": {"list": specs}, "mcpServers": own})
                     checks = _check(items, api.effective(str(account["id"])), tools, gateway, agents)
@@ -421,7 +418,7 @@ def _server_id(url: str) -> str:
 def _prepare_servers(log: Log, server_ids: set[str]) -> dict[str, int]:
     """Make sure each assistant's virtual server takes LibreChat's sign-ins, and count its switched-on tools.
 
-    Servers made before LibreChat was installed trusted Open WebUI alone. Returns tool counts by
+    Servers made while there was another chat app trust its sign-ins; this corrects them. Returns tool counts by
     server ID; empty when ContextForge did not answer.
     """
     from ctl.engine.service_state import tailnet_dns_name

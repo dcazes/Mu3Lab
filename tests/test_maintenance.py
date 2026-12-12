@@ -616,7 +616,7 @@ class MaintenanceApiTests(unittest.TestCase):
         cases = [
             ("mealie", True, True),
             ("mealie", False, False),
-            ("open-webui", True, True),
+            ("librechat", True, True),
             ("vaultwarden", True, False),
         ]
         for service_id, available, enabled in cases:
@@ -634,9 +634,9 @@ class MaintenanceApiTests(unittest.TestCase):
 
     def test_a_core_app_is_updated_here_but_not_restored(self):
         response = self.client.post(
-            "/api/v1/services/open-webui/actions",
+            "/api/v1/services/librechat/actions",
             headers=self.headers,
-            json={"action": "restore", "snapshot_id": "a" * 64, "confirm": "Open WebUI"},
+            json={"action": "restore", "snapshot_id": "a" * 64, "confirm": "LibreChat"},
         )
         self.assertEqual(response.status_code, 409)
         self.assertIn("Only apps installed from the catalog can be restored", response.text)

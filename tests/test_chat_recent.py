@@ -10,10 +10,6 @@ from unittest.mock import MagicMock, patch
 from ctl.chat import chat_ops, chat_recent
 
 
-def app(workspace: str):
-    return next(item for item in chat_ops.chat_apps() if item.manifest.chat.workspace == workspace)
-
-
 class RecentChatTests(unittest.TestCase):
     def setUp(self):
         chat_recent._kept.clear()
@@ -32,7 +28,7 @@ class RecentChatTests(unittest.TestCase):
             patch("ctl.chat.librechat_ops.client", return_value=nullcontext(api)),
             patch("ctl.host.actions.compose_exec", return_value=(0, "noise\n" + json.dumps(rows))) as run,
         ):
-            chats = chat_recent.recent(app("libre"), uid="u1", email="sam@example.com")
+            chats = chat_recent.recent(chat_ops.default_app(), uid="u1", email="sam@example.com")
         self.assertEqual(
             chats, [{"title": "Dinner plans", "url": "https://box.example:8472/c/c-1", "updated_at": 1795540744.8}]
         )
@@ -46,27 +42,7 @@ class RecentChatTests(unittest.TestCase):
             patch("ctl.chat.librechat_ops.client", return_value=nullcontext(api)),
             patch("ctl.host.actions.compose_exec", side_effect=AssertionError("must not run")),
         ):
-            self.assertEqual(chat_recent.recent(app("libre"), uid="u1", email="sam@example.com"), [])
-
-    def test_lobechat_lists_newest_first_with_the_persons_own_key(self):
-        topics = {
-            "topics": [
-                {"id": "t-old", "title": "Old", "agentId": "a1", "updatedAt": "2026-11-01T10:00:00Z"},
-                {"id": "t-new", "title": "New", "agentId": None, "updatedAt": "2026-11-24T10:00:00Z"},
-            ]
-        }
-        client = MagicMock()
-        client.__enter__.return_value.request.return_value = topics
-        with (
-            patch("ctl.chat.chat_connections.records", return_value={"u1": {"key": "person-key"}}),
-            patch("ctl.integrations.lobehub.LobeHub", return_value=client) as lobe,
-        ):
-            chats = chat_recent.recent(app("lobe"), uid="u1", email="sam@example.com")
-        self.assertEqual(lobe.call_args.args[1], "person-key")
-        self.assertEqual([chat["title"] for chat in chats], ["New", "Old"])
-        self.assertEqual(chats[1]["url"], "https://box.example:8472/agent/a1?topic=t-old")
-        with patch("ctl.chat.chat_connections.records", return_value={}), self.assertRaises(chat_recent.RecentError):
-            chat_recent.recent(app("lobe"), uid="u2", email="alex@example.com")
+            self.assertEqual(chat_recent.recent(chat_ops.default_app(), uid="u1", email="sam@example.com"), [])
 
 
 if __name__ == "__main__":

@@ -139,8 +139,7 @@ class IntegrationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             paths = RuntimePaths(Path(tmp))
             catalog = load()
-            self._install(paths, "open-webui")
-            # LiteLLM is core (always present); Open WebUI's chat voice has its own Whisper.
+            # LiteLLM is core (always present).
             names = {app.id for app in rewire.consumers(catalog.get("speaches"), catalog, paths)}
             self.assertEqual(names, {"litellm"})
             self.assertEqual({app.id for app in rewire.consumers(catalog.get("navidrome"), catalog, paths)}, set())

@@ -500,7 +500,7 @@ def build(
     peers: set[Peer] = set()
     # The names this machine's own apps answer to on the shared networks. An alias for a remote
     # app's service of the same name ("app", "edge", "api"...) would make Docker hand some callers
-    # the link instead of the local container (LobeChat's edge reached another app's "app").
+    # the link instead of the local container (one app's edge reached another app's "app").
     local: dict[str, set[str]] = {}
     if others:
         for app in apps.get(machine.id, []):

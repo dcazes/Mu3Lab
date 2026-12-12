@@ -111,7 +111,6 @@ _WHERE = {
                 "image-sizes",
                 "sign_in_applied",
                 "librechat-chat",
-                "openwebui-chat",
                 "tool-gateway",
                 "machines",
             )

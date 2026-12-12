@@ -1,7 +1,6 @@
 import { MessageSquare } from 'lucide-react';
 import { toast } from 'sonner';
 import { useEffect, useRef, useState } from 'react';
-import { postApi } from '../../api/client';
 import { LinkButton } from '../../components/Button';
 import { EmptyState } from '../../components/Layout';
 import type { AiModels } from '../../api/models';
@@ -54,9 +53,6 @@ export function ChatPage() {
   const status = data.chat;
   const [expected] = useState(expectedMcp);
   const [question] = useState(takeQuestion);
-  const [connection, setConnection] = useState<{ url: string; interval: number } | null>(null);
-  const [connected, setConnected] = useState(false);
-  const started = useRef(false);
   useWhereChatRuns();
   // An app that was just connected says so once, then the note is spent.
   const announced = useRef(false);
@@ -68,55 +64,8 @@ export function ChatPage() {
     else toast.info(`${expected.name}: ${item.detail}`);
     window.sessionStorage.removeItem('mu3lab.expectedMcp');
   }, [expected, status.assistants]);
-  const needsConnection = status.ready && !!status.url && !(status.connected || connected);
-  useEffect(() => {
-    if (!connection) return;
-    let stopped = false;
-    let timer: ReturnType<typeof setTimeout>;
-    async function poll() {
-      try {
-        const result = await postApi<{ state: string; interval?: number; detail?: string }>(
-          '/api/v1/chat/connect/poll',
-        );
-        if (stopped) return;
-        if (result.state === 'connected') {
-          setConnected(true);
-          setConnection(null);
-          toast.success(result.detail || 'Your assistants are ready.');
-        } else timer = setTimeout(poll, (result.interval || connection!.interval) * 1000);
-      } catch (error) {
-        if (!stopped) {
-          toast.error(error instanceof Error ? error.message : 'Chat could not connect. Reload to try again.');
-          setConnection(null);
-        }
-      }
-    }
-    timer = setTimeout(poll, connection.interval * 1000);
-    return () => {
-      stopped = true;
-      clearTimeout(timer);
-    };
-  }, [connection]);
-  // Start the one-time approval by itself; the person only confirms it inside the chat below.
-  useEffect(() => {
-    if (!needsConnection || started.current) return;
-    started.current = true;
-    postApi<{ verification_uri_complete: string; interval: number }>('/api/v1/chat/connect')
-      .then((result) => setConnection({ url: result.verification_uri_complete, interval: result.interval }))
-      .catch((error) =>
-        toast.error(error instanceof Error ? error.message : 'Chat could not connect. Reload to try again.'),
-      );
-  }, [needsConnection]);
-  // The approval page needs a chat session, so it goes through the same silent sign-in as the chat itself.
-  const approval = connection ? new URL(connection.url) : null;
-  // Where the question goes inside another address (Open WebUI's sign-in hands it on), it is encoded twice.
-  const frameUrl = approval
-    ? `${status.url}?next=${encodeURIComponent(approval.pathname + approval.search)}`
-    : question && status.prompt_url
-      ? status.prompt_url
-          .replace('{question2}', encodeURIComponent(encodeURIComponent(question)))
-          .replace('{question}', encodeURIComponent(question))
-      : status.url;
+  const frameUrl =
+    question && status.prompt_url ? status.prompt_url.replace('{question}', encodeURIComponent(question)) : status.url;
   if (!status.ready || !status.url)
     return (
       <div className="page">
@@ -135,12 +84,6 @@ export function ChatPage() {
   return (
     <div className="chat">
       <h1 className="sr-only">Chat</h1>
-      {/* The one notice that waits for a click; everything else is a passing toast. */}
-      {connection && (
-        <div className="chat-banner" role="status">
-          One-time step: choose <b>Authorize</b> below so Mu3Lab can add your app assistants to chat.
-        </div>
-      )}
       <iframe title="Mu3Lab chat" src={frameUrl} allow="clipboard-read; clipboard-write; microphone" />
     </div>
   );

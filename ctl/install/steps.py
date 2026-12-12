@@ -220,12 +220,6 @@ STEPS: list[Step] = [
         "fix": identity.fix_tailnet_relay,
     },
     {
-        "id": "lobehub_serve",
-        "label": "Private address for LobeChat",
-        "check": lambda ctx: tailscale._serve_port_check(common.LOBEHUB_SERVE_PORT),
-        "fix": tailscale.fix_lobehub_serve,
-    },
-    {
         "id": "authentik_setup",
         "label": "Create your Authentik admin account",
         "check": identity.check_authentik_setup,
@@ -282,7 +276,6 @@ PHASES = (
             by_capability("identity_provider").id,
             "authentik_serve",
             "tailnet_relay",
-            "lobehub_serve",
             "authentik_setup",
             "dashboard_protection",
             "serve",

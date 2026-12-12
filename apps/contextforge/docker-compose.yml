@@ -40,7 +40,7 @@ services:
       SSO_ENABLED: "true"
       SSO_PRESERVE_ADMIN_AUTH: "true"
       SSO_AUTO_CREATE_USERS: "true"
-      # Two Mu3Lab providers (these screens, and sign-ins Open WebUI passes on) are the same Authentik.
+      # Two Mu3Lab providers (these screens, and sign-ins LibreChat passes on) are the same Authentik.
       SSO_ALLOW_PROVIDER_LINKING: "true"
       SSO_GENERIC_ENABLED: "true"
       SSO_GENERIC_PROVIDER_ID: mu3lab
@@ -55,7 +55,7 @@ services:
       SSO_GENERIC_SCOPE: openid profile email
       SSO_GENERIC_GROUPS_CLAIM: groups
       SSO_GENERIC_ADMIN_GROUPS: '["mu3lab-operators"]'
-      # Open WebUI passes each person's own Authentik sign-in with their tool calls;
+      # LibreChat passes each person's own Authentik sign-in with their tool calls;
       # Mu3Lab registers that issuer as trusted for API use (ctl/chat/contextforge.py).
       SSO_API_TOKEN_AUTH_ENABLED: "true"
       # ContextForge would ask every connector for its tools every 5 minutes and check it every

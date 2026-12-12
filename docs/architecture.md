@@ -32,8 +32,8 @@ Three application tiers appear in manifests:
 | Tier | Current components | Responsibility |
 | --- | --- | --- |
 | Foundation | Caddy ingress, Authentik, Vaultwarden | Bootstrapped directly by the installer before normal app orchestration is available. Tailscale is a host service, not an app container. |
-| Core | Ollama, FreeLLMAPI, LiteLLM, Open WebUI, ContextForge | Installed as the baseline suite through the common app engine. |
-| Optional | Personal apps, LobeChat, Firecrawl, Speech, Kopia backups | Explicitly installed by an administrator, with declared dependencies. |
+| Core | Ollama, FreeLLMAPI, LiteLLM, LibreChat, ContextForge | Installed as the baseline suite through the common app engine. |
+| Optional | Personal apps, Firecrawl, Speech, Kopia backups | Explicitly installed by an administrator, with declared dependencies. |
 
 [`deploy/`](../deploy) contains two user-level systemd units: `mu3lab-ctl` serves the API and dashboard, while `mu3lab-worker` executes durable work and maintains observations. Both run from the installation checkout and its `.venv`. The installer enables lingering so the services survive logout. Containers have their own Compose lifecycle and restart settings.
 
@@ -216,7 +216,7 @@ Model changes are durable jobs: download and check the new models first, update 
 
 The chat setting is an ordered list of sources, `local` and `outside` (default `[outside]`): the first serves `mu3lab-chat` and `mu3lab-fast`, and the second is exposed as a chat choice (`mu3lab-local` or `mu3lab-outside`), never as an automatic fallback. Its three-word form (`outside_allowed`, `local_first`, `local_only`) is derived from the order. Without `outside`, generated LiteLLM routing points managed chat aliases to the local model, removes the outside-provider route and disables the provider keys in the provider gateway. Without a configured local model, chat fails rather than falling back externally. This is an inference-routing policy, not an outbound network firewall for all applications.
 
-[`apps/speaches/`](../apps/speaches) provides optional Whisper transcription and Kokoro synthesis. Its hook prepares models; manifest integrations point LiteLLM and chat at `mu3lab-stt` and `mu3lab-tts`. Open WebUI uses browser voice settings when the speech capability is absent. Server speech processing can be local while the resulting chat text still goes to an outside model if the household allows it.
+[`apps/speaches/`](../apps/speaches) provides optional Whisper transcription and Kokoro synthesis. Its hook prepares models; manifest integrations point LiteLLM and chat at `mu3lab-stt` and `mu3lab-tts`. Server speech processing can be local while the resulting chat text still goes to an outside model if the household allows it.
 
 [`apps/livekit/`](../apps/livekit) is the household voice assistant: a main agent hands people to app assistants through ContextForge with their own keys, and changes run only after a spoken yes. [`ctl/ai/voice_settings.py`](../ctl/ai/voice_settings.py) and [`ctl/ai/voice_tools.py`](../ctl/ai/voice_tools.py) write the agent's `settings.json` and `people.json`, read at each call, so Settings, Voice assistant needs no restart. Its web search goes through [`apps/searxng/`](../apps/searxng), the household's private metasearch. It talks in turns: Speaches hears, a chat model through LiteLLM answers, and Speaches speaks. An experimental full-duplex mode (MiniCPM-o 4.5) was removed on 2026-11-03 as too unreliable; "Free up space" deletes the model files it downloaded.
 
@@ -224,9 +224,9 @@ The chat setting is an ordered list of sources, `local` and `outside` (default `
 
 ## 12. Chat assistants and ContextForge
 
-[`ctl/chat/chat_ops.py`](../ctl/chat/chat_ops.py) selects the household chat app and synchronizes every installed supported chat workspace. Open WebUI is core/default; LobeChat is optional. Changing the selected app changes the dashboard destination, not conversation storage or a history migration.
+[`ctl/chat/chat_ops.py`](../ctl/chat/chat_ops.py) finds the household's chat app, LibreChat (core), and works out everyone's assistants; [`ctl/chat/librechat_ops.py`](../ctl/chat/librechat_ops.py) keeps them in step in LibreChat.
 
-Open WebUI is managed through its admin API and shares app assistants with the household. Every new chat starts with a tool-less main assistant (`mu3lab-assistant`) that lists the live app assistants and tells people to switch with `@name`; Open WebUI's sub-agents reuse the parent model and tools, so they cannot route to app assistants. LobeChat requires a per-person device-approval connection and uses its supported APIs to maintain assistants. An assistant is derived from an installed app's manifest and a live connector registered with ContextForge; merely declaring an assistant does not imply live data access.
+LibreChat is managed through its admin configuration API, with an administrator account only Mu3Lab holds. Every new chat starts with the main assistant, which has the person's calendar tools, knows which app assistants are live and hands work to them as subagents. Each person's menu holds their own assistants for private apps and the household's for shared ones. An assistant is derived from an installed app's manifest and a live connector registered with ContextForge; merely declaring an assistant does not imply live data access.
 
 [`ctl/chat/mcp_catalog.py`](../ctl/chat/mcp_catalog.py), [`ctl/chat/mcp_ops.py`](../ctl/chat/mcp_ops.py) and [`ctl/chat/mcp_credentials.py`](../ctl/chat/mcp_credentials.py) load connector contracts, provision credentials through app-owned scripts, start connectors after their app is healthy, check health/tool discovery and stop them before their app stops. Connectors may be upstream packages, local adapters, or MCP servers built into the app itself (`builtin: true`: no container; the app joins `mu3lab_mcp_upstream`). Connectors for apps that keep per-person data private (Dawarich, Beaver Habits) are not switched on at install, because assistants and their credentials are shared. [`platform/mcp-adapter/server.py`](../platform/mcp-adapter/server.py) implements bounded Streamable HTTP MCP surfaces for Nextcloud file operations, AdventureLog collections/locations, Beaver Habits, the Audiobookshelf, Navidrome and RomM libraries, qBittorrent's torrents (removing one always keeps its files), and read-only Authentik and Kopia views for administrators; it rejects unsafe paths and caps request/response sizes. Other connector code lives beside its app.
 
@@ -236,8 +236,8 @@ Caller identity and app authority are separate:
 
 | Hop | Authentication and authority |
 | --- | --- |
-| Open WebUI → ContextForge | The person's Authentik token is forwarded using `system_oauth`; ContextForge is configured to trust the chat provider with audience checking. |
-| LobeChat → ContextForge | Mu3Lab provisions a key per person and virtual server and stores it encrypted for reuse. |
+| LibreChat → ContextForge | The person's Authentik token is forwarded with each tool call; ContextForge is configured to trust the chat provider with audience checking. |
+| Voice → ContextForge | Mu3Lab provisions a key per person and virtual server and stores it encrypted for reuse. |
 | ContextForge → connector | Connector bearer credentials managed by Mu3Lab. |
 | Connector → app | The app credential provisioned/configured for that connector, which can represent a shared or privileged app account rather than the chatting person's account. |
 
@@ -287,11 +287,10 @@ The common engine does not erase upstream differences. The current optional cata
 | Cleanuparr | Authentik gate for administrators; loopback-only port, and Cleanuparr's "disable authentication for local addresses" (it sees every visitor as Caddy). Hooks finish its first-run setup with a generated administrator password nobody uses, turn off its update checks, connect Sonarr and Radarr while installed (keys through `integrates_with`, a digest of each sent key kept because Cleanuparr masks them) and qBittorrent on qBittorrent's own network, and set the owner's rules: checks every 15 minutes, a download with no progress for 96 checks (a day) or stuck fetching magnet details for 4 is removed, blocked and searched again; Seeker searches one missing, released item every 30 minutes, Sonarr and Radarr in turn, no upgrades. Hand-added torrents are ignored. |
 | Seerr | Home network only (`listen: home`, like Jellyfin), Jellyfin logins only. Its owner is Jellyfin's hidden `mu3lab-service`; hooks connect Jellyfin's libraries, Radarr (films wait until released) and Sonarr with the Mu3Lab profile, import each household member from Jellyfin, and set request rights: administrators are auto-approved and approve others. Each person's Jellyfin login is saved to their vault again for Seerr's address. |
 | SurfSense | SurfSense's single-container Docker product: one household library, no accounts, its own password off behind the Authentik gate and an allowed-hosts list. The install hook adds LiteLLM as its chat connection (with its own gateway key) and finishes first-run setup. Search uses its built-in embedding model. No chat connector: the app offers no API for other apps. |
-| LobeChat | Optional chat workspace with OIDC, private object storage and per-person connection approval. |
 | Speech | Internal local audio APIs integrated through LiteLLM and chat; model configuration and CPU/NVIDIA variants. |
 | Kopia backups | Schedule, retention and browser supplied by Kopia; app-consistency hooks and recovery orchestration supplied by Mu3Lab. |
 
-Mobile links, setup methods and caveats are manifest data rendered by the dashboard, not evidence that every client supports identical authentication. Additional app proposals in `docs/expansion/` are not part of this installable catalog.
+Mobile links, setup methods and caveats are manifest data rendered by the dashboard, not evidence that every client supports identical authentication.
 
 ## 15. Backups, consistency and recovery
 
@@ -343,4 +342,4 @@ The typed API uses Pydantic requests/responses, common contract routes and struc
 
 The [Makefile](../Makefile) defines developer checks; [CI](../.github/workflows/ci.yml) invokes `make verify` and `make verify-security`, then publishes an SBOM. The release workflow builds/publishes connector images and dashboard artifacts. A workflow's multi-architecture output does not expand the installer's x86-64 support matrix. Local verification also does not establish registry permissions or real-device first-install/rebuild acceptance.
 
-Use [development](development.md) for commands and isolation guidance and [acceptance](acceptance.md) for real-device scenarios. A UI preview connected to a live API can change the live installation. An alternate state path alone does not make privileged installation work safe to run against a production host.
+Use [development](development.md) for commands and isolation guidance. A UI preview connected to a live API can change the live installation. An alternate state path alone does not make privileged installation work safe to run against a production host.

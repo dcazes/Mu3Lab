@@ -1,4 +1,4 @@
-"""Open WebUI gets everyone's app assistants, through Mu3Lab's administrator key, reaching ContextForge."""
+"""Why each installed app does or does not have an assistant in a person's chat."""
 
 from __future__ import annotations
 
@@ -7,18 +7,12 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from ctl.chat import chat_ops, openwebui_ops
+from ctl.chat import chat_ops, librechat_ops
 from ctl.store.control_state import ControlState
 
 
-class ClientTests(unittest.TestCase):
-    def test_the_main_assistant_is_every_new_chats_model(self):
-        compose = (Path(__file__).resolve().parents[1] / "apps/open-webui/docker-compose.yml").read_text()
-        self.assertIn("DEFAULT_MODELS: mu3lab-assistant", compose)
-
-
 class ReportTests(unittest.TestCase):
-    def test_the_report_shows_open_webuis_answer(self):
+    def test_the_report_shows_librechats_answer(self):
         def app(app_id):
             manifest = Mock(id=app_id)
             manifest.name = app_id.title()
@@ -45,21 +39,22 @@ class ReportTests(unittest.TestCase):
         ]
         record = {
             "checks": {
-                "ready": {"status": "ready", "detail": "Open WebUI reached 2 tools."},
+                "ready": {"status": "ready", "detail": "2 tools are switched on for it."},
                 "stopped": {"status": "paused", "detail": "Switched off."},
-                "broken": {"status": "failed", "detail": "Open WebUI could not reach this app's tools."},
+                "broken": {"status": "failed", "detail": "LibreChat could not reach this app's tools."},
                 "down": {"status": "paused", "detail": "Switched off."},
             },
+            "account": "a1",
             "error": "",
         }
         with (
-            patch.object(openwebui_ops.ControlState, "runtime", return_value=state),
-            patch.object(openwebui_ops.records, "get", return_value=record),
-            patch.object(openwebui_ops, "load_connectors", return_value=connectors),
-            patch.object(openwebui_ops, "load_registry"),
-            patch.object(openwebui_ops, "cached", return_value=Mock(apps=apps)),
+            patch.object(librechat_ops.ControlState, "runtime", return_value=state),
+            patch.object(librechat_ops.records, "get", return_value=record),
+            patch.object(librechat_ops, "load_connectors", return_value=connectors),
+            patch.object(librechat_ops, "load_registry"),
+            patch.object(librechat_ops, "cached", return_value=Mock(apps=apps)),
         ):
-            report = {item["id"]: item for item in openwebui_ops.assistant_report("me", operator=True)}
+            report = {item["id"]: item for item in librechat_ops.assistant_report("me", operator=True)}
         self.assertEqual(
             {key: item["status"] for key, item in report.items()},
             {
@@ -75,18 +70,16 @@ class ReportTests(unittest.TestCase):
         self.assertIn("could not reach", report["broken"]["detail"])
 
 
-class ChatAppChoiceTests(unittest.TestCase):
-    def test_open_webui_is_the_default_and_lobechat_must_be_installed_to_choose(self):
+class ChatAppTests(unittest.TestCase):
+    def test_librechat_is_the_chat_app_even_after_another_was_chosen_and_dropped(self):
         with tempfile.TemporaryDirectory() as tmp:
             state = ControlState(Path(tmp) / "state.db")
+            state.set_installation("lobehub", "running")
+            state.set_chat_app("lobehub", "owner")  # chosen before the catalog dropped it
             with patch("ctl.chat.chat_ops.ControlState.runtime", return_value=state):
-                self.assertEqual(chat_ops.selected().id, "open-webui")
+                self.assertEqual(chat_ops.selected().id, "librechat")
                 with self.assertRaises(chat_ops.ChatError):
                     chat_ops.choose("lobehub", "owner")
-                state.set_installation("lobehub", "running")
-                self.assertEqual(chat_ops.choose("lobehub", "owner").id, "lobehub")
-                self.assertEqual(chat_ops.selected().id, "lobehub")
-                self.assertTrue(chat_ops.needs_connect(chat_ops.selected()))
 
 
 if __name__ == "__main__":

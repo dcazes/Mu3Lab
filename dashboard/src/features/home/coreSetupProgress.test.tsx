@@ -21,8 +21,8 @@ const job = (state: string): Job => ({
 const apps: CoreAppProgress[] = [
   { service_id: 'ollama', name: 'Ollama', state: 'ready' },
   {
-    service_id: 'open-webui',
-    name: 'Open WebUI',
+    service_id: 'librechat',
+    name: 'LibreChat',
     state: 'downloading',
     download: {
       state: 'downloading',

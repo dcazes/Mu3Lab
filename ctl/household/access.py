@@ -195,9 +195,9 @@ def _authentik_role(subject: str, username: str) -> None:
 
 
 def _gateway(subject: str, username: str) -> None:
-    """Withdraw this person's ContextForge keys (LobeChat).
+    """Withdraw this person's ContextForge keys (the voice assistant's).
 
-    Open WebUI's tool calls carry their Authentik sign-in, which ends with their account.
+    Chat's tool calls carry their Authentik sign-in, which ends with their account.
     """
     from ctl.chat import contextforge, contextforge_ops
     from ctl.host import resource_locks

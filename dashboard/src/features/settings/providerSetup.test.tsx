@@ -287,7 +287,7 @@ describe('Get started', () => {
     expect(screen.queryByText(/Save your app logins/)).not.toBeInTheDocument();
   });
 
-  it('ticks off the chat step once LobeChat is opened from it', async () => {
+  it('ticks off the chat step once chat is opened from it', async () => {
     const { HomePage } = await import('../home/HomePage');
     vi.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
     stubFetch(api(true, []));

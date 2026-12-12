@@ -35,13 +35,11 @@ CADDY_PORT = 19460  # Caddy dashboard listener on loopback
 CADDY_HEALTH_PATH = "/__mu3lab_caddy_health"
 AUTHENTIK_PROXY_PORT = 19461
 VAULTWARDEN_PROXY_PORT = 19462
-LOBEHUB_PROXY_PORT = 19474
 # Authentik must own standard HTTPS. Its browser UI creates API and WebSocket
 # URLs from the public origin and does not reliably preserve a high port.
 AUTHENTIK_SERVE_PORT = "443"
 DASHBOARD_SERVE_PORT = "8446"
 VAULTWARDEN_SERVE_PORT = "8443"
-LOBEHUB_SERVE_PORT = "8457"
 TS_HOSTNAME = "mu3lab"
 TAILSCALE_JOIN_TIMEOUT = "1200s"  # time to create a Tailscale account and approve this computer
 TAILSCALE_WORKER_TIMEOUT = 1260  # bounds the worker beyond the CLI's own join window

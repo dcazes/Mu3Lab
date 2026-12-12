@@ -9,9 +9,9 @@ changes a virtual server it has already created.
 
 Chat reaches a virtual server at ``/servers/<id>/mcp``:
 
-* Open WebUI and LibreChat pass each person's own Authentik sign-in, which ContextForge
-  trusts through the ``mu3lab-chat`` provider below (no keys to keep);
-* LobeChat cannot, so Mu3Lab creates a key per person and virtual server.
+* LibreChat passes each person's own Authentik sign-in, which ContextForge trusts through
+  the ``mu3lab-chat`` provider below (no keys to keep);
+* the voice assistant cannot, so Mu3Lab creates a key per person and virtual server.
 
 Mu3Lab acts as ContextForge's built-in administrator, whose password only
 Mu3Lab holds; people sign in through Authentik. Keys and API error bodies
@@ -37,9 +37,10 @@ ADMIN_EMAIL = "mu3lab@contextforge.example.com"
 PASSWORD_ENV = "CONTEXTFORGE_ADMIN_PASSWORD"
 # How chat apps reach it, on the mu3lab_mcp network.
 INTERNAL = "http://contextforge:4444"
-# The trusted issuer for sign-ins Open WebUI passes on with tool calls.
+# The trusted issuer for sign-ins the chat app passes on with tool calls.
 CHAT_PROVIDER = "mu3lab-chat"
 KEY_DAYS = 90
+# Their name since LobeChat used them; changing it would leave existing keys working and unrevoked.
 KEY_PREFIX = "mu3lab-lobechat-"
 # ContextForge refuses (HTTP 422) any connector, virtual server or sign-in provider name with other characters.
 UNSAFE_NAME = re.compile(r"[^A-Za-z0-9_.\- ]+")
@@ -165,12 +166,6 @@ class ContextForge:
             # A reused sign-in expired (or ContextForge restarted with a new key): sign in once more.
             self._sign_in(fresh=True)
             return self._send(method, path, **kwargs)
-
-    def access_token(self) -> str:
-        """Mu3Lab's own short-lived sign-in, which Open WebUI's connection test passes to the virtual servers."""
-        if not self.signed_in:
-            self._sign_in()
-        return str(self.client.headers["Authorization"]).removeprefix("Bearer ")
 
     # --- Connectors (gateways) and their tools -----------------------------------
 
@@ -327,13 +322,12 @@ class ContextForge:
                 raise
 
     def accept_chat_sign_ins(self, server: dict[str, Any], dns_name: str) -> None:
-        """Let a virtual server take the Authentik sign-ins chat apps pass on (Open WebUI, LibreChat).
+        """Let a virtual server take the Authentik sign-ins the chat app passes on.
 
         ContextForge's MCP endpoint takes an outside sign-in only on a virtual server
         with OAuth on and that issuer listed, checked against the audiences in ``resource``
         (each chat app's Authentik client ID; the trusted provider from ``ensure_chat_provider``
-        covers its REST API alone). Left empty, ContextForge would keep the first audience it
-        saw and refuse the other chat app. The person must already have an account here
+        covers its REST API alone). The person must already have an account here
         (``contextforge_ops.ensure_accounts``). Mu3Lab's own keys keep working: ContextForge issued them.
         """
         clients = _chat_clients(dns_name)
@@ -348,7 +342,7 @@ class ContextForge:
             json={"oauth_enabled": True, "oauth_config": {**config, **wanted}},
         )
 
-    # --- People and their keys (LobeChat) -----------------------------------------
+    # --- People and their keys (voice) --------------------------------------------
 
     def ensure_user(self, email: str, full_name: str, password: str) -> None:
         """An account for someone who has not signed in yet; Authentik sign-in links to it by email.
@@ -405,7 +399,7 @@ class ContextForge:
         """
         body: dict[str, Any] = {
             "name": name,
-            "description": "Created by Mu3Lab for LobeChat",
+            "description": "Created by Mu3Lab for the voice assistant",
             "user_email": email,
             "scope": {"server_id": server_id},
             # ContextForge requires an expiry (REQUIRE_TOKEN_EXPIRATION); an expired key is no longer
@@ -427,16 +421,16 @@ class ContextForge:
     # --- Sign-in providers -----------------------------------------------------------
 
     def ensure_chat_provider(self, dns_name: str) -> None:
-        """Trust the Authentik sign-ins Open WebUI passes on with each person's tool calls.
+        """Trust the Authentik sign-ins the chat app passes on with each person's tool calls.
 
-        Only tokens Authentik issued to Open WebUI are accepted (``api_audience``).
+        Only tokens Authentik issued to the chat app are accepted (``api_audience``).
         Its sign-in button is not for people: the client secret is not ContextForge's.
         """
         issuer, client_id = _chat_issuer(dns_name)
         base = f"https://{dns_name}/application/o"
         body = {
             "name": CHAT_PROVIDER,
-            "display_name": "Mu3Lab chat - used by Open WebUI - not for signing in here",
+            "display_name": "Mu3Lab chat - used by LibreChat - not for signing in here",
             "provider_type": "oidc",
             "client_id": client_id,
             "client_secret": "not-used-for-sign-in",
@@ -459,19 +453,19 @@ class ContextForge:
 
 
 def _chat_issuer(dns_name: str) -> tuple[str, str]:
-    """Open WebUI's Authentik issuer and client ID: who signs the tokens it passes on, and for whom."""
-    from ctl.chat.chat_ops import by_workspace
+    """The chat app's Authentik issuer and client ID: who signs the tokens it passes on, and for whom."""
+    from ctl.chat.chat_ops import default_app
 
-    chat = by_workspace("open_webui")
+    chat = default_app()
     oidc = chat.manifest.sign_in.oidc
     if oidc is None:
-        raise ContextForgeError("Open WebUI has no Authentik sign-in to trust.")
+        raise ContextForgeError(f"{chat.manifest.name} has no Authentik sign-in to trust.")
     # Authentik's per-application issuer (ctl/household/authentik_blueprints.py names the application).
     return f"https://{dns_name}/application/o/mu3lab-{chat.id}/", oidc.client_id
 
 
 def _chat_clients(dns_name: str) -> list[tuple[str, str]]:
-    """Every chat app that passes people's sign-ins on: its Authentik issuer and client ID, Open WebUI first."""
+    """Every chat app that passes people's sign-ins on: its Authentik issuer and client ID, the installer's first."""
     from ctl.chat.chat_ops import chat_apps
 
     found = [_chat_issuer(dns_name)]

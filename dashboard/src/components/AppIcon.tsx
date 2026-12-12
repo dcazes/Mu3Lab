@@ -4,7 +4,6 @@ import {
   Baby,
   BookOpenText,
   Boxes,
-  Bot,
   Cctv,
   Compass,
   Eraser,
@@ -15,7 +14,6 @@ import {
   type LucideIcon,
   MapPinned,
   MessageCircle,
-  MessagesSquare,
   Music,
   Network,
   Plug,
@@ -74,7 +72,6 @@ const brands: Record<string, SimpleIcon> = {
 };
 
 const fallbacks: Record<string, { icon: LucideIcon; color: string }> = {
-  lobehub: { icon: Bot, color: '#8b5cf6' },
   librechat: { icon: MessageCircle, color: '#0d9488' },
   litellm: { icon: Route, color: '#0ea5e9' },
   freellmapi: { icon: KeyRound, color: '#14b8a6' },
@@ -85,7 +82,6 @@ const fallbacks: Record<string, { icon: LucideIcon; color: string }> = {
   'beaver-habits': { icon: ListChecks, color: '#b45309' },
   romm: { icon: Gamepad2, color: '#7c3aed' },
   dawarich: { icon: MapPinned, color: '#0891b2' },
-  'open-webui': { icon: MessagesSquare, color: '#64748b' },
   speaches: { icon: AudioLines, color: '#db2777' },
   tailnet: { icon: Network, color: '#64748b' },
   'kopia-ui': { icon: ArchiveRestore, color: '#2563eb' },

@@ -79,8 +79,6 @@ DISPATCH = {
     ("authentik_serve", "ready"): "skip",
     ("tailnet_relay", "missing"): "start_relay",
     ("tailnet_relay", "ready"): "skip",
-    ("lobehub_serve", "unshared"): "share_lobehub",
-    ("lobehub_serve", "ready"): "skip",
     ("authentik_setup", "needs_user"): "create_account",
     ("authentik_setup", "ready"): "skip",
     ("dashboard_protection", "needs_apply"): "apply_dashboard_protection",

@@ -1995,7 +1995,6 @@ class ChatAssistant(ApiModel):
 
 class ChatStatus(ApiModel):
     assistants: list[ChatAssistant] | None = None
-    connected: bool | None = None
     # The household chat app the Chat page shows.
     app_id: str = ""
     app_name: str = ""
@@ -2006,8 +2005,7 @@ class ChatStatus(ApiModel):
     mcp_enabled_count: float
     detail: str
     providers: list[ChatProvider] | None = None
-    # Opens the chat app with a question typed in: replace "{question}" with the question,
-    # URL-encoded twice (it travels inside another address). Empty when the app cannot.
+    # Opens the chat app with a question typed in: replace "{question}" with the question, URL-encoded.
     prompt_url: str = ""
 
 
@@ -3204,21 +3202,6 @@ class VoiceKeyCreated(ApiModel):
     key: str
     base_url: str
     models: list[str]
-
-
-class ChatConnectResponse(ApiModel):
-    ok: bool
-    verification_uri_complete: str
-    user_code: str
-    interval: int
-
-
-class ChatPollResponse(ApiModel):
-    ok: bool
-    state: str
-    interval: int | None = None
-    ready: bool | None = None
-    detail: str | None = None
 
 
 class VaultSyncResponse(ApiModel):

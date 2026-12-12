@@ -788,7 +788,6 @@ class DockerSessionTests(unittest.TestCase):
             "authentik_serve": ["unshared", "ready"],
             "tailnet_relay": ["missing", "ready"],
             "restore_backup": ["not_requested", "interrupted", "missing", "ready"],
-            "lobehub_serve": ["unshared", "ready"],
             "authentik_setup": ["needs_user", "ready"],
             "dashboard_protection": ["needs_apply", "needs_attention", "ready"],
             "suspend_permission": ["missing", "ready"],
@@ -930,7 +929,7 @@ class PullProgressTests(unittest.TestCase):
     def make(self, sizes=None):
         shown: list[str] = []
         clock = [100.0]
-        progress = install_images._PullProgress(shown.append, "Open WebUI (1 of 2)", sizes, clock=lambda: clock[0])
+        progress = install_images._PullProgress(shown.append, "LibreChat (1 of 2)", sizes, clock=lambda: clock[0])
         return progress, shown, clock
 
     def test_reports_mb_done_of_total_speed_and_time_left(self):
@@ -946,12 +945,12 @@ class PullProgressTests(unittest.TestCase):
         progress.last_report = 0
         progress("bbbbbbbbbbbb: Downloading [==>  ]  100MB/300MB")
         # 200 of 400 MB (the layer already here is not counted) at 20 MB/s: 10 s left.
-        self.assertEqual(shown[-1], "Open WebUI (1 of 2) · 200 of 400 MB · 20.0 MB/s · under a minute left")
+        self.assertEqual(shown[-1], "LibreChat (1 of 2) · 200 of 400 MB · 20.0 MB/s · under a minute left")
 
     def test_sizes_come_from_the_progress_bar_when_the_registry_was_not_asked(self):
         progress, shown, _clock = self.make()
         progress("bbbbbbbbbbbb: Downloading [==>  ]  1.5GB/3GB")
-        self.assertEqual(shown[-1], "Open WebUI (1 of 2) · 1,500 of 3,000 MB")
+        self.assertEqual(shown[-1], "LibreChat (1 of 2) · 1,500 of 3,000 MB")
 
     def test_time_left_reads_naturally(self):
         self.assertEqual(install_images._time_left(30), "under a minute left")

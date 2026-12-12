@@ -51,7 +51,7 @@ class CatalogRuleTests(unittest.TestCase):
 
 
 class AudienceTests(unittest.TestCase):
-    def test_lobechat_leaves_administrators_only_assistants_out_for_members(self):
+    def test_a_persons_assistants_leave_administrators_only_assistants_out_for_members(self):
         from ctl.chat import chat_ops
 
         state = unittest.mock.Mock()

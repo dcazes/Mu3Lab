@@ -1,13 +1,10 @@
 """The Ask widget's chat switch: the chat apps a person can pick, and their own recent chats in one.
 
 Each person sees only their own chats, found by their sign-in email. They get each chat's title and
-when it was last used, never what was said:
+when it was last used, never what was said.
 
-* Open WebUI: its administrator API's list of a person's chats (``/api/v1/chats/list/user/<id>``),
-  with the key Mu3Lab already holds (``ctl.chat.openwebui_ops``).
-* LibreChat: its database, which only Mu3Lab reaches, since LibreChat has no API for another
-  person's chats; the person's account is found through its admin API (``ctl.chat.librechat_ops``).
-* LobeChat: its own API with the key the person made when they connected chat (``chat:read``).
+They come from LibreChat's database, which only Mu3Lab reaches, since LibreChat has no API for
+another person's chats; the person's account is found through its admin API (``ctl.chat.librechat_ops``).
 
 Lists are kept briefly, so several screens or a quick switch back do not ask the app again.
 """
@@ -45,11 +42,10 @@ def choices() -> list[App]:
     return sorted(apps, key=lambda app: (app.id != household.id, app.manifest.name))
 
 
-def prompt_url(app: App, uid: str) -> str:
-    """Opens the app with a question typed in ("{question}" marks the spot; see chat_ops.prompt_path)."""
-    path = chat_ops.prompt_path(app, uid)
+def prompt_url(app: App) -> str:
+    """Opens the app with a question typed in ("{question}" marks the spot)."""
     try:
-        return chat_ops.origin(app) + path if path else ""
+        return chat_ops.origin(app) + chat_ops.PROMPT_PATH
     except chat_ops.ChatError:
         return ""
 
@@ -60,29 +56,6 @@ def _chat(title: Any, url: str, when: Any) -> dict[str, Any]:
     except (TypeError, ValueError):
         moment = 0.0
     return {"title": " ".join(str(title or "New chat").split())[:120], "url": url, "updated_at": moment}
-
-
-def _open_webui(app: App, email: str, origin: str) -> list[dict[str, Any]]:
-    from ctl.chat import openwebui_ops
-    from ctl.integrations.openwebui import ChatError
-
-    try:
-        with openwebui_ops.client() as api:
-            person = next((user for user in api.users() if str(user.get("email") or "").lower() == email), None)
-            if person is None:
-                return []
-            rows = api.request(
-                "GET",
-                f"/api/v1/chats/list/user/{quote(str(person['id']), safe='')}",
-                params={"order_by": "updated_at", "direction": "desc"},
-            )
-    except ChatError as exc:
-        raise RecentError(str(exc)) from None
-    return [
-        _chat(row.get("title"), f"{origin}/c/{quote(str(row.get('id')), safe='')}", row.get("updated_at"))
-        for row in (rows or [])[:CHATS]
-        if isinstance(row, dict) and row.get("id")
-    ]
 
 
 # LibreChat's own database, asked for one person's newest chats: titles and times only.
@@ -129,40 +102,6 @@ def _librechat(app: App, email: str, origin: str) -> list[dict[str, Any]]:
     ]
 
 
-def _lobechat(app: App, uid: str, origin: str) -> list[dict[str, Any]]:
-    from ctl.chat import chat_connections
-    from ctl.integrations.lobehub import ChatError, LobeHub
-
-    key = str((chat_connections.records().get(uid) or {}).get("key") or "")
-    if not key:
-        raise RecentError(f"Connect chat on the Chat page once to see your {app.manifest.name} chats here.")
-    try:
-        with LobeHub(f"http://127.0.0.1:{app.manifest.service.local_port}", key) as api:
-            data = api.request("GET", "/api/v1/topics", params={"page": 1, "pageSize": 30}) or {}
-    except ChatError as exc:
-        raise RecentError(str(exc)) from None
-    topics = [topic for topic in data.get("topics") or [] if isinstance(topic, dict) and topic.get("id")]
-
-    def moment(topic: dict[str, Any]) -> float:
-        text = str(topic.get("updatedAt") or topic.get("createdAt") or "")
-        try:
-            from datetime import datetime
-
-            return datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
-        except ValueError:
-            return 0.0
-
-    topics.sort(key=moment, reverse=True)
-    chats = []
-    for topic in topics[:CHATS]:
-        agent = str(topic.get("agentId") or "")
-        where = f"/agent/{quote(agent, safe='')}" if agent else "/"
-        chats.append(
-            _chat(topic.get("title"), f"{origin}{where}?topic={quote(str(topic['id']), safe='')}", moment(topic))
-        )
-    return chats
-
-
 def recent(app: App, *, uid: str, email: str) -> list[dict[str, Any]]:
     """This person's newest chats in ``app``, newest first."""
     if not chat_ops.installed(app.id):
@@ -179,15 +118,7 @@ def recent(app: App, *, uid: str, email: str) -> list[dict[str, Any]]:
         origin = chat_ops.origin(app)
     except chat_ops.ChatError as exc:
         raise RecentError(str(exc)) from None
-    workspace = app.manifest.chat.workspace
-    if workspace == "open_webui":
-        chats = _open_webui(app, email, origin)
-    elif workspace == "libre":
-        chats = _librechat(app, email, origin)
-    elif workspace == "lobe":
-        chats = _lobechat(app, uid, origin)
-    else:
-        chats = []
+    chats = _librechat(app, email, origin)
     with _lock:
         _kept[key] = (time.time(), chats)
     return chats

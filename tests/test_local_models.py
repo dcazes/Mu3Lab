@@ -72,7 +72,6 @@ class SettingsTests(_Runtime):
         self.assertTrue(local_models.local_only(self.paths))
         routes = local_models.litellm_models("EXTERNAL", "KEY", "LOCAL", "ollama", self.paths)
         self.assertFalse(any(item["litellm_params"]["api_base"] == "os.environ/EXTERNAL" for item in routes))
-        self.assertEqual(local_models.chat_list(self.paths), "-all")
 
     def test_choices_come_only_from_the_reviewed_list(self):
         self.assertEqual(local_models.validate(LOCAL), LOCAL)
@@ -167,7 +166,6 @@ class RoutingTests(_Runtime):
         self.assertEqual(routes["mu3lab-chat"]["api_base"], "os.environ/GATEWAY")
         self.assertNotIn(local_models.LOCAL_ALIAS, routes)
         self.assertEqual(routes["mu3lab-embed"]["model"], "ollama/bge-m3:567m")
-        self.assertEqual(local_models.chat_list(self.paths), "-all,+mu3lab-chat=Mu3Lab chat (outside providers)")
 
     def test_ollama_needs_no_key(self):
         self.assertNotIn("api_key", self.routes()["mu3lab-embed"])
@@ -177,25 +175,16 @@ class RoutingTests(_Runtime):
         routes = self.routes()
         self.assertEqual(routes["mu3lab-chat"]["api_base"], "os.environ/GATEWAY")
         self.assertEqual(routes[local_models.LOCAL_ALIAS]["model"], "ollama_chat/qwen3.5:4b-q4_K_M")
-        self.assertEqual(
-            local_models.chat_list(self.paths),
-            "-all,+mu3lab-chat=Mu3Lab chat (outside providers),+mu3lab-local=Qwen 3.5 4B (private, on this server)",
-        )
 
     def test_local_first_offers_outside_providers_as_the_second_choice(self):
         self.store({**LOCAL, "sources": ["local", "outside"]})
         routes = self.routes()
         self.assertEqual(routes["mu3lab-chat"]["api_base"], "os.environ/RUNNER")
         self.assertEqual(routes[local_models.OUTSIDE_ALIAS]["api_base"], "os.environ/GATEWAY")
-        self.assertEqual(
-            local_models.chat_list(self.paths),
-            "-all,+mu3lab-chat=Qwen 3.5 4B (private, on this server),+mu3lab-outside=Outside providers",
-        )
 
     def test_a_model_kept_while_local_models_are_off_is_not_offered(self):
         self.store({**LOCAL, "sources": ["outside"]})
         self.assertNotIn(local_models.LOCAL_ALIAS, self.routes())
-        self.assertEqual(local_models.chat_list(self.paths), "-all,+mu3lab-chat=Mu3Lab chat (outside providers)")
 
     def test_local_only_leaves_no_route_to_any_outside_provider(self):
         self.store(LOCAL)
@@ -203,9 +192,6 @@ class RoutingTests(_Runtime):
         for name in ("mu3lab-chat", "mu3lab-fast", local_models.LOCAL_ALIAS):
             self.assertEqual(routes[name]["api_base"], "os.environ/RUNNER", name)
         self.assertFalse(any("GATEWAY" in str(params) for params in routes.values()))
-        self.assertEqual(
-            local_models.chat_list(self.paths), "-all,+mu3lab-chat=Qwen 3.5 4B (local only, on this server)"
-        )
 
     def test_local_only_switches_off_every_provider_key_in_the_gateway(self):
         saved = [{"id": "groq", "api_key": "k", "label": "Groq"}]
