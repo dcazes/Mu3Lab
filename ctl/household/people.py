@@ -269,6 +269,9 @@ def delete_person(username: str) -> None:
                 raise PeopleError("Remove them from the household first.")
             client.delete_user(user["pk"])
             access.release(str(user["uid"]), ("deactivated", "demoted"))
+            from ctl.calendars import local_calendar
+
+            local_calendar.forget(str(user["uid"]))
     except AuthentikError as exc:
         raise PeopleError(str(exc)) from exc
     finally:

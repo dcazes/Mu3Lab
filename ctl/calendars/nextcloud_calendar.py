@@ -29,6 +29,9 @@ CALDAV = "urn:ietf:params:xml:ns:caldav"
 # to display the most recent safe projection when Nextcloud is briefly down.
 _CACHE: dict[str, tuple[datetime, dict, dict[str, dict[str, str]]]] = {}
 _LAST_CACHE: dict[str, tuple[datetime, dict]] = {}
+# When each person's offline copy was last refreshed (local_calendar.keep_mirror).
+_MIRRORED: dict[str, datetime] = {}
+MIRROR_EVERY = timedelta(minutes=15)
 # Every event seen for an owner, across ranges, so an event shown by any cached
 # view can still be edited after another view was loaded.
 _EVENT_CACHE: dict[str, tuple[datetime, dict[str, dict[str, str]]]] = {}
@@ -535,6 +538,11 @@ def _copy_to_mu3lab(owner_uid: str, paths: RuntimePaths) -> str:
 def disconnect(owner_uid: str, paths: RuntimePaths = RuntimePaths()) -> dict:
     """Copy the events into Mu3Lab, revoke the credential where possible, then forget it."""
     warning = _copy_to_mu3lab(owner_uid, paths) if calendar_secrets.get(owner_uid, paths) else ""
+    # Its events are Mu3Lab's own now; the offline copy would show them twice.
+    from ctl.calendars import local_calendar
+
+    local_calendar.forget_mirror(owner_uid, paths)
+    _MIRRORED.pop(owner_uid, None)
     secret = calendar_secrets.get(owner_uid, paths)
     if secret:
         try:
@@ -677,8 +685,9 @@ def events(
     """Return a privacy-filtered calendar projection for a bounded range.
 
     The default remains the compact Home preview (five events in 30 days).
-    A month view may request a wider bounded range; this never changes what is
-    persisted because neither cache is durable.
+    A month view may request a wider bounded range. The range caches live in memory only; the
+    whole calendar is also kept encrypted, every 15 minutes at most, to show while Nextcloud is
+    off (``_refresh_mirror``).
     """
     now = datetime.now(UTC)
     # The Home preview starts "now"; round to the minute so repeated polls share a cache entry.
@@ -795,7 +804,21 @@ def events(
     _CACHE[cache_key] = (now, result, resources)
     _LAST_CACHE[owner_uid] = (now, result)
     _remember_resources(owner_uid, now, resources)
+    _refresh_mirror(owner_uid, now, {"id": calendar["id"], "name": calendar["name"]}, paths)
     return result
+
+
+def _refresh_mirror(owner_uid: str, now: datetime, calendar: dict, paths: RuntimePaths) -> None:
+    """Every 15 minutes at most, while reads reach Nextcloud: the copy shown while it is off."""
+    if owner_uid in _MIRRORED and now - _MIRRORED[owner_uid] < MIRROR_EVERY:
+        return
+    _MIRRORED[owner_uid] = now
+    from ctl.calendars import local_calendar
+
+    try:
+        local_calendar.keep_mirror(owner_uid, export_events(owner_uid, paths), calendar, paths)
+    except CalendarError:
+        pass  # the older copy stays; the next read tries again in 15 minutes
 
 
 def _resource(owner_uid: str, event_id: str, paths: RuntimePaths) -> tuple[dict[str, str], dict[str, str]]:

@@ -538,6 +538,8 @@
 /* Select, tiles or list, and Update all: one group beside the search box, not a row of their own. */
 .toolbar-actions {
   display: flex;
+  /* Short of room (a narrow phone, large text), whole controls move to a new row; none is squeezed. */
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 8px;

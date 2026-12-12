@@ -98,7 +98,8 @@
 /* A soft amber card with an amber icon, like the status bands on other pages: easy to spot, still calm. */
 .attention-warning {
   border-color: color-mix(in srgb, var(--amber) 35%, var(--border));
-  background: var(--amber-soft);
+  /* The tint over a solid card: on a theme's backdrop the notice must not let it show through. */
+  background: linear-gradient(var(--amber-soft), var(--amber-soft)), var(--surface);
 }
 
 .attention-more {
@@ -116,9 +117,10 @@
   gap: 6px;
   min-height: 32px;
   padding: 0 10px;
-  border: 0;
+  border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  background: transparent;
+  /* Solid, like the notices above it, so it reads on a theme's backdrop. */
+  background: var(--surface);
   color: var(--text-2);
   font: inherit;
   font-size: var(--text-sm);

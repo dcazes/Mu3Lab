@@ -122,7 +122,8 @@ class CalDavTests(unittest.TestCase):
             ) as request:
                 result = events("range-owner", paths, start=start, end=end, limit=100)
             self.assertEqual([item["title"] for item in result["events"]], ["Visible"])
-            query = request.call_args.kwargs["content"]
+            # The first request reads the range; the second keeps the copy shown while Nextcloud is off.
+            query = request.call_args_list[0].kwargs["content"]
             self.assertIn("20261101T000000Z", query)
             self.assertIn("20261202T000000Z", query)
 
@@ -995,12 +996,73 @@ class CalendarApiTests(unittest.TestCase):
         self.assertFalse(local_calendar.has_events(self.owner, self.paths))
 
 
+class OfflineCopyTests(unittest.TestCase):
+    """While Nextcloud is off, the calendar shows its last copy and takes new events for later."""
+
+    def read_once(self, owner: str, tmp: str) -> tuple[RuntimePaths, datetime]:
+        paths, href = _connected(tmp, owner)
+        when = datetime.now(UTC).replace(microsecond=0) + timedelta(days=2)
+        reply = httpx.Response(207, content=_multistatus(href, "kept-id", _event_ics("kept-id", when)))
+        with patch("ctl.calendars.nextcloud_calendar.httpx.request", return_value=reply) as request:
+            events(owner, paths, limit=10)
+            events(owner, paths, start=when - timedelta(days=1), end=when + timedelta(days=1), limit=10)
+        # One read of each range, and one copy: the second read is within 15 minutes of the first.
+        self.assertEqual(request.call_count, 3)
+        return paths, when
+
+    def test_a_read_keeps_a_copy_that_shows_while_nextcloud_is_off(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths, _when = self.read_once("offline-read", tmp)
+            shown = local_calendar.offline_events("offline-read", start=None, end=None, limit=10, paths=paths)
+        assert shown is not None
+        self.assertEqual(shown["state"], "offline")
+        self.assertEqual(shown["calendar"]["name"], "Personal")
+        self.assertEqual([(item["title"], item["editable"]) for item in shown["events"]], [("Dentist", False)])
+
+    def test_an_event_added_while_off_shows_beside_the_copy_and_waits_to_be_sent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths, when = self.read_once("offline-add", tmp)
+            later = when + timedelta(hours=3)
+            local_calendar.create_event(
+                "offline-add",
+                {"title": "Haircut", "start": later.isoformat(), "end": (later + timedelta(hours=1)).isoformat()},
+                paths,
+            )
+            shown = local_calendar.offline_events("offline-add", start=None, end=None, limit=10, paths=paths)
+            waiting = local_calendar.pending_upload("offline-add", paths)
+        assert shown is not None
+        self.assertEqual(
+            [(item["title"], item["editable"]) for item in shown["events"]], [("Dentist", False), ("Haircut", True)]
+        )
+        self.assertTrue(waiting)
+
+    def test_no_copy_until_a_read_has_reached_nextcloud(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths, _href = _connected(tmp, "offline-none")
+            self.assertIsNone(
+                local_calendar.offline_events("offline-none", start=None, end=None, limit=10, paths=paths)
+            )
+
+    def test_deleting_someone_for_good_forgets_their_calendar_on_mu3lab(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            paths, _when = self.read_once("offline-gone", tmp)
+            local_calendar.create_event("offline-gone", TIMED, paths)
+            local_calendar.forget("offline-gone", paths)
+            self.assertIsNone(
+                local_calendar.offline_events("offline-gone", start=None, end=None, limit=10, paths=paths)
+            )
+            self.assertFalse(local_calendar.has_events("offline-gone", paths))
+            self.assertIsNone(calendar_secrets.get("offline-gone", paths))
+            self.assertIsNone(ControlState(paths.runtime / "mu3lab.db").calendar_connection("offline-gone"))
+
+
 class SecretStoreCleanup:
     @staticmethod
     def clear(owner: str, paths: RuntimePaths) -> None:
         from ctl.store.secrets import SecretStore
 
         SecretStore(paths).delete("local-calendar", owner)
+        local_calendar.forget_mirror(owner, paths)
         state = ControlState(paths.runtime / "mu3lab.db")
         state.delete_calendar_connection(owner)
         calendar_secrets.delete(owner, paths)

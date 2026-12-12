@@ -38,10 +38,14 @@ from icalendar import Calendar
 from ctl.calendars import nextcloud_calendar as nextcloud
 from ctl.calendars.nextcloud_calendar import CalendarError
 from ctl.host.runtime import RuntimePaths
+from ctl.store import calendars as calendar_secrets
+from ctl.store.control_state import ControlState
 from ctl.store.secret_file import locked
 from ctl.store.secrets import SecretError, SecretStore
 
 ID_PREFIX = "local-"
+# The copy of a connected Nextcloud calendar shown while Nextcloud is off (``offline_events``).
+MIRROR = "calendar-mirror"
 _MAX_EVENTS_PER_OWNER = 5000
 # A local edit to an event Nextcloud changed since it was copied, or deleted there.
 CHANGED_IN_NEXTCLOUD = "changed_in_nextcloud"
@@ -248,6 +252,88 @@ def events(
         "fetched_at": now.isoformat(),
         "nextcloud_ready": nextcloud_ready,
         "events": list_events(owner_uid, start, end, limit, paths),
+    }
+
+
+def keep_mirror(
+    owner_uid: str, resources: list[dict[str, str]], calendar: dict, paths: RuntimePaths = RuntimePaths()
+) -> None:
+    """Keep the connected Nextcloud calendar, encrypted like this one, to show while Nextcloud is off.
+
+    ``resources`` are ``nextcloud_calendar.export_events`` items. Nothing here is sent anywhere:
+    the copy is only read, and replaced by the next one.
+    """
+    events: dict[str, dict] = {}
+    for resource in resources[:_MAX_EVENTS_PER_OWNER]:
+        try:
+            parsed = Calendar.from_ical(resource["ics"])
+            uid = next((str(event.get("UID", "")) for event in parsed.walk("VEVENT") if event.get("UID")), "")
+            if uid:
+                events[f"nextcloud-{hashlib.sha256(resource['href'].encode()).hexdigest()[:20]}"] = _record(
+                    resource["ics"], uid, href=resource["href"], from_nextcloud=True, etag=resource.get("etag", "")
+                )
+        except (CalendarError, ValueError, KeyError, TypeError):
+            continue
+    saved = {"saved_at": datetime.now(UTC).isoformat(), "calendar": calendar, "events": events}
+    try:
+        SecretStore(paths).put(MIRROR, owner_uid, saved)
+    except SecretError as exc:
+        raise CalendarError("unavailable", "The offline copy of the calendar could not be saved.") from exc
+
+
+def forget_mirror(owner_uid: str, paths: RuntimePaths = RuntimePaths()) -> None:
+    SecretStore(paths).delete(MIRROR, owner_uid)
+
+
+def forget(owner_uid: str, paths: RuntimePaths = RuntimePaths()) -> None:
+    """Delete everything Mu3Lab keeps of someone's calendar, for someone deleted for good: its own
+    events, the offline copy, and the Nextcloud connection with its saved app password."""
+    SecretStore(paths).delete("local-calendar", owner_uid)
+    forget_mirror(owner_uid, paths)
+    calendar_secrets.delete(owner_uid, paths)
+    state = ControlState.runtime(paths)
+    if state:
+        state.delete_calendar_connection(owner_uid)
+
+
+def offline_events(
+    owner_uid: str,
+    *,
+    start: datetime | None,
+    end: datetime | None,
+    limit: int,
+    paths: RuntimePaths = RuntimePaths(),
+) -> dict | None:
+    """The calendar while a connected Nextcloud is off: its last copy (read only) beside events
+    added here since, which go to Nextcloud once it is back (``push_to_nextcloud``). None when
+    there is no copy yet."""
+    try:
+        mirror = SecretStore(paths).get(MIRROR, owner_uid)
+    except SecretError:
+        return None
+    if not mirror:
+        return None
+    now = datetime.now(UTC)
+    start = (start or now.replace(second=0, microsecond=0)).astimezone(UTC)
+    end = (end or start + timedelta(days=30)).astimezone(UTC)
+    if end <= start or end - start > timedelta(days=93):
+        raise CalendarError("invalid_range", "Calendar ranges must be between one minute and 93 days.")
+    limit = max(1, min(int(limit), 100))
+    rows = [
+        # Nextcloud's own events wait for Nextcloud to be changed.
+        row | {"editable": False, "local": False, "revision": "", "conflict": ""}
+        for event_id, record in mirror.get("events", {}).items()
+        for row in _rows(event_id, record, start, end)
+    ]
+    rows += list_events(owner_uid, start, end, limit, paths)
+    rows.sort(key=lambda item: item["start"])
+    return {
+        "ok": True,
+        "state": "offline",
+        "calendar": mirror.get("calendar") or {"id": "local", "name": "Calendar"},
+        "fetched_at": str(mirror.get("saved_at") or ""),
+        "nextcloud_ready": False,
+        "events": rows[:limit],
     }
 
 

@@ -258,6 +258,12 @@ def events_for(owner_uid: str, start_value: str, end_value: str, limit_value: st
         except calendar.CalendarError as exc:
             raise _raise(exc, 400 if exc.state == "invalid_range" else 503) from exc
     if ready != "ready":
+        try:
+            offline = local_calendar.offline_events(owner_uid, start=start, end=end, limit=limit)
+        except calendar.CalendarError as exc:
+            raise _raise(exc, 400) from exc
+        if offline:
+            return models.CalendarEvents.model_validate(offline)
         cached = calendar.stale_events(owner_uid)
         if cached:
             return models.CalendarEvents.model_validate(cached)
@@ -294,7 +300,9 @@ async def create_event(
 
 
 def create_for(owner_uid: str, payload: dict) -> models.OkResponse:
-    store = calendar if _connected(owner_uid, ControlState.runtime()) else local_calendar
+    state = ControlState.runtime()
+    # While a connected Nextcloud is off, new events wait here and go to it once it is back.
+    store = calendar if state and _connected(owner_uid, state) and readiness(state) == "ready" else local_calendar
     try:
         return models.OkResponse.model_validate(store.create_event(owner_uid, payload))
     except calendar.CalendarError as exc:
