@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 660" width="1200" height="660" role="img" aria-labelledby="t d">
   <title id="t">How Mu3Lab fits together</title>
-  <desc id="d">Devices reach Mu3Lab only through Tailscale. Caddy routes requests and Authentik provides one sign-in. The dashboard manages the apps. Open WebUI or LobeChat reach app tools through ContextForge, and AI models through LiteLLM, which routes to local Ollama models or outside providers via FreeLLMAPI.</desc>
+  <desc id="d">Devices reach Mu3Lab only through Tailscale. Caddy routes requests and Authentik provides one sign-in. The dashboard manages the apps. LibreChat reaches app tools through ContextForge, and AI models through LiteLLM, which routes to local Ollama models or outside providers via FreeLLMAPI.</desc>
   <style>
     .bg { fill: #ffffff; }
     .card { fill: #f7f7f9; stroke: #dedee6; }
@@ -128,8 +128,8 @@
   <text x="926" y="380" class="mcptext" font-size="13" font-weight="600">per app connector</text>
 
   <rect x="580" y="408" width="170" height="100" rx="12" class="accent"/>
-  <text x="600" y="440" class="h">Open WebUI</text>
-  <text x="600" y="462" class="s">or LobeChat, with</text>
+  <text x="600" y="440" class="h">LibreChat</text>
+  <text x="600" y="462" class="s">AI chat with</text>
   <text x="600" y="480" class="s">one assistant per app</text>
   <path d="M665 408 V390" class="mcp" stroke-width="2" marker-end="url(#am)"/>
 
