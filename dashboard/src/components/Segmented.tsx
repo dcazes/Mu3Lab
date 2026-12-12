@@ -19,7 +19,12 @@ export function Segmented<T extends string>({
 }) {
   const stop = options.some((option) => option.value === value) ? value : options[0]?.value;
   return (
-    <div className={`segmented ${className}`.trim()} role="radiogroup" aria-label={label} onKeyDown={rovingKeys}>
+    <div
+      className={`segmented${options.length > 3 ? ' segmented-many' : ''} ${className}`.trim()}
+      role="radiogroup"
+      aria-label={label}
+      onKeyDown={rovingKeys}
+    >
       {options.map((option) => (
         <button
           key={option.value}

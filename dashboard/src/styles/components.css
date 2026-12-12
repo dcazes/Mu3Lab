@@ -1275,10 +1275,14 @@ a.row-main:hover b,
   white-space: nowrap;
 }
 
+/* Its choices stay on one row: wrapping stacked them on narrow screens. When they can't fit, the
+   row scrolls sideways instead. */
 .segmented {
   display: inline-flex;
-  flex-wrap: wrap;
+  flex: none;
   max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
   padding: 3px;
   gap: 2px;
   border-radius: var(--radius);
@@ -1288,6 +1292,8 @@ a.row-main:hover b,
 }
 
 .segmented button {
+  flex: none;
+  white-space: nowrap;
   height: 28px;
   padding: 0 14px;
   border: 0;
@@ -1296,6 +1302,15 @@ a.row-main:hover b,
   color: var(--text-2);
   font-weight: 500;
   cursor: pointer;
+}
+
+/* Four choices don't fit a phone's width in one row: two even columns, rather than a row cut off. */
+@media (max-width: 520px) {
+  .segmented-many {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    width: 100%;
+  }
 }
 
 .segmented button[aria-checked='true'] {
