@@ -3900,6 +3900,15 @@ a.appw-item:hover {
     radial-gradient(60% 50% at 40% 100%, #ffe1b8 0%, transparent 70%), #f3d6e4;
 }
 
+/* Dawn is the one pale gradient. In dark mode its text is light, so it gets a deep-rose version
+   like the other gradients, or grey text would sit on pale pink. */
+:root[data-theme='dark'] .is-dawn {
+  background:
+    radial-gradient(60% 60% at 20% 20%, #6e2a48 0%, transparent 70%),
+    radial-gradient(60% 60% at 85% 70%, #52203a 0%, transparent 70%),
+    radial-gradient(60% 50% at 40% 100%, #5a3222 0%, transparent 70%), #190d14;
+}
+
 .is-night {
   background:
     radial-gradient(50% 50% at 80% 15%, #7b6cf0 0%, transparent 70%),
