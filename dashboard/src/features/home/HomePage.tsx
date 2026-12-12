@@ -21,7 +21,7 @@ function greeting() {
   return hour < 5 ? 'Good evening' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
 }
 
-function Attention() {
+export function Attention() {
   const { notices, working, dismiss } = useHomeNotices();
   const queue = jobQueue(working);
   // The Fold Rule: the first two lead, the rest wait behind "N more" so the board stays in view.

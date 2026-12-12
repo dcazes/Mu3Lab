@@ -1,7 +1,8 @@
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { MachineSummary } from '../../api';
 import { dashboardData, renderWithDashboard, service } from '../../test/fixtures';
+import { Attention } from './HomePage';
 import { SystemStatus } from './SystemStatus';
 import { useHomeNotices } from './warnings';
 
@@ -68,5 +69,38 @@ describe('Home’s warnings', () => {
     expect(screen.getByText('second isn’t answering, so its 2 apps can’t be opened.')).toBeInTheDocument();
     expect(screen.queryByText(/Jellyfin|Seerr/)).toBeNull();
     expect(screen.getByText('Immich needs attention: It stopped.')).toBeInTheDocument();
+  });
+});
+
+describe('Home’s notice list', () => {
+  const home = machine('home', { is_home: true });
+
+  it('shows one row for a helper that stopped answering, however many apps it runs', () => {
+    const helper = machine('helper', { name: 'Dak MS 7B48', state: 'offline' });
+    const down = {
+      display_state: 'needs_attention',
+      reason: 'Dak MS 7B48 isn’t answering.',
+      machine: 'helper',
+    } as const;
+    const services = ['Cleanuparr', 'Jellyfin', 'Prowlarr', 'qBittorrent', 'Radarr', 'Seerr', 'Sonarr'].map((name) =>
+      service(name.toLowerCase(), name, 'optional', down),
+    );
+    renderWithDashboard(<Attention />, dashboardData(services, { machines: [home, helper] }));
+    expect(screen.getAllByRole('link')).toHaveLength(1);
+    expect(screen.getByText('Dak MS 7B48 isn’t answering, so its 7 apps can’t be opened.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /more need/ })).toBeNull();
+  });
+
+  it('shows the first two and folds the rest behind one button', () => {
+    const stopped = { display_state: 'needs_attention', reason: 'It stopped.' } as const;
+    const services = ['One', 'Two', 'Three', 'Four', 'Five'].map((name) =>
+      service(name.toLowerCase(), name, 'optional', stopped),
+    );
+    renderWithDashboard(<Attention />, dashboardData(services, { machines: [home] }));
+    expect(screen.getAllByRole('link')).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: '3 more need you' }));
+    expect(screen.getAllByRole('link')).toHaveLength(5);
+    fireEvent.click(screen.getByRole('button', { name: 'Show fewer' }));
+    expect(screen.getAllByRole('link')).toHaveLength(2);
   });
 });
