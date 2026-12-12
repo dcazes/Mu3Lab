@@ -161,6 +161,8 @@ class ReportTests(AgentServerCase):
         lan = registry.MachineFacts  # the agent's keys must be ones MachineFacts reads
         with (
             patch("ctl.machines.agent.compute.detect", return_value="cpu"),
+            # Never the wake helper of the computer running the tests.
+            patch("ctl.machines.agent.WAKE_HELPER", "/nonexistent/mu3lab-wake"),
             patch("ctl.machines.agent.home_address", return_value=HomeAddress("192.168.1.5", "192.168.1.0/24", "eth0")),
             patch(
                 "ctl.machines.agent._read",
