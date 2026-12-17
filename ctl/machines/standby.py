@@ -428,6 +428,14 @@ def host_key() -> str:
         raise StandbyError("This machine's SSH key couldn't be read.") from exc
 
 
+def _ready_ssh(log: Log) -> None:
+    """This home needs an SSH server before another machine can stand in for it: it becomes that one's machine."""
+    from ctl.install import join as install_join
+
+    if why := install_join.ready_ssh_server(log):
+        raise StandbyError(why)
+
+
 def remove_kit(paths: RuntimePaths) -> None:
     import shutil
 
@@ -495,6 +503,8 @@ def setup(
     log: Log,
     paths: RuntimePaths = RuntimePaths(),
     *,
+    ready_ssh: Callable[[Log], None] = _ready_ssh,
+    open_root: Callable[..., None] = core_move.open_root,
     prepare: Callable[..., None] = _prepare,
     send_hash: Callable[[Machine, str, RuntimePaths], None] = lambda m, h, p: agent_client.AgentClient(
         m, p
@@ -511,6 +521,8 @@ def setup(
         raise StandbyError("Choose a takeover passphrase first.")
     state = _state(paths)
     home = registry.home(paths)
+    ready_ssh(log)
+    open_root(paths, (home, machine), log)
     log(f"Getting {machine.name} ready to serve Mu3Lab.")
     prepare(machine, paths, log, sleep)
     send_hash(machine, passphrase.hash_text(secret), paths)

@@ -244,6 +244,24 @@ class WakeSwitches(unittest.TestCase):
         ):
             agent.set_wake("wifi", True)
 
+    def test_a_home_without_an_ssh_server_gets_one_or_says_what_to_run(self) -> None:
+        missing = {"status": "missing", "state": "missing"}
+        done = subprocess.CompletedProcess([], 0, "", "")
+        refused = subprocess.CompletedProcess([], 1, "", "sudo: a password is required")
+        with patch.object(install_join, "check_ssh_server", return_value=missing):
+            with patch.object(install_join.subprocess, "run", return_value=done) as run:
+                self.assertEqual(install_join.ready_ssh_server(lambda _line: None), "")
+            self.assertEqual(run.call_args.args[0], ["sudo", "-n", str(install_join.WAKE_HELPER), "ssh", "on"])
+            with patch.object(install_join.subprocess, "run", return_value=refused):
+                self.assertIn("sudo apt install openssh-server", install_join.ready_ssh_server(lambda _line: None))
+        ready = {"status": "ok", "state": "ready"}
+        with (
+            patch.object(install_join, "check_ssh_server", return_value=ready),
+            patch.object(install_join.subprocess, "run") as run,
+        ):
+            self.assertEqual(install_join.ready_ssh_server(lambda _line: None), "")
+            run.assert_not_called()
+
     def test_the_permission_names_only_the_helper_and_its_arguments(self) -> None:
         text = install_join.wake_sudoers("dak")
         self.assertIn("dak ALL=(root) NOPASSWD: /usr/local/libexec/mu3lab-wake status, ", text)

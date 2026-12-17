@@ -162,6 +162,9 @@ class ClientTests(unittest.TestCase):
             client.set_home("100.64.0.9")
             with self.assertRaises(ValueError):
                 client.become_home("format")
+        # A slow answer is waited for; a machine that is off is still noticed quickly.
+        limits = {(r.extensions["timeout"]["read"], r.extensions["timeout"]["connect"]) for r in seen}
+        self.assertEqual(limits, {(agent_client.SLOW_TIMEOUT, agent_client.TIMEOUT)})
         calls = [(request.method, request.url.path) for request in seen]
         self.assertEqual(
             calls,

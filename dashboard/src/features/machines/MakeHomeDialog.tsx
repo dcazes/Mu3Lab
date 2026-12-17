@@ -150,7 +150,8 @@ export function MakeHomeDialog({ machine, onClose }: { machine: MachineDetail; o
           </ul>
           <p className="muted">
             {bytes(plan.total_bytes)} in all, with {bytes(plan.target_free_bytes)} free on {plan.target_name}. Mu3Lab is
-            unavailable for {minutes(plan.downtime_seconds)}.
+            unavailable for {minutes(plan.downtime_seconds)}. {plan.old_name} gets a secure connection (OpenSSH) if it
+            has none, so {plan.target_name} can reach it.
           </p>
           <h3>Stays on {plan.old_name}</h3>
           {plan.stays.length > 0 ? (

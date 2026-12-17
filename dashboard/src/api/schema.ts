@@ -6908,6 +6908,7 @@ export interface components {
        */
       role: 'home' | 'helper';
       setup?: components['schemas']['MachineSetup'] | null;
+      stand_in_job?: components['schemas']['MachineSetup'] | null;
       /** Standby Copy At */
       standby_copy_at?: string | null;
       /**
@@ -7052,14 +7053,14 @@ export interface components {
     };
     /**
      * MachineSetup
-     * @description The latest set-up or removal job of a computer still being added.
+     * @description The latest job of one kind for a computer: adding or removing it, or setting it up to stand in.
      */
     MachineSetup: {
       /**
        * Action
        * @enum {string}
        */
-      action: 'setup' | 'remove';
+      action: 'setup' | 'remove' | 'stand-in-setup' | 'stand-in-copy' | 'stand-in-off';
       /**
        * Detail
        * @default

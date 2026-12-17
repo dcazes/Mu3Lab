@@ -135,6 +135,25 @@ def core_items(
     return items
 
 
+# ---------------------------------------------------------------- the runtime folder
+
+
+def open_root(paths: RuntimePaths, machines: Iterable[Machine], log: Log) -> None:
+    """Let Mu3Lab's user add and rename folders in the runtime folder on each machine.
+
+    Home's state is copied, set aside and swapped beside ``state/``. Installs before 2026-12-16 made
+    the runtime folder writable by root only; the file mover's root puts that right without a password.
+    """
+    for machine in machines:
+        transfer.mover(
+            ["chmod g+w /runtime"],
+            [(paths.root, "/runtime", False)],
+            log,
+            shell=True,
+            context=transfer.context_of(machine),
+        )
+
+
 # ---------------------------------------------------------------- the databases
 
 

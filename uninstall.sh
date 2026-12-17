@@ -139,6 +139,10 @@ if grep -qs '[[:space:]]mu3lab-home[[:space:]]*$' "$HOME/.ssh/authorized_keys" \
   echo "  OpenSSH, if joining installed it, is left in place: other things may use it."
 fi
 forget_ssh_include "$HOME/.ssh/config"
+if [[ -e /usr/local/libexec/mu3lab-wake ]]; then
+  step "Taking back Mu3Lab's administrator permission"
+  run sudo -n rm -f /etc/sudoers.d/mu3lab-wake /usr/local/libexec/mu3lab-wake
+fi
 
 # --- Private addresses (Tailscale Serve routes to Mu3Lab's loopback ports) ------
 if have tailscale && ! $EVERYTHING; then

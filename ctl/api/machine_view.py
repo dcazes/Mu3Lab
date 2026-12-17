@@ -123,16 +123,14 @@ def views(
     return [view(machine, apps[machine.id]) for machine in machines if is_admin or machine.is_home or apps[machine.id]]
 
 
-def _setup_job(machine: Machine) -> dict[str, str] | None:
-    """The latest set-up or removal job of a machine still joining, with its failure sentence."""
-    if machine.state != "joining":
-        return None
+def latest_job(machine: Machine, *actions: str) -> dict[str, str] | None:
+    """The machine's latest job among ``actions``, with its failure sentence."""
     try:
         store = runtime.job_store()
     except ApiError:
         return None
     for job in store.jobs_for_service(SERVICE_ID, limit=100):
-        if job.get("action") in {"setup", "remove"} and job_params(job).get("machine") == machine.id:
+        if job.get("action") in actions and job_params(job).get("machine") == machine.id:
             return {
                 "job_id": str(job["id"]),
                 "action": str(job["action"]),
@@ -156,7 +154,7 @@ def view(machine: Machine, apps: int) -> models.MachineView:
             "keep_awake_until": machine.keep_awake_until,
             "last_seen": machine.last_seen,
             "lan_cidr": machine.lan_cidr,
-            "setup": _setup_job(machine),
+            "setup": latest_job(machine, "setup", "remove") if machine.state == "joining" else None,
             "version": versions.home_version() if machine.is_home else machine.agent_version,
             "up_to_date": not versions.behind(machine),
             "can_stand_in": machine.can_stand_in,

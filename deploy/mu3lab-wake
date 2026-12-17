@@ -1,7 +1,8 @@
 #!/bin/bash
 # Written by Mu3Lab (ctl/install/join.py, docs/multi-machine-plan.md 16.9): switches waking this
-# computer over the network on or off. Mu3Lab's program may run it as root with exactly these
-# arguments (/etc/sudoers.d/mu3lab-wake): status | lan on | lan off | wifi on | wifi off.
+# computer over the network on or off, and installs the SSH server another machine needs to reach
+# this one when they swap roles. Mu3Lab's program may run it as root with exactly these arguments
+# (/etc/sudoers.d/mu3lab-wake): status | lan on | lan off | wifi on | wifi off | ssh on.
 set -euo pipefail
 export PATH=/usr/sbin:/usr/bin:/sbin:/bin
 
@@ -76,9 +77,19 @@ wifi() {
     fi
 }
 
+ssh_server() {
+    # What joining installs on every other machine (fix_ssh_server). A source that fails to refresh
+    # doesn't matter when the package can still be had.
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get -o DPkg::Lock::Timeout=120 update || true
+    apt-get -o DPkg::Lock::Timeout=120 install -y openssh-server
+    systemctl enable --now ssh.service
+}
+
 case "${1:-} ${2:-}" in
     "status ") status ;;
     "lan on" | "lan off") lan "$2" ;;
     "wifi on" | "wifi off") wifi "$2" ;;
-    *) echo "usage: mu3lab-wake status | lan on|off | wifi on|off" >&2; exit 2 ;;
+    "ssh on") ssh_server ;;
+    *) echo "usage: mu3lab-wake status | lan on|off | wifi on|off | ssh on" >&2; exit 2 ;;
 esac

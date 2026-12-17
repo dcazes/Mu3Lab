@@ -269,6 +269,7 @@ def machine_detail(machine_id: str, admin: Operator) -> models.MachineDetail:
             "cannot_remove": leaving.remove_refusal(machine),
             "remove_deletes": leaving.removal_deletes(machine),
             "cannot_forget": leaving.forget_refusal(machine),
+            "stand_in_job": machine_view.latest_job(machine, "stand-in-setup", "stand-in-copy", "stand-in-off"),
         }
     )
 

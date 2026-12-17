@@ -109,6 +109,17 @@ class StartOverTests(JobsCase):
         (job,) = self.queued()
         self.assertEqual(job["action"], "remove")
 
+    def test_a_machines_page_carries_its_stand_in_job_and_why_it_stopped(self) -> None:
+        self.state.set_machine_state("box", "on", now=registry.now())
+        self.assertNotIn("stand_in_job", self.client.get("/api/v1/machines/box", headers=OPERATOR).json())
+        job = join.queue(self.jobs, "stand-in-setup", "box", "dak", "Setting Box up to stand in.")
+        self.jobs.transition(job["id"], "running", actor="t")
+        running = self.client.get("/api/v1/machines/box", headers=OPERATOR).json()["stand_in_job"]
+        self.assertEqual((running["job_id"], running["state"]), (job["id"], "running"))
+        self.jobs.transition(job["id"], "failed", actor="t", detail="Box didn't answer.", error_code="standby_failed")
+        failed = self.client.get("/api/v1/machines/box", headers=OPERATOR).json()["stand_in_job"]
+        self.assertEqual((failed["state"], failed["detail"]), ("failed", "Box didn't answer."))
+
     def test_a_machine_still_joining_carries_its_latest_job_and_failure_sentence(self) -> None:
         self.assertNotIn("setup", self.client.get("/api/v1/machines/home", headers=OPERATOR).json())
         self.assertNotIn("setup", self.client.get("/api/v1/machines/box", headers=OPERATOR).json())

@@ -982,13 +982,13 @@ def _tailscale_serve(
 def ensure_runtime_layout(root: Path, user: str, log: Callable[[str], None]) -> dict:
     """Create the approved /srv layout with private operator-owned state.
 
-    The root itself is group-traversable by the operator. Without that one
-    permission, user-owned children such as `data/` remain unreachable.
+    The root itself belongs to root and the operator's group may write in it: moving home to another
+    machine puts folders beside `state/` and swaps them by renaming (ctl/machines/core_move.open_root).
     """
     lines: list[str] = []
     paths = [root, root / "data", root / "media", root / "backups", root / "state", root / "projects"]
     # Media libraries are read by app containers running as other users.
-    modes = {root / "state": "0700", root / "media": "0755"}
+    modes = {root: "0770", root / "state": "0700", root / "media": "0755"}
     for path in paths:
         res = privilege.run_privileged(["install", "-d", "-m", modes.get(path, "0750"), str(path)], lines.append)
         if res.get("need_terminal"):

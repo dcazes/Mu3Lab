@@ -1,7 +1,8 @@
-import { ChevronRight, Home, KeyRound, Power, RefreshCw } from 'lucide-react';
+import { Activity, ChevronRight, Home, KeyRound, Power, RefreshCw } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import {
   type HomeStatus,
+  type JobResponse,
   type MachineDetail,
   type MachineView,
   type MakeHomeRenameResult,
@@ -16,10 +17,12 @@ import { Picker } from '../../components/Picker';
 import { Segmented } from '../../components/Segmented';
 import { toastUndo } from '../../lib/undo';
 import { errorText, relativeTime } from '../../lib/format';
+import { jobActive } from '../../lib/jobs';
 import { useApi } from '../../lib/useApi';
 import { useDashboard, useIsAdmin } from '../../state/dashboard';
 import { rememberAddresses } from '../../shell/StatusScreens';
 import { showMoving } from '../../shell/MakeHomeOverlay';
+import { JobDialog } from '../activity/JobDialog';
 import { displayName, WAKE_GUIDE } from './machineText';
 
 // Home follows the power (docs/multi-machine-plan.md 16.10): which machine serves Mu3Lab, which one
@@ -272,13 +275,18 @@ export function StandInCard({ machine, onChange }: { machine: MachineDetail; onC
   const [open, setOpen] = useState(false);
   const [first, setFirst] = useState('');
   const [second, setSecond] = useState('');
+  const [jobId, setJobId] = useState<string | null>(null);
   const { busy, error, attempt } = useAttempt(onChange);
   if (!admin || machine.is_home || machine.state === 'joining') return null;
   const path = `/api/v1/machines/${encodeURIComponent(machine.id)}/stand-in`;
   const mismatch = second.length > 0 && first !== second;
+  const job = machine.stand_in_job;
+  const working = job ? jobActive(job.state) : false;
+  // Each of these is a job: its window opens, with how far it is and why it stopped if it does.
+  const follow = async (started: Promise<JobResponse>) => setJobId((await started).job.id);
   const start = () =>
     attempt('setup', async () => {
-      await postJsonApi(path, { enabled: true, passphrase: first });
+      await follow(postJsonApi<JobResponse>(path, { enabled: true, passphrase: first }));
       setOpen(false);
       setFirst('');
       setSecond('');
@@ -295,19 +303,23 @@ export function StandInCard({ machine, onChange }: { machine: MachineDetail; onC
             : `While the home machine is off, ${displayName(machine.name)} can serve the dashboard, sign-in and the vault from a copy it keeps. Nothing happens by itself: an administrator starts it from ${displayName(machine.name)}’s own page.`
         }
         actions={
-          machine.can_stand_in ? (
+          job && working ? (
+            <Button icon={Activity} onClick={() => setJobId(job.job_id)}>
+              See progress
+            </Button>
+          ) : machine.can_stand_in ? (
             <>
               <Button
                 icon={RefreshCw}
                 loading={busy === 'refresh'}
                 disabled={machine.state !== 'on'}
-                onClick={() => void attempt('refresh', () => postApi(`${path}/refresh`))}
+                onClick={() => void attempt('refresh', () => follow(postApi<JobResponse>(`${path}/refresh`)))}
               >
                 Refresh the copy now
               </Button>
               <Button
                 loading={busy === 'off'}
-                onClick={() => void attempt('off', () => postJsonApi(path, { enabled: false }))}
+                onClick={() => void attempt('off', () => follow(postJsonApi<JobResponse>(path, { enabled: false })))}
               >
                 Stop standing in
               </Button>
@@ -324,6 +336,18 @@ export function StandInCard({ machine, onChange }: { machine: MachineDetail; onC
           {error}
         </p>
       )}
+      {job?.state === 'failed' && (
+        <p className="error-text" role="alert">
+          The last try didn’t finish: {job.detail}
+        </p>
+      )}
+      <JobDialog
+        jobId={jobId}
+        onClose={() => {
+          setJobId(null);
+          onChange();
+        }}
+      />
       <Dialog
         open={open}
         onClose={() => setOpen(false)}
@@ -366,7 +390,8 @@ export function StandInCard({ machine, onChange }: { machine: MachineDetail; onC
           {mismatch && <p className="error-text">The two don’t match.</p>}
           <p className="muted">
             {displayName(machine.name)} gets the dashboard’s services (switched off) and the core’s downloads, then its
-            first copy. This takes a few minutes.
+            first copy. This takes a few minutes. So the two can swap places, this computer gets a secure connection
+            (OpenSSH) if it has none.
           </p>
           {error && (
             <p className="error-text" role="alert">

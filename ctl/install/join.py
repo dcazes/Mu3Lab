@@ -142,6 +142,12 @@ PUBKEY_OFF = (
 )
 
 
+SSH_MISSING = (
+    "The other machine needs a secure connection (OpenSSH) to this computer, and Mu3Lab couldn't install it. "
+    "On this computer, run: sudo apt install openssh-server. Then try again."
+)
+
+
 def check_ssh_server(ctx: dict) -> dict:
     if not common._dpkg_present("openssh-server"):
         return _row("ssh_server", False, "OpenSSH isn't installed yet.")
@@ -162,6 +168,29 @@ def fix_ssh_server(check: dict, ctx: dict) -> dict:
         return common._propagate(installed)
     # Ubuntu and Debian both name the service "ssh"; enabling it again changes nothing.
     return common._propagate(actions.systemctl_enable_now("ssh.service", log))
+
+
+def ready_ssh_server(log: Callable[[str], None]) -> str:
+    """Install the SSH server on this home if it has none, without a password; returns why not ("" when ready).
+
+    Joining installs it on every other machine, but a home only needs it once it swaps roles with one:
+    the new home reaches Docker here over SSH. The root helper does it (``WAKE_HELPER``).
+    """
+    check = check_ssh_server({})
+    if check.get("state") == "disabled":
+        return PUBKEY_OFF
+    if check["status"] == "ok":
+        return ""
+    log("Installing the secure connection (OpenSSH) on this computer.")
+    try:
+        result = subprocess.run(
+            ["sudo", "-n", str(WAKE_HELPER), "ssh", "on"], capture_output=True, text=True, timeout=600, check=False
+        )
+        output, failed = (result.stdout + result.stderr).strip(), result.returncode != 0
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        output, failed = str(exc), True
+    log(output[-2000:])
+    return SSH_MISSING if failed else ""
 
 
 # ---------------------------------------------------------------- Wake-on-LAN
@@ -333,7 +362,7 @@ def fix_suspend_permission(check: dict, ctx: dict) -> dict:
 
 WAKE_HELPER = Path("/usr/local/libexec/mu3lab-wake")
 WAKE_SUDOERS = Path("/etc/sudoers.d/mu3lab-wake")
-WAKE_ARGUMENTS = ("status", "lan on", "lan off", "wifi on", "wifi off")
+WAKE_ARGUMENTS = ("status", "lan on", "lan off", "wifi on", "wifi off", "ssh on")
 
 
 def wake_helper_text() -> str:
@@ -343,7 +372,7 @@ def wake_helper_text() -> str:
 def wake_sudoers(user: str) -> str:
     """Only the helper, only with these arguments, without a password."""
     commands = ", ".join(f"{WAKE_HELPER} {arguments}" for arguments in WAKE_ARGUMENTS)
-    return f"# Written by Mu3Lab (ctl/install/join.py): the wake switches in Settings > Machines.\n{user} ALL=(root) NOPASSWD: {commands}\n"
+    return f"# Written by Mu3Lab (ctl/install/join.py): the wake switches in Settings > Machines, and SSH for swapping roles.\n{user} ALL=(root) NOPASSWD: {commands}\n"
 
 
 def _may_switch_wake() -> bool:
