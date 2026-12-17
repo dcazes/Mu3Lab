@@ -219,21 +219,23 @@ def _publish_routes(paths: RuntimePaths, log: Log) -> None:
     """Caddy's routes and every private address (Tailscale Serve), as an install does."""
     from ctl.catalog.registry import load
     from ctl.engine import routes
-    from ctl.install import tailscale
+    from ctl.host import actions
 
-    ok, detail = routes.reconcile_core(load(), ROOT, log)
+    catalog = load()
+    ok, detail = routes.reconcile_core(catalog, ROOT, log)
     if not ok:
         raise BecomeHomeError(f"The private addresses couldn't be opened: {detail}")
-    served = tailscale.fix_serve({}, {"log_fn": lambda _name: log})
-    if served.get("ok"):
-        _relay_here(paths, log)
-    else:
-        command = (served.get("prompt") or {}).get("terminal_command", "")
-        raise BecomeHomeError(
-            "Tailscale needs one administrator command on this machine: " + command
-            if command
-            else "The dashboard's private address couldn't be opened."
-        )
+    # reconcile_core opens only generated routes; sign-in, the vault and the dashboard have hand-written ones.
+    for service in catalog.services:
+        if service.manifest.route is None or service.manifest.route.generated:
+            continue
+        for route in service.route_targets:
+            served = actions.tailscale_serve(route.private_https_port, route.proxy_port, log)
+            if command := served.get("terminal_command"):
+                raise BecomeHomeError(f"Tailscale needs one administrator command on this machine: {command}")
+            if not served.get("ok"):
+                raise BecomeHomeError(f"{service.name}'s private address couldn't be opened.")
+    _relay_here(paths, log)
 
 
 def _relay_here(paths: RuntimePaths, log: Log) -> None:
@@ -294,6 +296,7 @@ def _refresh_links(paths: RuntimePaths, log: Log) -> None:
 def _verify(paths: RuntimePaths, log: Log) -> None:
     """The dashboard answers, and each core app here passes its health check and its sign-in check."""
     from ctl.engine.service_state import tailnet_dns_name
+    from ctl.install import tailscale
     from ctl.lifecycle.health import wait_healthy
     from ctl.lifecycle.signin_check import SignInError, verify_sign_in
 
@@ -304,6 +307,10 @@ def _verify(paths: RuntimePaths, log: Log) -> None:
         healthy, detail = wait_healthy(service, timeout=120)
         if not healthy:
             raise BecomeHomeError(f"{service.name} isn't answering: {detail}")
+        # The checks above ask this machine itself, so they pass even when nobody else can reach the app.
+        port = service.private_https_port
+        if port and tailscale._serve_port_check(str(port))["status"] != "ok":
+            raise BecomeHomeError(f"{service.name}'s private address isn't open.")
         try:
             verify_sign_in(service.id, host, log, patience=0)
         except SignInError as exc:
