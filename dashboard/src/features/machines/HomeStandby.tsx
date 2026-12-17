@@ -84,7 +84,9 @@ export function HomeStandbyPanel({ machines }: { machines: MachineView[] }) {
   const change = (key: string, value: unknown, before: unknown) =>
     attempt('settings', async () => {
       await save({ [key]: value });
-      toastUndo('Saved', () => void attempt('settings', () => save({ [key]: before })), `home-${key}`);
+      // Taking over by itself also makes a slow copy run more often.
+      const undo = { [key]: before, ...(key === 'stand_in_start' && { copy_every: settings?.copy_every }) };
+      toastUndo('Saved', () => void attempt('settings', () => save(undo)), `home-${key}`);
     });
   const shown = (id: string) => nameOf(machines, id);
   const away = status.preferred_home !== status.home ? status.preferred_home : '';
@@ -96,6 +98,10 @@ export function HomeStandbyPanel({ machines }: { machines: MachineView[] }) {
     .filter(Boolean)
     .join(' · ');
   const standIns = status.stand_ins;
+  const automatic = settings?.stand_in_start === 'auto';
+  const silenceLabel = automatic
+    ? 'Take over once the home has been off for'
+    : 'Offer to stand in once the home has been silent for';
   return (
     <Card
       title="Home and standby"
@@ -138,9 +144,28 @@ export function HomeStandbyPanel({ machines }: { machines: MachineView[] }) {
               />
             </div>
             <div className="field">
-              <span>Offer to stand in once the home has been silent for</span>
+              <span>If the home goes off without warning</span>
               <Segmented
-                label="Offer to stand in once the home has been silent for"
+                label="If the home goes off without warning"
+                value={settings.stand_in_start}
+                options={[
+                  { value: 'ask', label: 'Wait for an administrator' },
+                  { value: 'auto', label: 'Take over by itself' },
+                ]}
+                onChange={(value) => void change('stand_in_start', value, settings.stand_in_start)}
+              />
+              <small className={automatic && status.address_mode !== 'swap' ? 'error-text' : 'muted'}>
+                {!automatic
+                  ? 'An administrator starts it from the page of the machine that stands in, with the takeover passphrase.'
+                  : status.address_mode !== 'swap'
+                    ? 'This can’t happen until Mu3Lab may rename machines in Tailscale (see Address below).'
+                    : 'Mu3Lab’s usual address then opens from the machine that stands in. It only happens when Tailscale also says the home is offline. What changed after the last copy stays on the home.'}
+              </small>
+            </div>
+            <div className="field">
+              <span>{silenceLabel}</span>
+              <Segmented
+                label={silenceLabel}
                 value={String(settings.stand_in_after_minutes)}
                 options={[5, 15, 30, 60].map((minutes) => ({ value: String(minutes), label: `${minutes} min` }))}
                 onChange={(value) =>
@@ -277,6 +302,7 @@ export function StandInCard({ machine, onChange }: { machine: MachineDetail; onC
   const [second, setSecond] = useState('');
   const [jobId, setJobId] = useState<string | null>(null);
   const { busy, error, attempt } = useAttempt(onChange);
+  const automatic = useHomeStatus().data?.settings?.stand_in_start === 'auto';
   if (!admin || machine.is_home || machine.state === 'joining') return null;
   const path = `/api/v1/machines/${encodeURIComponent(machine.id)}/stand-in`;
   const mismatch = second.length > 0 && first !== second;
@@ -299,8 +325,12 @@ export function StandInCard({ machine, onChange }: { machine: MachineDetail; onC
           machine.can_stand_in
             ? `${displayName(machine.name)} keeps a copy of sign-in, passwords and settings (copy from ${
                 machine.standby_copy_at ? relativeTime(machine.standby_copy_at) : 'not yet'
-              }). If the home machine is off, open ${standInPage(machine)} and type the takeover passphrase.`
-            : `While the home machine is off, ${displayName(machine.name)} can serve the dashboard, sign-in and the vault from a copy it keeps. Nothing happens by itself: an administrator starts it from ${displayName(machine.name)}’s own page.`
+              }). ${
+                automatic
+                  ? `If the home machine goes off, it takes over by itself. If it ever doesn’t, open`
+                  : `If the home machine is off, open`
+              } ${standInPage(machine)} and type the takeover passphrase.`
+            : `While the home machine is off, ${displayName(machine.name)} can serve the dashboard, sign-in and the vault from a copy it keeps. An administrator starts it from ${displayName(machine.name)}’s own page, or it takes over by itself if you choose that under Home and standby.`
         }
         actions={
           job && working ? (

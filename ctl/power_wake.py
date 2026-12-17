@@ -37,6 +37,7 @@ MOVE_RECORD = "make-home.json"  # ctl.machines.make_home.RECORD
 MOVE_KEYS = ("step", "detail", "target_name", "minutes", "address", "error", "steps")  # what the page may show of it
 DASHBOARD_PORT = 19460  # ctl.power.DASHBOARD_CADDY_PORT
 RUN_UNIT = "mu3lab-power-on"  # ctl.power.RUN_UNITS["on"]
+STEP_DOWN_UNIT = "mu3lab-step-down"  # ctl.machines.home_guard.STEP_DOWN_UNIT
 POWER_PATH = "/api/v1/power"
 WAKE_HEADER = "X-Mu3Lab-Wake"
 
@@ -74,26 +75,36 @@ class Wake:
             return {"state": "on", "wake": True}
         return {key: record[key] for key in PUBLIC_KEYS if record.get(key) not in (None, "")} | {"wake": True}
 
+    def _run(self, unit: str, *program: str) -> subprocess.CompletedProcess[str]:
+        """Start one of Mu3Lab's programs as its own systemd unit, which outlives this page."""
+        argv = [
+            "systemd-run",
+            "--user",
+            "--collect",
+            f"--unit={unit}",
+            f"--working-directory={self.root}",
+            f"--setenv=MU3LAB_RUNTIME_ROOT={self.state.parent}",
+            str(self.root / ".venv" / "bin" / "python"),
+            "-m",
+            *program,
+        ]
+        return subprocess.run(argv, capture_output=True, text=True, timeout=60)
+
+    def rejoin(self) -> None:
+        """Once, when this page starts: another machine may have become home while this computer was off."""
+        try:
+            self._run(STEP_DOWN_UNIT, "ctl.machines.home_guard", "rejoin")
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            print(f"Looking for another home could not start: {exc}", file=sys.stderr, flush=True)
+
     def turn_on(self) -> tuple[bool, str]:
         with self.starting:
             if self.status().get("state") == "moving":
                 return False, "Mu3Lab is moving to another machine. Wait for it to finish."
             if self.status().get("state") in {"turning_on", "on"}:
                 return True, "Mu3Lab is already turning on."
-            argv = [
-                "systemd-run",
-                "--user",
-                "--collect",
-                f"--unit={RUN_UNIT}",
-                f"--working-directory={self.root}",
-                f"--setenv=MU3LAB_RUNTIME_ROOT={self.state.parent}",
-                str(self.root / ".venv" / "bin" / "python"),
-                "-m",
-                "ctl.power",
-                "run-on",
-            ]
             try:
-                result = subprocess.run(argv, capture_output=True, text=True, timeout=60)
+                result = self._run(RUN_UNIT, "ctl.power", "run-on")
             except (OSError, subprocess.TimeoutExpired) as exc:
                 print(f"Turning on could not start: {exc}", file=sys.stderr, flush=True)
                 return False, "Mu3Lab could not start turning on. On the computer, run ./start.sh"
@@ -201,6 +212,8 @@ def main(argv: list[str]) -> int:
     except OSError:
         return 1  # systemd tries again in a few seconds, once Caddy has let go
     print(f"Mu3Lab is off. The wake page answers on {len(servers)} addresses.", flush=True)
+    if wake.moving() is None:
+        wake.rejoin()
     threading.Event().wait()
     return 0
 

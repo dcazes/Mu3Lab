@@ -153,6 +153,15 @@ class UpkeepTests(unittest.TestCase):
         self.assertEqual((box.standby_copy_at, box.standby_copy_fingerprint), (None, None))
         self.assertEqual(records.get(*standby.LOOKED, self.paths)["at"], {"other": stamp})
 
+    def test_a_home_asks_whether_its_silent_stand_in_took_over(self) -> None:
+        for machine_id in ("box", "other"):
+            self.add(machine_id, "on")
+            self.up[machine_id] = False
+        self.state.set_machine("box", can_stand_in=1)
+        with patch.object(upkeep.home_guard, "give_way", return_value=True) as give_way:
+            self.look()
+        give_way.assert_called_once()  # for the stand-in only
+
     def test_a_machine_woken_by_hand_tells_the_people_who_asked(self) -> None:
         self.add("box", "asleep")
         state = self.state

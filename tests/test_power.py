@@ -14,6 +14,7 @@ from unittest.mock import patch
 
 from ctl import power, power_wake
 from ctl.host.runtime import RuntimePaths
+from ctl.machines import home_guard
 
 
 def _service(tier: str, capabilities: tuple[str, ...] = ()) -> SimpleNamespace:
@@ -70,6 +71,7 @@ class OrderTests(unittest.TestCase):
         self.assertEqual(power_wake.RECORD, power.RECORD)
         self.assertEqual(power_wake.DASHBOARD_PORT, power.DASHBOARD_CADDY_PORT)
         self.assertEqual(power_wake.RUN_UNIT, power.RUN_UNITS["on"])
+        self.assertEqual(power_wake.STEP_DOWN_UNIT, home_guard.STEP_DOWN_UNIT)
         record = {"state": "turning_on", "step": "Starting", "done": 1, "total": 2, "since": "x", "containers": []}
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / power.RECORD).write_text(json.dumps(record))

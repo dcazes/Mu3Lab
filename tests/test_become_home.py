@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 from cryptography.fernet import Fernet
 
@@ -165,8 +167,6 @@ class StartTests(BecomeHomeCase):
         self.assertEqual(seen, [True])
 
     def test_a_core_app_that_stayed_behind_is_neither_started_nor_waited_for(self) -> None:
-        from unittest.mock import patch
-
         from ctl.lifecycle import app_control, health, signin_check
 
         kopia, vault = backup_service.service_id(), by_capability("password_store").id
@@ -196,8 +196,6 @@ class StartTests(BecomeHomeCase):
         self.assertNotIn(kopia, started + checked)
 
     def test_sign_in_the_vault_and_the_dashboard_get_their_private_addresses_too(self) -> None:
-        from unittest.mock import patch
-
         opened: list[tuple[int, int]] = []
 
         def serve(port: int, loopback: int, _log: Any) -> dict[str, Any]:
@@ -217,8 +215,6 @@ class StartTests(BecomeHomeCase):
                 become_home._publish_routes(self.paths, lambda _line: None)
 
     def test_abandoning_puts_the_link_and_the_relay_back(self) -> None:
-        from unittest.mock import patch
-
         called: list[str] = []
         with (
             patch("ctl.machines.core_move.stop_core", lambda *_a, **_k: called.append("stop_core")),
@@ -502,14 +498,60 @@ class StandingInTests(BecomeHomeCase):
         self.assertEqual(become_home.read_record(self.paths)["state"], "done")
 
     def test_it_keeps_its_stand_in_mark_and_alerts_differently(self) -> None:
-        from unittest.mock import patch
-
         ControlState(self.paths.root / "state.incoming" / "mu3lab.db").set_machine("small", can_stand_in=1)
         with patch("ctl.alerts.checks.standing_in") as standing_in:
             self.stand_in()
         self.assertTrue(registry.get("small", self.paths).can_stand_in)
         standing_in.assert_called_once()
         self.assertNotIn("alert", self.fx.calls)
+
+    def copy_waits_as_it_came(self) -> None:
+        """This machine is as it was, and the copy can be stood in from again."""
+        self.assertEqual((self.paths.state / "own-only.txt").read_text(), "mine")
+        copy = self.paths.root / "state.incoming"
+        self.assertEqual(ControlState(copy / "mu3lab.db").home_machine()["id"], "big")
+        self.assertFalse({"agent.token", become_home.COPY_DATABASE, become_home.RENAMED} & set(os.listdir(copy)))
+        self.assertFalse(list(self.paths.root.glob("state.failed-home-*")))
+
+    def test_an_undone_takeover_keeps_the_copy_so_it_can_be_tried_again(self) -> None:
+        with self.assertRaises(BecomeHomeError):
+            self.stand_in(start_apps=Fakes(fail="start_apps").start_apps)
+        become_home.abort(self.paths, lambda _line: None, Fakes())
+        self.copy_waits_as_it_came()
+        self.fx = Fakes()
+        self.stand_in()
+        self.assertEqual(registry.home(self.paths).id, "small")
+        left = {become_home.COPY_DATABASE, become_home.RENAMED} & set(os.listdir(self.paths.state))
+        self.assertFalse(left)
+
+    def test_a_takeover_cut_off_by_a_power_cut_is_undone_with_its_names(self) -> None:
+        def power_cut(paths, log):
+            raise KeyboardInterrupt  # nothing catches it, as nothing runs after a power cut
+
+        with self.assertRaises(KeyboardInterrupt):
+            self.stand_in(start_apps=power_cut)
+        with patch.object(become_home, "_active", lambda _unit: True):
+            self.assertFalse(become_home.interrupted(self.paths))  # still at it
+        with patch.object(become_home, "_active", lambda _unit: False):
+            self.assertTrue(become_home.interrupted(self.paths))
+        undone: list[AddressChange] = []
+        fx = Fakes()
+        fx.undo_address = lambda change, log: undone.append(change)
+        become_home.abort(self.paths, lambda _line: None, fx)
+        self.assertEqual(undone, [RENAMED])
+        self.copy_waits_as_it_came()
+        self.assertFalse(become_home.interrupted(self.paths))
+
+    def test_with_nobody_asking_it_serves_at_homes_address_or_not_at_all(self) -> None:
+        own = {"choice": "target", "old_dns_name": "x", "new_dns_name": "y"}
+        self.fx.stand_in_address = lambda paths, old, log: (own, None)
+        data = json.loads(json.dumps(DATA)) | {"generation": 4, "stand_in": True}
+        with self.assertRaisesRegex(BecomeHomeError, "address couldn't be moved"):
+            become_home.start(self.paths, data | {"automatic": True}, lambda _line: None, self.fx)
+        self.assertEqual(self.fx.calls, [])  # nothing was started
+        become_home.abort(self.paths, lambda _line: None, Fakes())
+        become_home.start(self.paths, data, lambda _line: None, self.fx)  # an administrator may
+        self.assertEqual(registry.home(self.paths).id, "small")
 
     def test_a_plain_move_neither_loads_dumps_nor_settles_the_address_itself(self) -> None:
         self.start()

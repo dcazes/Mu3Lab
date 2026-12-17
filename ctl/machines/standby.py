@@ -19,6 +19,7 @@ the last copy's does it queue a copy.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import sqlite3
 import time
@@ -40,7 +41,7 @@ from ctl.machines.registry import Machine
 from ctl.store import records
 from ctl.store.control_state import ControlState
 from ctl.store.secrets import SecretStore
-from ctl.tasks.jobs import JobStore
+from ctl.tasks.jobs import JobConflict, JobStore
 
 Log = Callable[[str], None]
 INTERVALS = {"15m": 15 * 60, "hourly": 3600, "6h": 6 * 3600, "daily": 24 * 3600, "weekly": 7 * 24 * 3600}
@@ -389,6 +390,18 @@ def tick(
             continue
         queued.append(machine.id)
     return queued
+
+
+def send_settings(actor: str, paths: RuntimePaths = RuntimePaths()) -> None:
+    """A stand-in decides from its copy's settings whether to take over: refresh it now, not at the next interval."""
+    jobs = JobStore.runtime(paths)
+    if jobs is None:
+        return
+    for machine in registry.all_machines(paths):
+        if machine.can_stand_in and not machine.is_home and machine.state == "on":
+            # A copy already queued or running: the next look sees the change (it is part of the fingerprint).
+            with contextlib.suppress(JobConflict):
+                join.queue(jobs, "stand-in-copy", machine.id, actor, f"Copying the core to {machine.name}.")
 
 
 # ================================================================ setting up and switching off

@@ -720,7 +720,7 @@ def _finish_here(paths: RuntimePaths, log: Log) -> None:
     result = install_join.fix_agent_service({}, {"log_fn": lambda _name: log, "root": ROOT})
     if not result.get("ok"):
         raise MakeHomeError(f"The agent couldn't be set up here: {result.get('error', '')}")
-    _systemctl("stop", power.WAKE_UNIT, log=log)
+    _systemctl("disable", "--now", power.WAKE_UNIT, log=log)
     _systemctl("disable", "--now", *power.DASHBOARD_UNITS, log=log)
     subprocess.run(["tailscale", "serve", "reset"], capture_output=True, timeout=60, check=False)
 

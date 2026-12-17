@@ -177,6 +177,86 @@ class AgentStandIn(Case):
         self.assertEqual((health["generation"], health["diverged"]), (6, "state.diverged-20261210-100000"))
 
 
+class ByItself(Case):
+    """Standing in with nobody asking: only when the home is surely off (``Agent.consider_standing_in``)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        self.kit()
+        (self.paths.state / passphrase.FILE).write_text(passphrase.hash_text(SECRET))
+        self.copy.set_home_settings("dak", stand_in_start="auto", stand_in_after_minutes=5)
+        self.copy_store.put(tailscale_share.SCOPE, tailscale_share.NAME, {"renames": True})
+        self.agent = Agent(self.paths)
+        self.agent.home_heard -= 3600
+        self.reachable = {("api.tailscale.com", 443)}
+        self.agent.network_answers = lambda host, port: (host, port) in self.reachable
+        self.online: dict[str, bool | None] = {"": True, "n-big": False}
+        self.agent.online = lambda node_id: self.online.get(node_id)
+        self.launched: list[bool] = []
+        launch = patch.object(stand_in, "launch", lambda _paths, *, automatic=False: self.launched.append(automatic))
+        launch.start()
+        self.addCleanup(launch.stop)
+
+    def look(self) -> bool:
+        self.agent.auto_next = 0.0  # the next look, without waiting for it
+        return self.agent.consider_standing_in()
+
+    def test_it_starts_when_everything_says_the_home_is_off(self) -> None:
+        self.assertTrue(self.look())
+        self.assertEqual(self.launched, [True])
+        self.assertFalse(self.agent.consider_standing_in())  # and not again at the next look
+
+    def test_any_doubt_keeps_it_from_starting(self) -> None:
+        def online(node_id: str, value: bool | None) -> None:
+            self.online[node_id] = value
+
+        for name, doubt, undo in (
+            ("home online", lambda: online("n-big", True), lambda: online("n-big", False)),
+            ("home unknown to Tailscale", lambda: online("n-big", None), lambda: online("n-big", False)),
+            ("this machine cut off", lambda: online("", False), lambda: online("", True)),
+            (
+                "no way to Tailscale",
+                self.reachable.clear,
+                lambda: self.reachable.add(("api.tailscale.com", 443)),
+            ),
+            (
+                "home still on the home network",
+                lambda: self.reachable.add(("192.168.1.10", 22)),
+                lambda: self.reachable.discard(("192.168.1.10", 22)),
+            ),
+            (
+                "switched off",
+                lambda: self.copy.set_home_settings("dak", stand_in_start="ask"),
+                lambda: self.copy.set_home_settings("dak", stand_in_start="auto"),
+            ),
+            (
+                "the address can't follow",
+                lambda: self.copy_store.put(tailscale_share.SCOPE, tailscale_share.NAME, {}),
+                lambda: self.copy_store.put(tailscale_share.SCOPE, tailscale_share.NAME, {"renames": True}),
+            ),
+        ):
+            with self.subTest(name):
+                doubt()
+                self.assertFalse(self.look())
+                undo()
+        self.assertEqual(self.launched, [])
+        self.assertTrue(self.look())
+
+    def test_the_home_speaking_stops_it_and_failed_tries_are_few(self) -> None:
+        for _ in range(agent_module.AUTO_TRIES):
+            self.assertTrue(self.look())
+        self.assertFalse(self.look())
+        self.agent.allows("100.64.0.1", "Bearer " + "t" * 64)
+        self.assertEqual(self.agent.auto_tries, 0)
+        self.assertFalse(self.look())  # heard from just now
+        self.agent.home_heard -= 3600
+        self.assertTrue(self.look())
+
+    def test_the_page_says_it_happens_by_itself(self) -> None:
+        self.agent.home_heard += 3600
+        self.assertIn("takes over by itself", self.agent.stand_in_view())
+
+
 class TakingOver(Case):
     def active(self, *units: str):
         return patch.object(become_home, "_active", lambda unit: unit in units)
@@ -301,6 +381,61 @@ class Guard(unittest.TestCase):
         self.assertEqual(json.loads((paths.state / "agent.json").read_text())["home_tailnet_ip"], "100.64.0.2")
         self.assertEqual(home_guard.read(paths.state), 5)
         self.assertEqual(home_guard.diverged(paths.root), kept)
+
+    def home_with_a_stand_in(self) -> RuntimePaths:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        paths = RuntimePaths(Path(folder.name) / "mu3lab")
+        paths.state.mkdir(parents=True)
+        state = ControlState(paths.state / "mu3lab.db")
+        state.ensure_home_machine("Big", "big")
+        state.add_machine("small", "Small", NOW, node_id="n-small", tailnet_ip="100.64.0.2")
+        state.set_machine("small", can_stand_in=1)
+        return paths
+
+    def test_a_running_home_gives_way_to_a_newer_one(self) -> None:
+        paths = self.home_with_a_stand_in()
+        with patch.object(home_guard, "_launch_step_down") as launch:
+            with patch.object(home_guard, "check", return_value=None):
+                self.assertFalse(home_guard.give_way(paths))
+            launch.assert_not_called()
+            with patch.object(home_guard, "check", return_value=("small", "100.64.0.2", 7)):
+                self.assertTrue(home_guard.give_way(paths))
+            launch.assert_called_once_with(7)
+
+    def test_a_computer_that_starts_turned_off_rejoins_the_newer_home(self) -> None:
+        paths = self.home_with_a_stand_in()
+        online, taking, newer = iter([None, False, True, True]), iter(["Small"]), iter([None, ("small", "a", 7)])
+        with (
+            patch("ctl.engine.service_state.tailnet_online", lambda: next(online)),
+            patch.object(home_guard, "check", lambda _p: next(newer)),
+            patch.object(home_guard, "taking_over", lambda _p: next(taking)),
+            patch.object(home_guard, "step_down") as step_down,
+        ):
+            self.assertTrue(home_guard.rejoin(paths, print, sleep=lambda _s: None))
+        self.assertEqual(step_down.call_args.args[1], 7)
+        with (  # the ordinary turn-off: nobody else is home, so the wake page stays
+            patch("ctl.engine.service_state.tailnet_online", lambda: True),
+            patch.object(home_guard, "check", lambda _p: None),
+            patch.object(home_guard, "taking_over", lambda _p: ""),
+            patch.object(home_guard, "step_down") as step_down,
+        ):
+            self.assertFalse(home_guard.rejoin(paths, print, sleep=lambda _s: None))
+        step_down.assert_not_called()
+
+    def test_stepping_down_starts_this_machines_own_apps_again_but_never_the_core(self) -> None:
+        paths = self.home_with_a_stand_in()
+        (paths.state / standby.KIT).mkdir()
+        (paths.state / standby.KIT / "agent.json").write_text("{}")
+        ranks = {"immich": 1, "kopia-ui": 1, "vaultwarden": 3, "mcp-immich-photo-manager": 0, "link": 0}
+        containers = [{"name": n, "project": f"mu3lab-{n}", "rank": r, "level": 0} for n, r in ranks.items()]
+        (paths.state / "power.json").write_text(json.dumps({"state": "off", "containers": containers}))
+        with (
+            patch("ctl.machines.core_move.stop_core"),
+            patch("ctl.power.start_levels") as start,
+        ):
+            home_guard.step_down(paths, 5, lambda _line: None, finish=lambda _p, _log: None)
+        self.assertEqual({item["name"] for item in start.call_args.args[0]}, {"immich", "mcp-immich-photo-manager"})
 
     def test_without_a_kit_it_does_not_step_down(self) -> None:
         folder = tempfile.TemporaryDirectory()

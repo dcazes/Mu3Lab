@@ -29,7 +29,7 @@ from ctl.backup import backup_service
 from ctl.engine import service_state
 from ctl.host import resource_locks
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import hand_back, join, link, power, readdress, registry, standby, turn_off, versions
+from ctl.machines import hand_back, home_guard, join, link, power, readdress, registry, standby, turn_off, versions
 from ctl.machines.agent_client import AgentClient, MachineUnreachable
 from ctl.sharing import tailnet_relay
 from ctl.status import signals
@@ -86,6 +86,9 @@ def look(
     except MachineUnreachable:
         misses = memory.failures.get(machine.id, 0) + 1
         memory.failures[machine.id] = misses
+        # A home runs no agent: a silent stand-in may have taken over while this machine was cut off.
+        if machine.can_stand_in and home_guard.give_way(paths):
+            return
         if machine.state == "on" and misses >= FAILURES_BEFORE_OFFLINE:
             state.set_machine_state(machine.id, "offline", now=registry.now())
         elif (

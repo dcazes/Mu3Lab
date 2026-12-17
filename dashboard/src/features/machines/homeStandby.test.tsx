@@ -40,7 +40,13 @@ const status = (extra: Partial<HomeStatus> = {}): HomeStatus => ({
   address_mode: 'swap',
   addresses: ['https://mu3lab.t.ts.net', 'https://small.t.ts.net'],
   stand_ins: [{ machine: 'small', copy_at: '', waiting: true }],
-  settings: { copy_every: 'daily', hand_back: 'ask', stand_in_after_minutes: 30, move_before_turn_off: 'always' },
+  settings: {
+    copy_every: 'daily',
+    hand_back: 'ask',
+    stand_in_after_minutes: 30,
+    stand_in_start: 'ask',
+    move_before_turn_off: 'always',
+  },
   ...extra,
 });
 const posts = (fetchMock: ReturnType<typeof stubFetch>) =>
@@ -63,6 +69,22 @@ describe('Home and standby', () => {
     await waitFor(() =>
       expect(posts(fetchMock)).toContainEqual(['/api/v1/machines/home-settings', { copy_every: 'hourly' }]),
     );
+  });
+
+  it('lets the stand-in take over by itself, and says when the address can’t follow', async () => {
+    const auto = { ...status().settings!, stand_in_start: 'auto' as const };
+    let answer = status();
+    const fetchMock = stubFetch((path) => (path.startsWith('/api/v1/machines/home') ? answer : undefined));
+    renderWithDashboard(<HomeStandbyPanel machines={[BIG, SMALL]} />, dashboardData([]));
+    fireEvent.click(await screen.findByRole('button', { name: /Home and standby/ }));
+    expect(screen.getByText('Offer to stand in once the home has been silent for')).toBeInTheDocument();
+    answer = status({ settings: auto, address_mode: 'own' });
+    fireEvent.click(screen.getByRole('radio', { name: 'Take over by itself' }));
+    await waitFor(() =>
+      expect(posts(fetchMock)).toContainEqual(['/api/v1/machines/home-settings', { stand_in_start: 'auto' }]),
+    );
+    expect(await screen.findByText('Take over once the home has been off for')).toBeInTheDocument();
+    expect(screen.getByText(/can’t happen until Mu3Lab may rename machines/)).toBeInTheDocument();
   });
 
   it('warns, with a check, when Mu3Lab may not rename machines', async () => {

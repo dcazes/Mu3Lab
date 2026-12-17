@@ -1,7 +1,8 @@
 """Standing in for the home machine while it is off (docs/multi-machine-plan.md, 16.7).
 
-Runs on the stand-in machine, started by its agent's page once an administrator typed the takeover
-passphrase (``python -m ctl.machines.stand_in run``, unit ``mu3lab-stand-in``). The home is silent, so
+Runs on the stand-in machine (``python -m ctl.machines.stand_in run``, unit ``mu3lab-stand-in``), started
+by its agent: from its page once an administrator typed the takeover passphrase, or by itself when that is
+switched on and the home is surely off (``Agent.consider_standing_in``). The home is silent, so
 nothing comes from it: everything the new home's ``start`` needs is read from the standby copy
 (``state.incoming``), which carries the home's own entry, the token of the agent it runs once it steps
 down (``standby.write_kit``) and its SSH key. ``become_home.start`` then does what a Move home does,
@@ -60,7 +61,9 @@ def copy_facts(paths: RuntimePaths) -> dict[str, Any]:
         "home_name": str(home["name"]),
         "home_lan_ip": str(home.get("lan_ip") or _facts(home).get("lan", {}).get("ip") or ""),
         "home_dns_name": str(home.get("dns_name") or ""),
+        "home_node_id": str(home.get("node_id") or ""),
         "silent_minutes": int(state.home_settings()["stand_in_after_minutes"]),
+        "automatic": state.home_settings()["stand_in_start"] == "auto",
         "generation": int(state.home_epoch()["generation"]),
         # Without the silent home's Tailscale ID its name can't be taken over (become_home._stand_in_address).
         "can_rename": _can_rename(store) and bool(home.get("node_id")),
@@ -155,7 +158,7 @@ def _getting_ready(paths: RuntimePaths) -> None:
     )
 
 
-def launch(paths: RuntimePaths) -> None:
+def launch(paths: RuntimePaths, *, automatic: bool = False) -> None:
     """Start standing in as its own unit, which outlives the page's request and the agent."""
     argv = [
         "systemd-run",
@@ -168,6 +171,7 @@ def launch(paths: RuntimePaths) -> None:
         "-m",
         "ctl.machines.stand_in",
         "run",
+        *(["--automatic"] if automatic else []),
     ]
     # Before it starts: the page follows this record, and must not read the end of an earlier run in it.
     before = become_home.read_record(paths)
@@ -183,11 +187,11 @@ def launch(paths: RuntimePaths) -> None:
         raise StandInError("This machine is already standing in." if "already" in said.lower() else said)
 
 
-def run(paths: RuntimePaths, log: Any) -> None:
+def run(paths: RuntimePaths, log: Any, *, automatic: bool = False) -> None:
     """Stand in: everything ``become_home.start`` does, from the copy; a failure puts this machine back."""
     _getting_ready(paths)
     try:
-        data = build_input(paths)
+        data = build_input(paths) | {"automatic": automatic}
     except StandInError as exc:
         become_home.write_record(paths, state="failed", error=str(exc))
         raise
@@ -202,13 +206,14 @@ def run(paths: RuntimePaths, log: Any) -> None:
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Stand in for the home machine while it is off.")
     parser.add_argument("action", choices=("run",))
-    parser.parse_args(argv)
+    parser.add_argument("--automatic", action="store_true", help="nobody asked: only with the home's address")
+    args = parser.parse_args(argv)
 
     def log(line: str) -> None:
         print(line, file=sys.stderr, flush=True)
 
     try:
-        run(RuntimePaths(), log)
+        run(RuntimePaths(), log, automatic=args.automatic)
     except (StandInError, become_home.BecomeHomeError) as exc:
         log(str(exc))
         return 1

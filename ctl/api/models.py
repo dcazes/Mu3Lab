@@ -2884,6 +2884,7 @@ class MakeHomeRenameResult(ApiModel):
 HomeCopyEvery = Literal["daily", "move_only", "weekly", "6h", "hourly", "15m"]
 HandBack = Literal["ask", "auto"]
 StandInAfter = Literal[5, 15, 30, 60]
+StandInStart = Literal["ask", "auto"]
 MoveBeforeTurnOff = Literal["always", "ask", "never"]
 
 
@@ -2893,6 +2894,8 @@ class HomeSettings(ApiModel):
     copy_every: HomeCopyEvery
     hand_back: HandBack
     stand_in_after_minutes: StandInAfter
+    # "auto": the stand-in takes over by itself once the home is off; "ask": an administrator starts it.
+    stand_in_start: StandInStart
     move_before_turn_off: MoveBeforeTurnOff
 
 
@@ -2900,6 +2903,7 @@ class HomeSettingsPatch(RequestModel):
     copy_every: HomeCopyEvery | None = None
     hand_back: HandBack | None = None
     stand_in_after_minutes: StandInAfter | None = None
+    stand_in_start: StandInStart | None = None
     move_before_turn_off: MoveBeforeTurnOff | None = None
     # Settings > Home and standby: which machine is the usual home.
     preferred_home: str | None = Field(default=None, min_length=1, max_length=60)

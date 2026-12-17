@@ -55,6 +55,7 @@ class SettingsAndGeneration(Case):
                 "copy_every": "daily",
                 "hand_back": "ask",
                 "stand_in_after_minutes": 30,
+                "stand_in_start": "ask",
                 "move_before_turn_off": "always",
                 "hand_back_snoozed_until": "",
             },
