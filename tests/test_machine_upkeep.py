@@ -126,6 +126,20 @@ class UpkeepTests(unittest.TestCase):
                 self.look()
                 self.assertEqual(self.state_of(state), "on")
 
+    def test_a_machine_that_was_offline_gets_its_link_and_relay_again(self) -> None:
+        self.add("box", "offline")
+        self.state.set_machine("box", tailnet_ip="100.64.0.9")
+        self.up["box"] = True
+        self.look()
+        self.assertTrue(self.memory.returned)
+        sent: list[str] = []
+        with (
+            patch.object(upkeep.link, "refresh_all", lambda *_a, **options: sent.append(f"links {options['resend']}")),
+            patch.object(upkeep.tailnet_relay, "ensure", lambda machine, *_a: sent.append(f"relay {machine.id}")),
+        ):
+            upkeep.send_links(paths=self.paths)
+        self.assertEqual(sent, ["links True", "relay box"])
+
     def test_a_machine_woken_by_hand_tells_the_people_who_asked(self) -> None:
         self.add("box", "asleep")
         state = self.state

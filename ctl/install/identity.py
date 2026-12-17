@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from ctl.catalog.platform_apps import by_capability
+from ctl.engine import service_state
 from ctl.engine.project import Facts, render
 from ctl.host import actions
 from ctl.host.runtime import RuntimePaths
@@ -254,7 +255,7 @@ def fix_browser_extension(check: dict, ctx: dict) -> dict:
 def _tailnet_relay_check(ctx: dict) -> dict:
     from ctl.sharing import tailnet_relay
 
-    verdict = tailnet_relay.status(_tailscale_dns_name_for_install(), ctx["log_fn"]("tailnet_relay"))
+    verdict = tailnet_relay.status(service_state.tailnet_ip(), ctx["log_fn"]("tailnet_relay"))
     status = "ok" if verdict["state"] == "ready" else "missing"
     return common._row("tailnet_relay", status, verdict["detail"], verdict["state"])
 
@@ -262,7 +263,7 @@ def _tailnet_relay_check(ctx: dict) -> dict:
 def fix_tailnet_relay(check: dict, ctx: dict) -> dict:
     from ctl.sharing import tailnet_relay
 
-    return tailnet_relay.apply(_tailscale_dns_name_for_install(), ctx["log_fn"]("tailnet_relay"))
+    return tailnet_relay.apply(service_state.tailnet_ip(), ctx["log_fn"]("tailnet_relay"))
 
 
 def _authentik_check(ctx: dict) -> dict:

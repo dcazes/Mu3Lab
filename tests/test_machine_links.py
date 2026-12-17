@@ -402,6 +402,38 @@ class RefreshAllTests(LinkCase):
         )
         self.assertEqual((self.up, self.sent), ([], []))
 
+    def test_resending_starts_every_link_again_without_recreating_what_is_right(self) -> None:
+        # Another machine was home meanwhile: the files here say "current", the containers are not.
+        self.populate()
+        link.refresh_all(paths=self.paths, catalog=self.catalog)
+        self.up.clear()
+        self.sent.clear()
+        self.assertEqual(
+            link.refresh_all(paths=self.paths, catalog=self.catalog, resend=True),
+            {"home": "opened", "power-pc": "updated"},
+        )
+        self.assertEqual([call["recreate"] for call in self.up], [False, False])
+        self.assertEqual(self.sent, [("power-pc", "mu3lab-link-power-pc")])
+
+    def test_a_machine_becoming_home_stops_its_own_link_and_can_start_it_again(self) -> None:
+        ran: list[list[str]] = []
+
+        def docker(argv, log, timeout=300, env=None, **_options):
+            ran.append(argv)
+            return 0, "abcdef123456\n123456abcdef\n" if argv[1] == "ps" else ""
+
+        with patch("ctl.machines.link.actions.docker_cmd", docker):
+            link.release(lambda _line: None)
+            link.resume(lambda _line: None)
+        self.assertIn("label=com.docker.compose.project=mu3lab-link", ran[0])
+        self.assertEqual(ran[1], ["docker", "stop", "--time", "3", "abcdef123456", "123456abcdef"])
+        self.assertEqual(ran[3], ["docker", "start", "abcdef123456", "123456abcdef"])
+        with (
+            patch("ctl.machines.link.actions.docker_cmd", lambda *_a, **_k: (1, "no docker")),
+            self.assertRaises(link.LinkError),
+        ):
+            link.release(lambda _line: None)
+
     def test_a_new_app_restarts_the_links_that_change_and_only_those(self) -> None:
         self.populate()
         link.refresh_all(paths=self.paths, catalog=self.catalog)

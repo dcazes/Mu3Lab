@@ -31,8 +31,10 @@ from pathlib import Path
 from typing import Any
 
 from ctl import power
+from ctl.catalog.registry import Service
 from ctl.host.runtime import RuntimePaths
 from ctl.machines import core_move, home_guard, registry
+from ctl.machines.home_address import AddressChange
 from ctl.store import records
 from ctl.store.control_state import ControlState
 from ctl.store.secret_file import write_atomic
@@ -166,19 +168,29 @@ def _connect(paths: RuntimePaths, machines: list[registry.Machine], own_id: str,
             raise BecomeHomeError(str(exc)) from exc
 
 
+def _core_here(paths: RuntimePaths) -> list[Service]:
+    """The core apps this machine has: one that didn't come along (Kopia, on a move for a while) has no project here."""
+    from ctl.catalog.registry import load
+    from ctl.manifest.catalog import COMPOSE_FILE
+
+    return [
+        service
+        for service in core_move.core_services(load().services)
+        if service.manifest.tier == "foundation" or (paths.projects / service.id / COMPOSE_FILE).is_file()
+    ]
+
+
 def _render_core(paths: RuntimePaths, log: Log) -> None:
     """Write each core app's project for this machine, from the settings that came with the state."""
     from ctl.catalog.registry import load
     from ctl.engine.project import Facts, render
     from ctl.engine.service_state import tailnet_dns_name
-    from ctl.manifest.catalog import COMPOSE_FILE
 
-    found = load()
-    facts = Facts(tailnet_dns_name(), paths, found.catalog)
-    for service in core_move.core_services(found.services):
-        if service.manifest.tier == "foundation" or (paths.projects / service.id / COMPOSE_FILE).is_file():
-            log(f"Setting up {service.name}.")
-            render(found.catalog.get(service.id), facts, copy_files=False)
+    catalog = load().catalog
+    facts = Facts(tailnet_dns_name(), paths, catalog)
+    for service in _core_here(paths):
+        log(f"Setting up {service.name}.")
+        render(catalog.get(service.id), facts, copy_files=False)
 
 
 def _publish_routes(paths: RuntimePaths, log: Log) -> None:
@@ -191,7 +203,9 @@ def _publish_routes(paths: RuntimePaths, log: Log) -> None:
     if not ok:
         raise BecomeHomeError(f"The private addresses couldn't be opened: {detail}")
     served = tailscale.fix_serve({}, {"log_fn": lambda _name: log})
-    if not served.get("ok"):
+    if served.get("ok"):
+        _relay_here(paths, log)
+    else:
         command = (served.get("prompt") or {}).get("terminal_command", "")
         raise BecomeHomeError(
             "Tailscale needs one administrator command on this machine: " + command
@@ -200,20 +214,31 @@ def _publish_routes(paths: RuntimePaths, log: Log) -> None:
         )
 
 
+def _relay_here(paths: RuntimePaths, log: Log) -> None:
+    """Containers here reach sign-in at this machine from now on, not at the old home."""
+    from ctl.engine.service_state import tailnet_ip
+    from ctl.sharing import tailnet_relay
+
+    relayed = tailnet_relay.apply(tailnet_ip(), log, paths)
+    if not relayed["ok"]:
+        raise BecomeHomeError(f"The apps can't reach sign-in on this machine: {relayed['error']}")
+
+
+def _release_link(paths: RuntimePaths, log: Log) -> None:
+    from ctl.machines import link
+
+    try:
+        link.release(log)
+    except link.LinkError as exc:
+        raise BecomeHomeError(str(exc)) from exc
+
+
 def _start_apps(paths: RuntimePaths, log: Log) -> None:
     """Sign-in first, then the vault, backups and the rest of the core, each waiting for its health check."""
-    from ctl.catalog.registry import load
     from ctl.lifecycle import app_control
-    from ctl.manifest.catalog import COMPOSE_FILE
 
-    # An app that didn't come along (Kopia, on a move for a while) has no project here: it isn't started.
-    core = [
-        service
-        for service in core_move.core_services(load().services)
-        if service.manifest.tier == "foundation" or (paths.projects / service.id / COMPOSE_FILE).is_file()
-    ]
     # Caddy came up with its routes; sign-in is what the others need next.
-    ordered = sorted(core, key=lambda s: "identity_provider" not in s.manifest.capabilities)
+    ordered = sorted(_core_here(paths), key=lambda s: "identity_provider" not in s.manifest.capabilities)
     for service in ordered:
         if "private_proxy" in service.manifest.capabilities:
             continue
@@ -234,17 +259,18 @@ def _start_services(paths: RuntimePaths, log: Log) -> None:
 
 
 def _refresh_links(paths: RuntimePaths, log: Log) -> None:
-    from ctl.machines import link
+    from ctl.host import resource_locks
+    from ctl.machines import link, upkeep
+    from ctl.sharing.tailnet_relay import RelayError
 
     try:
-        link.refresh_all(log, paths)
-    except link.LinkError as exc:
+        upkeep.send_links(log, paths)
+    except (link.LinkError, RelayError, resource_locks.Busy) as exc:
         raise BecomeHomeError(f"The apps on the other machines couldn't be linked: {exc}") from exc
 
 
 def _verify(paths: RuntimePaths, log: Log) -> None:
-    """The dashboard answers, and each core app passes its health check and its sign-in check."""
-    from ctl.catalog.registry import load
+    """The dashboard answers, and each core app here passes its health check and its sign-in check."""
     from ctl.engine.service_state import tailnet_dns_name
     from ctl.lifecycle.health import wait_healthy
     from ctl.lifecycle.signin_check import SignInError, verify_sign_in
@@ -252,7 +278,7 @@ def _verify(paths: RuntimePaths, log: Log) -> None:
     if not power._answers(power.DASHBOARD_HEALTH):
         raise BecomeHomeError("The dashboard isn't answering.")
     host = tailnet_dns_name()
-    for service in core_move.core_services(load().services):
+    for service in _core_here(paths):
         healthy, detail = wait_healthy(service, timeout=120)
         if not healthy:
             raise BecomeHomeError(f"{service.name} isn't answering: {detail}")
@@ -291,10 +317,39 @@ def _stop_here(paths: RuntimePaths, log: Log) -> None:
     core_move.stop_core(log, paths)
     (paths.state / core_move.STOPPED).unlink(missing_ok=True)
     subprocess.run(["tailscale", "serve", "reset"], capture_output=True, timeout=60, check=False)
+    from ctl.machines import link
+
+    try:
+        link.resume(log)
+    except link.LinkError as exc:
+        log(f"{exc} Home sends it again when it starts.")
+    _relay_back(paths, log)
 
 
-def _stand_in_address(paths: RuntimePaths, old: dict[str, Any], log: Log) -> dict[str, str]:
-    """Rename the silent home aside and take its name (Tailscale renames a machine that is off), or keep this one's."""
+def _relay_back(paths: RuntimePaths, log: Log) -> None:
+    """Abort: this machine's relay forwards to the old home again, from the settings that home sent it."""
+    from ctl.sharing import tailnet_relay
+
+    try:
+        own = json.loads((paths.state / "agent.json").read_text(encoding="utf-8"))["machine_id"]
+        tailnet_relay.restore(str(own), log, paths)
+    except (OSError, ValueError, KeyError, tailnet_relay.RelayError) as exc:
+        log(f"The relay for apps' sign-in wasn't put back ({exc}). Home sends it again when it starts.")
+
+
+def _undo_address(change: AddressChange, log: Log) -> None:
+    from ctl.machines import home_address
+
+    home_address.undo_address(change, log)
+
+
+def _stand_in_address(
+    paths: RuntimePaths, old: dict[str, Any], log: Log
+) -> tuple[dict[str, str], AddressChange | None]:
+    """Rename the silent home aside and take its name (Tailscale renames a machine that is off), or keep this one's.
+
+    Also returns what was renamed, so a takeover that stops later can give the names back.
+    """
     from ctl.engine.service_state import tailnet_dns_name, tailnet_node_id
     from ctl.machines import home_address
     from ctl.sharing import tailscale_share
@@ -310,15 +365,17 @@ def _stand_in_address(paths: RuntimePaths, old: dict[str, Any], log: Log) -> dic
     me = replace(registry.get(own_id, paths), node_id=tailnet_node_id(), dns_name=own_name)
     if not tailscale_share.can_rename_devices() or not old_machine.node_id:
         log("Mu3Lab may not rename machines in Tailscale, so it serves at this machine's own address.")
-        return {"choice": "target", "old_dns_name": old_machine.dns_name, "new_dns_name": own_name}
+        return {"choice": "target", "old_dns_name": old_machine.dns_name, "new_dns_name": own_name}, None
     try:
         change = home_address.move_address(
             old_machine, me, "keep", log, keep_name_for_old=home_address.label_of(own_name)
         )
     except home_address.AddressError as exc:
         log(f"The address couldn't be moved ({exc}); serving at this machine's own address.")
-        return {"choice": "target", "old_dns_name": old_machine.dns_name, "new_dns_name": own_name}
-    return {"choice": "keep", "old_dns_name": change.old_dns_name, "new_dns_name": change.new_dns_name}
+        if exc.change:  # some names changed before it stopped
+            home_address.undo_address(exc.change, log)
+        return {"choice": "target", "old_dns_name": old_machine.dns_name, "new_dns_name": own_name}, None
+    return {"choice": "keep", "old_dns_name": change.old_dns_name, "new_dns_name": change.new_dns_name}, change
 
 
 def _write_kit(paths: RuntimePaths, own_id: str, stand_in_id: str, log: Log) -> None:
@@ -365,7 +422,11 @@ class Effects:
     stop_agent_later: Callable[[RuntimePaths, Log], None] = _stop_agent_later
     alert: Callable[[str, str, RuntimePaths], None] = _alert
     stop_here: Callable[[RuntimePaths, Log], None] = _stop_here
-    stand_in_address: Callable[[RuntimePaths, dict[str, Any], Log], dict[str, str]] = _stand_in_address
+    stand_in_address: Callable[[RuntimePaths, dict[str, Any], Log], tuple[dict[str, str], AddressChange | None]] = (
+        _stand_in_address
+    )
+    undo_address: Callable[[AddressChange, Log], None] = _undo_address
+    release_link: Callable[[RuntimePaths, Log], None] = _release_link
     load_dumps: Callable[[RuntimePaths, Log], None] = _load_dumps
     write_kit: Callable[[RuntimePaths, str, str, Log], None] = _write_kit
 
@@ -381,6 +442,7 @@ class Run:
     fx: Effects
     own_id: str = ""  # this machine's id in the state it now runs on
     state: ControlState | None = field(default=None, repr=False)
+    renamed: AddressChange | None = None  # standing in: the names this run changed in Tailscale
 
 
 def _valid_address(address: Any) -> bool:
@@ -558,7 +620,11 @@ def connect_machines(run: Run) -> None:
 def stand_in_address(run: Run) -> None:
     """Standing in (plan 16.7): take the home's name when Mu3Lab may rename machines, else serve at this one's own."""
     if run.data.get("stand_in"):
-        run.data["address"] = run.fx.stand_in_address(run.paths, run.data["old_home"], run.log)
+        run.data["address"], run.renamed = run.fx.stand_in_address(run.paths, run.data["old_home"], run.log)
+
+
+def release_link(run: Run) -> None:
+    run.fx.release_link(run.paths, run.log)
 
 
 def load_dumps(run: Run) -> None:
@@ -618,6 +684,7 @@ START_STEPS: tuple[tuple[str, str, Callable[[Run], None]], ...] = (
     ("apply_backup", "Choosing where the backups go", apply_backup),
     ("connect_machines", "Connecting to the other machines", connect_machines),
     ("render_core", "Setting up sign-in, the vault and backups", render_core),
+    ("release_link", "Making room for sign-in and the vault", release_link),
     ("load_dumps", "Loading the copy of sign-in and the vault", load_dumps),
     ("publish_routes", "Opening the private addresses", publish_routes),
     ("start_apps", "Starting sign-in, the vault and backups", start_apps),
@@ -658,7 +725,17 @@ def prepare(paths: RuntimePaths, log: Log, fx: Effects | None = None) -> None:
 
 
 def start(paths: RuntimePaths, data: dict[str, Any], log: Log, fx: Effects | None = None) -> None:
-    _run_steps("start", START_STEPS, Run(paths, check_input(data), log, fx or Effects()))
+    run = Run(paths, check_input(data), log, fx or Effects())
+    try:
+        _run_steps("start", START_STEPS, run)
+    except Exception:
+        # Before ``abort``: renaming needs the credential in home's settings, which it takes away.
+        if run.renamed:
+            try:
+                run.fx.undo_address(run.renamed, log)
+            except Exception as exc:
+                log(f"The machines' names weren't all put back in Tailscale: {exc}")
+        raise
 
 
 def abort(paths: RuntimePaths, log: Log, fx: Effects | None = None) -> None:

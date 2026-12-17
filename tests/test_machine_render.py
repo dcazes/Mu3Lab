@@ -345,12 +345,12 @@ class RelayOnAnotherMachineTests(unittest.TestCase):
     def ensure(self) -> dict:
         return tailnet_relay.ensure(self.power, lambda _line: None, self.paths)
 
-    def test_the_relay_forwards_to_homes_name_from_the_machines_own_docker_address(self) -> None:
+    def test_the_relay_forwards_to_homes_address_not_its_name_from_the_machines_own_docker_address(self) -> None:
         self.assertEqual(self.ensure(), {"ok": True})
         folder = self.paths.projects / "tailnet-relay-power-pc"
         text = (folder / "nginx.conf").read_text()
         self.assertIn("listen 172.17.0.1:443;", text)
-        self.assertIn("proxy_pass home.tail1234.ts.net:443;", text)
+        self.assertIn("proxy_pass 100.64.0.1:443;", text)  # the name moves when home does
         self.assertEqual(self.context, "mu3lab-power-pc")
         self.assertEqual(
             (folder / "docker-compose.yml").read_text(), (tailnet_relay.SOURCE / "docker-compose.yml").read_text()
@@ -385,7 +385,7 @@ class RelayOnAnotherMachineTests(unittest.TestCase):
         home = registry.home(self.paths)
         with patch.object(tailnet_relay, "apply", return_value={"ok": True}) as apply:
             self.assertEqual(tailnet_relay.ensure(home, lambda _line: None, self.paths), {"ok": True})
-        apply.assert_called_once_with("home.tail1234.ts.net", unittest.mock.ANY, self.paths)
+        apply.assert_called_once_with("100.64.0.1", unittest.mock.ANY, self.paths)
 
     def test_problems_are_said_in_words(self) -> None:
         self.bridge = ""

@@ -651,14 +651,47 @@ def stop(log: Log, paths: RuntimePaths = RuntimePaths()) -> None:
     _forget_files(folder)
 
 
-def refresh(log: Log = lambda _line: None, paths: RuntimePaths = RuntimePaths()) -> str:
-    """Open, update or close home's link as needed; returns "opened", "closed" or "unchanged"."""
+def _containers(log: Log, *which: str) -> list[str]:
+    code, output = actions.docker_cmd(
+        ["docker", "ps", *which, "--filter", f"label=com.docker.compose.project={PROJECT}"], log, timeout=60
+    )
+    if code != 0:
+        raise LinkError(f"This machine's link couldn't be looked at: {output.strip()[-200:]}")
+    return re.findall(r"^[0-9a-f]{12,64}$", output, re.MULTILINE)
+
+
+def release(log: Log) -> None:
+    """Stop this machine's own link while it becomes home, whatever it was configured for.
+
+    Until now sign-in, the vault and the front door ran at the old home, so the link listens on their
+    ports here and answers for their names. ``refresh_all`` replaces it once this machine is home;
+    ``resume`` starts it again when that is abandoned (the containers keep their keys).
+    """
+    if found := _containers(log, "-q"):
+        code, output = actions.docker_cmd(["docker", "stop", "--time", "3", *found], log, timeout=60)
+        if code != 0:
+            raise LinkError(f"This machine's link couldn't be stopped: {output.strip()[-200:]}")
+
+
+def resume(log: Log) -> None:
+    """Start the link ``release`` stopped."""
+    if found := _containers(log, "-aq"):
+        code, output = actions.docker_cmd(["docker", "start", *found], log, timeout=60)
+        if code != 0:
+            raise LinkError(f"This machine's link couldn't be started again: {output.strip()[-200:]}")
+
+
+def refresh(log: Log = lambda _line: None, paths: RuntimePaths = RuntimePaths(), *, resend: bool = False) -> str:
+    """Open, update or close home's link as needed; returns "opened", "closed" or "unchanged".
+
+    ``resend`` starts it even when the files say it is current (see ``refresh_remote``).
+    """
     if wanted(paths):
         try:
             current = target_is_current(paths)
         except (LookupError, LinkError):
             current = False
-        if is_open(paths) and current:
+        if is_open(paths) and current and not resend:
             return "unchanged"
         apply(log, paths)
         return "opened"
@@ -681,11 +714,15 @@ def refresh_remote(
     catalog: Catalog | None = None,
     *,
     client: agent_client.AgentClient | None = None,
+    resend: bool = False,
 ) -> str:
-    """Bring another machine's link right: "unchanged", or "updated" after sending it and starting it again."""
+    """Bring another machine's link right: "unchanged", or "updated" after sending it and starting it again.
+
+    ``resend`` sends it even when home's copy says it is current: the machine may have been home meanwhile.
+    """
     plan = build(machine, paths, catalog)
     folder = project_dir(paths, machine)
-    if _is_current(folder, plan):
+    if not resend and _is_current(folder, plan):
         return "unchanged"
     changed = _write(folder, plan.files())
     # The remote Docker reads the compose file and the Caddyfiles from its own disk, at this same path.
@@ -717,6 +754,7 @@ def refresh_all(
     catalog: Catalog | None = None,
     *,
     client: Callable[[registry.Machine], agent_client.AgentClient] | None = None,
+    resend: bool = False,
 ) -> dict[str, str]:
     """Bring every machine's link right; idempotent, and a machine whose files are current isn't touched.
 
@@ -734,12 +772,12 @@ def refresh_all(
     for machine in machines:
         try:
             if machine.is_home:
-                results[machine.id] = refresh(log, paths)
+                results[machine.id] = refresh(log, paths, resend=resend)
             elif machine.state in UNAVAILABLE:
                 results[machine.id] = "skipped"
             else:
                 results[machine.id] = refresh_remote(
-                    machine, log, paths, catalog, client=client(machine) if client else None
+                    machine, log, paths, catalog, client=client(machine) if client else None, resend=resend
                 )
         except (LinkError, agent_client.MachineUnreachable, agent_client.MachineAsleep) as exc:
             results[machine.id] = "failed"

@@ -27,9 +27,11 @@ from datetime import UTC, datetime, timedelta
 from ctl.alerts import checks as alert_checks
 from ctl.backup import backup_service
 from ctl.engine import service_state
+from ctl.host import resource_locks
 from ctl.host.runtime import RuntimePaths
 from ctl.machines import hand_back, join, link, power, readdress, registry, standby, turn_off, versions
 from ctl.machines.agent_client import AgentClient, MachineUnreachable
+from ctl.sharing import tailnet_relay
 from ctl.status import signals
 from ctl.store import records
 from ctl.store.control_state import ControlState
@@ -40,6 +42,7 @@ SYSTEM_EVERY = 300.0  # seconds between hardware reports
 IDLE_EVERY = 300.0  # seconds between asking a sleeping-capable machine how busy it is
 OFFLINE_ALERT_AFTER = timedelta(minutes=10)
 FAST, SLOW = 15.0, 60.0
+LINKS_WAIT = 600.0  # seconds for another process that is sending the links
 # Silence is expected from these, so a failed look never marks them offline.
 QUIET = frozenset({"asleep", "going_to_sleep"})
 # A machine that is asleep is woken this long before a scheduled backup, so it is up when Kopia starts.
@@ -56,6 +59,8 @@ class Memory:
     asked_update: dict[str, float] = field(default_factory=dict)
     # When each machine last started, as its agent said: a new start may bring new hardware or drivers.
     booted: dict[str, str] = field(default_factory=dict)
+    # A machine came back: another one may have been home meanwhile, so its link is sent again.
+    returned: bool = False
 
 
 def system_record(machine_id: str) -> str:
@@ -113,6 +118,7 @@ def look(
         power.after_waking(machine, state, paths)
     if machine.state == "offline":
         alert_checks.machine_fine("offline", machine.id, paths)
+        memory.returned = True
     if machine.state == "on" and machine.power == "sleeps":
         consider_sleep(machine, memory, paths, client=client, clock=clock)
     if (
@@ -260,6 +266,19 @@ def record_home_facts(
         state.set_machine(registry.home(paths).id, facts_json=json.dumps(stored, sort_keys=True), **known)
 
 
+def send_links(log: Callable[[str], None] = lambda _line: None, paths: RuntimePaths = RuntimePaths()) -> None:
+    """Send every machine that is on its link and its relay for sign-in, as this home's state wants them.
+
+    Sent even when this home's copies say they are current: while another machine was home, they changed.
+    """
+    # A new home's worker and the program that started it both send them: one after the other.
+    with resource_locks.hold("machine-links", timeout=LINKS_WAIT, paths=paths):
+        link.refresh_all(log, paths, resend=True)
+        for machine in registry.all_machines(paths):
+            if not machine.is_home and machine.state not in link.UNAVAILABLE | {"joining"}:
+                tailnet_relay.ensure(machine, log, paths)
+
+
 def keep_link_right(paths: RuntimePaths = RuntimePaths()) -> str:
     """Open or close the control port new computers join through, as needed (``link.refresh``).
 
@@ -295,10 +314,12 @@ def start(stopping: threading.Event) -> threading.Thread:
         home_recorded = links_current = False
         while not stopping.is_set():
             if RuntimePaths().state.is_dir():
+                if memory.returned:
+                    memory.returned = links_current = False
                 if not links_current:
                     # An update restarts the worker: bring every machine's link to this release's, not only home's.
                     try:
-                        link.refresh_all()
+                        send_links()
                         links_current = True
                     except (OSError, sqlite3.Error, ValueError, RuntimeError) as exc:
                         log.warning("The other machines' links weren't updated yet: %s", redact(str(exc)))

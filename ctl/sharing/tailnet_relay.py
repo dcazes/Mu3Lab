@@ -11,7 +11,8 @@ Every machine runs one, so apps on another machine sign in the same way. Its con
 machine: home's is ``projects/tailnet-relay``; another machine's is ``projects/tailnet-relay-<id>``
 (a copy of the compose file and its own ``nginx.conf``, since Docker's host address differs there),
 mirrored to that machine and started through its Docker context. The relay always forwards to
-home's private name (``ensure``).
+home's private address, not its name: nginx looks a name up only when it starts, and the name moves
+to another machine when home does.
 """
 
 from __future__ import annotations
@@ -145,6 +146,16 @@ def folder_name(machine: registry.Machine) -> str:
     return PROJECT if machine.is_home else f"{PROJECT}-{machine.id}"
 
 
+def restore(machine_id: str, log: Log, paths: RuntimePaths) -> None:
+    """On another machine itself: run its relay again as home last sent it (it stopped becoming home)."""
+    config = paths.projects / f"{PROJECT}-{machine_id}" / "nginx.conf"
+    if not config.is_file():
+        return
+    code, output = actions.compose_up(SOURCE, log, timeout=300, env={"MU3LAB_RELAY_CONFIG": str(config)}, recreate=True)
+    if code != 0:
+        raise RelayError(output.strip()[-200:])
+
+
 def ensure(
     machine: registry.Machine,
     log: Log,
@@ -152,7 +163,7 @@ def ensure(
     *,
     client: agent_client.AgentClient | None = None,
 ) -> dict:
-    """Run the relay on ``machine``, forwarding to home's private name; ``{"ok": True}`` when it is up.
+    """Run the relay on ``machine``, forwarding to home's private address; ``{"ok": True}`` when it is up.
 
     Another machine's relay is configured for that machine's own Docker host address, mirrored to it
     and started in its Docker context (the folder's name tells ``actions`` which machine). Nothing is
@@ -164,15 +175,15 @@ def ensure(
     except LookupError as exc:
         raise RelayError("Mu3Lab isn't set up on this computer yet.") from exc
     if machine.is_home:
-        return apply(home.dns_name, log, paths)
-    if not home.dns_name:
-        raise RelayError("This computer's private name isn't known yet.")
+        return apply(home.tailnet_ip, log, paths)
+    if not home.tailnet_ip:
+        raise RelayError("This computer's private address isn't known yet.")
     address = host_address(log, context=machine.context)
     if not address:
         raise RelayError(f"Docker's host address on {machine.name} isn't known yet.")
     folder = paths.projects / folder_name(machine)
     target = folder / "nginx.conf"
-    text = render(home.dns_name, address)
+    text = render(home.tailnet_ip, address)
     try:
         before = target.read_text(encoding="utf-8")
     except OSError:

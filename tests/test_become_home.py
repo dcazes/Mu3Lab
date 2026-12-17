@@ -10,11 +10,14 @@ from typing import Any
 
 from cryptography.fernet import Fernet
 
+from ctl.backup import backup_service
+from ctl.catalog.platform_apps import by_capability
 from ctl.home import home_board
 from ctl.host.runtime import RuntimePaths
 from ctl.machines import become_home, registry
 from ctl.machines.agent import _PathsWithState
 from ctl.machines.become_home import BecomeHomeError, Effects
+from ctl.machines.home_address import AddressChange
 from ctl.store import records
 from ctl.store.control_state import ControlState
 from ctl.store.secrets import SecretStore
@@ -41,6 +44,9 @@ DATA: dict[str, Any] = {
 }
 
 
+RENAMED = AddressChange("keep", old_dns_name="x", new_dns_name="y")
+
+
 class Fakes(Effects):
     """Every outside effect, recorded in the order it happens."""
 
@@ -60,6 +66,7 @@ class Fakes(Effects):
             "stop_agent_later",
             "stop_here",
             "load_dumps",
+            "release_link",
         ):
             setattr(self, name, self.note(name, fail))
 
@@ -73,7 +80,11 @@ class Fakes(Effects):
 
         self.connect, self.alert = connect, alert
         self.write_kit = lambda paths, own, other, log: self.calls.append(f"write_kit {own} {other}")
-        self.stand_in_address = lambda paths, old, log: {"choice": "keep", "old_dns_name": "x", "new_dns_name": "y"}
+        self.stand_in_address = lambda paths, old, log: (
+            {"choice": "keep", "old_dns_name": "x", "new_dns_name": "y"},
+            RENAMED,
+        )
+        self.undo_address = lambda change, log: self.calls.append(f"undo_address {change.new_dns_name}")
 
     def note(self, name: str, fail: str):
         def run(paths, log):
@@ -124,6 +135,7 @@ class StartTests(BecomeHomeCase):
             [
                 "connect",
                 "render_core",
+                "release_link",
                 "publish_routes",
                 "start_apps",
                 "start_services",
@@ -136,6 +148,63 @@ class StartTests(BecomeHomeCase):
         record = become_home.read_record(self.paths)
         self.assertEqual((record["state"], record["action"]), ("done", "start"))
         self.assertEqual(self.fx.alerted, ("small", "Small"))
+
+    def test_a_takeover_that_stops_gives_the_names_back_while_it_still_has_homes_credential(self) -> None:
+        fx = Fakes(fail="start_apps")
+        seen: list[bool] = []
+
+        def undo(change, log) -> None:
+            seen.append((self.paths.state / "mu3lab.db").is_file())
+            fx.calls.append(f"undo_address {change.new_dns_name}")
+
+        fx.undo_address = undo
+        data = json.loads(json.dumps(DATA)) | {"stand_in": True}
+        with self.assertRaises(BecomeHomeError):
+            become_home.start(self.paths, data, lambda _line: None, fx)
+        self.assertEqual(fx.calls[-1], "undo_address y")
+        self.assertEqual(seen, [True])
+
+    def test_a_core_app_that_stayed_behind_is_neither_started_nor_waited_for(self) -> None:
+        from unittest.mock import patch
+
+        from ctl.lifecycle import app_control, health, signin_check
+
+        kopia, vault = backup_service.service_id(), by_capability("password_store").id
+        (self.paths.projects / vault).mkdir(parents=True)
+        (self.paths.projects / vault / "docker-compose.yml").write_text("services: {}")
+        started: list[str] = []
+        checked: list[str] = []
+        with (
+            patch.object(app_control, "start", lambda service, *_a: (started.append(service.id), (True, ""))[1]),
+            patch.object(health, "wait_healthy", lambda service, **_k: (checked.append(service.id), (True, ""))[1]),
+            patch.object(signin_check, "verify_sign_in", lambda *_a, **_k: ""),
+            patch.object(become_home.power, "_answers", lambda _url: True),
+            patch("ctl.engine.service_state.tailnet_dns_name", lambda: "y"),
+        ):
+            become_home._start_apps(self.paths, lambda _line: None)
+            become_home._verify(self.paths, lambda _line: None)
+        self.assertIn(vault, started)
+        self.assertIn(vault, checked)
+        self.assertNotIn(kopia, started + checked)
+
+    def test_abandoning_puts_the_link_and_the_relay_back(self) -> None:
+        from unittest.mock import patch
+
+        called: list[str] = []
+        with (
+            patch("ctl.machines.core_move.stop_core", lambda *_a, **_k: called.append("stop_core")),
+            patch.object(become_home.subprocess, "run", lambda argv, **_k: called.append(argv[1])),
+            patch("ctl.machines.link.resume", lambda _log: called.append("link")),
+            patch("ctl.sharing.tailnet_relay.restore", lambda own, *_a: called.append(f"relay {own}")),
+        ):
+            become_home._stop_here(self.paths, lambda _line: None)
+        self.assertEqual(called, ["stop_core", "serve", "link", "relay small"])
+
+    def test_a_move_home_that_stops_leaves_the_names_to_the_old_home(self) -> None:
+        fx = Fakes(fail="start_apps")
+        with self.assertRaises(BecomeHomeError):
+            self.start(fx)
+        self.assertEqual(fx.calls[-1], "start_apps")
 
     def test_the_other_machines_are_connected_but_not_this_one_nor_home(self) -> None:
         self.start()
@@ -211,7 +280,7 @@ class StartTests(BecomeHomeCase):
         fx = Fakes(fail="publish_routes")
         with self.assertRaises(BecomeHomeError):
             self.start(fx)
-        self.assertEqual(fx.calls, ["connect", "render_core", "publish_routes"])
+        self.assertEqual(fx.calls, ["connect", "render_core", "release_link", "publish_routes"])
         record = become_home.read_record(self.paths)
         self.assertEqual(
             (record["state"], record["step"], record["error"]), ("failed", "publish_routes", "publish_routes failed.")
