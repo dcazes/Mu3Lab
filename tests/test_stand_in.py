@@ -15,7 +15,8 @@ from unittest.mock import patch
 from cryptography.fernet import Fernet
 
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import home_guard, passphrase, stand_in, stand_in_page, standby
+from ctl.machines import agent as agent_module
+from ctl.machines import become_home, home_guard, passphrase, stand_in, stand_in_page, standby
 from ctl.machines.agent import Agent, _PathsWithState
 from ctl.sharing import tailscale_share
 from ctl.store.control_state import ControlState
@@ -88,7 +89,7 @@ class InputFromTheCopy(Case):
         )
 
     def test_the_page_promises_homes_address_only_when_it_can_be_taken_over(self) -> None:
-        self.copy_store.put(tailscale_share.SCOPE, tailscale_share.NAME, {"rename": True})
+        self.copy_store.put(tailscale_share.SCOPE, tailscale_share.NAME, {"renames": True})
         self.assertTrue(stand_in.copy_facts(self.paths)["can_rename"])
         self.copy.set_machine("big", node_id="")
         self.assertFalse(stand_in.copy_facts(self.paths)["can_rename"])
@@ -175,6 +176,23 @@ class AgentStandIn(Case):
         self.assertEqual((health["generation"], health["diverged"]), (6, "state.diverged-20261210-100000"))
 
 
+class TakingOver(Case):
+    def test_homes_files_are_refused_only_while_this_machine_is_taking_over(self) -> None:
+        agent = Agent(self.paths)
+        refused = self.assertRaisesRegex(agent_module.BadRequest, "taking over")
+        become_home.write_record(self.paths, action="start", state="running", step="start_apps")
+        self.assertTrue(agent.stand_in_status()["taking_over"])
+        with refused:
+            agent.put_project("immich", Path("/nonexistent"), "0")
+        become_home.write_record(self.paths, action="abort", state="done")
+        self.assertFalse(agent.stand_in_status()["taking_over"])
+
+    def test_a_record_a_crash_left_behind_stops_counting(self) -> None:
+        record = {"action": "start", "state": "running", "updated_at": "2026-01-01T00:00:00+00:00"}
+        (self.paths.state / become_home.RECORD).write_text(json.dumps(record))
+        self.assertFalse(become_home.starting(self.paths))
+
+
 class Guard(unittest.TestCase):
     def test_a_newer_home_elsewhere_makes_this_one_step_down(self) -> None:
         answers = {"100.64.0.2": {"generation": 5, "machine_id": "small"}, "100.64.0.3": {}}
@@ -203,6 +221,27 @@ class Guard(unittest.TestCase):
             patch("ctl.host.runtime.RuntimePaths", return_value=paths),
         ):
             self.assertEqual(home_guard.main(["check"]), 0)
+        launch.assert_not_called()
+
+    def test_a_home_waits_while_another_machine_is_taking_over(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        paths = RuntimePaths(Path(folder.name) / "mu3lab")
+        paths.state.mkdir(parents=True)
+        self.assertEqual(home_guard.taking_over(paths, ask=lambda _a: {"taking_over": True}), "")  # no database yet
+        state = ControlState(paths.state / "mu3lab.db")
+        state.ensure_home_machine("Big", "big")
+        state.add_machine("small", "Small", NOW, node_id="n-small", tailnet_ip="100.64.0.2")
+        self.assertEqual(home_guard.taking_over(paths, ask=lambda _a: {"taking_over": True}), "Small")
+        self.assertEqual(home_guard.taking_over(paths, ask=lambda _a: {"state": "done", "taking_over": False}), "")
+        self.assertEqual(home_guard.taking_over(paths, ask=lambda _a: {}), "")  # off, or an older version
+        with (
+            patch.object(home_guard, "_ask", lambda _a: {}),
+            patch.object(home_guard, "taking_over", return_value="Small"),
+            patch.object(home_guard, "_launch_step_down") as launch,
+            patch("ctl.host.runtime.RuntimePaths", return_value=paths),
+        ):
+            self.assertEqual(home_guard.main(["check"]), 1)
         launch.assert_not_called()
 
     def test_stepping_down_keeps_the_state_aside_and_takes_up_the_kit(self) -> None:

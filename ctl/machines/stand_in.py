@@ -70,7 +70,7 @@ def _can_rename(store: SecretStore) -> bool:
     from ctl.sharing import tailscale_share
 
     saved = store.get(tailscale_share.SCOPE, tailscale_share.NAME)
-    return isinstance(saved, dict) and bool(saved.get("rename"))
+    return tailscale_share.may_rename(saved)
 
 
 def _facts(row: dict[str, Any]) -> dict[str, Any]:

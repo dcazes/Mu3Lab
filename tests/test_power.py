@@ -193,6 +193,24 @@ class TurningTests(unittest.TestCase):
             power.turn_off(lambda _line: None, self.paths)
         self.assertIsNone(power.read(self.paths))
 
+    def test_turning_on_starts_nothing_while_another_machine_is_taking_over_or_serves(self):
+        power._write({"state": "off", "containers": [_item("login", "mu3lab-login", power.IDENTITY)]}, self.paths)
+        with (
+            patch("ctl.machines.home_guard.check", return_value=None) as check,
+            patch("ctl.machines.home_guard.taking_over", return_value="Small PC"),
+            patch("ctl.machines.home_guard._launch_step_down") as step_down,
+            patch.object(power, "_systemctl", side_effect=self._systemctl),
+            patch.object(power.actions, "docker_cmd", side_effect=self._docker),
+        ):
+            with self.assertRaisesRegex(power.PowerError, "Small PC is taking over"):
+                power.turn_on(lambda _line: None, self.paths)
+            step_down.assert_not_called()
+            check.return_value = ("small", "100.64.0.2", 4)  # it serves now
+            power.turn_on(lambda _line: None, self.paths)
+            step_down.assert_called_once_with(4)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(power.read(self.paths)["state"], "off")  # Turn on can be tried again
+
     def test_turning_on_starts_sign_in_first_and_caddy_after_the_wake_page_lets_go(self):
         record = {
             "state": "off",

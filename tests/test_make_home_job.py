@@ -85,7 +85,7 @@ class RequestTests(Case):
     def test_a_good_request_writes_the_record_and_starts_the_unit(self) -> None:
         shown = self.request()
         self.assertEqual((shown["state"], shown["step"], shown["target_name"]), ("running", "queued", "Small"))
-        self.assertEqual(shown["address"], "https://dak-desktop.t.ts.net")
+        self.assertEqual(shown["address"], "https://dak-desktop.t.ts.net:8446")
         self.assertEqual(shown["minutes"], 8)
         (argv,) = self.launched
         self.assertEqual(argv[:4], ["systemd-run", "--user", "--collect", "--unit=mu3lab-make-home"])
@@ -98,7 +98,7 @@ class RequestTests(Case):
 
     def test_the_address_of_the_targets_own_name_is_what_people_use_after(self) -> None:
         shown = self.request(Choices("target"))
-        self.assertEqual(shown["address"], "https://small.t.ts.net")
+        self.assertEqual(shown["address"], "https://small.t.ts.net:8446")
 
     def test_a_blocker_of_the_plan_stops_it_and_nothing_is_written(self) -> None:
         with self.assertRaises(make_home.MakeHomeError) as caught:
@@ -111,7 +111,7 @@ class RequestTests(Case):
 
     def test_without_rename_permission_the_new_home_keeps_its_own_name(self) -> None:
         shown = self.request(Choices("keep", "power-pc"), can_rename=lambda: False)
-        self.assertEqual(shown["address"], "https://small.t.ts.net")
+        self.assertEqual(shown["address"], "https://small.t.ts.net:8446")
         self.assertEqual(make_home.read_record(self.paths)["choices"]["address"], "target")
 
     def test_the_old_home_takes_the_new_homes_name_when_none_is_given(self) -> None:
@@ -292,7 +292,7 @@ class StepOrderTests(RunCase):
         self.assertEqual(fx.calls, SUCCESS)
         record = self.record()
         self.assertEqual((record["state"], record["step"], record["paused"]), ("done", "done", False))
-        self.assertEqual(record["address"], "https://dak-desktop.t.ts.net")
+        self.assertEqual(record["address"], "https://dak-desktop.t.ts.net:8446")
 
     def test_the_moving_page_has_what_it_needs_while_paused(self) -> None:
         seen: list[dict[str, Any]] = []

@@ -94,6 +94,37 @@ def newer_home(
     return newest
 
 
+def _ask_stand_in(address: str) -> dict[str, Any]:
+    from ctl.machines import AGENT_PORT
+
+    try:
+        with urllib.request.urlopen(f"http://{address}:{AGENT_PORT}/stand-in/status", timeout=ASK_SECONDS) as r:
+            value = json.loads(r.read(4096))
+    except (OSError, ValueError):
+        return {}
+    return value if isinstance(value, dict) else {}
+
+
+def _others(paths: Any) -> list[dict[str, Any]]:
+    from ctl.store.control_state import ControlState
+
+    database = paths.state / "mu3lab.db"
+    if not database.is_file():
+        return []
+    return [row for row in ControlState(database).machines() if row["role"] != "home" and row.get("tailnet_ip")]
+
+
+def taking_over(paths: Any, ask: Callable[[str], dict[str, Any]] = _ask_stand_in) -> str:
+    """The name of a machine that is becoming home at this moment, or "".
+
+    It serves no generation until it is nearly done (``check``), so its agent is asked.
+    """
+    for row in _others(paths):
+        if ask(str(row["tailnet_ip"])).get("taking_over") is True:
+            return str(row["name"])
+    return ""
+
+
 def check(paths: Any, ask: Callable[[str], dict[str, Any]] = _ask) -> tuple[str, str, int] | None:
     """The newer home this machine must step down for, or None to start normally."""
     from ctl.store.control_state import ControlState
@@ -183,9 +214,14 @@ def main(argv: list[str]) -> int:
         return 0
     try:
         newer = check(paths)
+        taking = "" if newer else taking_over(paths)
     except Exception as exc:  # the guard never keeps a lone home off
         log(f"The check for another home couldn't run, so this machine starts as home: {exc}")
         return 0
+    if taking:
+        # systemd tries again every few seconds: this machine steps down once the other serves, or starts if it gave up.
+        log(f"{taking} is taking over Mu3Lab. This machine waits.")
+        return 1
     if newer is None:
         return 0
     log(f"Machine {newer[0]} serves Mu3Lab (generation {newer[2]}); this machine steps down instead of starting.")

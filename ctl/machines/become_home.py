@@ -43,6 +43,7 @@ from ctl.store.secrets import SecretStore
 ROOT = Path(__file__).resolve().parents[2]
 RECORD = "become-home.json"
 UNIT = "mu3lab-become-home"
+STARTING_FOR = 1800  # seconds one step of becoming home may take before its record counts as left behind
 AGENT_UNIT = "mu3lab-agent.service"
 PREVIOUS = "state.joined-previous"  # this machine's own state while home's is in use
 KEEP = ("agent.json", "agent.token", RECORD)
@@ -84,6 +85,18 @@ def read_record(paths: RuntimePaths) -> dict[str, Any]:
     except (OSError, ValueError):
         return {}
     return value if isinstance(value, dict) else {}
+
+
+def starting(paths: RuntimePaths) -> bool:
+    """Whether this machine is becoming home right now. A record left by a crash stops counting after a while."""
+    record = read_record(paths)
+    if record.get("action") != "start" or record.get("state") != "running":
+        return False
+    try:
+        at = datetime.fromisoformat(str(record.get("updated_at")))
+        return (datetime.now(UTC) - at).total_seconds() < STARTING_FOR
+    except (ValueError, TypeError):
+        return False
 
 
 def write_record(paths: RuntimePaths, **changes: Any) -> None:

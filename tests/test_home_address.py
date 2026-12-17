@@ -14,11 +14,12 @@ OLD = Device("n-old", "dak-desktop", "Dak Desktop")
 TARGET = Device("n-new", "power-pc", "Power PC")
 
 
-def status(*labels: str) -> str:
+def status(old: str, new: str) -> str:
+    """``tailscale status`` on the old home: its own name, and the new home's."""
     return json.dumps(
         {
-            "Self": {"DNSName": f"{labels[0]}.tail1.ts.net."},
-            "Peer": {str(i): {"DNSName": f"{label}.tail1.ts.net."} for i, label in enumerate(labels[1:])},
+            "Self": {"ID": "n-old", "DNSName": f"{old}.tail1.ts.net."},
+            "Peer": {"key": {"ID": "n-new", "DNSName": f"{new}.tail1.ts.net."}},
         }
     )
 
@@ -32,7 +33,7 @@ class RenamePlanTests(unittest.TestCase):
             [(step.device.id, step.new) for step in plan.renames],
             [("n-old", "dak-desktop-old"), ("n-new", "dak-desktop"), ("n-old", "power-pc")],
         )
-        self.assertEqual(plan.wait_for, ("dak-desktop", "power-pc"))
+        self.assertEqual(plan.wait_for, (("n-new", "dak-desktop"), ("n-old", "power-pc")))
 
     def test_without_permission_the_person_gets_three_steps_naming_both_machines(self) -> None:
         plan = home_address.rename_plan(OLD, TARGET, "power-pc", can_rename=False)
@@ -49,8 +50,8 @@ class RenamePlanTests(unittest.TestCase):
                 home_address.rename_plan(OLD, TARGET, bad, can_rename=True)
 
     def test_status_names_are_read_from_self_and_peers(self) -> None:
-        self.assertEqual(home_address.seen_labels(status("a", "b", "c")), {"a", "b", "c"})
-        self.assertEqual(home_address.seen_labels("not json"), set())
+        self.assertEqual(home_address.seen_labels(status("a", "b")), {"n-old": "a", "n-new": "b"})
+        self.assertEqual(home_address.seen_labels("not json"), {})
 
 
 class MoveAddressTests(unittest.TestCase):
@@ -62,7 +63,7 @@ class MoveAddressTests(unittest.TestCase):
     def rename(self, node: str, name: str) -> None:
         self.calls.append((node, name))
 
-    def move(self, choice: str, *, can: bool, status=lambda: status("dak-desktop", "power-pc"), clock=None):
+    def move(self, choice: str, *, can: bool, status=lambda: status("power-pc", "dak-desktop"), clock=None):
         lines: list[str] = []
         ticks = iter(range(0, 1_000_000, 10)) if clock is None else clock
         change = home_address.move_address(
@@ -97,7 +98,7 @@ class MoveAddressTests(unittest.TestCase):
 
         def poll() -> str:
             polls["n"] += 1
-            return status("power-pc", "dak-desktop") if polls["n"] > 2 else status("dak-desktop", "x")
+            return status("power-pc", "dak-desktop") if polls["n"] > 2 else status("dak-desktop", "power-pc")
 
         change, lines = self.move("keep", can=False, status=poll)
         self.assertTrue(change.manual)
@@ -107,7 +108,9 @@ class MoveAddressTests(unittest.TestCase):
 
     def test_manual_waiting_gives_up_after_thirty_minutes(self) -> None:
         with self.assertRaises(AddressError) as caught:
-            self.move("keep", can=False, status=lambda: status("dak-desktop"), clock=iter(range(0, 100_000, 600)))
+            self.move(
+                "keep", can=False, status=lambda: status("dak-desktop", "power-pc"), clock=iter(range(0, 100_000, 600))
+            )
         self.assertIn("30 minutes", str(caught.exception))
 
     def test_a_failed_rename_carries_what_was_done_and_undo_puts_it_back_newest_first(self) -> None:
@@ -131,8 +134,26 @@ class MoveAddressTests(unittest.TestCase):
         change = caught.exception.change
         self.assertEqual([step.new for step in change.done], ["dak-desktop-old"])
         self.calls.clear()
-        home_address.undo_address(change, lambda _l: None, rename=rename)
+        back = lambda: status("dak-desktop", "power-pc")  # noqa: E731
+        home_address.undo_address(change, lambda _l: None, rename=rename, status=back)
         self.assertEqual(self.calls, [("n-old", "dak-desktop")])
+
+    def test_names_that_tailscale_took_but_never_swapped_are_not_a_moved_address(self) -> None:
+        # Both names exist before and after a swap: only which machine shows which one tells.
+        with self.assertRaisesRegex(AddressError, "hasn't shown") as caught:
+            self.move("keep", can=True, status=lambda: status("dak-desktop", "power-pc"))
+        change = caught.exception.change
+        self.assertEqual(len(change.done), 3)  # enough to put everything back
+        with self.assertRaisesRegex(AddressError, "old names"):
+            ticks = iter(range(0, 10_000, 60))
+            home_address.undo_address(
+                change,
+                lambda _l: None,
+                rename=self.rename,
+                status=lambda: status("power-pc", "dak-desktop"),
+                sleep=lambda _s: None,
+                clock=lambda: float(next(ticks)),
+            )
 
     def test_undoing_the_target_choice_does_nothing(self) -> None:
         change, _ = self.move("target", can=True)
@@ -151,11 +172,27 @@ class RenamePermissionTests(unittest.TestCase):
         with patch.object(tailscale_share, "_credentials", lambda paths=None: {"client_id": "a", "client_secret": "b"}):
             self.assertFalse(tailscale_share.can_rename_devices())
         with patch.object(
-            tailscale_share, "_credentials", lambda paths=None: {"client_id": "a", "client_secret": "b", "rename": True}
+            tailscale_share,
+            "_credentials",
+            lambda paths=None: {"client_id": "a", "client_secret": "b", "renames": True},
         ):
             self.assertTrue(tailscale_share.can_rename_devices())
         with patch.object(tailscale_share, "_credentials", lambda paths=None: {}):
             self.assertFalse(tailscale_share.can_rename_devices())
+
+    def test_the_old_mark_set_by_a_refusal_does_not_count(self) -> None:
+        self.assertFalse(tailscale_share.may_rename({"client_id": "a", "client_secret": "b", "rename": True}))
+
+    def test_a_device_the_key_cannot_see_is_a_refusal_not_a_success(self) -> None:
+        from unittest.mock import patch
+
+        import httpx
+
+        with (
+            patch.object(tailscale_share, "_request", lambda *_a, **_k: httpx.Response(404)),
+            self.assertRaisesRegex(tailscale_share.TailscaleError, "Devices, Core: Write"),
+        ):
+            tailscale_share.rename_device("abc", "mu3lab")
 
     def test_a_name_must_be_a_name(self) -> None:
         with self.assertRaises(tailscale_share.TailscaleError):
