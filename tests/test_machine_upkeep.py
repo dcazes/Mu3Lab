@@ -71,11 +71,13 @@ class UpkeepTests(unittest.TestCase):
 
     def test_home_records_its_own_hardware_once_there_are_two_machines(self) -> None:
         facts = lambda: {"cpu_model": "Ryzen", "cores": 8, "ssh_host_key": "ssh-ed25519 AAA"}  # noqa: E731
-        upkeep.record_home_facts(self.paths, facts)
+        upkeep.record_home_facts(self.paths, facts, lambda: "nHOME")
         self.assertEqual(registry.home(self.paths).facts.cpu_model, "")
         self.add("box", "on")
-        upkeep.record_home_facts(self.paths, facts)
+        upkeep.record_home_facts(self.paths, facts, lambda: "nHOME")
+        upkeep.record_home_facts(self.paths, facts, lambda: "")  # Tailscale wasn't up yet: the ID stays
         home = registry.home(self.paths)
+        self.assertEqual(home.node_id, "nHOME")
         self.assertEqual((home.facts.cpu_model, home.facts.cores), ("Ryzen", 8))
         self.assertNotIn("ssh_host_key", home.facts_json)
 

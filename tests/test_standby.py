@@ -217,14 +217,31 @@ class SetupAndSwitchOff(Case):
                 lambda _line: None,
                 self.paths,
                 ready_ssh=lambda _log: calls.append("ssh"),
-                open_root=lambda _paths, machines, _log: calls.append("open " + " ".join(m.id for m in machines)),
                 prepare=lambda *_a: calls.append("prepare"),
                 send_hash=lambda _m, text, _p: calls.append("hash" if passphrase.valid_hash(text) else "bad"),
                 kit=lambda *_a: calls.append("kit"),
                 refresh=lambda *_a: calls.append("copy") or "",
             )
-        self.assertEqual(calls, ["ssh", "open home box", "prepare", "hash", "kit", "copy"])
+        self.assertEqual(calls, ["ssh", "prepare", "hash", "kit", "copy"])
         self.assertTrue(self.box().can_stand_in)
+
+    def test_every_copy_first_lets_mu3lab_write_in_the_runtime_folder_of_both_machines(self) -> None:
+        calls: list[str] = []
+        layout = MagicMock(installed=())
+        with (
+            patch.object(standby, "items", return_value=[]),
+            patch.object(standby.machine_layout, "gather", return_value=layout),
+        ):
+            standby.copy(
+                self.stand_in(),
+                lambda _line: None,
+                self.paths,
+                send=lambda *_a, **_k: calls.append("send"),
+                fingerprint_of=lambda *_a, **_k: "now",
+                open_root=lambda _paths, machines, _log: calls.append("open " + " ".join(m.id for m in machines)),
+            )
+        self.assertEqual(calls, ["open home box", "send"])
+        self.assertEqual(self.box().standby_copy_fingerprint, "now")
 
     def test_setup_needs_a_passphrase_and_a_machine_that_can(self) -> None:
         with (

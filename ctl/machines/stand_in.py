@@ -61,7 +61,8 @@ def copy_facts(paths: RuntimePaths) -> dict[str, Any]:
         "home_dns_name": str(home.get("dns_name") or ""),
         "silent_minutes": int(state.home_settings()["stand_in_after_minutes"]),
         "generation": int(state.home_epoch()["generation"]),
-        "can_rename": _can_rename(store),
+        # Without the silent home's Tailscale ID its name can't be taken over (become_home._stand_in_address).
+        "can_rename": _can_rename(store) and bool(home.get("node_id")),
     }
 
 

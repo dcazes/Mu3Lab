@@ -297,6 +297,7 @@ def copy(
     send: Callable[..., None] = core_move.copy_core,
     dump: Callable[[Service, Path, Log, RuntimePaths], str] = database_dumps.write,
     fingerprint_of: Callable[..., str] = fingerprint,
+    open_root: Callable[..., None] = core_move.open_root,
 ) -> str:
     """Refresh the machine's standby copy while everything keeps running; returns the fingerprint copied.
 
@@ -312,6 +313,7 @@ def copy(
                 log(dump(service, root, log, paths))
             except database_dumps.DumpFailed as exc:
                 raise StandbyError(str(exc)) from exc
+    open_root(paths, (registry.home(paths), machine), log)
     send(items(paths, root=root, log=log), machine, log, final=False)
     state = _state(paths)
     state.set_machine(
@@ -504,7 +506,6 @@ def setup(
     paths: RuntimePaths = RuntimePaths(),
     *,
     ready_ssh: Callable[[Log], None] = _ready_ssh,
-    open_root: Callable[..., None] = core_move.open_root,
     prepare: Callable[..., None] = _prepare,
     send_hash: Callable[[Machine, str, RuntimePaths], None] = lambda m, h, p: agent_client.AgentClient(
         m, p
@@ -522,7 +523,6 @@ def setup(
     state = _state(paths)
     home = registry.home(paths)
     ready_ssh(log)
-    open_root(paths, (home, machine), log)
     log(f"Getting {machine.name} ready to serve Mu3Lab.")
     prepare(machine, paths, log, sleep)
     send_hash(machine, passphrase.hash_text(secret), paths)

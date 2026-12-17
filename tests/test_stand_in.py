@@ -17,6 +17,7 @@ from cryptography.fernet import Fernet
 from ctl.host.runtime import RuntimePaths
 from ctl.machines import home_guard, passphrase, stand_in, stand_in_page, standby
 from ctl.machines.agent import Agent, _PathsWithState
+from ctl.sharing import tailscale_share
 from ctl.store.control_state import ControlState
 from ctl.store.secrets import SecretStore
 
@@ -85,6 +86,12 @@ class InputFromTheCopy(Case):
         self.assertEqual(
             (facts["home_name"], facts["silent_minutes"], facts["home_lan_ip"]), ("Big", 5, "192.168.1.10")
         )
+
+    def test_the_page_promises_homes_address_only_when_it_can_be_taken_over(self) -> None:
+        self.copy_store.put(tailscale_share.SCOPE, tailscale_share.NAME, {"rename": True})
+        self.assertTrue(stand_in.copy_facts(self.paths)["can_rename"])
+        self.copy.set_machine("big", node_id="")
+        self.assertFalse(stand_in.copy_facts(self.paths)["can_rename"])
 
 
 class Page(unittest.TestCase):
