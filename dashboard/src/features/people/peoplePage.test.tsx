@@ -52,6 +52,8 @@ describe('People page', () => {
     // Nobody outside yet: one empty state, no empty "Files you've sent".
     expect(screen.getByRole('heading', { name: 'Nobody yet' })).toBeInTheDocument();
     expect(screen.queryByText('Files you’ve sent')).not.toBeInTheDocument();
+    // The Tailscale key can be changed before anyone outside is added.
+    expect(screen.getByRole('button', { name: 'Tailscale connection' })).toBeInTheDocument();
     const picture = screen.getByRole('list', { name: 'Who can use what' });
     expect(within(picture).getAllByRole('listitem')).toHaveLength(2);
   });
