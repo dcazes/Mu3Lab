@@ -27,6 +27,7 @@ from datetime import UTC, datetime, timedelta
 from ctl.alerts import checks as alert_checks
 from ctl.backup import backup_service
 from ctl.engine import service_state
+from ctl.host import resource_locks
 from ctl.host.runtime import RuntimePaths
 from ctl.machines import hand_back, join, link, power, readdress, registry, standby, turn_off, versions
 from ctl.machines.agent_client import AgentClient, MachineUnreachable
@@ -41,6 +42,7 @@ SYSTEM_EVERY = 300.0  # seconds between hardware reports
 IDLE_EVERY = 300.0  # seconds between asking a sleeping-capable machine how busy it is
 OFFLINE_ALERT_AFTER = timedelta(minutes=10)
 FAST, SLOW = 15.0, 60.0
+LINKS_WAIT = 600.0  # seconds for another process that is sending the links
 # Silence is expected from these, so a failed look never marks them offline.
 QUIET = frozenset({"asleep", "going_to_sleep"})
 # A machine that is asleep is woken this long before a scheduled backup, so it is up when Kopia starts.
@@ -269,10 +271,12 @@ def send_links(log: Callable[[str], None] = lambda _line: None, paths: RuntimePa
 
     Sent even when this home's copies say they are current: while another machine was home, they changed.
     """
-    link.refresh_all(log, paths, resend=True)
-    for machine in registry.all_machines(paths):
-        if not machine.is_home and machine.state not in link.UNAVAILABLE | {"joining"}:
-            tailnet_relay.ensure(machine, log, paths)
+    # A new home's worker and the program that started it both send them: one after the other.
+    with resource_locks.hold("machine-links", timeout=LINKS_WAIT, paths=paths):
+        link.refresh_all(log, paths, resend=True)
+        for machine in registry.all_machines(paths):
+            if not machine.is_home and machine.state not in link.UNAVAILABLE | {"joining"}:
+                tailnet_relay.ensure(machine, log, paths)
 
 
 def keep_link_right(paths: RuntimePaths = RuntimePaths()) -> str:

@@ -146,6 +146,16 @@ def folder_name(machine: registry.Machine) -> str:
     return PROJECT if machine.is_home else f"{PROJECT}-{machine.id}"
 
 
+def restore(machine_id: str, log: Log, paths: RuntimePaths) -> None:
+    """On another machine itself: run its relay again as home last sent it (it stopped becoming home)."""
+    config = paths.projects / f"{PROJECT}-{machine_id}" / "nginx.conf"
+    if not config.is_file():
+        return
+    code, output = actions.compose_up(SOURCE, log, timeout=300, env={"MU3LAB_RELAY_CONFIG": str(config)}, recreate=True)
+    if code != 0:
+        raise RelayError(output.strip()[-200:])
+
+
 def ensure(
     machine: registry.Machine,
     log: Log,
