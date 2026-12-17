@@ -174,18 +174,47 @@ class StartTests(BecomeHomeCase):
         (self.paths.projects / vault / "docker-compose.yml").write_text("services: {}")
         started: list[str] = []
         checked: list[str] = []
+        closed: set[str] = set()
         with (
             patch.object(app_control, "start", lambda service, *_a: (started.append(service.id), (True, ""))[1]),
             patch.object(health, "wait_healthy", lambda service, **_k: (checked.append(service.id), (True, ""))[1]),
             patch.object(signin_check, "verify_sign_in", lambda *_a, **_k: ""),
             patch.object(become_home.power, "_answers", lambda _url: True),
             patch("ctl.engine.service_state.tailnet_dns_name", lambda: "y"),
+            patch(
+                "ctl.install.tailscale._serve_port_check",
+                lambda port: {"status": "missing" if port in closed else "ok"},
+            ),
         ):
             become_home._start_apps(self.paths, lambda _line: None)
             become_home._verify(self.paths, lambda _line: None)
+            closed.add("8443")
+            with self.assertRaisesRegex(BecomeHomeError, "Vaultwarden's private address isn't open"):
+                become_home._verify(self.paths, lambda _line: None)
         self.assertIn(vault, started)
         self.assertIn(vault, checked)
         self.assertNotIn(kopia, started + checked)
+
+    def test_sign_in_the_vault_and_the_dashboard_get_their_private_addresses_too(self) -> None:
+        from unittest.mock import patch
+
+        opened: list[tuple[int, int]] = []
+
+        def serve(port: int, loopback: int, _log: Any) -> dict[str, Any]:
+            opened.append((port, loopback))
+            return {"ok": port != 8443 or not refuse_vault}
+
+        refuse_vault = False
+        with (
+            patch("ctl.engine.routes.reconcile_core", lambda *_a: (True, "")),
+            patch("ctl.host.actions.tailscale_serve", serve),
+            patch.object(become_home, "_relay_here", lambda *_a: None),
+        ):
+            become_home._publish_routes(self.paths, lambda _line: None)
+            self.assertEqual(set(opened), {(443, 19461), (8443, 19462), (8446, 19460)})
+            refuse_vault = True
+            with self.assertRaisesRegex(BecomeHomeError, "Vaultwarden"):
+                become_home._publish_routes(self.paths, lambda _line: None)
 
     def test_abandoning_puts_the_link_and_the_relay_back(self) -> None:
         from unittest.mock import patch
