@@ -6846,6 +6846,16 @@
               }
             ]
           },
+          "stand_in_job": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MachineSetup"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "standby_copy_at": {
             "anyOf": [
               {
@@ -7130,12 +7140,15 @@
         "type": "object"
       },
       "MachineSetup": {
-        "description": "The latest set-up or removal job of a computer still being added.",
+        "description": "The latest job of one kind for a computer: adding or removing it, or setting it up to stand in.",
         "properties": {
           "action": {
             "enum": [
               "setup",
-              "remove"
+              "remove",
+              "stand-in-setup",
+              "stand-in-copy",
+              "stand-in-off"
             ],
             "title": "Action",
             "type": "string"

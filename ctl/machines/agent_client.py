@@ -22,6 +22,7 @@ from ctl.store.control_state import ControlState
 from ctl.store.secrets import SecretStore
 
 TIMEOUT = 5.0
+SLOW_TIMEOUT = 30.0  # work that can first wake a disk, a graphics card or a program there
 UPLOAD_TIMEOUT = 300.0
 UPDATE_TIMEOUT = 180.0  # the machine fetches the release before it answers
 IN_MEMORY_LIMIT = 50 * 1024 * 1024  # a bigger folder is tarred into a temporary file instead
@@ -61,7 +62,7 @@ class AgentClient:
         return self._call("GET", "/v1/health")
 
     def facts(self) -> dict[str, Any]:
-        return self._call("GET", "/v1/facts")
+        return self._call("GET", "/v1/facts", timeout=SLOW_TIMEOUT)
 
     def system(self) -> dict[str, Any]:
         return self._call("GET", "/v1/system")
@@ -110,11 +111,11 @@ class AgentClient:
 
     def set_home(self, tailnet_ip: str) -> None:
         """Tell the machine where home is now: its new address, in the machine's settings and in its key line for home."""
-        self._call("PUT", "/v1/home", json={"home_tailnet_ip": tailnet_ip})
+        self._call("PUT", "/v1/home", json={"home_tailnet_ip": tailnet_ip}, timeout=SLOW_TIMEOUT)
 
     def set_stand_in(self, hash_text: str) -> None:
         """Give the machine the takeover passphrase's hash for its stand-in page ("" takes it away)."""
-        self._call("PUT", "/v1/stand-in", json={"hash": hash_text})
+        self._call("PUT", "/v1/stand-in", json={"hash": hash_text}, timeout=SLOW_TIMEOUT)
 
     def become_home(self, action: str, body: dict[str, Any] | None = None) -> None:
         """Start ``prepare``, ``start`` or ``abort`` of making this machine home; its progress is ``become_home_record``.
@@ -123,11 +124,11 @@ class AgentClient:
         """
         if action not in {"prepare", "start", "abort"}:
             raise ValueError(action)
-        self._call("POST", f"/v1/become-home/{action}", json=body)
+        self._call("POST", f"/v1/become-home/{action}", json=body, timeout=SLOW_TIMEOUT)
 
     def become_home_record(self) -> dict[str, Any]:
         """The machine's progress in becoming home (``state``: running, done or failed; ``step``, ``detail``, ``error``)."""
-        return self._call("GET", "/v1/become-home")
+        return self._call("GET", "/v1/become-home", timeout=SLOW_TIMEOUT)
 
     def _call(self, method: str, path: str, *, timeout: float = TIMEOUT, **options: Any) -> dict[str, Any]:
         name = self.machine.name
@@ -137,7 +138,8 @@ class AgentClient:
         headers = {"Authorization": f"Bearer {token}", **options.pop("headers", {})}
         url = f"http://{self.machine.tailnet_ip}:{AGENT_PORT}{path}"
         try:
-            with httpx.Client(timeout=timeout, transport=self._transport) as client:
+            # However long the answer may take, a machine that is off is known to be within TIMEOUT.
+            with httpx.Client(timeout=httpx.Timeout(timeout, connect=TIMEOUT), transport=self._transport) as client:
                 response = client.request(method, url, headers=headers, **options)
         except httpx.HTTPError as exc:
             raise MachineUnreachable(name, str(exc) or type(exc).__name__) from exc

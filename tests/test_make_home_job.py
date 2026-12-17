@@ -160,6 +160,8 @@ class Fakes(Effects):
         self.stamp, self.last = 0, ""
         self.now = 0.0
         self.items = lambda target, choices, paths_, log: ([], {"choice": "new"}, ["immich"])
+        self.ready_ssh = lambda log: self.note("ready_ssh")
+        self.open_root = lambda paths_, machines, log: self.note(f"open_root {' '.join(m.id for m in machines)}")
         self.agent = self._agent
         self.agent_record = self._record
         self.copy_core = lambda items, target, log, final: self.note(f"copy_core final={final}")
@@ -263,6 +265,8 @@ class RunCase(Case):
 
 
 SUCCESS = [
+    "ready_ssh",
+    "open_root big small",
     "agent prepare",
     "copy_core final=False",
     "jobs_busy",
@@ -324,6 +328,11 @@ class StepOrderTests(RunCase):
 
 
 class RollbackTests(RunCase):
+    def test_without_an_ssh_server_nothing_is_asked_of_the_new_home_or_paused(self) -> None:
+        fx = self.go(fail="ready_ssh")
+        self.assertEqual(fx.calls, ["ready_ssh"])
+        self.assertEqual((self.record()["state"], self.record()["paused"]), ("rolled_back", False))
+
     """A failure before the new home started puts back exactly what was done, newest first."""
 
     def calls_after(self, fx: Fakes, first: str) -> list[str]:
@@ -331,13 +340,13 @@ class RollbackTests(RunCase):
 
     def test_a_failure_in_prepare_changes_nothing_here(self) -> None:
         fx = self.go(fail="agent_prepare")
-        self.assertEqual(fx.calls, ["agent prepare"])
+        self.assertEqual(fx.calls, SUCCESS[:3])
         self.assertEqual(self.record()["state"], "rolled_back")
         self.assertTrue(self.record()["error"].startswith("Mu3Lab stayed on Big:"))
 
     def test_a_failure_in_the_first_copy_changes_nothing_here_either(self) -> None:
         fx = self.go(fail="copy_core")
-        self.assertEqual(fx.calls, ["agent prepare", "copy_core final=False"])
+        self.assertEqual(fx.calls, SUCCESS[:4])
 
     def test_a_failure_while_pausing_starts_the_core_again(self) -> None:
         fx = self.go(fail="stop_core")

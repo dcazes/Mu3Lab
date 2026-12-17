@@ -807,6 +807,14 @@ def _wake_stop(log: Log) -> None:
     _systemctl("stop", power.WAKE_UNIT, log=log)
 
 
+def _ready_ssh(log: Log) -> None:
+    """The new home reaches Docker here over SSH, so a home without an SSH server gets one first."""
+    from ctl.install import join as install_join
+
+    if why := install_join.ready_ssh_server(log):
+        raise MakeHomeError(why)
+
+
 def _agent(machine: Machine, action: str, body: dict[str, Any] | None, paths: RuntimePaths) -> None:
     agent_client.AgentClient(machine, paths).become_home(action, body)
 
@@ -822,6 +830,8 @@ class Effects:
     items: Callable[
         [Machine, Choices, RuntimePaths, Log], tuple[list[core_move.CoreItem], dict[str, str], list[str]]
     ] = _items
+    ready_ssh: Callable[[Log], None] = _ready_ssh
+    open_root: Callable[..., None] = core_move.open_root
     agent: Callable[[Machine, str, dict[str, Any] | None, RuntimePaths], None] = _agent
     agent_record: Callable[[Machine, RuntimePaths], dict[str, Any]] = _agent_record
     copy_core: Callable[..., None] = core_move.copy_core
@@ -921,6 +931,8 @@ def _follow(job: Job, action: str, body: dict[str, Any] | None, seconds: float, 
 
 
 def prepare(job: Job) -> None:
+    job.fx.ready_ssh(job.log)
+    job.fx.open_root(job.paths, (job.old, job.target), job.log)
     _follow(job, "prepare", None, PREPARE_WAIT)
 
 

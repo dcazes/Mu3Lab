@@ -93,7 +93,20 @@ describe('Home and standby', () => {
 describe('standing in', () => {
   it('needs the passphrase twice, then sets the machine up', async () => {
     const fetchMock = stubFetch((path) =>
-      path === '/api/v1/machines/small/stand-in' ? { ok: true, job: {} } : undefined,
+      path === '/api/v1/machines/small/stand-in'
+        ? { ok: true, job: { id: 'j1' } }
+        : path === '/api/v1/jobs/j1'
+          ? {
+              job: {
+                id: 'j1',
+                service_id: 'system:machines',
+                action: 'stand-in-setup',
+                state: 'failed',
+                detail: 'No SSH.',
+              },
+              events: [],
+            }
+          : undefined,
     );
     renderWithDashboard(<StandInCard machine={detail()} onChange={vi.fn()} />, dashboardData([]));
     fireEvent.click(screen.getByRole('button', { name: 'Set up standing in' }));
@@ -110,6 +123,29 @@ describe('standing in', () => {
         { enabled: true, passphrase: 'correct horse battery' },
       ]),
     );
+    // The job's window opens, so a failure is never silent.
+    expect(await screen.findByText('No SSH.')).toBeInTheDocument();
+  });
+
+  it('shows a running set-up instead of the button, and why the last one stopped', () => {
+    stubFetch(() => undefined);
+    const job = { job_id: 'j1', action: 'stand-in-setup', state: 'running', detail: 'Setting up.' } as const;
+    const { unmount } = renderWithDashboard(
+      <StandInCard machine={detail({ stand_in_job: job })} onChange={vi.fn()} />,
+      dashboardData([]),
+    );
+    expect(screen.getByRole('button', { name: 'See progress' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Set up standing in' })).toBeNull();
+    unmount();
+    renderWithDashboard(
+      <StandInCard
+        machine={detail({ stand_in_job: { ...job, state: 'failed', detail: 'Small PC didn’t answer.' } })}
+        onChange={vi.fn()}
+      />,
+      dashboardData([]),
+    );
+    expect(screen.getByRole('alert')).toHaveTextContent('Small PC didn’t answer.');
+    expect(screen.getByRole('button', { name: 'Set up standing in' })).toBeInTheDocument();
   });
 
   it('names the page to open on a machine that is set up', () => {

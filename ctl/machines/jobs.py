@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from ctl.alerts import checks as alert_checks
+from ctl.drives import transfer
 from ctl.host.runtime import RuntimePaths
 from ctl.machines import join, leaving, moves, power, readdress, registry, standby, turn_off, versions
 from ctl.machines.agent_client import MachineUnreachable
@@ -216,7 +217,7 @@ def _standby(store: JobStore, job: dict[str, Any], action: str, actor: str) -> N
         else:
             standby.switch_off(machine, log)
             done = f"{machine.name} no longer stands in."
-    except (standby.StandbyError, LookupError, OSError, MachineUnreachable) as exc:
+    except (standby.StandbyError, transfer.TransferError, LookupError, OSError, MachineUnreachable) as exc:
         store.transition(job_id, "failed", actor=actor, detail=redact(str(exc)), error_code="standby_failed")
         return
     store.transition(job_id, "succeeded", actor=actor, detail=done, step_id="complete")

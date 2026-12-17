@@ -2658,10 +2658,10 @@ class MachineFacts(ApiModel):
 
 
 class MachineSetup(ApiModel):
-    """The latest set-up or removal job of a computer still being added."""
+    """The latest job of one kind for a computer: adding or removing it, or setting it up to stand in."""
 
     job_id: str
-    action: Literal["setup", "remove"]
+    action: Literal["setup", "remove", "stand-in-setup", "stand-in-copy", "stand-in-off"]
     # queued, running, failed, cancelled or succeeded.
     state: str
     # What it is doing, or for a failed job why it stopped (a sentence).
@@ -2731,6 +2731,8 @@ class MachineDetail(MachineView):
     cannot_forget: str = ""
     # The apps whose old copy on this machine Remove deletes first, by name.
     remove_deletes: list[str] = []
+    # The latest job that set it up to stand in, refreshed its copy or switched that off.
+    stand_in_job: MachineSetup | None = None
 
 
 class LostAppBackup(ApiModel):

@@ -155,6 +155,8 @@ class SystemTests(unittest.TestCase):
             result = actions.ensure_runtime_layout(Path("/srv/mu3lab"), "tester", _silent)
         self.assertTrue(result["ok"])
         self.assertIn(["install", "-d", "-m", "0700", "/srv/mu3lab/state"], seen)
+        # Moving home swaps folders beside state/, so the operator's group may write in the root.
+        self.assertIn(["install", "-d", "-m", "0770", "/srv/mu3lab"], seen)
         self.assertIn(["chown", "root:tester", "/srv/mu3lab"], seen)
         self.assertIn("/srv/mu3lab/state", seen[-1])
 

@@ -2545,6 +2545,8 @@ address sends people back to the main one once home serves again.
   user allowing only `mu3lab-wake lan on|off` and `mu3lab-wake wifi on|off` (persisting through the
   existing `mu3lab-wol@` unit and a matching `mu3lab-wowlan` unit). Older machines get it at their next
   update.
+- The same helper's `ssh on` installs OpenSSH on a home that never joined another and so has none. Setting a
+  machine up to stand in and Move home run it first (2026-12-16): the other machine reaches Docker here over SSH.
 - Machine page: Wake-on-LAN and Wake-on-Wi-Fi switches, greyed with how to enable when the hardware
   can't (BIOS names, "this Wi-Fi card can't wake the computer"), and **Test wake**.
 - **Wake for backups** is offered on every machine, the home included.
