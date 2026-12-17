@@ -339,6 +339,15 @@ class AbortTests(BecomeHomeCase):
         self.assertEqual(become_home.read_record(self.paths)["state"], "done")
         self.assertEqual(become_home.read_record(self.paths)["action"], "abort")
 
+    def test_what_stopped_a_takeover_is_still_told_after_it_was_undone(self) -> None:
+        data = json.loads(json.dumps(DATA)) | {"stand_in": True}
+        with self.assertRaises(BecomeHomeError):
+            become_home.start(self.paths, data, lambda _line: None, Fakes(fail="start_apps"))
+        self.assertTrue(str(become_home.read_record(self.paths)["address"]).startswith("https://y:"))
+        become_home.abort(self.paths, lambda _line: None, Fakes())
+        record = become_home.read_record(self.paths)
+        self.assertEqual((record["action"], record["state"], record["cause"]), ("abort", "done", "start_apps failed."))
+
     def test_abort_before_the_swap_moves_nothing_and_can_run_twice(self) -> None:
         for _ in range(2):
             become_home.abort(self.paths, lambda _line: None, Fakes())

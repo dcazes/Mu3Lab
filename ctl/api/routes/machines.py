@@ -193,7 +193,7 @@ def _home_status(person: IdentityData) -> models.HomeStatus:
             "since": epoch["since"],
             "reason": epoch["reason"],
             "address_mode": "swap" if tailscale_share.can_rename_devices() else "own",
-            "addresses": [f"https://{name.rstrip('.')}" for name in dict.fromkeys(names) if name],
+            "addresses": [home_address.dashboard_url(name) for name in dict.fromkeys(names) if name],
             "stand_ins": standby.status() if is_admin else [],
             "settings": {k: v for k, v in state.home_settings().items() if k != "hand_back_snoozed_until"}
             if is_admin

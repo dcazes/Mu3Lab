@@ -86,7 +86,7 @@ def _when(epoch: float | None) -> str:
 _STYLE = """
 body{margin:0;font:16px/1.5 system-ui,sans-serif;background:#0e0f13;color:#e8e9ee;display:grid;place-items:center;min-height:100vh}
 main{max-width:30rem;padding:2rem;border-radius:14px;background:#17181d;border:1px solid #2a2c33}
-h1{font-size:1.35rem;margin:0 0 .75rem}p{color:#b7b9c2}.warn{color:#f0c36b}.bad{color:#ff8a8a}
+h1{font-size:1.35rem;margin:0 0 .75rem}p{color:#b7b9c2}.warn{color:#f0c36b}.bad{color:#ff8a8a}a{color:#e58fb0}
 input[type=password]{width:100%;box-sizing:border-box;padding:.6rem;border-radius:8px;border:1px solid #3a3d46;background:#0e0f13;color:inherit;font:inherit}
 label{display:block;margin:.75rem 0}button{margin-top:.5rem;padding:.6rem 1.1rem;border:0;border-radius:8px;background:#c4547e;color:#fff;font:inherit;cursor:pointer}
 """
@@ -138,17 +138,26 @@ def page(
 
 def progress_page(address: str) -> str:
     """While standing in starts: follows ``/stand-in/status``, then opens the dashboard."""
-    target = json.dumps(address)
+    # The dashboard opens only when this start is done. ``taking_over`` false without that means the program
+    # ended; asked twice, since it may have ended just before it wrote its last word. No answer at all can be
+    # a finished start this page slept through (the agent stops then), so it offers the address.
     script = (
-        "const go=" + target + ";let done=false;async function tick(){try{const r=await fetch('/stand-in/status',"
-        "{cache:'no-store'});const s=await r.json();document.getElementById('d').textContent=s.detail||'';"
-        "if(s.state==='failed'){document.getElementById('e').textContent=s.error||'It stopped.';return}"
-        "if(s.state==='done'){done=true}}catch(e){if(done&&go){location.href=go;return}}"
-        "if(done&&go){location.href=go;return}setTimeout(tick,3000)}tick();"
+        "let go=" + json.dumps(address) + ",ended=0,silent=0;const el=id=>document.getElementById(id);"
+        "const show=(id,text)=>el(id).textContent=text||'';"
+        "function stop(why){show('t','Mu3Lab didn’t start here');show('e',why||'It stopped.');"
+        "show('n','Turn the home machine on again. Once it has sent a new copy, this can be tried again.')}"
+        "async function tick(){try{const r=await fetch('/stand-in/status',{cache:'no-store'});const s=await r.json();"
+        "silent=0;el('a').hidden=true;show('d',s.detail);if(s.address)go=s.address;"
+        "if(s.action==='start'&&s.state==='done'){if(go)location.href=go;return}"
+        "if(s.action==='abort'&&s.state==='done'){stop(s.cause);return}"
+        "ended=s.taking_over?0:ended+1;if(ended>1){stop(s.error||s.cause);return}"
+        "show('e',s.error||s.cause)"
+        "}catch(e){if(++silent>4&&go){el('a').href=go;el('a').hidden=false}}setTimeout(tick,3000)}tick();"
     )
     body = (
-        "<h1>Starting Mu3Lab here…</h1><p>This takes a few minutes. The dashboard opens by itself.</p>"
-        '<p id="d"></p><p class="bad" id="e"></p>'
+        '<h1 id="t">Starting Mu3Lab here…</h1>'
+        '<p id="n">This takes a few minutes. The dashboard opens by itself: wait for it here.</p>'
+        '<p id="d"></p><p class="bad" id="e"></p><p><a id="a" hidden>No answer for a while. Open Mu3Lab</a></p>'
         f"<script>{script}</script>"
     )
     return _document(body)

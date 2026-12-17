@@ -70,7 +70,7 @@ class RenamePlan:
     renames: tuple[Rename, ...]  # in order
     manual: bool  # the administrator does them; ``steps`` says how
     steps: tuple[str, ...]
-    wait_for: tuple[str, ...]  # the labels that must show on the tailnet when it is done
+    wait_for: tuple[tuple[str, str], ...]  # which device (its ID) must show which label when it is done
 
 
 @dataclass(frozen=True)
@@ -80,7 +80,7 @@ class AddressChange:
     choice: str
     done: tuple[Rename, ...] = ()
     manual: bool = False
-    original: tuple[str, ...] = ()  # the labels the machines had before, to wait for when undoing by hand
+    original: tuple[tuple[str, str], ...] = ()  # each device's ID and the label it had before, to wait for when undoing
     old_dns_name: str = ""  # the old home's private name from now on
     new_dns_name: str = ""  # the new home's private name from now on: what people open
 
@@ -113,17 +113,31 @@ def rename_plan(old: Device, target: Device, keep_name_for_old: str, can_rename:
         f"Then do the same for {target.name} ({target.label}) and call it {name}.",
         f"Last, call {old.name} {keep_name_for_old}.",
     )
-    return RenamePlan(renames, not can_rename, steps if not can_rename else (), (name, keep_name_for_old))
+    return RenamePlan(
+        renames, not can_rename, steps if not can_rename else (), ((target.id, name), (old.id, keep_name_for_old))
+    )
 
 
-def seen_labels(status_json: str) -> set[str]:
-    """Every private name's first part in ``tailscale status --json``: this machine's and its peers'."""
+def seen_labels(status_json: str) -> dict[str, str]:
+    """Each device's ID and the first part of its private name in ``tailscale status --json``: this machine and its peers."""
     try:
         data = json.loads(status_json)
     except ValueError:
-        return set()
+        return {}
     machines = [data.get("Self") or {}, *(data.get("Peer") or {}).values()] if isinstance(data, dict) else []
-    return {label_of(str(item["DNSName"])) for item in machines if isinstance(item, dict) and item.get("DNSName")}
+    return {
+        str(item.get("ID") or ""): label_of(str(item["DNSName"]))
+        for item in machines
+        if isinstance(item, dict) and item.get("DNSName")
+    }
+
+
+def dashboard_url(dns_name: str) -> str:
+    """Where people open the dashboard at a machine's private name; the bare name is sign-in's."""
+    from ctl.install.common import DASHBOARD_SERVE_PORT
+
+    host = dns_name.strip(".")
+    return f"https://{host}:{DASHBOARD_SERVE_PORT}" if host else ""
 
 
 def _status() -> str:
@@ -135,15 +149,17 @@ def _status() -> str:
 
 
 def _wait(
-    labels: tuple[str, ...],
+    wanted: tuple[tuple[str, str], ...],
     seconds: float,
     status: Callable[[], str],
     sleep: Callable[[float], None],
     clock: Callable[[], float],
 ) -> bool:
+    """Wait until each device itself shows its label: when two swap names, both names are there from the start."""
     deadline = clock() + seconds
     while True:
-        if set(labels) <= seen_labels(status()):
+        seen = seen_labels(status())
+        if all(seen.get(device) == label for device, label in wanted):
             return True
         if clock() >= deadline:
             return False
@@ -182,7 +198,7 @@ def move_address(
     change = AddressChange(
         "keep",
         manual=plan.manual,
-        original=(plan.renames[0].device.label, plan.renames[1].device.label),
+        original=tuple((step.device.id, step.device.label) for step in plan.renames[:2]),
         old_dns_name=f"{keep_name_for_old}.{suffix}",
         new_dns_name=old.dns_name.strip("."),
     )
@@ -225,7 +241,7 @@ def undo_address(
     if change.choice != "keep":
         return
     if change.manual:
-        log(f"Put the machines' names back in Tailscale: {' and '.join(change.original)}.")
+        log(f"Put the machines' names back in Tailscale: {' and '.join(label for _, label in change.original)}.")
         log(f"Open {ADMIN_PAGE}. Mu3Lab carries on as soon as both show.")
         if not _wait(change.original, WAIT_SECONDS, status, sleep, clock):
             raise AddressError("The machines' names weren't put back in Tailscale. Do it by hand.")
@@ -239,3 +255,5 @@ def undo_address(
             failed.append(f"{step.device.name} (should be {step.device.label}): {exc}")
     if failed:
         raise AddressError("Some machines kept their new names: " + "; ".join(failed))
+    if change.done and not _wait(change.original, API_WAIT_SECONDS, status, sleep, clock):
+        raise AddressError("Tailscale hasn't shown the machines' old names again yet.")

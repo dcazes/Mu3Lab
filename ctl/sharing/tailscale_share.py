@@ -289,21 +289,32 @@ def can_rename_devices(paths: RuntimePaths | None = None) -> bool:
     Tailscale can't be asked which permissions a credential holds, so anything not proved is "no"
     and renaming falls back to steps the administrator does by hand.
     """
-    return bool(_credentials(paths).get("rename"))
+    return may_rename(_credentials(paths))
+
+
+def may_rename(saved: Any) -> bool:
+    """Whether a saved credential has proved it may rename devices.
+
+    Not the older ``rename`` mark: it was set although Tailscale had refused (a 404, see ``rename_device``).
+    """
+    return isinstance(saved, dict) and saved.get("renames") is True
 
 
 def rename_device(node_id: str, name: str) -> None:
     """Give a device (by its Tailscale ID) a new machine name; its private address changes with it."""
     if not re.fullmatch(r"[A-Za-z0-9]+", node_id) or not _LABEL.fullmatch(name):
         raise TailscaleError("That isn't a name Tailscale accepts for a machine.")
-    _request("POST", f"/device/{node_id}/name", body={"name": name}, needs=(RENAME_LABEL,))
+    response = _request("POST", f"/device/{node_id}/name", body={"name": name}, needs=(RENAME_LABEL,))
+    if response.status_code == 404:
+        # What Tailscale answers, rather than 403, when the credential may not see the device.
+        raise TailscaleError(f"the saved Tailscale key may not rename machines. It needs {RENAME_LABEL}.")
 
 
 def allow_rename(node_id: str, name: str, paths: RuntimePaths | None = None) -> None:
     """Prove the saved credential may rename devices, by giving this server the name it already has, and remember it."""
     rename_device(node_id, name)
     creds = _credentials(paths)
-    SecretStore(paths or RuntimePaths()).put(SCOPE, NAME, {**creds, "rename": True})
+    SecretStore(paths or RuntimePaths()).put(SCOPE, NAME, {**creds, "renames": True})
 
 
 def machine_page() -> str:

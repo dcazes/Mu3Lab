@@ -341,7 +341,7 @@ export function FileSharingSection({
         </Card>
       )}
 
-      {people.length > 0 && (
+      {(people.length > 0 || (admin && ready)) && (
         <p className="hint">
           <ShieldCheck />
           <span>

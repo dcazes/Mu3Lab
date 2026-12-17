@@ -489,12 +489,37 @@ def turn_on(log: Log, paths: RuntimePaths | None = None) -> None:
         _turn_on(log, paths)
 
 
+def _home_elsewhere(log: Log, paths: RuntimePaths | None) -> bool:
+    """Whether another machine became home while this one was off: this one then steps down instead of starting.
+
+    ``PowerError`` while one is still taking over. The same questions as the dashboard's start-up guard,
+    asked before sign-in and the links start here. A fault in asking never keeps a lone home off.
+    """
+    from ctl.machines import home_guard
+
+    paths = paths or RuntimePaths()
+    try:
+        newer = home_guard.check(paths)
+        taking = "" if newer else home_guard.taking_over(paths)
+    except Exception as exc:
+        log(f"The check for another home couldn't run, so Mu3Lab starts here: {exc}")
+        return False
+    if taking:
+        raise PowerError(f"{taking} is taking over Mu3Lab now. Wait for it to finish before turning on here.")
+    if newer:
+        log("Another machine serves Mu3Lab now, so this one steps down instead of starting.")
+        home_guard._launch_step_down(newer[2])
+    return bool(newer)
+
+
 def _turn_on(log: Log, paths: RuntimePaths | None = None) -> None:
     from ctl.catalog.registry import load
 
     record = read(paths)
     if record is None:
         log("Mu3Lab is already on.")
+        return
+    if _home_elsewhere(log, paths):
         return
     containers: list[dict[str, Any]] = list(reversed(record.get("containers") or []))
     record.update(state="turning_on", done=0, total=len(containers), error="")

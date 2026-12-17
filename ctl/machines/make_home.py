@@ -586,7 +586,7 @@ def request(
         target_name=target.name,
         old_name=old.name,
         choices=chosen.__dict__,
-        address=f"https://{dns_name}" if dns_name else "",
+        address=home_address.dashboard_url(dns_name),
         steps=[],
         minutes=max(1, math.ceil(found.downtime_seconds / 60)),
         paused=False,
@@ -1004,8 +1004,7 @@ def address(job: Job) -> None:
         job.change = exc.change
         raise
     job.change = change
-    host = change.new_dns_name.strip(".")
-    write_record(job.paths, steps=[], address=f"https://{host}" if host else "")
+    write_record(job.paths, steps=[], address=home_address.dashboard_url(change.new_dns_name))
 
 
 def start_input(

@@ -7,6 +7,7 @@ questions are fakes. Real machines are checked live.
 from __future__ import annotations
 
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -15,7 +16,8 @@ from unittest.mock import patch
 from cryptography.fernet import Fernet
 
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import home_guard, passphrase, stand_in, stand_in_page, standby
+from ctl.machines import agent as agent_module
+from ctl.machines import become_home, home_guard, passphrase, stand_in, stand_in_page, standby
 from ctl.machines.agent import Agent, _PathsWithState
 from ctl.sharing import tailscale_share
 from ctl.store.control_state import ControlState
@@ -88,7 +90,7 @@ class InputFromTheCopy(Case):
         )
 
     def test_the_page_promises_homes_address_only_when_it_can_be_taken_over(self) -> None:
-        self.copy_store.put(tailscale_share.SCOPE, tailscale_share.NAME, {"rename": True})
+        self.copy_store.put(tailscale_share.SCOPE, tailscale_share.NAME, {"renames": True})
         self.assertTrue(stand_in.copy_facts(self.paths)["can_rename"])
         self.copy.set_machine("big", node_id="")
         self.assertFalse(stand_in.copy_facts(self.paths)["can_rename"])
@@ -175,6 +177,62 @@ class AgentStandIn(Case):
         self.assertEqual((health["generation"], health["diverged"]), (6, "state.diverged-20261210-100000"))
 
 
+class TakingOver(Case):
+    def active(self, *units: str):
+        return patch.object(become_home, "_active", lambda unit: unit in units)
+
+    def test_homes_files_are_refused_while_this_machine_takes_over_and_while_it_undoes_that(self) -> None:
+        agent = Agent(self.paths)
+        with self.active(stand_in.UNIT):
+            self.assertTrue(agent.stand_in_status()["taking_over"])
+            with self.assertRaisesRegex(agent_module.BadRequest, "taking over"):
+                agent.put_project("immich", Path("/nonexistent"), "0")
+        with self.active():
+            self.assertFalse(agent.stand_in_status()["taking_over"])
+
+    def test_move_homes_program_counts_for_its_start_and_undo_but_not_for_getting_ready(self) -> None:
+        with self.active(become_home.UNIT):
+            for action, state, counts in (
+                ("prepare", "running", False),
+                ("start", "running", True),
+                ("start", "failed", True),
+                ("abort", "running", True),
+                ("abort", "done", False),  # the old home starts again at this moment
+            ):
+                become_home.write_record(self.paths, action=action, state=state)
+                self.assertEqual(become_home.starting(self.paths), counts, (action, state))
+        become_home.write_record(self.paths, action="start", state="running")
+        with self.active():  # it was killed: its record alone keeps no home off
+            self.assertFalse(become_home.starting(self.paths))
+
+
+class FollowingTheTakeover(Case):
+    def launch(self, **result: object) -> None:
+        answer = subprocess.CompletedProcess([], **({"returncode": 0, "stdout": "", "stderr": ""} | result))  # type: ignore[arg-type]
+        with patch.object(stand_in.subprocess, "run", return_value=answer):
+            stand_in.launch(self.paths)
+
+    def test_the_page_never_reads_the_end_of_an_earlier_run(self) -> None:
+        for old in ({"action": "prepare", "state": "done"}, {"action": "abort", "state": "done", "cause": "Old."}):
+            become_home.write_record(self.paths, **old)
+            self.launch()
+            status = Agent(self.paths).stand_in_status()
+            self.assertEqual((status["action"], status["state"], status["cause"]), ("start", "running", ""))
+
+    def test_a_start_that_never_ran_leaves_the_record_as_it_was(self) -> None:
+        become_home.write_record(self.paths, action="prepare", state="done")
+        with self.assertRaises(stand_in.StandInError):
+            self.launch(returncode=1, stderr="no such unit")
+        record = become_home.read_record(self.paths)
+        self.assertEqual((record["action"], record["state"]), ("prepare", "done"))
+
+    def test_the_page_opens_the_dashboard_only_for_a_finished_start(self) -> None:
+        text = stand_in_page.progress_page("https://small.t.ts.net:8446")
+        self.assertIn("s.action==='start'&&s.state==='done'", text)
+        self.assertEqual(text.count("location.href"), 1)
+        self.assertIn("s.cause", text)
+
+
 class Guard(unittest.TestCase):
     def test_a_newer_home_elsewhere_makes_this_one_step_down(self) -> None:
         answers = {"100.64.0.2": {"generation": 5, "machine_id": "small"}, "100.64.0.3": {}}
@@ -203,6 +261,27 @@ class Guard(unittest.TestCase):
             patch("ctl.host.runtime.RuntimePaths", return_value=paths),
         ):
             self.assertEqual(home_guard.main(["check"]), 0)
+        launch.assert_not_called()
+
+    def test_a_home_waits_while_another_machine_is_taking_over(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        paths = RuntimePaths(Path(folder.name) / "mu3lab")
+        paths.state.mkdir(parents=True)
+        self.assertEqual(home_guard.taking_over(paths, ask=lambda _a: {"taking_over": True}), "")  # no database yet
+        state = ControlState(paths.state / "mu3lab.db")
+        state.ensure_home_machine("Big", "big")
+        state.add_machine("small", "Small", NOW, node_id="n-small", tailnet_ip="100.64.0.2")
+        self.assertEqual(home_guard.taking_over(paths, ask=lambda _a: {"taking_over": True}), "Small")
+        self.assertEqual(home_guard.taking_over(paths, ask=lambda _a: {"state": "done", "taking_over": False}), "")
+        self.assertEqual(home_guard.taking_over(paths, ask=lambda _a: {}), "")  # off, or an older version
+        with (
+            patch.object(home_guard, "_ask", lambda _a: {}),
+            patch.object(home_guard, "taking_over", return_value="Small"),
+            patch.object(home_guard, "_launch_step_down") as launch,
+            patch("ctl.host.runtime.RuntimePaths", return_value=paths),
+        ):
+            self.assertEqual(home_guard.main(["check"]), 1)
         launch.assert_not_called()
 
     def test_stepping_down_keeps_the_state_aside_and_takes_up_the_kit(self) -> None:

@@ -47,7 +47,7 @@ from ctl.catalog.registry import load as load_registry
 from ctl.engine.service_state import home_address, tailnet_dns_name, tailnet_ip
 from ctl.host import compute, hostinfo
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import AGENT_PORT, HASH_HEADER, KEY_MARKER, PROTOCOL, stand_in_page
+from ctl.machines import AGENT_PORT, HASH_HEADER, INCOMING, KEY_MARKER, PROTOCOL, stand_in_page
 from ctl.manifest.models import APP_ID
 from ctl.status import resource_usage
 from ctl.status.host import observe_machine
@@ -152,6 +152,8 @@ class Agent:
             # Plan 16.7: the home generation it follows, and the state a step-down kept aside ("" if none).
             "generation": home_guard.read(self.paths.state),
             "diverged": home_guard.diverged(self.paths.root),
+            # Home's copy is still here to stand in from: a takeover that was undone used it up.
+            "copy": (self.paths.root / INCOMING / "mu3lab.db").is_file(),
         }
 
     def facts(self) -> dict[str, Any]:
@@ -292,7 +294,12 @@ class Agent:
 
     def put_project(self, app_id: str, archive: Path, sha256: str) -> None:
         """Replace ``projects/<app>`` with the folder in ``archive``, keeping the old one as ``.previous``."""
+        from ctl.machines import become_home
+
         _check_project(app_id)
+        if become_home.starting(self.paths):
+            # Home came back in the middle: its link would take the ports this machine is about to use.
+            raise BadRequest("This machine is taking over as home.")
         if not hmac.compare_digest(_sha256(archive), sha256.lower()):
             raise BadRequest("The project folder arrived damaged.")
         projects = self.paths.projects
@@ -445,7 +452,7 @@ class Agent:
 
     def stand_in(self, given: str, confirmed: bool) -> tuple[bool, str]:
         """Check the passphrase and start standing in; (started, the page to show)."""
-        from ctl.machines import passphrase, stand_in
+        from ctl.machines import home_address, passphrase, stand_in
 
         facts, has_hash = self._stand_in_facts()
         reason = stand_in_page.offer(facts, time.monotonic() - self.home_heard, has_hash, self._stand_in_busy())
@@ -466,13 +473,14 @@ class Agent:
         except (stand_in.StandInError, OSError, subprocess.SubprocessError) as exc:
             return False, self.stand_in_view(f"Standing in couldn't start: {exc}")
         address = facts.get("home_dns_name") if facts.get("can_rename") else tailnet_dns_name()
-        return True, stand_in_page.progress_page(f"https://{str(address or '').rstrip('.')}" if address else "")
+        return True, stand_in_page.progress_page(home_address.dashboard_url(str(address or "")))
 
     def stand_in_status(self) -> dict[str, Any]:
         from ctl.machines import become_home
 
         record = become_home.read_record(self.paths)
-        return {key: record.get(key, "") for key in ("state", "step", "detail", "error")}
+        shown = {key: record.get(key, "") for key in ("action", "state", "step", "detail", "error", "cause", "address")}
+        return shown | {"taking_over": become_home.starting(self.paths)}
 
     def become_home_record(self) -> dict[str, Any]:
         from ctl.machines import become_home
