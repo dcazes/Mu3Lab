@@ -47,7 +47,7 @@ from ctl.catalog.registry import load as load_registry
 from ctl.engine.service_state import home_address, tailnet_dns_name, tailnet_ip
 from ctl.host import compute, hostinfo
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import AGENT_PORT, HASH_HEADER, KEY_MARKER, PROTOCOL, stand_in_page
+from ctl.machines import AGENT_PORT, HASH_HEADER, INCOMING, KEY_MARKER, PROTOCOL, stand_in_page
 from ctl.manifest.models import APP_ID
 from ctl.status import resource_usage
 from ctl.status.host import observe_machine
@@ -152,6 +152,8 @@ class Agent:
             # Plan 16.7: the home generation it follows, and the state a step-down kept aside ("" if none).
             "generation": home_guard.read(self.paths.state),
             "diverged": home_guard.diverged(self.paths.root),
+            # Home's copy is still here to stand in from: a takeover that was undone used it up.
+            "copy": (self.paths.root / INCOMING / "mu3lab.db").is_file(),
         }
 
     def facts(self) -> dict[str, Any]:
@@ -477,7 +479,7 @@ class Agent:
         from ctl.machines import become_home
 
         record = become_home.read_record(self.paths)
-        shown = {key: record.get(key, "") for key in ("state", "step", "detail", "error")}
+        shown = {key: record.get(key, "") for key in ("action", "state", "step", "detail", "error", "cause", "address")}
         return shown | {"taking_over": become_home.starting(self.paths)}
 
     def become_home_record(self) -> dict[str, Any]:

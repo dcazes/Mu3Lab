@@ -9,7 +9,7 @@ from typing import ClassVar
 from unittest.mock import patch
 
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import jobs, registry, upkeep
+from ctl.machines import jobs, registry, standby, upkeep
 from ctl.machines.agent_client import MachineUnreachable
 from ctl.store import records
 from ctl.store.control_state import ControlState
@@ -139,6 +139,19 @@ class UpkeepTests(unittest.TestCase):
         ):
             upkeep.send_links(paths=self.paths)
         self.assertEqual(sent, ["links True", "relay box"])
+
+    def test_a_stand_in_that_used_up_its_copy_is_due_a_new_one(self) -> None:
+        self.add("box", "on")
+        stamp = registry.now()
+        self.state.set_machine("box", can_stand_in=1, standby_copy_at=stamp, standby_copy_fingerprint="same")
+        records.put(*standby.LOOKED, {"at": {"box": stamp, "other": stamp}, "fingerprint": "same"}, self.paths)
+        self.look()  # an older version says nothing about its copy
+        self.assertEqual(registry.get("box", self.paths).standby_copy_fingerprint, "same")
+        with patch.object(FakeAgent, "health", lambda _self: {"ok": True, "booted_at": "", "copy": False}):
+            self.look()
+        box = registry.get("box", self.paths)
+        self.assertEqual((box.standby_copy_at, box.standby_copy_fingerprint), (None, None))
+        self.assertEqual(records.get(*standby.LOOKED, self.paths)["at"], {"other": stamp})
 
     def test_a_machine_woken_by_hand_tells_the_people_who_asked(self) -> None:
         self.add("box", "asleep")

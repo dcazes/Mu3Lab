@@ -33,6 +33,7 @@ HASH_HEADER = "X-Mu3Lab-Sha256"  # a project folder upload to the agent: the tar
 PROTOCOL = 1  # what a joining computer and its agent speak; a different number is refused at join
 KEY_MARKER = "mu3lab-home"  # the comment on home's SSH key, so the agent can find and remove its line
 PREVIOUS_HOME = "state.previous-home"  # home's own state, kept on the old home after Make home (docs 14.6)
+INCOMING = "state.incoming"  # on another machine: home's state, waiting to take the place of its own
 RSYNC_PORT = 7733  # a move's temporary rsync daemon, on the receiving machine's tailnet address
 STATES = MACHINE_STATES
 POWER = MACHINE_POWER

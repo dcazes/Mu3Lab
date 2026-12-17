@@ -7,6 +7,7 @@ questions are fakes. Real machines are checked live.
 from __future__ import annotations
 
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -177,20 +178,59 @@ class AgentStandIn(Case):
 
 
 class TakingOver(Case):
-    def test_homes_files_are_refused_only_while_this_machine_is_taking_over(self) -> None:
-        agent = Agent(self.paths)
-        refused = self.assertRaisesRegex(agent_module.BadRequest, "taking over")
-        become_home.write_record(self.paths, action="start", state="running", step="start_apps")
-        self.assertTrue(agent.stand_in_status()["taking_over"])
-        with refused:
-            agent.put_project("immich", Path("/nonexistent"), "0")
-        become_home.write_record(self.paths, action="abort", state="done")
-        self.assertFalse(agent.stand_in_status()["taking_over"])
+    def active(self, *units: str):
+        return patch.object(become_home, "_active", lambda unit: unit in units)
 
-    def test_a_record_a_crash_left_behind_stops_counting(self) -> None:
-        record = {"action": "start", "state": "running", "updated_at": "2026-01-01T00:00:00+00:00"}
-        (self.paths.state / become_home.RECORD).write_text(json.dumps(record))
-        self.assertFalse(become_home.starting(self.paths))
+    def test_homes_files_are_refused_while_this_machine_takes_over_and_while_it_undoes_that(self) -> None:
+        agent = Agent(self.paths)
+        with self.active(stand_in.UNIT):
+            self.assertTrue(agent.stand_in_status()["taking_over"])
+            with self.assertRaisesRegex(agent_module.BadRequest, "taking over"):
+                agent.put_project("immich", Path("/nonexistent"), "0")
+        with self.active():
+            self.assertFalse(agent.stand_in_status()["taking_over"])
+
+    def test_move_homes_program_counts_for_its_start_and_undo_but_not_for_getting_ready(self) -> None:
+        with self.active(become_home.UNIT):
+            for action, state, counts in (
+                ("prepare", "running", False),
+                ("start", "running", True),
+                ("start", "failed", True),
+                ("abort", "running", True),
+                ("abort", "done", False),  # the old home starts again at this moment
+            ):
+                become_home.write_record(self.paths, action=action, state=state)
+                self.assertEqual(become_home.starting(self.paths), counts, (action, state))
+        become_home.write_record(self.paths, action="start", state="running")
+        with self.active():  # it was killed: its record alone keeps no home off
+            self.assertFalse(become_home.starting(self.paths))
+
+
+class FollowingTheTakeover(Case):
+    def launch(self, **result: object) -> None:
+        answer = subprocess.CompletedProcess([], **({"returncode": 0, "stdout": "", "stderr": ""} | result))  # type: ignore[arg-type]
+        with patch.object(stand_in.subprocess, "run", return_value=answer):
+            stand_in.launch(self.paths)
+
+    def test_the_page_never_reads_the_end_of_an_earlier_run(self) -> None:
+        for old in ({"action": "prepare", "state": "done"}, {"action": "abort", "state": "done", "cause": "Old."}):
+            become_home.write_record(self.paths, **old)
+            self.launch()
+            status = Agent(self.paths).stand_in_status()
+            self.assertEqual((status["action"], status["state"], status["cause"]), ("start", "running", ""))
+
+    def test_a_start_that_never_ran_leaves_the_record_as_it_was(self) -> None:
+        become_home.write_record(self.paths, action="prepare", state="done")
+        with self.assertRaises(stand_in.StandInError):
+            self.launch(returncode=1, stderr="no such unit")
+        record = become_home.read_record(self.paths)
+        self.assertEqual((record["action"], record["state"]), ("prepare", "done"))
+
+    def test_the_page_opens_the_dashboard_only_for_a_finished_start(self) -> None:
+        text = stand_in_page.progress_page("https://small.t.ts.net:8446")
+        self.assertIn("s.action==='start'&&s.state==='done'", text)
+        self.assertEqual(text.count("location.href"), 1)
+        self.assertIn("s.cause", text)
 
 
 class Guard(unittest.TestCase):

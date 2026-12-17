@@ -43,7 +43,6 @@ from ctl.store.secrets import SecretStore
 ROOT = Path(__file__).resolve().parents[2]
 RECORD = "become-home.json"
 UNIT = "mu3lab-become-home"
-STARTING_FOR = 1800  # seconds one step of becoming home may take before its record counts as left behind
 AGENT_UNIT = "mu3lab-agent.service"
 PREVIOUS = "state.joined-previous"  # this machine's own state while home's is in use
 KEEP = ("agent.json", "agent.token", RECORD)
@@ -87,16 +86,26 @@ def read_record(paths: RuntimePaths) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
-def starting(paths: RuntimePaths) -> bool:
-    """Whether this machine is becoming home right now. A record left by a crash stops counting after a while."""
-    record = read_record(paths)
-    if record.get("action") != "start" or record.get("state") != "running":
-        return False
+def _active(unit: str) -> bool:
     try:
-        at = datetime.fromisoformat(str(record.get("updated_at")))
-        return (datetime.now(UTC) - at).total_seconds() < STARTING_FOR
-    except (ValueError, TypeError):
+        argv = ["systemctl", "--user", "is-active", "--quiet", unit]
+        return subprocess.run(argv, capture_output=True, timeout=10, check=False).returncode == 0
+    except (OSError, subprocess.SubprocessError):
         return False
+
+
+def starting(paths: RuntimePaths) -> bool:
+    """Whether this machine is becoming home right now, or still undoing that.
+
+    The program itself is asked, not only its record: one that was killed left its record "running".
+    """
+    from ctl.machines import stand_in
+
+    if _active(stand_in.UNIT):
+        return True
+    record = read_record(paths)
+    undone = record.get("action") == "abort" and record.get("state") == "done"
+    return record.get("action") in {"start", "abort"} and not undone and _active(UNIT)
 
 
 def write_record(paths: RuntimePaths, **changes: Any) -> None:
@@ -386,8 +395,13 @@ def _stand_in_address(
     except home_address.AddressError as exc:
         log(f"The address couldn't be moved ({exc}); serving at this machine's own address.")
         if exc.change:  # some names changed before it stopped
-            home_address.undo_address(exc.change, log)
-        return {"choice": "target", "old_dns_name": old_machine.dns_name, "new_dns_name": own_name}, None
+            try:
+                home_address.undo_address(exc.change, log)
+            except home_address.AddressError as undo:
+                log(f"The machines' names weren't all put back in Tailscale: {undo}")
+        # The name Tailscale shows here now: it is what everything else on this machine is set up for.
+        now = tailnet_dns_name() or own_name
+        return {"choice": "target", "old_dns_name": old_machine.dns_name, "new_dns_name": now}, None
     return {"choice": "keep", "old_dns_name": change.old_dns_name, "new_dns_name": change.new_dns_name}, change
 
 
@@ -632,8 +646,12 @@ def connect_machines(run: Run) -> None:
 
 def stand_in_address(run: Run) -> None:
     """Standing in (plan 16.7): take the home's name when Mu3Lab may rename machines, else serve at this one's own."""
+    from ctl.machines import home_address
+
     if run.data.get("stand_in"):
         run.data["address"], run.renamed = run.fx.stand_in_address(run.paths, run.data["old_home"], run.log)
+        # The stand-in page opens this one: what it was told before the renames may not have come true.
+        write_record(run.paths, address=home_address.dashboard_url(run.data["address"]["new_dns_name"]))
 
 
 def release_link(run: Run) -> None:
@@ -758,7 +776,10 @@ def abort(paths: RuntimePaths, log: Log, fx: Effects | None = None) -> None:
     """
     fx = fx or Effects()
     run = Run(paths, {}, log, fx)
-    write_record(paths, action="abort", state="running", step="abort", detail="Putting this machine back.", error="")
+    stopped = read_record(paths)
+    cause = str(stopped.get("error") or stopped.get("cause") or "")  # why: the stand-in page still shows it
+    words = "Putting this machine back."
+    write_record(paths, action="abort", state="running", step="abort", detail=words, error="", cause=cause)
     fx.stop_here(paths, log)
     previous = paths.root / PREVIOUS
     if previous.is_dir():
@@ -768,7 +789,8 @@ def abort(paths: RuntimePaths, log: Log, fx: Effects | None = None) -> None:
         failed.chmod(0o700)
         os.rename(previous, paths.state)
         log(f"Home's settings were moved aside to {failed.name}.")
-    write_record(paths, action="abort", state="done", step="done", detail="This machine is as it was.", error="")
+    words = "This machine is as it was."
+    write_record(paths, action="abort", state="done", step="done", detail=words, error="", cause=cause)
     run.log("This machine is as it was.")
 
 

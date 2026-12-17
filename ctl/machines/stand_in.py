@@ -21,6 +21,7 @@ from typing import Any
 from ctl.host.runtime import RuntimePaths
 from ctl.machines import become_home, core_move, home_guard
 from ctl.store.control_state import ControlState
+from ctl.store.secret_file import write_atomic
 from ctl.store.secrets import SecretStore
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -147,6 +148,13 @@ def _home_only(app_id: str) -> bool:
         return False
 
 
+def _getting_ready(paths: RuntimePaths) -> None:
+    words = "Getting ready."
+    become_home.write_record(
+        paths, action="start", state="running", step="queued", detail=words, error="", cause="", address=""
+    )
+
+
 def launch(paths: RuntimePaths) -> None:
     """Start standing in as its own unit, which outlives the page's request and the agent."""
     argv = [
@@ -161,15 +169,23 @@ def launch(paths: RuntimePaths) -> None:
         "ctl.machines.stand_in",
         "run",
     ]
-    result = subprocess.run(argv, capture_output=True, text=True, timeout=60)
+    # Before it starts: the page follows this record, and must not read the end of an earlier run in it.
+    before = become_home.read_record(paths)
+    _getting_ready(paths)
+    try:
+        result = subprocess.run(argv, capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        write_atomic(paths.state / become_home.RECORD, json.dumps(before, indent=2).encode())
+        raise
     if result.returncode:
+        write_atomic(paths.state / become_home.RECORD, json.dumps(before, indent=2).encode())
         said = (result.stdout + result.stderr).strip()[-200:]
         raise StandInError("This machine is already standing in." if "already" in said.lower() else said)
 
 
 def run(paths: RuntimePaths, log: Any) -> None:
     """Stand in: everything ``become_home.start`` does, from the copy; a failure puts this machine back."""
-    become_home.write_record(paths, action="start", state="running", step="queued", detail="Getting ready.", error="")
+    _getting_ready(paths)
     try:
         data = build_input(paths)
     except StandInError as exc:

@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-from ctl import power
+from ctl import machines, power
 from ctl.catalog.registry import ROOT, Service
 from ctl.drives import transfer
 from ctl.host.runtime import RuntimePaths
@@ -35,7 +35,7 @@ from ctl.machines.registry import Machine
 from ctl.store.secret_file import write_atomic
 
 Log = Callable[[str], None]
-INCOMING = "state.incoming"  # on the target: home's state, waiting to take the place of its own
+INCOMING = machines.INCOMING
 SCRATCH = "state.copy"  # on home: the databases, saved safely, ready to send
 STOPPED = "core-stopped.json"  # in state/: what stop_core stopped, so start_core can start exactly that
 # Left out of a state copy: sockets and locks of this machine's processes, a job's record, and the

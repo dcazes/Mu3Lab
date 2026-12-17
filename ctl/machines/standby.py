@@ -326,6 +326,16 @@ def copy(
     return seen
 
 
+def copy_lost(machine: Machine, paths: RuntimePaths) -> None:
+    """The machine has no copy any more (a takeover that was undone used it): the next look sends a new one."""
+    _state(paths).set_machine(
+        machine.id, standby_copy_at=None, standby_copy_fingerprint=None, standby_copy_generation=None
+    )
+    looked = records.get(*LOOKED, paths)
+    at = {key: value for key, value in dict(looked.get("at") or {}).items() if key != machine.id}
+    records.put(*LOOKED, looked | {"at": at}, paths)
+
+
 def _state(paths: RuntimePaths) -> ControlState:
     state = ControlState.runtime(paths)
     if state is None:

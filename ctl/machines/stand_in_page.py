@@ -138,16 +138,21 @@ def page(
 
 def progress_page(address: str) -> str:
     """While standing in starts: follows ``/stand-in/status``, then opens the dashboard."""
-    target = json.dumps(address)
+    # The dashboard opens only when this start is done; an undone one says why, and that it is over.
     script = (
-        "const go=" + target + ";let done=false;async function tick(){try{const r=await fetch('/stand-in/status',"
-        "{cache:'no-store'});const s=await r.json();document.getElementById('d').textContent=s.detail||'';"
-        "if(s.state==='failed'){document.getElementById('e').textContent=s.error||'It stopped.';return}"
-        "if(s.state==='done'){done=true}}catch(e){if(done&&go){location.href=go;return}}"
-        "if(done&&go){location.href=go;return}setTimeout(tick,3000)}tick();"
+        "let go=" + json.dumps(address) + ";const show=(id,text)=>document.getElementById(id).textContent=text||'';"
+        "async function tick(){try{const r=await fetch('/stand-in/status',{cache:'no-store'});const s=await r.json();"
+        "show('d',s.detail);if(s.address)go=s.address;"
+        "if(s.action==='start'&&s.state==='done'){if(go)location.href=go;return}"
+        "if(s.action==='start'&&s.state==='failed')show('e',s.error||'It stopped.');"
+        "if(s.action==='abort'){show('e',s.cause||'It stopped.');"
+        "if(s.state==='done'){show('t','Mu3Lab didn’t start here');"
+        "show('n','Turn the home machine on again: it sends a new copy, and then this can be tried again.');return}}"
+        "}catch(e){}setTimeout(tick,3000)}tick();"
     )
     body = (
-        "<h1>Starting Mu3Lab here…</h1><p>This takes a few minutes. The dashboard opens by itself.</p>"
+        '<h1 id="t">Starting Mu3Lab here…</h1>'
+        '<p id="n">This takes a few minutes. The dashboard opens by itself: wait for it here.</p>'
         '<p id="d"></p><p class="bad" id="e"></p>'
         f"<script>{script}</script>"
     )
