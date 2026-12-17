@@ -26,6 +26,7 @@ from datetime import UTC, datetime, timedelta
 
 from ctl.alerts import checks as alert_checks
 from ctl.backup import backup_service
+from ctl.engine import service_state
 from ctl.host.runtime import RuntimePaths
 from ctl.machines import hand_back, join, link, power, readdress, registry, standby, turn_off, versions
 from ctl.machines.agent_client import AgentClient, MachineUnreachable
@@ -238,8 +239,13 @@ def run_once(memory: Memory, paths: RuntimePaths = RuntimePaths(), **options) ->
     return len(machines)
 
 
-def record_home_facts(paths: RuntimePaths = RuntimePaths(), facts: Callable[[], dict] | None = None) -> None:
-    """Record home's hardware, as a joining machine reports its own: home never joined, so nothing else does."""
+def record_home_facts(
+    paths: RuntimePaths = RuntimePaths(),
+    facts: Callable[[], dict] | None = None,
+    node_id: Callable[[], str] = service_state.tailnet_node_id,
+) -> None:
+    """Record home's hardware and Tailscale ID, as a joining machine reports its own: home never joined, so
+    nothing else does. A stand-in needs the ID to take over home's address while home is off."""
     if len(registry.all_machines(paths)) < 2:
         return  # one machine: nothing shows machine facts
     if facts is None:
@@ -249,7 +255,9 @@ def record_home_facts(paths: RuntimePaths = RuntimePaths(), facts: Callable[[], 
     state = ControlState.runtime(paths)
     if state is not None:
         stored = {key: value for key, value in facts().items() if key != "ssh_host_key"}
-        state.set_machine(registry.home(paths).id, facts_json=json.dumps(stored, sort_keys=True))
+        # Tailscale may not be up yet after a start: an ID already recorded stays.
+        known = {"node_id": found} if (found := node_id()) else {}
+        state.set_machine(registry.home(paths).id, facts_json=json.dumps(stored, sort_keys=True), **known)
 
 
 def keep_link_right(paths: RuntimePaths = RuntimePaths()) -> str:
