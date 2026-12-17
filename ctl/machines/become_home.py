@@ -22,7 +22,6 @@ import ipaddress
 import json
 import os
 import re
-import shutil
 import sqlite3
 import subprocess
 import sys
@@ -553,9 +552,7 @@ def swap_state(run: Run) -> None:
     if _is_homes(state):
         raise BecomeHomeError("Mu3Lab's settings are in use on this machine already.")
     # Left from when this machine was home before: its agent's old settings. The ones in use now are newer.
-    shutil.rmtree(previous, ignore_errors=True)
-    if previous.exists():
-        raise BecomeHomeError(f"A folder called {PREVIOUS} is left from an earlier try. Move it away and try again.")
+    core_move.discard(previous, run.log)
     if run.data.get("stand_in"):
         _restore_copy(incoming)
         _copy_database(incoming)
@@ -904,11 +901,12 @@ def interrupted(paths: RuntimePaths) -> bool:
 
 
 def mend_folders(paths: RuntimePaths) -> None:
-    """A power cut between two renames left this machine without its ``state/``: its own waits beside it."""
+    """Finish what a power cut left of swapping the folders: this machine's own state in place, the copy as it came."""
     previous, copy = paths.root / PREVIOUS, paths.root / core_move.INCOMING
     if previous.is_dir() and not paths.state.exists():
         os.rename(previous, paths.state)
-        with contextlib.suppress(FileNotFoundError):
+    if (copy / COPY_DATABASE).is_file() and not starting(paths):
+        if (copy / RENAMED).is_file() and not (paths.state / RENAMED).exists():
             os.replace(copy / RENAMED, paths.state / RENAMED)
         _restore_copy(copy)
 

@@ -337,6 +337,12 @@ class TurnOffTests(PowerCase):
         self.assertEqual((self.agent.slept, self.box().state), (1, "asleep"))
         self.assertEqual(self.slept.call_args.kwargs["seconds"], 30)
 
+    def test_the_machine_that_takes_over_by_itself_is_not_put_to_sleep(self) -> None:
+        self.state.set_machine("box", can_stand_in=1)
+        self.state.set_home_settings("dak", stand_in_start="auto")
+        self.turn_off_others()
+        self.assertEqual((self.agent.slept, self.box().state), (0, "on"))
+
     def test_machines_that_are_asleep_or_always_on_are_left_alone(self) -> None:
         self.set_state("asleep")
         self.turn_off_others()

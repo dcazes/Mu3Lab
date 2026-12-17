@@ -627,6 +627,30 @@ class StandingInTests(BecomeHomeCase):
         become_home.mend_folders(self.paths)  # nothing to mend
         self.assertEqual((self.paths.state / "own-only.txt").read_text(), "mine")
 
+    def test_a_power_cut_while_the_copy_is_put_back_is_mended(self) -> None:
+        from ctl.machines.home_address import AddressError
+
+        def offline(change, log):
+            raise AddressError("Tailscale could not be reached")
+
+        def cut(*_args):
+            raise KeyboardInterrupt
+
+        with self.assertRaises(BecomeHomeError):
+            self.stand_in(start_apps=Fakes(fail="start_apps").start_apps)
+        fx = Fakes()
+        fx.undo_address = offline
+        with (
+            patch.object(become_home.os, "replace", cut),
+            patch.object(become_home, "write_record", lambda *_a, **_k: None),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            become_home.abort(self.paths, lambda _line: None, fx)  # the folders are back, the rest isn't
+        with patch.object(become_home, "_active", lambda _unit: False):
+            become_home.mend_folders(self.paths)
+        self.copy_waits_as_it_came()
+        self.assertTrue((self.paths.state / become_home.RENAMED).is_file())  # still to give back
+
     def test_with_nobody_asking_it_serves_at_homes_address_or_not_at_all(self) -> None:
         own = {"choice": "target", "old_dns_name": "x", "new_dns_name": "y"}
         self.fx.stand_in_address = lambda paths, old, log: own

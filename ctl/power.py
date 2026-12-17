@@ -298,6 +298,8 @@ def _sleep_others(log: Log, paths: RuntimePaths | None = None) -> None:
         others = [m for m in registry.all_machines(paths) if not m.is_home and m.power == "sleeps" and m.state == "on"]
     except LookupError:
         return
+    if taker := _takes_over({"replaceable": True}, paths):
+        others = [m for m in others if m.name != taker]  # it is needed awake
 
     def sleep(machine: registry.Machine) -> None:
         try:

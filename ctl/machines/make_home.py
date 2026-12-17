@@ -719,7 +719,7 @@ def _finish_here(paths: RuntimePaths, log: Log) -> None:
 
     _stop_handover(log)
     # Its agent's settings from before it was home: replaced now, and in the way if it becomes home again.
-    shutil.rmtree(paths.root / become_home.PREVIOUS, ignore_errors=True)
+    core_move.discard(paths.root / become_home.PREVIOUS, log)
     result = install_join.fix_agent_service({}, {"log_fn": lambda _name: log, "root": ROOT})
     if not result.get("ok"):
         raise MakeHomeError(f"The agent couldn't be set up here: {result.get('error', '')}")
@@ -750,9 +750,8 @@ def _keep_copy(paths: RuntimePaths) -> None:
     previous, incoming = paths.root / PREVIOUS, paths.root / core_move.INCOMING
     if previous.is_dir():
         # A copy still there is older than the state this machine served with.
-        shutil.rmtree(incoming, ignore_errors=True)
-        if not incoming.exists():
-            previous.rename(incoming)
+        core_move.discard(incoming, lambda line: print(line, file=sys.stderr, flush=True))
+        previous.rename(incoming)
 
 
 def _old_facts(paths: RuntimePaths) -> dict[str, Any]:
@@ -937,6 +936,8 @@ def _follow(job: Job, action: str, body: dict[str, Any] | None, seconds: float, 
 
 
 def prepare(job: Job) -> None:
+    if (job.paths.root / PREVIOUS).exists():  # in the way of the last step, when the other machine is home already
+        raise MakeHomeError(f"A folder called {PREVIOUS} is left from an earlier move. Move it away first.")
     job.fx.ready_ssh(job.log)
     job.fx.open_root(job.paths, (job.old, job.target), job.log)
     _follow(job, "prepare", None, PREPARE_WAIT)
