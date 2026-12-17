@@ -96,7 +96,9 @@ def newer_home(
         generation = answer.get("generation")
         if not isinstance(generation, int) or isinstance(generation, bool):
             continue
-        if generation > mine and answer.get("machine_id") != own_id and (newest is None or generation > newest[2]):
+        # Two that took over at the same moment reached the same generation: the first id keeps it.
+        newer = generation > mine or (generation == mine and machine_id < own_id)
+        if newer and answer.get("machine_id") != own_id and (newest is None or generation > newest[2]):
             newest = (machine_id, address, generation)
     return newest
 
@@ -163,6 +165,8 @@ def _wait_online(paths: Any, seconds: float = NETWORK_WAIT) -> None:
 
 def give_way(paths: Any) -> bool:
     """While this home runs: step down when another machine serves a newer generation; True when it does."""
+    if taking_over(paths):
+        return False  # it may still be undone, and then this home is needed: the next look asks again
     newer = check(paths)
     if newer is None:
         return False
@@ -179,12 +183,10 @@ def rejoin(paths: Any, log: Log, seconds: float = REJOIN_WAIT, sleep: Callable[[
 
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
-        if tailnet_online():
+        if tailnet_online() and not taking_over(paths):
             if newer := check(paths):
                 step_down(paths, newer[2], log)
-                return True
-            if not taking_over(paths):
-                return False
+            return bool(newer)
         sleep(5)
     return False
 
@@ -284,9 +286,15 @@ def main(argv: list[str]) -> int:
             return 1
         return 0
     try:
+        from ctl.machines import become_home
+
+        if become_home.interrupted(paths):
+            log("Standing in was interrupted on this machine and is being undone, so it doesn't start as home.")
+            return 1
         _wait_online(paths)
-        newer = check(paths)
-        taking = "" if newer else taking_over(paths)
+        # First: one that is still taking over serves its new generation already, and may yet undo it.
+        taking = taking_over(paths)
+        newer = None if taking else check(paths)
     except Exception as exc:  # the guard never keeps a lone home off
         log(f"The check for another home couldn't run, so this machine starts as home: {exc}")
         return 0

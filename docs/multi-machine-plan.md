@@ -2699,16 +2699,30 @@ People keep their one address: it opens from the stand-in some minutes after the
 - **Who decides.** The stand-in's agent (`Agent.consider_standing_in`), on its existing 10-second sampling
   thread. While home is heard from it compares two clocks and nothing else; after five silent minutes it looks
   once a minute. It reads the settings from its copy, so changing them queues a copy at once.
-- **When.** All of: home silent for `stand_in_after_minutes`; no answer on its link port or its LAN SSH port;
-  Tailscale's own service says this machine is online **and** the home offline (`tailnet_online`); Tailscale's
-  API is reachable; the key may rename machines. Tailscale is the third party that sees both machines from
-  outside, so it is the tie-breaker and no extra device is needed. A home whose computer is on but whose
-  Mu3Lab is stopped or broken is never replaced by itself: that stays the button.
+- **When.** Home silent for `stand_in_after_minutes`, this machine online in Tailscale with its API reachable,
+  a key that may rename machines, no other machine serving already, and one of:
+  - **the home says so itself**: its wake page answers `off` with `replaceable`, which `./stop.sh` sets. Turning
+    off from the dashboard doesn't: there the person chose for each machine, and home moved first or was meant
+    to stay off;
+  - **its computer is off**: no answer on its link port or its LAN SSH port, and Tailscale's own service says it
+    is offline (`tailnet_online`). Tailscale is the third party that sees both machines from outside, so it is
+    the tie-breaker and no extra device is needed.
+
+  A home whose computer is on but whose Mu3Lab is broken is never replaced by itself: that stays the button.
 - **The address or nothing.** If the names can't be swapped, an automatic takeover is undone (nobody would
   find it elsewhere).
 - **Trying again.** A takeover that is undone gives the copy back (`standing-in.copy` keeps its database as it
-  came) and the names (`standing-in.names.json`). It is tried again after 15 minutes, at most 3 times until
-  home speaks. One cut off by a power cut is undone when the agent starts (`become_home.interrupted`).
+  came, made before the folders change places) and the names (`standing-in.names.json`, written before the first
+  rename and kept until they are really back; the agent retries once a minute). It is tried again after 15
+  minutes, at most 3 times until home speaks. One cut off by a power cut is undone when the agent starts
+  (`become_home.interrupted`, `mend_folders`), and the dashboard doesn't start as home meanwhile.
+- **While it runs** the agent says `taking_over`. A home that comes back in the middle waits, keeps its jobs and
+  files away from that machine, and steps down only once the takeover is certain.
+- **Found on the real machines (2026-12-17).** The copied database held the old home's running copy job, which the
+  new home then ran onto itself: jobs that come with the copy are cancelled. A second takeover on the same
+  machine was refused because of its own settings kept from the first (`state.joined-previous`): they are
+  cleared. An ordinary machine can have an empty `mu3lab.db`, so a home's state is known by the home it names.
+  A machine that hands home over is due a fresh copy at once, because standing in starts from dumps.
 - **Copies.** Switching it on makes the copy run every 15 minutes when it ran less than hourly; still only
   when something changed. What changed after the last copy stays on the old home, kept aside, not merged.
 - **The home that comes back.** Its start-up guard now waits up to a minute for the network when it has a
@@ -2716,7 +2730,8 @@ People keep their one address: it opens from the stand-in some minutes after the
   the stand-in's agent stops answering (`home_guard.give_way`). A computer that starts with Mu3Lab turned off
   asks once, from the wake page (`home_guard.rejoin`). Each of them steps down, and then starts again its own
   apps that were running when Mu3Lab was turned off (never the core).
-- **Not covered.** Backups wait while a stand-in serves, as before (Kopia stays with its repository).
+- **Not covered.** Backups wait while a stand-in serves, as before (Kopia stays with its repository), so the vault
+  and sign-in it serves aren't backed up meanwhile. Nothing warns when copies have been failing for long.
 
 ---
 

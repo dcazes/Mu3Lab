@@ -137,6 +137,7 @@ class TurningTests(unittest.TestCase):
 
         self._off(containers, docker=docker)
         self.assertEqual(saved[0], ["mcp", "app", "login", "caddy"])
+        self.assertIs(power.public(power.read(self.paths))["replaceable"], True)  # a stand-in may serve meanwhile
         stops = [call for call in self.calls if call[0] == "docker"]
         self.assertEqual([call[2:] for call in stops], [("mcp",), ("app",), ("login",), ("caddy",)])
         order = [" ".join(call) for call in self.calls]
@@ -179,6 +180,18 @@ class TurningTests(unittest.TestCase):
         self.assertEqual(back_on[-1], "docker start caddy")
         self.assertIsNone(power.read(self.paths))
 
+    def test_it_says_which_machine_takes_over(self):
+        from ctl.store.control_state import ControlState
+
+        state = ControlState(self.paths.state / "mu3lab.db")
+        state.ensure_home_machine("Big", "big")
+        state.add_machine("small", "Small PC", "2026-12-17T10:00:00+00:00", node_id="n", tailnet_ip="100.64.0.2")
+        state.set_machine("small", can_stand_in=1)
+        self.assertEqual(power._takes_over({"replaceable": True}, self.paths), "")
+        state.set_home_settings("dak", stand_in_start="auto")
+        self.assertEqual(power._takes_over({"replaceable": True}, self.paths), "Small PC")
+        self.assertEqual(power._takes_over({}, self.paths), "")
+
     def test_turning_off_again_keeps_what_an_interrupted_turn_off_already_stopped(self):
         earlier = {"state": "turning_off", "since": "then", "containers": [_item("stopped", "mu3lab-x", power.APPS)]}
         power._write(earlier, self.paths)
@@ -199,7 +212,7 @@ class TurningTests(unittest.TestCase):
         power._write({"state": "off", "containers": [_item("login", "mu3lab-login", power.IDENTITY)]}, self.paths)
         with (
             patch("ctl.machines.home_guard.check", return_value=None) as check,
-            patch("ctl.machines.home_guard.taking_over", return_value="Small PC"),
+            patch("ctl.machines.home_guard.taking_over", return_value="Small PC") as taking,
             patch("ctl.machines.home_guard._launch_step_down") as step_down,
             patch.object(power, "_systemctl", side_effect=self._systemctl),
             patch.object(power.actions, "docker_cmd", side_effect=self._docker),
@@ -207,6 +220,7 @@ class TurningTests(unittest.TestCase):
             with self.assertRaisesRegex(power.PowerError, "Small PC is taking over"):
                 power.turn_on(lambda _line: None, self.paths)
             step_down.assert_not_called()
+            taking.return_value = ""
             check.return_value = ("small", "100.64.0.2", 4)  # it serves now
             power.turn_on(lambda _line: None, self.paths)
             step_down.assert_called_once_with(4)

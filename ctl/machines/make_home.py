@@ -715,8 +715,11 @@ def _swap_state(paths: RuntimePaths) -> None:
 def _finish_here(paths: RuntimePaths, log: Log) -> None:
     """This machine is an ordinary machine now: its agent answers (and starts after a restart), and it runs no dashboard, no wake page and no Tailscale Serve."""
     from ctl.install import join as install_join
+    from ctl.machines import become_home
 
     _stop_handover(log)
+    # Its agent's settings from before it was home: replaced now, and in the way if it becomes home again.
+    shutil.rmtree(paths.root / become_home.PREVIOUS, ignore_errors=True)
     result = install_join.fix_agent_service({}, {"log_fn": lambda _name: log, "root": ROOT})
     if not result.get("ok"):
         raise MakeHomeError(f"The agent couldn't be set up here: {result.get('error', '')}")
@@ -745,8 +748,11 @@ def _keep_copy(paths: RuntimePaths) -> None:
     """The core this machine served until now is its standby copy: ``state.previous-home`` waits as Move home's
     ``state.incoming`` does, and the core apps' folders stay where they are (plan 16.6)."""
     previous, incoming = paths.root / PREVIOUS, paths.root / core_move.INCOMING
-    if previous.is_dir() and not incoming.exists():
-        previous.rename(incoming)
+    if previous.is_dir():
+        # A copy still there is older than the state this machine served with.
+        shutil.rmtree(incoming, ignore_errors=True)
+        if not incoming.exists():
+            previous.rename(incoming)
 
 
 def _old_facts(paths: RuntimePaths) -> dict[str, Any]:

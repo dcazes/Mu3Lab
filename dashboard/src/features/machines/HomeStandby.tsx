@@ -159,7 +159,7 @@ export function HomeStandbyPanel({ machines }: { machines: MachineView[] }) {
                   ? 'An administrator starts it from the page of the machine that stands in, with the takeover passphrase.'
                   : status.address_mode !== 'swap'
                     ? 'This can’t happen until Mu3Lab may rename machines in Tailscale (see Address below).'
-                    : 'Mu3Lab’s usual address then opens from the machine that stands in. It only happens when Tailscale also says the home is offline. What changed after the last copy stays on the home.'}
+                    : 'Mu3Lab’s usual address then opens from the machine that stands in. It only happens when Mu3Lab was turned off on the home, or when Tailscale also says that computer is offline. What changed after the last copy stays on the home.'}
               </small>
             </div>
             <div className="field">

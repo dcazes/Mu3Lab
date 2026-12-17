@@ -690,11 +690,13 @@ class OldHomeStandsInTests(RunCase):
         self.assertTrue((self.paths.root / "state.incoming").is_dir())
         self.assertFalse((self.paths.root / make_home.PREVIOUS).exists())
 
-    def test_the_kept_core_never_replaces_a_copy_already_there(self) -> None:
-        (self.paths.root / make_home.PREVIOUS).mkdir()
-        (self.paths.root / "state.incoming").mkdir()
+    def test_the_kept_core_replaces_an_older_copy_so_the_next_move_is_not_blocked(self) -> None:
+        for name in (make_home.PREVIOUS, "state.incoming"):
+            (self.paths.root / name).mkdir()
+            (self.paths.root / name / "from").write_text(name)
         make_home._keep_copy(self.paths)
-        self.assertTrue((self.paths.root / make_home.PREVIOUS).is_dir())
+        self.assertFalse((self.paths.root / make_home.PREVIOUS).exists())
+        self.assertEqual((self.paths.root / "state.incoming" / "from").read_text(), make_home.PREVIOUS)
 
     def test_a_move_for_a_while_leaves_kopia_out(self) -> None:
         services = [SimpleNamespace(id="kopia-ui"), SimpleNamespace(id="authentik")]

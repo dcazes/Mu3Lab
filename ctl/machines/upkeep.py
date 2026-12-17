@@ -15,6 +15,7 @@ before each scheduled backup (``wake_for_backups``, on the same loop).
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import sqlite3
@@ -87,7 +88,8 @@ def look(
         misses = memory.failures.get(machine.id, 0) + 1
         memory.failures[machine.id] = misses
         # A home runs no agent: a silent stand-in may have taken over while this machine was cut off.
-        if machine.can_stand_in and home_guard.give_way(paths):
+        # One that was switched off without hearing it (it still has a copy) may have, too.
+        if (machine.can_stand_in or machine.standby_copy_at) and home_guard.give_way(paths):
             return
         if machine.state == "on" and misses >= FAILURES_BEFORE_OFFLINE:
             state.set_machine_state(machine.id, "offline", now=registry.now())
@@ -100,6 +102,13 @@ def look(
     memory.failures[machine.id] = 0
     now = registry.now()
     state.set_machine(machine.id, last_seen=now)
+    if reported.get("taking_over"):
+        return  # this machine was cut off long enough to be replaced: nothing here may touch it now
+    if int(reported.get("generation") or 0) > int(state.home_epoch()["generation"]) and home_guard.give_way(paths):
+        return
+    if reported.get("stand_in") and not machine.can_stand_in and not join.machine_job_active(paths):
+        with contextlib.suppress(MachineUnreachable):
+            agent.set_stand_in("")  # it was off when standing in was switched off
     if folder := str(reported.get("diverged") or ""):
         # It came back after another machine stood in and kept its own later changes aside (plan 16.7).
         alert_checks.came_back_diverged(machine.id, machine.name, registry.home(paths).name, folder, paths)

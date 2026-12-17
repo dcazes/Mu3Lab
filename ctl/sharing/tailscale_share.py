@@ -105,8 +105,8 @@ def _fetch_token(client_id: str, client_secret: str) -> dict[str, Any]:
     }
 
 
-def _access_token() -> str:
-    creds = _credentials()
+def _access_token(paths: RuntimePaths | None = None) -> str:
+    creds = _credentials(paths)
     if not creds:
         raise TailscaleError("Connect Tailscale first, in Settings, People, Sharing outside the household.")
     if _direct(creds["client_secret"]):
@@ -300,11 +300,15 @@ def may_rename(saved: Any) -> bool:
     return isinstance(saved, dict) and saved.get("renames") is True
 
 
-def rename_device(node_id: str, name: str) -> None:
-    """Give a device (by its Tailscale ID) a new machine name; its private address changes with it."""
+def rename_device(node_id: str, name: str, paths: RuntimePaths | None = None) -> None:
+    """Give a device (by its Tailscale ID) a new machine name; its private address changes with it.
+
+    ``paths`` is where the credential is, when that isn't this machine's own state (a stand-in's copy).
+    """
     if not re.fullmatch(r"[A-Za-z0-9]+", node_id) or not _LABEL.fullmatch(name):
         raise TailscaleError("That isn't a name Tailscale accepts for a machine.")
-    response = _request("POST", f"/device/{node_id}/name", body={"name": name}, needs=(RENAME_LABEL,))
+    token = _access_token(paths) if paths else ""
+    response = _request("POST", f"/device/{node_id}/name", token=token, body={"name": name}, needs=(RENAME_LABEL,))
     if response.status_code == 404:
         # What Tailscale answers, rather than 403, when the credential may not see the device.
         raise TailscaleError(f"the saved Tailscale key may not rename machines. It needs {RENAME_LABEL}.")

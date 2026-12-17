@@ -15,6 +15,7 @@ import ipaddress
 import json
 import socket
 import time
+import urllib.request
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -41,6 +42,22 @@ def answers(host: str, port: int, seconds: float = 2.0) -> bool:
             return True
     except OSError:
         return False
+
+
+def turned_off(dns_name: str, seconds: float = 5.0) -> bool:
+    """Whether the home's wake page answers and says Mu3Lab was turned off there and may be served elsewhere."""
+    from ctl.machines.home_address import dashboard_url
+
+    try:
+        with urllib.request.urlopen(f"{dashboard_url(dns_name)}/api/v1/power", timeout=seconds) as answer:
+            said = json.loads(answer.read(4096))
+    except (OSError, ValueError):
+        return False
+    return isinstance(said, dict) and (said.get("state"), said.get("wake"), said.get("replaceable")) == (
+        "off",
+        True,
+        True,
+    )
 
 
 @dataclass

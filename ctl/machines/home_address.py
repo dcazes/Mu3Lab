@@ -179,10 +179,12 @@ def move_address(
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
     own_node_id: str = "",
+    about_to: Callable[[AddressChange], None] = lambda _change: None,
 ) -> AddressChange:
     """Settle the address for the new home machine ``new``, which ``old`` is replacing.
 
     ``own_node_id`` is this machine's Tailscale ID, for ``old`` when its row doesn't hold one.
+    ``about_to`` gets every rename as if done, before the first: undoing one that never happened changes nothing.
     Raises ``AddressError`` when a rename fails or the new names never show; what was renamed up to
     then is in the error's ``change``, so ``undo_address`` can put it back.
     """
@@ -210,6 +212,7 @@ def move_address(
         if not _wait(plan.wait_for, WAIT_SECONDS, status, sleep, clock):
             raise AddressError("The machines weren't renamed within 30 minutes, so nothing was moved.", change)
         return change
+    about_to(replace(change, done=plan.renames))
     done: list[Rename] = []
     for step in plan.renames:
         log(f"Renaming {step.device.name} to {step.new}.")

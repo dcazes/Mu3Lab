@@ -299,6 +299,9 @@ def copy(
     dump: Callable[[Service, Path, Log, RuntimePaths], str] = database_dumps.write,
     fingerprint_of: Callable[..., str] = fingerprint,
     open_root: Callable[..., None] = core_move.open_root,
+    taking_over: Callable[[Machine, RuntimePaths], bool] = lambda m, p: bool(
+        agent_client.AgentClient(m, p).health().get("taking_over")
+    ),
 ) -> str:
     """Refresh the machine's standby copy while everything keeps running; returns the fingerprint copied.
 
@@ -306,6 +309,10 @@ def copy(
     """
     if machine.state != "on":
         raise StandbyError(f"{machine.name} isn't on, so its copy can't be refreshed now.")
+    if machine.is_home:
+        raise StandbyError(f"{machine.name} is the home machine, so it keeps no copy of itself.")
+    if taking_over(machine, paths):
+        raise StandbyError(f"{machine.name} is taking over as home, so its copy is left alone.")
     seen = fingerprint_of(paths, root=root, log=log)
     installed = set(machine_layout.gather(paths).installed)
     for service in standby_services(load().services):
@@ -571,7 +578,9 @@ def switch_off(
     try:
         send_hash(machine, "", paths)
     except agent_client.MachineUnreachable as exc:
-        log(f"{machine.name} wasn't told, so its page stays until it is: {exc}")
+        # Until then it may still take over, and this home needs its kit to step down.
+        log(f"{machine.name} wasn't told. It is told once it answers again: {exc}")
+        return
     if not any(m.can_stand_in for m in registry.all_machines(paths)):
         remove_kit(paths)
 

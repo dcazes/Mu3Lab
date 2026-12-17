@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Any
 
 RECORD = "power.json"  # ctl.power.RECORD
-PUBLIC_KEYS = ("state", "step", "done", "total", "since", "error")  # ctl.power.public
+PUBLIC_KEYS = ("state", "step", "done", "total", "since", "error", "replaceable")  # ctl.power.public
 MOVE_RECORD = "make-home.json"  # ctl.machines.make_home.RECORD
 MOVE_KEYS = ("step", "detail", "target_name", "minutes", "address", "error", "steps")  # what the page may show of it
 DASHBOARD_PORT = 19460  # ctl.power.DASHBOARD_CADDY_PORT

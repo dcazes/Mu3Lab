@@ -102,6 +102,9 @@ class Agent:
         self.network_answers: Callable[[str, int], bool] = stand_in_page.answers
         # Standing in by itself: what Tailscale says is online, when to look again, tries, and the last reason not to.
         self.online: Callable[[str], bool | None] = tailnet_online
+        self.turned_off: Callable[[str], bool] = stand_in_page.turned_off
+        self.serves: Callable[[str], bool] = _serves
+        self.names_next = 0.0
         self.auto_next = 0.0
         self.auto_tries = 0
         self.auto_reason = ""
@@ -150,7 +153,9 @@ class Agent:
 
     def health(self) -> dict[str, Any]:
         from ctl.machines import (
+            become_home,
             home_guard,
+            passphrase,
             versions,  # imported here: it reads the store, which this process rarely needs
         )
 
@@ -164,6 +169,9 @@ class Agent:
             "diverged": home_guard.diverged(self.paths.root),
             # Home's copy is still here to stand in from: a takeover that was undone used it up.
             "copy": (self.paths.root / INCOMING / "mu3lab.db").is_file(),
+            # It may stand in (it holds the passphrase's hash), and whether it is doing so at this moment.
+            "stand_in": (self.paths.state / passphrase.FILE).is_file(),
+            "taking_over": become_home.starting(self.paths),
         }
 
     def facts(self) -> dict[str, Any]:
@@ -271,6 +279,7 @@ class Agent:
         version. A step that fails after that leaves the running version as it was, and home gives up
         waiting with a sentence.
         """
+        self._refuse_while_taking_over()
         if not UPDATE_REF.fullmatch(ref):
             raise BadRequest("That isn't a Mu3Lab version.")
         git = ["git", "-C", str(ROOT)]
@@ -304,12 +313,8 @@ class Agent:
 
     def put_project(self, app_id: str, archive: Path, sha256: str) -> None:
         """Replace ``projects/<app>`` with the folder in ``archive``, keeping the old one as ``.previous``."""
-        from ctl.machines import become_home
-
         _check_project(app_id)
-        if become_home.starting(self.paths):
-            # Home came back in the middle: its link would take the ports this machine is about to use.
-            raise BadRequest("This machine is taking over as home.")
+        self._refuse_while_taking_over()
         if not hmac.compare_digest(_sha256(archive), sha256.lower()):
             raise BadRequest("The project folder arrived damaged.")
         projects = self.paths.projects
@@ -325,6 +330,13 @@ class Agent:
                 os.rename(incoming, target)
             finally:
                 shutil.rmtree(incoming, ignore_errors=True)
+
+    def _refuse_while_taking_over(self) -> None:
+        """Home came back in the middle: what it would change here is what this machine is starting from."""
+        from ctl.machines import become_home
+
+        if become_home.starting(self.paths):
+            raise BadRequest("This machine is taking over as home.")
 
     def delete_project(self, app_id: str) -> None:
         """Remove the project folder and its ``.previous``; an app's data is never here."""
@@ -428,6 +440,8 @@ class Agent:
         except (OSError, LookupError, ValueError) as exc:
             print(f"The copy couldn't be read: {exc}", file=sys.stderr, flush=True)
             facts = {}
+        if facts.get("home_id") == self.settings().get("machine_id"):
+            facts = {}  # from when this machine was home itself: the new home sends its own copy soon
         return facts, (self.paths.state / passphrase.FILE).is_file()
 
     def _stand_in_busy(self) -> str:
@@ -489,8 +503,9 @@ class Agent:
         """Stand in without a person, when that is switched on and the home is surely off; True when it starts.
 
         Two homes are worse than none, so silence alone is never enough: this machine may be the one that lost
-        its network. Nothing of the home may answer on either network, and Tailscale's service, which sees both
-        machines from outside, must say that this one is online and the home isn't.
+        its network. Either the home's own wake page says Mu3Lab was turned off there, or nothing of the home
+        answers on either network and Tailscale's service, which sees both machines from outside, says that this
+        one is online and the home isn't.
         """
         now = time.monotonic()
         if now - self.home_heard < AUTO_AFTER or now < self.auto_next:
@@ -528,11 +543,26 @@ class Agent:
             return "Mu3Lab's address can't be moved here."
         if self.online("") is not True or not self.network_answers(*TAILSCALE_API):
             return "this machine isn't connected to Tailscale."
+        own_id = self.settings().get("machine_id")
+        if any(self.serves(ip) for name, ip in facts["others"].items() if name not in {own_id, facts["home_id"]}):
+            return "another machine already serves Mu3Lab."
+        if self.turned_off(str(facts["home_dns_name"])):
+            return ""  # the home says so itself: its computer is on, with Mu3Lab turned off there
         if self._home_on_network(facts):
             return "the home machine still answers on the network."
         if self.online(str(facts["home_node_id"])) is not False:
             return "Tailscale doesn't say the home machine is offline."
         return ""
+
+    def give_names_back(self) -> None:
+        """An undone takeover couldn't give the Tailscale names back (no network, say): keep trying, once a minute."""
+        from ctl.machines import become_home
+
+        now = time.monotonic()
+        if now >= self.names_next and (self.paths.state / become_home.RENAMED).is_file():
+            self.names_next = now + AUTO_EVERY
+            if not become_home.starting(self.paths):
+                become_home.names_back(self.paths, lambda line: print(line, file=sys.stderr, flush=True))
 
     def stand_in_status(self) -> dict[str, Any]:
         from ctl.machines import become_home
@@ -983,16 +1013,25 @@ def _sample_forever(agent: Agent) -> None:
     while True:
         agent.sample()
         try:
+            agent.give_names_back()
             agent.consider_standing_in()
         except Exception as exc:  # whatever went wrong, the next look may go right
             print(f"Looking for a silent home failed: {exc!r}", file=sys.stderr, flush=True)
         time.sleep(SAMPLE_SECONDS)
 
 
+def _serves(address: str) -> bool:
+    """Whether the machine at a tailnet address is a home: only a home tells its generation there."""
+    from ctl.machines import home_guard
+
+    return isinstance(home_guard._ask(address).get("generation"), int)
+
+
 def _undo_interrupted(paths: RuntimePaths) -> None:
     """A power cut while this machine was taking over left it half home: put it back, so it can try again."""
     from ctl.machines import become_home
 
+    become_home.mend_folders(paths)
     if become_home.interrupted(paths):
         print("Standing in was interrupted: putting this machine back.", file=sys.stderr, flush=True)
         _launch(become_home.launch_argv("abort", paths))

@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from cryptography.fernet import Fernet
 
@@ -52,6 +52,7 @@ class Case(unittest.TestCase):
             facts_json=json.dumps({"ssh_user": "dak", "lan": {"ip": "192.168.1.10"}}),
         )
         self.copy.add_machine("small", "Small", NOW, node_id="n-small", tailnet_ip="100.64.0.2")
+        self.copy.add_machine("third", "Third", NOW, node_id="n-third", tailnet_ip="100.64.0.3")
         self.copy.place_app("jellyfin", "small", None)
         self.copy_store = SecretStore(_PathsWithState(self.paths.root, incoming))
 
@@ -110,6 +111,23 @@ class Page(unittest.TestCase):
         self.assertIn("isn't set up", stand_in_page.offer(facts, 1800, False, ""))
         self.assertIn("isn't set up", stand_in_page.offer({}, 1800, True, ""))
         self.assertEqual(stand_in_page.offer(facts, 1800, True, "busy"), "busy")
+
+    def test_a_home_is_turned_off_only_when_its_wake_page_says_it_may_be_replaced(self) -> None:
+        off = {"state": "off", "wake": True, "replaceable": True}
+        for said, expected in (
+            (off, True),
+            (off | {"state": "turning_on"}, False),
+            ({"state": "off", "wake": True}, False),  # chosen machine by machine: it was meant to stay off
+            ({"state": "on"}, False),
+            ([], False),
+        ):
+            answer = MagicMock()
+            answer.__enter__.return_value.read.return_value = json.dumps(said).encode()
+            with patch.object(stand_in_page.urllib.request, "urlopen", return_value=answer) as opened:
+                self.assertEqual(stand_in_page.turned_off("mu3lab.t.ts.net"), expected, said)
+            self.assertEqual(opened.call_args.args[0], "https://mu3lab.t.ts.net:8446/api/v1/power")
+        with patch.object(stand_in_page.urllib.request, "urlopen", side_effect=OSError("no answer")):
+            self.assertFalse(stand_in_page.turned_off("mu3lab.t.ts.net"))
 
     def test_five_wrong_passphrases_pause_it(self) -> None:
         clock = [0.0]
@@ -175,6 +193,7 @@ class AgentStandIn(Case):
         with patch("ctl.machines.versions.home_version", return_value="v1"):
             health = self.agent.health()
         self.assertEqual((health["generation"], health["diverged"]), (6, "state.diverged-20261210-100000"))
+        self.assertEqual((health["stand_in"], health["taking_over"]), (True, False))
 
 
 class ByItself(Case):
@@ -192,6 +211,10 @@ class ByItself(Case):
         self.agent.network_answers = lambda host, port: (host, port) in self.reachable
         self.online: dict[str, bool | None] = {"": True, "n-big": False}
         self.agent.online = lambda node_id: self.online.get(node_id)
+        self.turned_off: set[str] = set()
+        self.agent.turned_off = self.turned_off.__contains__
+        self.serving: set[str] = set()
+        self.agent.serves = self.serving.__contains__
         self.launched: list[bool] = []
         launch = patch.object(stand_in, "launch", lambda _paths, *, automatic=False: self.launched.append(automatic))
         launch.start()
@@ -225,6 +248,11 @@ class ByItself(Case):
                 lambda: self.reachable.discard(("192.168.1.10", 22)),
             ),
             (
+                "another machine was faster",
+                lambda: self.serving.add("100.64.0.3"),
+                self.serving.clear,
+            ),
+            (
                 "switched off",
                 lambda: self.copy.set_home_settings("dak", stand_in_start="ask"),
                 lambda: self.copy.set_home_settings("dak", stand_in_start="auto"),
@@ -241,6 +269,18 @@ class ByItself(Case):
                 undo()
         self.assertEqual(self.launched, [])
         self.assertTrue(self.look())
+
+    def test_a_home_that_says_mu3lab_is_turned_off_there_needs_no_silence_of_its_computer(self) -> None:
+        self.online["n-big"] = True
+        self.reachable.add(("192.168.1.10", 22))
+        self.assertFalse(self.look())
+        self.turned_off.add("mu3lab.t.ts.net")
+        self.assertTrue(self.look())
+
+    def test_a_copy_from_when_this_machine_was_home_itself_is_no_copy(self) -> None:
+        (self.paths.state / "agent.json").write_text(json.dumps({"machine_id": "big"}))
+        self.assertFalse(self.look())
+        self.assertIn("set up to stand in", self.agent.stand_in_view())
 
     def test_the_home_speaking_stops_it_and_failed_tries_are_few(self) -> None:
         for _ in range(agent_module.AUTO_TRIES):
@@ -327,6 +367,11 @@ class Guard(unittest.TestCase):
         self.assertIsNone(home_guard.newer_home("big", 5, [], lambda _a: {"generation": 9}))
         self.assertIsNone(home_guard.newer_home("big", 5, [("small", "a")], lambda _a: {"generation": True}))
 
+    def test_of_two_that_took_over_at_once_one_gives_way(self) -> None:
+        both = {"generation": 5}
+        self.assertIsNone(home_guard.newer_home("box", 5, [("small", "a")], lambda _a: both | {"machine_id": "small"}))
+        self.assertIsNotNone(home_guard.newer_home("small", 5, [("box", "a")], lambda _a: both | {"machine_id": "box"}))
+
     def test_a_lone_home_and_a_broken_check_both_start(self) -> None:
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -356,7 +401,8 @@ class Guard(unittest.TestCase):
         self.assertEqual(home_guard.taking_over(paths, ask=lambda _a: {"state": "done", "taking_over": False}), "")
         self.assertEqual(home_guard.taking_over(paths, ask=lambda _a: {}), "")  # off, or an older version
         with (
-            patch.object(home_guard, "_ask", lambda _a: {}),
+            # It serves the new generation already, and may still undo it.
+            patch.object(home_guard, "_ask", lambda _a: {"generation": 9, "machine_id": "small"}),
             patch.object(home_guard, "taking_over", return_value="Small"),
             patch.object(home_guard, "_launch_step_down") as launch,
             patch("ctl.host.runtime.RuntimePaths", return_value=paths),
@@ -396,16 +442,32 @@ class Guard(unittest.TestCase):
     def test_a_running_home_gives_way_to_a_newer_one(self) -> None:
         paths = self.home_with_a_stand_in()
         with patch.object(home_guard, "_launch_step_down") as launch:
-            with patch.object(home_guard, "check", return_value=None):
+            with (
+                patch.object(home_guard, "check", return_value=None),
+                patch.object(home_guard, "taking_over", return_value=""),
+            ):
                 self.assertFalse(home_guard.give_way(paths))
             launch.assert_not_called()
             with patch.object(home_guard, "check", return_value=("small", "100.64.0.2", 7)):
-                self.assertTrue(home_guard.give_way(paths))
+                with patch.object(home_guard, "taking_over", return_value="Small"):
+                    self.assertFalse(home_guard.give_way(paths))  # it may still be undone
+                with patch.object(home_guard, "taking_over", return_value=""):
+                    self.assertTrue(home_guard.give_way(paths))
             launch.assert_called_once_with(7)
+
+    def test_a_machine_whose_own_takeover_was_cut_off_does_not_start_as_home(self) -> None:
+        paths = self.home_with_a_stand_in()
+        (paths.state / become_home.COPY_DATABASE).write_text("x")
+        with (
+            patch.object(become_home, "_active", lambda _unit: False),
+            patch("ctl.host.runtime.RuntimePaths", return_value=paths),
+            patch.object(home_guard, "check", side_effect=AssertionError("not asked")),
+        ):
+            self.assertEqual(home_guard.main(["check"]), 1)
 
     def test_a_computer_that_starts_turned_off_rejoins_the_newer_home(self) -> None:
         paths = self.home_with_a_stand_in()
-        online, taking, newer = iter([None, False, True, True]), iter(["Small"]), iter([None, ("small", "a", 7)])
+        online, taking, newer = iter([None, False, True, True]), iter(["Small", ""]), iter([("small", "a", 7)])
         with (
             patch("ctl.engine.service_state.tailnet_online", lambda: next(online)),
             patch.object(home_guard, "check", lambda _p: next(newer)),

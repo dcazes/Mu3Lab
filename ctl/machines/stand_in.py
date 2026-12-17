@@ -61,6 +61,7 @@ def copy_facts(paths: RuntimePaths) -> dict[str, Any]:
         "home_name": str(home["name"]),
         "home_lan_ip": str(home.get("lan_ip") or _facts(home).get("lan", {}).get("ip") or ""),
         "home_dns_name": str(home.get("dns_name") or ""),
+        "others": {str(row["id"]): str(row["tailnet_ip"]) for row in state.machines() if row.get("tailnet_ip")},
         "home_node_id": str(home.get("node_id") or ""),
         "silent_minutes": int(state.home_settings()["stand_in_after_minutes"]),
         "automatic": state.home_settings()["stand_in_start"] == "auto",
