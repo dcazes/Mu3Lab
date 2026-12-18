@@ -292,7 +292,8 @@ def compare(source: Endpoint, target: Endpoint, log: Log, *, exclude: tuple[str,
     A dry run that checks each file's contents, so it reads both copies in full.
     """
     log("Comparing every file of the copy with the original, byte for byte. This reads both copies.")
-    flags = [*_flags(exclude), "--checksum", "--dry-run", "--itemize-changes"]
+    # A folder's own date is no difference: two copies into one folder (state and its databases) always change it.
+    flags = [*_flags(exclude), "--checksum", "--dry-run", "--itemize-changes", "--omit-dir-times"]
     output = _rsync(source, target, flags, log, timeout=COPY_TIMEOUT, read_only=True)
     return [line for line in output.splitlines() if _DIFFERENCE.match(line)]
 
