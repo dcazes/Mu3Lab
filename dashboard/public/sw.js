@@ -6,11 +6,22 @@
 const CACHE = `mu3lab-shell-${new URL(self.location.href).searchParams.get('release') || 'dev'}`;
 const SHELL = ['/', '/manifest.webmanifest', '/icons/icon.svg', '/icons/icon-192.png'];
 
+// The page's own script and styles, as named in the cached page. Without them the cached page is
+// blank: the page that registered this worker fetched them before the worker answered, so they would
+// otherwise reach the cache only at the next visit, and a home that is off before then left a blank
+// page instead of the offline screen.
+const pageFiles = (html) => [...new Set([...html.matchAll(/(?:src|href)="(\/assets\/[^"?#]+)"/g)].map((m) => m[1]))];
+
+const keepShell = async () => {
+  const cache = await caches.open(CACHE);
+  await cache.addAll(SHELL);
+  const page = await cache.match('/');
+  if (page) await cache.addAll(pageFiles(await page.text()));
+};
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches
-      .open(CACHE)
-      .then((cache) => cache.addAll(SHELL))
+    keepShell()
       .catch(() => undefined)
       .then(() => self.skipWaiting()),
   );

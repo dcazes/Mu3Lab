@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 
 /** Runs public/sw.js against a fake service worker scope and cache storage. */
-function load(release: string, existing: string[]) {
+function load(release: string, existing: string[], page = '<html></html>') {
   const listeners: Record<string, (event: unknown) => void> = {};
   const stores = new Map<string, Map<string, Response>>(existing.map((name) => [name, new Map()]));
   const caches = {
@@ -12,7 +12,10 @@ function load(release: string, existing: string[]) {
       if (!stores.has(name)) stores.set(name, new Map());
       const store = stores.get(name)!;
       return {
-        addAll: async () => undefined,
+        // The fake server answers '/' with the page and anything else with a stand-in file.
+        addAll: async (paths: string[]) =>
+          paths.forEach((path) => store.set(path, new Response(path === '/' ? page : 'file'))),
+        match: async (path: string) => store.get(path)?.clone(),
         put: async (request: Request | string, response: Response) =>
           void store.set(typeof request === 'string' ? request : new URL(request.url).pathname, response),
       };
@@ -39,6 +42,24 @@ describe('service worker (review R24)', () => {
     listeners.activate({ waitUntil: (work: Promise<unknown>) => pending.push(work) });
     await Promise.all(pending);
     expect([...stores.keys()]).toEqual(['mu3lab-shell-index-NEW.js']);
+  });
+
+  it("keeps the page's own script and styles, so the offline screen can show before a second visit", async () => {
+    const page =
+      '<link rel="icon" href="/icons/icon.svg" /><script type="module" crossorigin src="/assets/index-AbC.js"></script>' +
+      '<link rel="stylesheet" crossorigin href="/assets/index-DeF.css">';
+    const { listeners, stores } = load('index-AbC.js', [], page);
+    const pending: Promise<unknown>[] = [];
+    listeners.install({ waitUntil: (work: Promise<unknown>) => pending.push(work) });
+    await Promise.all(pending);
+    expect([...stores.get('mu3lab-shell-index-AbC.js')!.keys()]).toEqual([
+      '/',
+      '/manifest.webmanifest',
+      '/icons/icon.svg',
+      '/icons/icon-192.png',
+      '/assets/index-AbC.js',
+      '/assets/index-DeF.css',
+    ]);
   });
 
   it('keeps itself alive until a fetched asset is in the cache', async () => {
