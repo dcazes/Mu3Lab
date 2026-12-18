@@ -237,7 +237,12 @@ def change_home_settings(payload: models.HomeSettingsPatch, admin: OperatorMutat
         except LookupError as exc:
             raise ApiError(404, "There is no such machine.", code="machine_not_found") from exc
     if changes:
-        state.set_home_settings(str(admin.get("username") or "admin"), **changes)
+        actor = str(admin.get("username") or "admin")
+        if changes.get("stand_in_start") == "auto" and state.home_settings()["copy_every"] not in {"15m", "hourly"}:
+            changes.setdefault("copy_every", "15m")  # nobody is there to judge how old the copy is
+        state.set_home_settings(actor, **changes)
+        if changes.keys() & {"stand_in_start", "stand_in_after_minutes"}:
+            standby.send_settings(actor)
     return _home_status(admin)
 
 

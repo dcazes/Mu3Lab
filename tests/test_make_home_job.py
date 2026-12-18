@@ -690,11 +690,33 @@ class OldHomeStandsInTests(RunCase):
         self.assertTrue((self.paths.root / "state.incoming").is_dir())
         self.assertFalse((self.paths.root / make_home.PREVIOUS).exists())
 
-    def test_the_kept_core_never_replaces_a_copy_already_there(self) -> None:
+    def test_the_kept_core_replaces_an_older_copy_so_the_next_move_is_not_blocked(self) -> None:
+        for name in (make_home.PREVIOUS, "state.incoming"):
+            (self.paths.root / name).mkdir()
+            (self.paths.root / name / "from").write_text(name)
+        # Files of root's, which this user can't delete (found on the real machine, 2026-12-17).
+        locked = self.paths.root / "state.incoming" / "kopia" / "cache"
+        (locked / "inside").mkdir(parents=True)
+        locked.chmod(0)
+        self.addCleanup(lambda: [p.chmod(0o700) for p in self.paths.root.glob("state.incoming.old-*/kopia/cache")])
+        removed: list[str] = []
+
+        def mover(arguments, mounts, log, *, shell):
+            removed.append(arguments[0])
+            self.assertEqual(mounts, [(self.paths.root, "/runtime", False)])
+
+        with patch.object(make_home.core_move.transfer, "mover", mover):
+            make_home._keep_copy(self.paths)
+        self.assertFalse((self.paths.root / make_home.PREVIOUS).exists())
+        self.assertEqual((self.paths.root / "state.incoming" / "from").read_text(), make_home.PREVIOUS)
+        self.assertEqual(len(removed), 1)
+        self.assertRegex(removed[0], r"^rm -rf -- /runtime/state\.incoming\.old-[0-9-]+$")
+
+    def test_a_folder_left_from_an_earlier_move_stops_it_before_anything_is_done(self) -> None:
         (self.paths.root / make_home.PREVIOUS).mkdir()
-        (self.paths.root / "state.incoming").mkdir()
-        make_home._keep_copy(self.paths)
-        self.assertTrue((self.paths.root / make_home.PREVIOUS).is_dir())
+        fx = self.go()
+        self.assertNotIn("stop_core", fx.calls)
+        self.assertIn("left from an earlier move", make_home.read_record(self.paths)["error"])
 
     def test_a_move_for_a_while_leaves_kopia_out(self) -> None:
         services = [SimpleNamespace(id="kopia-ui"), SimpleNamespace(id="authentik")]

@@ -11,6 +11,10 @@ so this one must not start as home: it **steps down** to an ordinary machine (it
 aside as ``state.diverged-<time>``, never merged) and the unit doesn't start. When nothing answers,
 it starts normally: that is the home coming back while the other machine is off too. Any doubt in the
 guard itself also lets it start, so a fault here never keeps a lone home off.
+
+The same question is asked again at the two moments a start-up check misses: while this home runs and its
+stand-in stops answering (``give_way``: this machine was cut off the network, not off), and when a computer
+that was turned off with Mu3Lab stopped starts again (``rejoin``, from the wake page).
 """
 
 from __future__ import annotations
@@ -21,6 +25,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 import urllib.request
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
@@ -32,6 +37,8 @@ FILE = "home-generation"
 DIVERGED = "state.diverged-"
 STEP_DOWN_UNIT = "mu3lab-step-down"
 ASK_SECONDS = 3.0
+NETWORK_WAIT = 60.0  # under systemd's 90 seconds for a unit to start
+REJOIN_WAIT = 10 * 60.0
 ROOT = Path(__file__).resolve().parents[2]
 
 Log = Callable[[str], None]
@@ -89,7 +96,9 @@ def newer_home(
         generation = answer.get("generation")
         if not isinstance(generation, int) or isinstance(generation, bool):
             continue
-        if generation > mine and answer.get("machine_id") != own_id and (newest is None or generation > newest[2]):
+        # Two that took over at the same moment reached the same generation: the first id keeps it.
+        newer = generation > mine or (generation == mine and machine_id < own_id)
+        if newer and answer.get("machine_id") != own_id and (newest is None or generation > newest[2]):
             newest = (machine_id, address, generation)
     return newest
 
@@ -143,7 +152,65 @@ def check(paths: Any, ask: Callable[[str], dict[str, Any]] = _ask) -> tuple[str,
     return newer_home(str(home["id"]), mine, others, ask)
 
 
+def _wait_online(paths: Any, seconds: float = NETWORK_WAIT) -> None:
+    """After a start the network can come up later than this program: a home with a stand-in waits for it a while."""
+    from ctl.engine.service_state import tailnet_online
+
+    if not any(row.get("can_stand_in") for row in _others(paths)):
+        return
+    deadline = time.monotonic() + seconds
+    while not tailnet_online() and time.monotonic() < deadline:
+        time.sleep(3)
+
+
+def give_way(paths: Any) -> bool:
+    """While this home runs: step down when another machine serves a newer generation; True when it does."""
+    if taking_over(paths):
+        return False  # it may still be undone, and then this home is needed: the next look asks again
+    newer = check(paths)
+    if newer is None:
+        return False
+    _launch_step_down(newer[2])
+    return True
+
+
+def rejoin(paths: Any, log: Log, seconds: float = REJOIN_WAIT, sleep: Callable[[float], None] = time.sleep) -> bool:
+    """This computer started with Mu3Lab turned off: if another machine is home now, become its machine again.
+
+    Waits for the network, and for a takeover that is under way; with no newer home, the wake page stays.
+    """
+    from ctl.engine.service_state import tailnet_online
+
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if tailnet_online() and not taking_over(paths):
+            if newer := check(paths):
+                step_down(paths, newer[2], log)
+            return bool(newer)
+        sleep(5)
+    return False
+
+
 # ---------------------------------------------------------------- stepping down
+
+
+def _stopped_apps(paths: Any) -> list[dict[str, Any]]:
+    """This machine's own apps that were running when Mu3Lab was turned off here, with their chat connectors.
+
+    Not the core (the newer home serves it), nor the links and relays (that home sends them again).
+    """
+    from ctl import power
+    from ctl.catalog.registry import load
+    from ctl.machines import core_move
+
+    core = {f"{power.PREFIX}{service.id}" for service in core_move.core_services(load().services)}
+    containers = (power.read(paths) or {}).get("containers") or []
+    return [
+        item
+        for item in reversed(containers)
+        if (item["rank"] == power.APPS and item["project"] not in core)
+        or item["project"].startswith(f"{power.PREFIX}mcp-")
+    ]
 
 
 def step_down(paths: Any, generation: int, log: Log, *, finish: Callable[[Any, Log], None] | None = None) -> str:
@@ -152,12 +219,14 @@ def step_down(paths: Any, generation: int, log: Log, *, finish: Callable[[Any, L
     Returns the folder the state was kept in. The kit (``standby.write_kit``) is the agent settings
     and token the newer home already knows, so it reaches this machine as soon as the agent answers.
     """
+    from ctl import power
     from ctl.machines import core_move, make_home, standby
 
     kit = paths.state / standby.KIT
     if not (kit / "agent.json").is_file():
         raise RuntimeError("This machine can't become an ordinary machine: it has no kit from setting up standing in.")
     log("Another machine served Mu3Lab while this one was off: stepping down.")
+    apps = _stopped_apps(paths)
     core_move.stop_core(log, paths)
     staged = paths.root / "state.stepping-down"
     shutil.rmtree(staged, ignore_errors=True)
@@ -169,6 +238,7 @@ def step_down(paths: Any, generation: int, log: Log, *, finish: Callable[[Any, L
     os.rename(staged, paths.state)
     write(paths.state, generation)
     (finish or make_home._finish_here)(paths, log)
+    power.start_levels(apps, log)
     log(f"This machine's own changes were kept in {folder.name}, not merged.")
     return folder.name
 
@@ -197,7 +267,7 @@ def main(argv: list[str]) -> int:
     from ctl.host.runtime import RuntimePaths
 
     parser = argparse.ArgumentParser(description="Make sure only one machine serves Mu3Lab.")
-    parser.add_argument("action", choices=("check", "step-down"))
+    parser.add_argument("action", choices=("check", "step-down", "rejoin"))
     parser.add_argument("generation", nargs="?", type=int, default=0)
     args = parser.parse_args(argv)
     paths = RuntimePaths()
@@ -205,16 +275,26 @@ def main(argv: list[str]) -> int:
     def log(line: str) -> None:
         print(line, file=sys.stderr, flush=True)
 
-    if args.action == "step-down":
+    if args.action != "check":
         try:
-            step_down(paths, args.generation, log)
+            if args.action == "rejoin":
+                rejoin(paths, log)
+            else:
+                step_down(paths, args.generation, log)
         except (OSError, RuntimeError) as exc:
             log(f"Stepping down failed: {exc}")
             return 1
         return 0
     try:
-        newer = check(paths)
-        taking = "" if newer else taking_over(paths)
+        from ctl.machines import become_home
+
+        if become_home.interrupted(paths):
+            log("Standing in was interrupted on this machine and is being undone, so it doesn't start as home.")
+            return 1
+        _wait_online(paths)
+        # First: one that is still taking over serves its new generation already, and may yet undo it.
+        taking = taking_over(paths)
+        newer = None if taking else check(paths)
     except Exception as exc:  # the guard never keeps a lone home off
         log(f"The check for another home couldn't run, so this machine starts as home: {exc}")
         return 0

@@ -18,7 +18,7 @@ from pydantic import ValidationError
 from ctl.catalog.registry import load as load_registry
 from ctl.engine.project import Facts, lookup_for
 from ctl.engine.routes import _block, render, upstream_auth_name
-from ctl.engine.service_state import tailnet_ip
+from ctl.engine.service_state import tailnet_ip, tailnet_online
 from ctl.host.runtime import RuntimePaths
 from ctl.household.identity import gate_blueprint
 from ctl.manifest import catalog
@@ -192,6 +192,18 @@ class FactTests(unittest.TestCase):
         self.assertEqual(tailnet_ip(run("100.100.101.115\n")), "100.100.101.115")
         self.assertEqual(tailnet_ip(run("192.168.1.4\n")), "")
         self.assertEqual(tailnet_ip(run("", 1)), "")
+
+    def test_who_tailscale_says_is_online_and_that_it_may_not_know(self):
+        def run(output: str, code: int = 0):
+            return lambda *_args, **_kwargs: subprocess.CompletedProcess([], code, output, "")
+
+        status = run('{"Self": {"ID": "n1", "Online": true}, "Peer": {"k": {"ID": "n2", "Online": false}}}')
+        self.assertIs(tailnet_online(run=status), True)
+        self.assertIs(tailnet_online("n2", run=status), False)
+        self.assertIsNone(tailnet_online("n3", run=status))  # gone from the tailnet is not the same as off
+        for broken in (run("", 1), run("nonsense"), run("[]"), run('{"Self": null, "Peer": null}')):
+            self.assertIsNone(tailnet_online(run=broken))
+            self.assertIsNone(tailnet_online("n2", run=broken))
 
 
 if __name__ == "__main__":

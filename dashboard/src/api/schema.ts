@@ -5883,6 +5883,11 @@ export interface components {
        * @enum {integer}
        */
       stand_in_after_minutes: 5 | 15 | 30 | 60;
+      /**
+       * Stand In Start
+       * @enum {string}
+       */
+      stand_in_start: 'ask' | 'auto';
     };
     /** HomeSettingsPatch */
     HomeSettingsPatch: {
@@ -5896,6 +5901,8 @@ export interface components {
       preferred_home?: string | null;
       /** Stand In After Minutes */
       stand_in_after_minutes?: (5 | 15 | 30 | 60) | null;
+      /** Stand In Start */
+      stand_in_start?: ('ask' | 'auto') | null;
     };
     /**
      * HomeStatus

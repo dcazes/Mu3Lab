@@ -94,6 +94,25 @@ class JobsCase(MachineRoutesCase):
         return [job for job in self.jobs.jobs_for_service("system:machines") if job["state"] == "queued"]
 
 
+class StandingInSettingsTests(JobsCase):
+    def change(self, **body: object) -> dict:
+        with patch("ctl.machines.standby.JobStore.runtime", lambda _paths: self.jobs):
+            response = self.client.patch("/api/v1/machines/home-settings", headers=WRITE, json=body)
+        self.assertEqual(response.status_code, 200, response.text)
+        return response.json()["settings"]
+
+    def test_taking_over_by_itself_copies_often_and_the_stand_in_is_told_now(self) -> None:
+        self.state.set_machine("box", can_stand_in=1)
+        self.state.set_machine_state("box", "on", now=registry.now())
+        saved = self.change(stand_in_start="auto")
+        self.assertEqual((saved["stand_in_start"], saved["copy_every"]), ("auto", "15m"))
+        self.assertEqual([job["action"] for job in self.queued()], ["stand-in-copy"])
+        # How often it copies stays the administrator's choice afterwards.
+        self.assertEqual(self.change(copy_every="daily")["copy_every"], "daily")
+        self.change(stand_in_start="ask")  # the copy is still queued: no error, no second one
+        self.assertEqual(len(self.queued()), 1)
+
+
 class StartOverTests(JobsCase):
     """Retrying a set-up, and removing or forgetting a computer (plan 8.10, 15.4)."""
 

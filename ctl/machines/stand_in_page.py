@@ -4,7 +4,8 @@ The agent answers it at ``http://<this machine's tailnet address>:7731/stand-in`
 home's sign-in is what is missing) but behind the takeover passphrase, and only for addresses on the
 tailnet. It offers the button only when this machine holds a copy and a passphrase hash, and the home
 has said nothing to this agent for the chosen time; when the home still answers on the network, the
-button needs a second confirmation. Standard library only, like the agent.
+button needs a second confirmation. With automatic standing in on, the page is only the fallback.
+Standard library only, like the agent.
 """
 
 from __future__ import annotations
@@ -14,6 +15,7 @@ import ipaddress
 import json
 import socket
 import time
+import urllib.request
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -40,6 +42,22 @@ def answers(host: str, port: int, seconds: float = 2.0) -> bool:
             return True
     except OSError:
         return False
+
+
+def turned_off(dns_name: str, seconds: float = 5.0) -> bool:
+    """Whether the home's wake page answers and says Mu3Lab was turned off there and may be served elsewhere."""
+    from ctl.machines.home_address import dashboard_url
+
+    try:
+        with urllib.request.urlopen(f"{dashboard_url(dns_name)}/api/v1/power", timeout=seconds) as answer:
+            said = json.loads(answer.read(4096))
+    except (OSError, ValueError):
+        return False
+    return isinstance(said, dict) and (said.get("state"), said.get("wake"), said.get("replaceable")) == (
+        "off",
+        True,
+        True,
+    )
 
 
 @dataclass
@@ -73,7 +91,8 @@ def offer(facts: dict[str, Any], silent_seconds: float, has_hash: bool, busy: st
     if silent_seconds < wait:
         left = max(1, int((wait - silent_seconds + 59) // 60))
         name = facts.get("home_name") or "The home machine"
-        return f"{name} was heard from recently. If it stays silent, this page offers to stand in in {left} minute{'s' if left != 1 else ''}."
+        then = "this machine takes over by itself" if facts.get("automatic") else "this page offers to stand in"
+        return f"{name} was heard from recently. If it stays silent, {then} in {left} minute{'s' if left != 1 else ''}."
     return ""
 
 

@@ -4367,12 +4367,21 @@
             ],
             "title": "Stand In After Minutes",
             "type": "integer"
+          },
+          "stand_in_start": {
+            "enum": [
+              "ask",
+              "auto"
+            ],
+            "title": "Stand In Start",
+            "type": "string"
           }
         },
         "required": [
           "copy_every",
           "hand_back",
           "stand_in_after_minutes",
+          "stand_in_start",
           "move_before_turn_off"
         ],
         "title": "HomeSettings",
@@ -4460,6 +4469,21 @@
               }
             ],
             "title": "Stand In After Minutes"
+          },
+          "stand_in_start": {
+            "anyOf": [
+              {
+                "enum": [
+                  "ask",
+                  "auto"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stand In Start"
           }
         },
         "title": "HomeSettingsPatch",

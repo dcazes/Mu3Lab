@@ -17,10 +17,12 @@ from __future__ import annotations
 import contextlib
 import fnmatch
 import json
+import shlex
 import shutil
 import sqlite3
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
 
@@ -152,6 +154,25 @@ def open_root(paths: RuntimePaths, machines: Iterable[Machine], log: Log) -> Non
             shell=True,
             context=transfer.context_of(machine),
         )
+
+
+def discard(folder: Path, log: Log) -> None:
+    """Get rid of a leftover state folder: out of the way at once, then deleted.
+
+    Some of what is in it belongs to root (an app's container wrote it), so what this user can't delete, the
+    file mover does. A folder that still can't be deleted is in nobody's way under its new name.
+    """
+    if not folder.exists():
+        return
+    aside = folder.with_name(f"{folder.name}.old-{datetime.now(UTC).strftime('%Y%m%d-%H%M%S-%f')}")
+    folder.rename(aside)
+    shutil.rmtree(aside, ignore_errors=True)
+    if aside.exists():
+        try:
+            command = f"rm -rf -- /runtime/{shlex.quote(aside.name)}"
+            transfer.mover([command], [(aside.parent, "/runtime", False)], log, shell=True)
+        except (transfer.TransferError, OSError) as exc:
+            log(f"{aside.name} couldn't be deleted: {exc}")
 
 
 # ---------------------------------------------------------------- the databases

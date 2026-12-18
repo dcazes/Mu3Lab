@@ -23,6 +23,7 @@ HOME_SETTINGS: dict[str, tuple[Any, ...]] = {
     "copy_every": ("daily", "move_only", "weekly", "6h", "hourly", "15m"),
     "hand_back": ("ask", "auto"),
     "stand_in_after_minutes": (30, 5, 15, 60),
+    "stand_in_start": ("ask", "auto"),
     "move_before_turn_off": ("always", "ask", "never"),
 }
 HOME_REASONS = ("install", "move", "stand_in", "hand_back")

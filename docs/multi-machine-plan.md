@@ -2390,8 +2390,8 @@ The **usual home** (a setting) serves the dashboard, sign-in, the vault and the 
 machine can be set up to **stand in**: it keeps a copy of that core. When the usual home is off, an
 administrator presses a button on the other machine's own page and it **serves the core in the meantime**,
 together with the apps that live on it. When the usual home is back, what changed meanwhile is copied
-back and the usual home serves again (asked or automatic: a setting). Nothing ever takes over by
-itself. A planned **Move home** (the merged Phase 8 Make home) moves the core with a short pause and
+back and the usual home serves again (asked or automatic: a setting). Taking over can also happen by
+itself (a setting, 16.15). A planned **Move home** (the merged Phase 8 Make home) moves the core with a short pause and
 no loss. Apps never move with the home: an app whose machine is off is Off.
 
 ### 16.2 Words
@@ -2402,15 +2402,16 @@ no loss. Apps never move with the home: an app whose machine is off is Off.
 | home | the machine serving the core now (`machines.role = 'home'`), usual home or not |
 | stand-in machine | a machine with `can_stand_in = 1`: it holds the standby copy |
 | standby copy | on the stand-in machine, in Move home's places: home's `state/` as `state.incoming/`, the core apps' folders (with database dumps, without live database folders), volumes and projects |
-| standing in | the stand-in machine serves because an admin pressed the button while home was silent |
+| standing in | the stand-in machine serves because home was silent: an admin pressed the button, or it started by itself (16.15) |
 | generation | `home_epoch.generation`, +1 at every move of the home; also `state/home-generation` |
 
 ### 16.3 Owner's rules
 
 - **Energy:** nothing wakes a machine to copy; no replication daemon. Copies run only while the
   stand-in machine is awake anyway.
-- **No automatic takeover.** Standing in is a button, on the stand-in machine's own page, shown only
-  after home has been silent for the chosen time (default 30 minutes), behind a passphrase.
+- **Standing in is asked for or automatic** (changed by the owner on 2026-12-17: "I should not have to go
+  to some random IP address"). Asked: a button on the stand-in machine's own page, shown only after home has
+  been silent for the chosen time (default 30 minutes), behind a passphrase. Automatic: 16.15.
 - **Settings for everything** (16.10): how often the copy runs, what happens when the usual home is
   back, the silence time, moving home before a turn-off, the address, wake switches, wake for backups.
 - **The address** `https://<name>.<tailnet>.ts.net` follows the home by **swapping Tailscale names**
@@ -2448,6 +2449,7 @@ The migration marks the current home `preferred_home = 1` and inserts generation
 | `copy_every` | `move_only`, `weekly`, `daily`, `6h`, `hourly`, `15m` | `daily` |
 | `hand_back` | `ask`, `auto` | `ask` |
 | `stand_in_after_minutes` | 5, 15, 30, 60 | 30 |
+| `stand_in_start` | `ask`, `auto` | `ask` |
 | `move_before_turn_off` | `always`, `ask`, `never` | `always` |
 | `hand_back_snoozed_until` | ISO time or absent | |
 
@@ -2689,13 +2691,52 @@ addresses (own mode); wake switches and Test wake.
   from `GET /machines/home` (`localStorage` `mu3lab.addresses`) and Try again opens the first that
   answers.
 
+### 16.15 Standing in by itself (2026-12-17)
+
+`stand_in_start = auto` (Settings › Machines › Home and standby, "If the home goes off without warning").
+People keep their one address: it opens from the stand-in some minutes after the home went off.
+
+- **Who decides.** The stand-in's agent (`Agent.consider_standing_in`), on its existing 10-second sampling
+  thread. While home is heard from it compares two clocks and nothing else; after five silent minutes it looks
+  once a minute. It reads the settings from its copy, so changing them queues a copy at once.
+- **When.** Home silent for `stand_in_after_minutes`, this machine online in Tailscale with its API reachable,
+  a key that may rename machines, no other machine serving already, and one of:
+  - **the home says so itself**: its wake page answers `off` with `replaceable`, which `./stop.sh` sets. Turning
+    off from the dashboard doesn't: there the person chose for each machine, and home moved first or was meant
+    to stay off;
+  - **its computer is off**: no answer on its link port or its LAN SSH port, and Tailscale's own service says it
+    is offline (`tailnet_online`). Tailscale is the third party that sees both machines from outside, so it is
+    the tie-breaker and no extra device is needed.
+
+  A home whose computer is on but whose Mu3Lab is broken is never replaced by itself: that stays the button.
+- **The address or nothing.** If the names can't be swapped, an automatic takeover is undone (nobody would
+  find it elsewhere).
+- **Trying again.** A takeover that is undone gives the copy back (`standing-in.copy` keeps its database as it
+  came, made before the folders change places) and the names (`standing-in.names.json`, written before the first
+  rename and kept until they are really back; the agent retries once a minute). It is tried again after 15
+  minutes, at most 3 times until home speaks. One cut off by a power cut is undone when the agent starts
+  (`become_home.interrupted`, `mend_folders`), and the dashboard doesn't start as home meanwhile.
+- **While it runs** the agent says `taking_over`. A home that comes back in the middle waits, keeps its jobs and
+  files away from that machine, and steps down only once the takeover is certain.
+- **Found on the real machines (2026-12-17).** The copied database held the old home's running copy job, which the
+  new home then ran onto itself: jobs that come with the copy are cancelled. A second takeover on the same
+  machine was refused because of its own settings kept from the first (`state.joined-previous`): they are
+  cleared. An ordinary machine can have an empty `mu3lab.db`, so a home's state is known by the home it names.
+  A machine that hands home over is due a fresh copy at once, because standing in starts from dumps.
+- **Copies.** Switching it on makes the copy run every 15 minutes when it ran less than hourly; still only
+  when something changed. What changed after the last copy stays on the old home, kept aside, not merged.
+- **The home that comes back.** Its start-up guard now waits up to a minute for the network when it has a
+  stand-in. A home that was only cut off, and so never restarted, asks its stand-in's generation whenever
+  the stand-in's agent stops answering (`home_guard.give_way`). A computer that starts with Mu3Lab turned off
+  asks once, from the wake page (`home_guard.rejoin`). Each of them steps down, and then starts again its own
+  apps that were running when Mu3Lab was turned off (never the core).
+- **Not covered.** Backups wait while a stand-in serves, as before (Kopia stays with its repository), so the vault
+  and sign-in it serves aren't backed up meanwhile. Nothing warns when copies have been failing for long.
+
 ---
 
 ## 17. Later (not in this plan)
 
-- **Automatic takeover (option C).** It needs a third, tiny always-on device as tie-breaker (for
-  example a Raspberry Pi) so two machines never both claim home. Revisit only if manual takeover
-  (16.9) proves too slow in practice.
 - **Moving a media library to another machine** in one step, from Settings → Storage. Today a library moves to
   another machine only with its apps (section 10); on its own it moves between the drives of one machine.
 - **Immich machine learning on the big machine, with local fallback** (Immich tries ML URLs in

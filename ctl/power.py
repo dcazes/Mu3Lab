@@ -104,7 +104,7 @@ def public(record: dict[str, Any] | None) -> dict[str, Any]:
     """What the dashboard and the wake page show: never container names or Docker output."""
     if record is None:
         return {"state": "on"}
-    keys = ("state", "step", "done", "total", "since", "error")
+    keys = ("state", "step", "done", "total", "since", "error", "replaceable")
     return {key: record[key] for key in keys if record.get(key) not in (None, "")}
 
 
@@ -298,6 +298,8 @@ def _sleep_others(log: Log, paths: RuntimePaths | None = None) -> None:
         others = [m for m in registry.all_machines(paths) if not m.is_home and m.power == "sleeps" and m.state == "on"]
     except LookupError:
         return
+    if taker := _takes_over({"replaceable": True}, paths):
+        others = [m for m in others if m.name != taker]  # it is needed awake
 
     def sleep(machine: registry.Machine) -> None:
         try:
@@ -396,6 +398,10 @@ def turn_off(log: Log, paths: RuntimePaths | None = None) -> None:
             "total": len(containers),
             "step": "Stopping the background worker",
         }
+        if choices is None:
+            # Turned off here with nothing said about the other machines: one that stands in may serve. When the
+            # person chose for each machine, home has moved first or was meant to stay off (turn_off.plan).
+            record["replaceable"] = True
         # Written before anything stops: an interrupted turn-off still knows what to start again.
         _write(record, paths)
         log(record["step"])
@@ -499,8 +505,8 @@ def _home_elsewhere(log: Log, paths: RuntimePaths | None) -> bool:
 
     paths = paths or RuntimePaths()
     try:
-        newer = home_guard.check(paths)
-        taking = "" if newer else home_guard.taking_over(paths)
+        taking = home_guard.taking_over(paths)  # first: it may yet be undone
+        newer = None if taking else home_guard.check(paths)
     except Exception as exc:
         log(f"The check for another home couldn't run, so Mu3Lab starts here: {exc}")
         return False
@@ -561,6 +567,19 @@ def _turn_on(log: Log, paths: RuntimePaths | None = None) -> None:
 # ---------------------------------------------------------------- the command line
 
 
+def _takes_over(record: dict[str, Any], paths: RuntimePaths | None = None) -> str:
+    """The machine that will stand in by itself now that Mu3Lab is off here, or ""."""
+    from ctl.store.control_state import ControlState
+
+    database = _state_dir(paths) / "mu3lab.db"
+    if not record.get("replaceable") or not database.is_file():
+        return ""
+    state = ControlState(database)
+    if state.home_settings()["stand_in_start"] != "auto":
+        return ""
+    return next((str(row["name"]) for row in state.machines() if row["can_stand_in"]), "")
+
+
 def _follow(change: str, paths: RuntimePaths | None = None) -> int:
     """Print the progress of a change running in its own unit until it ends."""
     shown = ""
@@ -576,6 +595,8 @@ def _follow(change: str, paths: RuntimePaths | None = None) -> int:
             print(f"Mu3Lab is {change}.", flush=True)
             if change == "off":
                 print("To turn it on: open the dashboard address and press Turn on, or run ./start.sh", flush=True)
+                if taker := _takes_over(record or {}, paths):
+                    print(f"{taker} takes over by itself in a few minutes (Settings, Machines).", flush=True)
             return 0
         line = (record or {}).get("step", "")
         if line and line != shown:

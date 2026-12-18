@@ -22,10 +22,11 @@ import ipaddress
 import json
 import os
 import re
+import sqlite3
 import subprocess
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -45,11 +46,14 @@ RECORD = "become-home.json"
 UNIT = "mu3lab-become-home"
 AGENT_UNIT = "mu3lab-agent.service"
 PREVIOUS = "state.joined-previous"  # this machine's own state while home's is in use
-KEEP = ("agent.json", "agent.token", RECORD)
-BACKUPS_ON = (
-    "machines",
-    "backups-on",
-)  # records: where Kopia is while it isn't on home (plan 16.6)  # what the agent needs, carried into the state that replaces it
+# Only while standing in runs: the copy's database as it came, and the names changed in Tailscale. With them an
+# undone or interrupted takeover gives back the copy and the names, so it can be tried again. The names stay
+# written down until they are really back.
+COPY_DATABASE = "standing-in.copy"
+RENAMED = "standing-in.names.json"
+# What the agent needs, carried into the state that replaces it.
+KEEP = ("agent.json", "agent.token", RECORD, RENAMED)
+BACKUPS_ON = ("machines", "backups-on")  # records: where Kopia is while it isn't on home (plan 16.6)
 AGENT_STOP_DELAY = 15  # seconds: the answer to home goes out before the agent stops
 OLD_FIELDS = frozenset(
     [
@@ -366,18 +370,19 @@ def _relay_back(paths: RuntimePaths, log: Log) -> None:
         log(f"The relay for apps' sign-in wasn't put back ({exc}). Home sends it again when it starts.")
 
 
-def _undo_address(change: AddressChange, log: Log) -> None:
+def _undo_address(change: AddressChange, log: Log, credential: RuntimePaths | None = None) -> None:
     from ctl.machines import home_address
+    from ctl.sharing import tailscale_share
 
-    home_address.undo_address(change, log)
+    home_address.undo_address(
+        change, log, rename=lambda device, name: tailscale_share.rename_device(device, name, credential)
+    )
 
 
-def _stand_in_address(
-    paths: RuntimePaths, old: dict[str, Any], log: Log
-) -> tuple[dict[str, str], AddressChange | None]:
+def _stand_in_address(paths: RuntimePaths, old: dict[str, Any], log: Log) -> dict[str, str]:
     """Rename the silent home aside and take its name (Tailscale renames a machine that is off), or keep this one's.
 
-    Also returns what was renamed, so a takeover that stops later can give the names back.
+    What is renamed is written down first (``RENAMED``), so a takeover that stops later can give the names back.
     """
     from ctl.engine.service_state import tailnet_dns_name, tailnet_node_id
     from ctl.machines import home_address
@@ -390,14 +395,24 @@ def _stand_in_address(
         dns_name=str(fields.get("dns_name") or ""),
     )
     own_name = tailnet_dns_name()
+    if home_address.label_of(own_name) == home_address.label_of(old_machine.dns_name):
+        # An earlier try took the name and couldn't give it back.
+        label = home_address.seen_labels(home_address._status()).get(old_machine.node_id, "")
+        aside = f"{label}.{own_name.partition('.')[2]}" if label else ""
+        return {"choice": "keep", "old_dns_name": aside, "new_dns_name": own_name}
     own_id = str(json.loads((paths.state / "agent.json").read_text(encoding="utf-8")).get("machine_id") or "")
     me = replace(registry.get(own_id, paths), node_id=tailnet_node_id(), dns_name=own_name)
     if not tailscale_share.can_rename_devices() or not old_machine.node_id:
         log("Mu3Lab may not rename machines in Tailscale, so it serves at this machine's own address.")
-        return {"choice": "target", "old_dns_name": old_machine.dns_name, "new_dns_name": own_name}, None
+        return {"choice": "target", "old_dns_name": old_machine.dns_name, "new_dns_name": own_name}
+
+    def remember(change: AddressChange) -> None:
+        if not (paths.state / RENAMED).exists():  # an earlier try's names, still to give back, are the true ones
+            write_atomic(paths.state / RENAMED, json.dumps(asdict(change)).encode())
+
     try:
         change = home_address.move_address(
-            old_machine, me, "keep", log, keep_name_for_old=home_address.label_of(own_name)
+            old_machine, me, "keep", log, keep_name_for_old=home_address.label_of(own_name), about_to=remember
         )
     except home_address.AddressError as exc:
         log(f"The address couldn't be moved ({exc}); serving at this machine's own address.")
@@ -408,8 +423,8 @@ def _stand_in_address(
                 log(f"The machines' names weren't all put back in Tailscale: {undo}")
         # The name Tailscale shows here now: it is what everything else on this machine is set up for.
         now = tailnet_dns_name() or own_name
-        return {"choice": "target", "old_dns_name": old_machine.dns_name, "new_dns_name": now}, None
-    return {"choice": "keep", "old_dns_name": change.old_dns_name, "new_dns_name": change.new_dns_name}, change
+        return {"choice": "target", "old_dns_name": old_machine.dns_name, "new_dns_name": now}
+    return {"choice": "keep", "old_dns_name": change.old_dns_name, "new_dns_name": change.new_dns_name}
 
 
 def _write_kit(paths: RuntimePaths, own_id: str, stand_in_id: str, log: Log) -> None:
@@ -456,9 +471,7 @@ class Effects:
     stop_agent_later: Callable[[RuntimePaths, Log], None] = _stop_agent_later
     alert: Callable[[str, str, RuntimePaths], None] = _alert
     stop_here: Callable[[RuntimePaths, Log], None] = _stop_here
-    stand_in_address: Callable[[RuntimePaths, dict[str, Any], Log], tuple[dict[str, str], AddressChange | None]] = (
-        _stand_in_address
-    )
+    stand_in_address: Callable[[RuntimePaths, dict[str, Any], Log], dict[str, str]] = _stand_in_address
     undo_address: Callable[[AddressChange, Log], None] = _undo_address
     release_link: Callable[[RuntimePaths, Log], None] = _release_link
     load_dumps: Callable[[RuntimePaths, Log], None] = _load_dumps
@@ -476,7 +489,6 @@ class Run:
     fx: Effects
     own_id: str = ""  # this machine's id in the state it now runs on
     state: ControlState | None = field(default=None, repr=False)
-    renamed: AddressChange | None = None  # standing in: the names this run changed in Tailscale
 
 
 def _valid_address(address: Any) -> bool:
@@ -516,7 +528,9 @@ def check_input(data: Any) -> dict[str, Any]:
             and _valid_backup(data.get("backup", {}))
             and isinstance(data.get("generation", 0), int)
             and not isinstance(data.get("generation", 0), bool)
-            and all(isinstance(data.get(key, False), bool) for key in ("usual", "old_stands_in", "stand_in"))
+            and all(
+                isinstance(data.get(key, False), bool) for key in ("usual", "old_stands_in", "stand_in", "automatic")
+            )
         )
     except (KeyError, TypeError, ValueError):
         ok = False
@@ -528,22 +542,64 @@ def check_input(data: Any) -> dict[str, Any]:
 def swap_state(run: Run) -> None:
     """Home's ``state.incoming/`` becomes ``state/``; this machine's own is kept as ``state.joined-previous/``.
 
-    The agent's files are copied across, so the agent keeps answering home until the end.
+    The agent's files go into the copy first, so the agent keeps answering home until the end, and so does what an
+    undo needs: from the moment the folders change places, a power cut leaves a state the agent can put right.
     """
     root, state = run.paths.root, run.paths.state
     incoming, previous = root / core_move.INCOMING, root / PREVIOUS
     if not incoming.is_dir():
         raise BecomeHomeError("Home's settings haven't arrived on this machine.")
-    if previous.exists():
-        raise BecomeHomeError(f"A folder called {PREVIOUS} is left from an earlier try. Move it away and try again.")
+    if _is_homes(state):
+        raise BecomeHomeError("Mu3Lab's settings are in use on this machine already.")
+    # Left from when this machine was home before: its agent's old settings. The ones in use now are newer.
+    core_move.discard(previous, run.log)
+    if run.data.get("stand_in"):
+        _restore_copy(incoming)
+        _copy_database(incoming)
+    for name in KEEP:
+        with contextlib.suppress(FileNotFoundError):
+            write_atomic(incoming / name, (state / name).read_bytes())
     os.rename(state, previous)
     os.rename(incoming, state)
     state.chmod(0o700)
-    for name in KEEP:
-        with contextlib.suppress(FileNotFoundError):
-            data = (previous / name).read_bytes()
-            write_atomic(state / name, data)
     run.log("Mu3Lab's settings are in place.")
+
+
+def _is_homes(state: Path) -> bool:
+    """Whether a state folder is a home's: its database names a home. An ordinary machine's can exist, but is empty.
+
+    Read-only, and never through ``ControlState``, which would create one.
+    """
+    if not (state / "mu3lab.db").is_file():
+        return False
+    try:
+        with contextlib.closing(sqlite3.connect(f"file:{state / 'mu3lab.db'}?mode=ro", uri=True)) as conn:
+            return conn.execute("SELECT 1 FROM machines WHERE role = 'home'").fetchone() is not None
+    except sqlite3.Error:
+        return (state / "secrets.key").is_file()  # unreadable: only a home has kept secrets
+
+
+def _copy_database(folder: Path) -> None:
+    """Keep the copy's database as it came, as ``COPY_DATABASE`` beside it: whole, or not there."""
+    unfinished = folder / f"{COPY_DATABASE}.tmp"
+    unfinished.unlink(missing_ok=True)
+    with (
+        contextlib.closing(sqlite3.connect(folder / "mu3lab.db")) as old,
+        contextlib.closing(sqlite3.connect(unfinished)) as new,
+    ):
+        old.backup(new)
+    unfinished.chmod(0o600)
+    with unfinished.open("rb") as handle:
+        os.fsync(handle.fileno())
+    os.replace(unfinished, folder / COPY_DATABASE)
+
+
+def _restore_copy(folder: Path) -> None:
+    """Home's copy as it came, after a takeover that was undone used it. Safe to run again: the database goes last."""
+    if (folder / COPY_DATABASE).is_file():
+        for name in (*KEEP, home_guard.FILE, "mu3lab.db-wal", "mu3lab.db-shm"):
+            (folder / name).unlink(missing_ok=True)
+        os.replace(folder / COPY_DATABASE, folder / "mu3lab.db")
 
 
 def switch_roles(run: Run) -> None:
@@ -556,6 +612,7 @@ def switch_roles(run: Run) -> None:
     run.own_id = str(own)
     state = ControlState(paths.state / "mu3lab.db")
     run.state = state
+    _drop_jobs(paths.state / "mu3lab.db")
     now = registry.now()
     try:
         state.swap_home_machine(old["id"], run.own_id, dict(old["fields"]), now=now)
@@ -591,14 +648,11 @@ def switch_roles(run: Run) -> None:
         # Standing in keeps its mark: home goes back from it, and it stands in again afterwards.
         state.set_machine(run.own_id, can_stand_in=0, standby_copy_at=None, standby_copy_fingerprint=None)
     if stands_in:
-        # The old home's live core is its copy now: as fresh as the final copy of this move.
-        state.set_machine(
-            old["id"],
-            can_stand_in=1,
-            standby_copy_at=now,
-            standby_copy_fingerprint=None,
-            standby_copy_generation=generation,
-        )
+        # The old home keeps its core, but standing in starts from dumps, which are older: send it a copy soon.
+        from ctl.machines import standby
+
+        state.set_machine(old["id"], can_stand_in=1)
+        standby.copy_lost(registry.get(old["id"], paths), paths)
     elif standing_in:
         # The old home is silent: it is off until it comes back, steps down (home_guard) and answers.
         state.set_machine_state(old["id"], "offline", now=now)
@@ -613,6 +667,18 @@ def switch_roles(run: Run) -> None:
         # Kopia stayed with its repository on the old home: backups wait until that machine is home again.
         records.put(*BACKUPS_ON, {"machine": old["id"]}, paths)
     run.log("This machine is now the home machine.")
+
+
+def _drop_jobs(database: Path) -> None:
+    """Jobs that came with the copied database are the old home's: this machine's worker must not run them again."""
+    from ctl.tasks.jobs import JobStore
+
+    store = JobStore(database)
+    for job in store.active_jobs():
+        detail = "Stopped: another machine became the home while this ran."
+        store.transition(str(job["id"]), "cancelled", actor="machine-upkeep", detail=detail)
+    with store._connect() as conn:
+        conn.execute("DELETE FROM job_processes")
 
 
 def swap_boards(run: Run) -> None:
@@ -656,7 +722,10 @@ def stand_in_address(run: Run) -> None:
     from ctl.machines import home_address
 
     if run.data.get("stand_in"):
-        run.data["address"], run.renamed = run.fx.stand_in_address(run.paths, run.data["old_home"], run.log)
+        run.data["address"] = run.fx.stand_in_address(run.paths, run.data["old_home"], run.log)
+        if run.data.get("automatic") and run.data["address"]["choice"] != "keep":
+            # Nobody asked and nobody would find it at another address.
+            raise BecomeHomeError("Mu3Lab's address couldn't be moved to this machine, so it didn't take over.")
         # The stand-in page opens this one: what it was told before the renames may not have come true.
         write_record(run.paths, address=home_address.dashboard_url(run.data["address"]["new_dns_name"]))
 
@@ -701,6 +770,8 @@ def verify(run: Run) -> None:
 
 
 def finish(run: Run) -> None:
+    for name in (COPY_DATABASE, RENAMED):
+        (run.paths.state / name).unlink(missing_ok=True)
     if run.data.get("old_stands_in"):
         run.fx.write_kit(run.paths, run.own_id, run.data["old_home"]["id"], run.log)
     name = registry.get(run.own_id, run.paths).name
@@ -763,17 +834,7 @@ def prepare(paths: RuntimePaths, log: Log, fx: Effects | None = None) -> None:
 
 
 def start(paths: RuntimePaths, data: dict[str, Any], log: Log, fx: Effects | None = None) -> None:
-    run = Run(paths, check_input(data), log, fx or Effects())
-    try:
-        _run_steps("start", START_STEPS, run)
-    except Exception:
-        # Before ``abort``: renaming needs the credential in home's settings, which it takes away.
-        if run.renamed:
-            try:
-                run.fx.undo_address(run.renamed, log)
-            except Exception as exc:
-                log(f"The machines' names weren't all put back in Tailscale: {exc}")
-        raise
+    _run_steps("start", START_STEPS, Run(paths, check_input(data), log, fx or Effects()))
 
 
 def abort(paths: RuntimePaths, log: Log, fx: Effects | None = None) -> None:
@@ -787,18 +848,67 @@ def abort(paths: RuntimePaths, log: Log, fx: Effects | None = None) -> None:
     cause = str(stopped.get("error") or stopped.get("cause") or "")  # why: the stand-in page still shows it
     words = "Putting this machine back."
     write_record(paths, action="abort", state="running", step="abort", detail=words, error="", cause=cause)
+    names_back(paths, log, fx.undo_address)  # while home's credential is still here
     fx.stop_here(paths, log)
-    previous = paths.root / PREVIOUS
-    if previous.is_dir():
-        stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
-        failed = paths.root / f"state.failed-home-{stamp}"
-        os.rename(paths.state, failed)
-        failed.chmod(0o700)
+    previous, aside = paths.root / PREVIOUS, paths.root / core_move.INCOMING
+    if previous.is_dir() and _is_homes(paths.state):
+        # Standing in: home's copy goes back to waiting, so this can be tried again.
+        again = (paths.state / COPY_DATABASE).is_file() and not aside.exists()
+        if not again:
+            aside = paths.root / f"state.failed-home-{datetime.now(UTC).strftime('%Y%m%d-%H%M%S')}"
+        os.rename(paths.state, aside)
         os.rename(previous, paths.state)
-        log(f"Home's settings were moved aside to {failed.name}.")
+        aside.chmod(0o700)
+        with contextlib.suppress(FileNotFoundError):
+            os.replace(aside / RENAMED, paths.state / RENAMED)  # not given back yet: the agent keeps trying
+        if again:
+            _restore_copy(aside)
+        log(f"Home's settings were moved aside to {aside.name}.")
     words = "This machine is as it was."
     write_record(paths, action="abort", state="done", step="done", detail=words, error="", cause=cause)
     run.log("This machine is as it was.")
+
+
+def names_back(paths: RuntimePaths, log: Log, undo: Callable[[AddressChange, Log], None] | None = None) -> None:
+    """Give the names an undone takeover changed back, and forget them only once that worked.
+
+    Without ``undo`` the credential is the copy's: this machine is ordinary again and has none of its own.
+    """
+    from ctl.machines.agent import _PathsWithState
+    from ctl.machines.home_address import AddressError, Device, Rename
+
+    file = paths.state / RENAMED
+    copy = _PathsWithState(paths.root, paths.root / core_move.INCOMING)
+    try:
+        saved = json.loads(file.read_text(encoding="utf-8"))
+        done = tuple(Rename(Device(**item["device"]), item["new"]) for item in saved["done"])
+        original = tuple((str(device), str(label)) for device, label in saved["original"])
+        change = AddressChange(**saved | {"done": done, "original": original})
+        undo(change, log) if undo else _undo_address(change, log, copy)
+    except FileNotFoundError:
+        return
+    except (OSError, RuntimeError, AddressError) as exc:
+        log(f"The machines' names aren't all back in Tailscale yet: {exc}")
+        return
+    except (ValueError, KeyError, TypeError) as exc:
+        log(f"The names to put back couldn't be read: {exc}")
+    file.unlink(missing_ok=True)
+
+
+def interrupted(paths: RuntimePaths) -> bool:
+    """Whether standing in was cut off here (a power cut, a kill) and nothing is undoing it."""
+    return (paths.state / COPY_DATABASE).is_file() and not starting(paths)
+
+
+def mend_folders(paths: RuntimePaths) -> None:
+    """Finish what a power cut left of swapping the folders: this machine's own state in place, the copy as it came."""
+    previous, copy = paths.root / PREVIOUS, paths.root / core_move.INCOMING
+    if previous.is_dir() and not paths.state.exists():
+        os.rename(previous, paths.state)
+    if (copy / COPY_DATABASE).is_file() and not starting(paths):
+        if (copy / RENAMED).is_file() and not (paths.state / RENAMED).exists():
+            os.replace(copy / RENAMED, paths.state / RENAMED)
+        _restore_copy(copy)
 
 
 # ---------------------------------------------------------------- the command line

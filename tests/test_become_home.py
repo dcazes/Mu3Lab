@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+import os
 import tempfile
 import unittest
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 from cryptography.fernet import Fernet
 
@@ -80,10 +83,12 @@ class Fakes(Effects):
 
         self.connect, self.alert = connect, alert
         self.write_kit = lambda paths, own, other, log: self.calls.append(f"write_kit {own} {other}")
-        self.stand_in_address = lambda paths, old, log: (
-            {"choice": "keep", "old_dns_name": "x", "new_dns_name": "y"},
-            RENAMED,
-        )
+
+        def stand_in_address(paths, old, log):
+            (paths.state / become_home.RENAMED).write_text(json.dumps(asdict(RENAMED)))
+            return {"choice": "keep", "old_dns_name": "x", "new_dns_name": "y"}
+
+        self.stand_in_address = stand_in_address
         self.undo_address = lambda change, log: self.calls.append(f"undo_address {change.new_dns_name}")
 
     def note(self, name: str, fail: str):
@@ -108,6 +113,7 @@ class BecomeHomeCase(unittest.TestCase):
         )
         (self.paths.state / "agent.token").write_text(TOKEN + "\n")
         (self.paths.state / "own-only.txt").write_text("mine")
+        ControlState(self.paths.state / "mu3lab.db")  # real ones have this too: every table, and nothing in them
         # Home's state, as the copy leaves it.
         incoming = root / "state.incoming"
         incoming.mkdir()
@@ -161,12 +167,11 @@ class StartTests(BecomeHomeCase):
         data = json.loads(json.dumps(DATA)) | {"stand_in": True}
         with self.assertRaises(BecomeHomeError):
             become_home.start(self.paths, data, lambda _line: None, fx)
-        self.assertEqual(fx.calls[-1], "undo_address y")
+        become_home.abort(self.paths, lambda _line: None, fx)
+        self.assertEqual(fx.calls[-2:], ["undo_address y", "stop_here"])
         self.assertEqual(seen, [True])
 
     def test_a_core_app_that_stayed_behind_is_neither_started_nor_waited_for(self) -> None:
-        from unittest.mock import patch
-
         from ctl.lifecycle import app_control, health, signin_check
 
         kopia, vault = backup_service.service_id(), by_capability("password_store").id
@@ -196,8 +201,6 @@ class StartTests(BecomeHomeCase):
         self.assertNotIn(kopia, started + checked)
 
     def test_sign_in_the_vault_and_the_dashboard_get_their_private_addresses_too(self) -> None:
-        from unittest.mock import patch
-
         opened: list[tuple[int, int]] = []
 
         def serve(port: int, loopback: int, _log: Any) -> dict[str, Any]:
@@ -217,8 +220,6 @@ class StartTests(BecomeHomeCase):
                 become_home._publish_routes(self.paths, lambda _line: None)
 
     def test_abandoning_puts_the_link_and_the_relay_back(self) -> None:
-        from unittest.mock import patch
-
         called: list[str] = []
         with (
             patch("ctl.machines.core_move.stop_core", lambda *_a, **_k: called.append("stop_core")),
@@ -332,10 +333,48 @@ class StartTests(BecomeHomeCase):
         with self.assertRaises(BecomeHomeError):
             self.start()
         (self.paths.root / "gone").rename(self.paths.root / "state.incoming")
-        (self.paths.root / "state.joined-previous").mkdir()
+        ControlState(self.paths.state / "mu3lab.db").ensure_home_machine("Dak Desktop", "big")
+        half_way = self.paths.root / "state.joined-previous"
+        half_way.mkdir()
         with self.assertRaises(BecomeHomeError):
             self.start()
+        self.assertTrue(half_way.is_dir())  # it would be this machine's only settings
         self.assertTrue((self.paths.state / "own-only.txt").exists())  # nothing was moved
+
+    def test_a_machine_can_become_home_again(self) -> None:
+        """Its own settings from before the first time are left over (found live, 2026-12-17)."""
+        left = self.paths.root / "state.joined-previous"
+        left.mkdir()
+        (left / "agent.token").write_text("old")
+        with self.assertRaises(BecomeHomeError):
+            self.start(Fakes(fail="start_apps"))
+        become_home.abort(self.paths, lambda _line: None, Fakes())
+        self.assertEqual((self.paths.state / "own-only.txt").read_text(), "mine")
+        self.assertEqual((self.paths.state / "agent.token").read_text().strip(), TOKEN)
+
+    def test_undoing_a_takeover_that_never_swapped_leaves_this_machines_settings_alone(self) -> None:
+        left = self.paths.root / "state.joined-previous"
+        left.mkdir()
+        (left / "own-only.txt").write_text("old")
+        become_home.abort(self.paths, lambda _line: None, Fakes())
+        self.assertEqual((self.paths.state / "own-only.txt").read_text(), "mine")
+
+    def test_the_old_homes_unfinished_jobs_are_not_run_again_here(self) -> None:
+        from ctl.tasks.jobs import JobStore
+
+        jobs = JobStore(self.paths.root / "state.incoming" / "mu3lab.db")
+        made = jobs.create(
+            kind="lifecycle",
+            service_id="system:machines",
+            action="stand-in-copy",
+            actor="machine-upkeep",
+            params={"machine": "small"},
+        )
+        jobs.claim("the-old-home")
+        self.start()
+        here = JobStore(self.paths.state / "mu3lab.db")
+        self.assertEqual(here.active_jobs(), [])
+        self.assertEqual(here.get(made["id"])["state"], "cancelled")
 
     def test_what_home_sent_is_checked(self) -> None:
         for broken in (
@@ -456,7 +495,7 @@ class HomeFollowsThePowerTests(BecomeHomeCase):
         big, small = registry.get("big", self.paths), registry.get("small", self.paths)
         self.assertTrue(big.preferred_home)
         self.assertTrue(big.can_stand_in)
-        self.assertTrue(big.standby_copy_at)
+        self.assertIsNone(big.standby_copy_at)  # its dumps are older than its core: a copy is due at once
         self.assertFalse(small.can_stand_in)
         self.assertNotIn("previous-home:big", str(records.get("machines", "previous-home:big", self.paths)))
 
@@ -502,14 +541,126 @@ class StandingInTests(BecomeHomeCase):
         self.assertEqual(become_home.read_record(self.paths)["state"], "done")
 
     def test_it_keeps_its_stand_in_mark_and_alerts_differently(self) -> None:
-        from unittest.mock import patch
-
         ControlState(self.paths.root / "state.incoming" / "mu3lab.db").set_machine("small", can_stand_in=1)
         with patch("ctl.alerts.checks.standing_in") as standing_in:
             self.stand_in()
         self.assertTrue(registry.get("small", self.paths).can_stand_in)
         standing_in.assert_called_once()
         self.assertNotIn("alert", self.fx.calls)
+
+    def copy_waits_as_it_came(self) -> None:
+        """This machine is as it was, and the copy can be stood in from again."""
+        self.assertEqual((self.paths.state / "own-only.txt").read_text(), "mine")
+        copy = self.paths.root / "state.incoming"
+        self.assertEqual(ControlState(copy / "mu3lab.db").home_machine()["id"], "big")
+        self.assertFalse({"agent.token", become_home.COPY_DATABASE, become_home.RENAMED} & set(os.listdir(copy)))
+        self.assertFalse(list(self.paths.root.glob("state.failed-home-*")))
+
+    def test_an_undone_takeover_keeps_the_copy_so_it_can_be_tried_again(self) -> None:
+        with self.assertRaises(BecomeHomeError):
+            self.stand_in(start_apps=Fakes(fail="start_apps").start_apps)
+        become_home.abort(self.paths, lambda _line: None, Fakes())
+        self.copy_waits_as_it_came()
+        self.fx = Fakes()
+        self.stand_in()
+        self.assertEqual(registry.home(self.paths).id, "small")
+        left = {become_home.COPY_DATABASE, become_home.RENAMED} & set(os.listdir(self.paths.state))
+        self.assertFalse(left)
+
+    def test_a_takeover_cut_off_by_a_power_cut_is_undone_with_its_names(self) -> None:
+        def power_cut(paths, log):
+            raise KeyboardInterrupt  # nothing catches it, as nothing runs after a power cut
+
+        with self.assertRaises(KeyboardInterrupt):
+            self.stand_in(start_apps=power_cut)
+        with patch.object(become_home, "_active", lambda _unit: True):
+            self.assertFalse(become_home.interrupted(self.paths))  # still at it
+        with patch.object(become_home, "_active", lambda _unit: False):
+            self.assertTrue(become_home.interrupted(self.paths))
+        undone: list[AddressChange] = []
+        fx = Fakes()
+        fx.undo_address = lambda change, log: undone.append(change)
+        become_home.abort(self.paths, lambda _line: None, fx)
+        self.assertEqual(undone, [RENAMED])
+        self.copy_waits_as_it_came()
+        self.assertFalse(become_home.interrupted(self.paths))
+        self.assertFalse((self.paths.state / become_home.RENAMED).exists())
+
+    def test_names_that_cannot_be_given_back_yet_are_tried_again_later(self) -> None:
+        from ctl.machines.home_address import AddressError
+
+        with self.assertRaises(BecomeHomeError):
+            self.stand_in(start_apps=Fakes(fail="start_apps").start_apps)
+        fx = Fakes()
+
+        def offline(change, log):
+            raise AddressError("Tailscale could not be reached")
+
+        fx.undo_address = offline
+        become_home.abort(self.paths, lambda _line: None, fx)
+        self.copy_waits_as_it_came()
+        pending = self.paths.state / become_home.RENAMED
+        self.assertTrue(pending.is_file())
+        given: list[tuple[AddressChange, Path]] = []
+        with patch.object(
+            become_home, "_undo_address", lambda change, log, credential: given.append((change, credential.state))
+        ):
+            become_home.names_back(self.paths, lambda _line: None)
+        self.assertEqual(given, [(RENAMED, self.paths.root / "state.incoming")])  # with the copy's credential
+        self.assertFalse(pending.exists())
+
+    def test_a_power_cut_between_the_two_renames_is_mended(self) -> None:
+        root = self.paths.root
+        real = os.rename
+
+        def cut(source, target):
+            if Path(source).name == "state.incoming":
+                raise KeyboardInterrupt
+            real(source, target)
+
+        with patch.object(become_home.os, "rename", cut), self.assertRaises(KeyboardInterrupt):
+            self.stand_in()
+        self.assertFalse(self.paths.state.exists())
+        become_home.mend_folders(self.paths)
+        self.copy_waits_as_it_came()
+        self.assertFalse((root / become_home.PREVIOUS).exists())
+        become_home.mend_folders(self.paths)  # nothing to mend
+        self.assertEqual((self.paths.state / "own-only.txt").read_text(), "mine")
+
+    def test_a_power_cut_while_the_copy_is_put_back_is_mended(self) -> None:
+        from ctl.machines.home_address import AddressError
+
+        def offline(change, log):
+            raise AddressError("Tailscale could not be reached")
+
+        def cut(*_args):
+            raise KeyboardInterrupt
+
+        with self.assertRaises(BecomeHomeError):
+            self.stand_in(start_apps=Fakes(fail="start_apps").start_apps)
+        fx = Fakes()
+        fx.undo_address = offline
+        with (
+            patch.object(become_home.os, "replace", cut),
+            patch.object(become_home, "write_record", lambda *_a, **_k: None),
+            self.assertRaises(KeyboardInterrupt),
+        ):
+            become_home.abort(self.paths, lambda _line: None, fx)  # the folders are back, the rest isn't
+        with patch.object(become_home, "_active", lambda _unit: False):
+            become_home.mend_folders(self.paths)
+        self.copy_waits_as_it_came()
+        self.assertTrue((self.paths.state / become_home.RENAMED).is_file())  # still to give back
+
+    def test_with_nobody_asking_it_serves_at_homes_address_or_not_at_all(self) -> None:
+        own = {"choice": "target", "old_dns_name": "x", "new_dns_name": "y"}
+        self.fx.stand_in_address = lambda paths, old, log: own
+        data = json.loads(json.dumps(DATA)) | {"generation": 4, "stand_in": True}
+        with self.assertRaisesRegex(BecomeHomeError, "address couldn't be moved"):
+            become_home.start(self.paths, data | {"automatic": True}, lambda _line: None, self.fx)
+        self.assertEqual(self.fx.calls, [])  # nothing was started
+        become_home.abort(self.paths, lambda _line: None, Fakes())
+        become_home.start(self.paths, data, lambda _line: None, self.fx)  # an administrator may
+        self.assertEqual(registry.home(self.paths).id, "small")
 
     def test_a_plain_move_neither_loads_dumps_nor_settles_the_address_itself(self) -> None:
         self.start()

@@ -153,6 +153,50 @@ class UpkeepTests(unittest.TestCase):
         self.assertEqual((box.standby_copy_at, box.standby_copy_fingerprint), (None, None))
         self.assertEqual(records.get(*standby.LOOKED, self.paths)["at"], {"other": stamp})
 
+    def test_a_home_asks_whether_its_silent_stand_in_took_over(self) -> None:
+        for machine_id in ("box", "other"):
+            self.add(machine_id, "on")
+            self.up[machine_id] = False
+        self.state.set_machine("box", can_stand_in=1)
+        with patch.object(upkeep.home_guard, "give_way", return_value=True) as give_way:
+            self.look()
+        give_way.assert_called_once()  # for the stand-in only
+
+    def test_a_stand_in_that_is_taking_over_is_left_alone(self) -> None:
+        self.add("box", "offline")
+        self.state.set_machine("box", can_stand_in=1, standby_copy_at=registry.now())
+        answer = {"ok": True, "booted_at": "new", "copy": False, "taking_over": True, "generation": 9}
+        with (
+            patch.object(FakeAgent, "health", lambda _self: answer),
+            patch.object(upkeep.home_guard, "give_way") as give_way,
+        ):
+            self.look()
+        self.assertEqual(self.asked, [])
+        self.assertEqual(self.state_of("box"), "offline")
+        self.assertTrue(registry.get("box", self.paths).standby_copy_at)
+        give_way.assert_not_called()
+
+    def test_a_machine_that_serves_a_newer_generation_is_given_way_to(self) -> None:
+        self.add("box", "on")
+        with (
+            patch.object(FakeAgent, "health", lambda _self: {"ok": True, "generation": 9}),
+            patch.object(upkeep.home_guard, "give_way", return_value=True) as give_way,
+        ):
+            self.look()
+        give_way.assert_called_once()
+
+    def test_a_machine_that_missed_the_switch_off_is_told_when_it_answers(self) -> None:
+        self.add("box", "on")
+        told: list[str] = []
+        with (
+            patch.object(FakeAgent, "health", lambda _self: {"ok": True, "stand_in": True}),
+            patch.object(FakeAgent, "set_stand_in", lambda _self, given: told.append(given), create=True),
+        ):
+            self.look()
+            self.state.set_machine("box", can_stand_in=1)
+            self.look()
+        self.assertEqual(told, [""])
+
     def test_a_machine_woken_by_hand_tells_the_people_who_asked(self) -> None:
         self.add("box", "asleep")
         state = self.state

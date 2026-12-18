@@ -107,6 +107,18 @@ def tailnet_node_id(run=process.completed) -> str:
     return str(node) if isinstance(node, str) and re.fullmatch(r"[A-Za-z0-9]+", node) else ""
 
 
+def tailnet_online(node_id: str = "", run=process.completed) -> bool | None:
+    """Whether Tailscale's own service sees this machine, or the machine with ``node_id``, online; None if it can't say."""
+    try:
+        proc = run(["tailscale", "status", "--json"], capture_output=True, text=True, timeout=5)
+        data = json.loads(proc.stdout) if proc.returncode == 0 else {}
+        machines = [data["Self"]] if not node_id else list((data.get("Peer") or {}).values())
+        online = next(m.get("Online") for m in machines if not node_id or m.get("ID") == node_id)
+    except (OSError, subprocess.SubprocessError, ValueError, AttributeError, KeyError, TypeError, StopIteration):
+        return None
+    return online if isinstance(online, bool) else None
+
+
 def tailnet_ip(run=process.completed) -> str:
     """This node's tailnet IPv4 address, or "" when Tailscale cannot say.
 

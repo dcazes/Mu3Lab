@@ -715,12 +715,15 @@ def _swap_state(paths: RuntimePaths) -> None:
 def _finish_here(paths: RuntimePaths, log: Log) -> None:
     """This machine is an ordinary machine now: its agent answers (and starts after a restart), and it runs no dashboard, no wake page and no Tailscale Serve."""
     from ctl.install import join as install_join
+    from ctl.machines import become_home
 
     _stop_handover(log)
+    # Its agent's settings from before it was home: replaced now, and in the way if it becomes home again.
+    core_move.discard(paths.root / become_home.PREVIOUS, log)
     result = install_join.fix_agent_service({}, {"log_fn": lambda _name: log, "root": ROOT})
     if not result.get("ok"):
         raise MakeHomeError(f"The agent couldn't be set up here: {result.get('error', '')}")
-    _systemctl("stop", power.WAKE_UNIT, log=log)
+    _systemctl("disable", "--now", power.WAKE_UNIT, log=log)
     _systemctl("disable", "--now", *power.DASHBOARD_UNITS, log=log)
     subprocess.run(["tailscale", "serve", "reset"], capture_output=True, timeout=60, check=False)
 
@@ -745,7 +748,9 @@ def _keep_copy(paths: RuntimePaths) -> None:
     """The core this machine served until now is its standby copy: ``state.previous-home`` waits as Move home's
     ``state.incoming`` does, and the core apps' folders stay where they are (plan 16.6)."""
     previous, incoming = paths.root / PREVIOUS, paths.root / core_move.INCOMING
-    if previous.is_dir() and not incoming.exists():
+    if previous.is_dir():
+        # A copy still there is older than the state this machine served with.
+        core_move.discard(incoming, lambda line: print(line, file=sys.stderr, flush=True))
         previous.rename(incoming)
 
 
@@ -931,6 +936,8 @@ def _follow(job: Job, action: str, body: dict[str, Any] | None, seconds: float, 
 
 
 def prepare(job: Job) -> None:
+    if (job.paths.root / PREVIOUS).exists():  # in the way of the last step, when the other machine is home already
+        raise MakeHomeError(f"A folder called {PREVIOUS} is left from an earlier move. Move it away first.")
     job.fx.ready_ssh(job.log)
     job.fx.open_root(job.paths, (job.old, job.target), job.log)
     _follow(job, "prepare", None, PREPARE_WAIT)
