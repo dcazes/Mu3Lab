@@ -115,12 +115,17 @@ def forgotten_connectors(registry, root: Path, paths: RuntimePaths) -> list[Path
     ]
 
 
-def _helpers() -> set[str]:
-    """Images Mu3Lab runs one-off commands in (backups, dashboard builds)."""
+def _helpers(root: Path) -> set[str]:
+    """Images Mu3Lab runs one-off commands in (backups, dashboard builds, moving files, photo imports).
+
+    No container keeps them in use between runs, and the file mover's and the photo importer's are built here:
+    removed, they can't be downloaded again.
+    """
     from ctl.backup.backups import KOPIA_IMAGE
     from ctl.updates.dashboard_build import NODE_IMAGE
 
-    return {identity(KOPIA_IMAGE), identity(NODE_IMAGE)}
+    built = _images_in(root / "platform" / "file-mover") | _images_in(root / "platform" / "photo-import")
+    return {identity(KOPIA_IMAGE), identity(NODE_IMAGE)} | built
 
 
 def _declared(root: Path) -> set[str]:
@@ -160,7 +165,7 @@ def reclaimable(registry, root: Path, paths: RuntimePaths) -> set[str]:
     known = _declared(root) | ran | RETIRED_IMAGES
     for folder in removed_projects(registry, paths):
         known |= _images_in(folder)
-    return known - keep - _helpers()
+    return known - keep - _helpers(root)
 
 
 def _docker(argv: list[str], run, timeout: int = 300, *, context: str | None = None) -> tuple[int, str]:
