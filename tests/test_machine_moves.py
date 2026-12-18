@@ -111,7 +111,7 @@ class TransferTests(Household):
             found = transfer.compare(source, target, no_log)
         self.assertEqual(found, [">fc.t...... changed.txt", "*deleting   gone.txt", ".d..t...... ./"])
         argv = stream.call_args.args[0]
-        self.assertTrue({"--checksum", "--dry-run", "--itemize-changes"} <= set(argv))
+        self.assertTrue({"--checksum", "--dry-run", "--itemize-changes", "--omit-dir-times"} <= set(argv))
         self.assertIn("/b:/to:ro", argv)  # a comparison never writes
 
     def test_between_machines_the_target_runs_a_receiver_and_the_source_the_sender(self):
