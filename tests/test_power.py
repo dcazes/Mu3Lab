@@ -187,10 +187,10 @@ class TurningTests(unittest.TestCase):
         state.ensure_home_machine("Big", "big")
         state.add_machine("small", "Small PC", "2026-12-17T10:00:00+00:00", node_id="n", tailnet_ip="100.64.0.2")
         state.set_machine("small", can_stand_in=1)
-        self.assertEqual(power._takes_over({"replaceable": True}, self.paths), "")
-        state.set_home_settings("dak", stand_in_start="auto")
-        self.assertEqual(power._takes_over({"replaceable": True}, self.paths), "Small PC")
+        self.assertEqual(power._takes_over({"replaceable": True}, self.paths), "Small PC")  # by itself, by default
         self.assertEqual(power._takes_over({}, self.paths), "")
+        state.set_home_settings("dak", stand_in_start="ask")
+        self.assertEqual(power._takes_over({"replaceable": True}, self.paths), "")
 
     def test_turning_off_again_keeps_what_an_interrupted_turn_off_already_stopped(self):
         earlier = {"state": "turning_off", "since": "then", "containers": [_item("stopped", "mu3lab-x", power.APPS)]}
