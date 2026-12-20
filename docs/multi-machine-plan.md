@@ -2446,12 +2446,16 @@ The migration marks the current home `preferred_home = 1` and inserts generation
 
 | Key | Values | Default |
 | --- | --- | --- |
-| `copy_every` | `move_only`, `weekly`, `daily`, `6h`, `hourly`, `15m` | `daily` |
+| `copy_every` | `move_only`, `weekly`, `daily`, `6h`, `hourly`, `15m` | `15m` |
 | `hand_back` | `ask`, `auto` | `ask` |
 | `stand_in_after_minutes` | 5, 15, 30, 60 | 30 |
-| `stand_in_start` | `ask`, `auto` | `ask` |
+| `stand_in_start` | `ask`, `auto` | `auto` |
 | `move_before_turn_off` | `always`, `ask`, `never` | `always` |
 | `hand_back_snoozed_until` | ISO time or absent | |
+
+Standing in by itself is the default, so copies come every 15 minutes unless changed. Settings saved
+before `stand_in_start` existed have no value for it: they get `auto`, and, if their copies were less
+often than hourly, `15m` copies (`ControlState.home_settings`).
 
 ### 16.5 The standby copy (`ctl/machines/standby.py`)
 

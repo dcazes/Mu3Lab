@@ -52,14 +52,30 @@ class SettingsAndGeneration(Case):
         self.assertEqual(
             self.state.home_settings(),
             {
-                "copy_every": "daily",
+                "copy_every": "15m",
                 "hand_back": "ask",
                 "stand_in_after_minutes": 30,
-                "stand_in_start": "ask",
+                "stand_in_start": "auto",
                 "move_before_turn_off": "always",
                 "hand_back_snoozed_until": "",
             },
         )
+
+    def test_settings_saved_before_standing_in_by_itself_get_fresh_copies(self) -> None:
+        # Saved by a version without stand_in_start, with daily copies, its default then.
+        with self.state._connect() as conn:
+            conn.execute(
+                "INSERT INTO system_config (key, value_json, updated_at, updated_by) VALUES ('home_standby', ?, '', 'x')",
+                ('{"copy_every": "daily", "hand_back": "ask", "stand_in_after_minutes": 5}',),
+            )
+        settings = self.state.home_settings()
+        self.assertEqual((settings["stand_in_start"], settings["copy_every"]), ("auto", "15m"))
+        self.assertEqual(settings["stand_in_after_minutes"], 5)
+
+    def test_a_chosen_ask_keeps_the_chosen_copies(self) -> None:
+        self.state.set_home_settings("dak", stand_in_start="ask", copy_every="daily")
+        settings = self.state.home_settings()
+        self.assertEqual((settings["stand_in_start"], settings["copy_every"]), ("ask", "daily"))
 
     def test_a_setting_takes_only_its_allowed_values(self) -> None:
         self.state.set_home_settings("dak", copy_every="hourly", stand_in_after_minutes=5)
@@ -192,6 +208,7 @@ class Tick(Case):
         self.assertEqual(self.queued[0].args[1:3], ("stand-in-copy", "box"))
 
     def test_nothing_is_copied_when_nothing_changed_and_the_look_waits_an_interval(self) -> None:
+        self.state.set_home_settings("dak", copy_every="daily")
         self.stand_in(standby_copy_at=iso(NOW - timedelta(days=2)), standby_copy_fingerprint="same")
         self.assertEqual(self.run_tick("same"), [])
         self.assertEqual(self.run_tick("new", NOW + timedelta(hours=1)), [])  # daily: not looked at again yet

@@ -20,12 +20,14 @@ from ctl.store import db, owners
 COMPUTE_MODES = frozenset({"auto", "cpu", "nvidia", "amd"})
 # Home follows the power (docs/multi-machine-plan.md, 16.4): the settings and the values each may take.
 HOME_SETTINGS: dict[str, tuple[Any, ...]] = {
-    "copy_every": ("daily", "move_only", "weekly", "6h", "hourly", "15m"),
+    "copy_every": ("15m", "daily", "move_only", "weekly", "6h", "hourly"),
     "hand_back": ("ask", "auto"),
     "stand_in_after_minutes": (30, 5, 15, 60),
-    "stand_in_start": ("ask", "auto"),
+    "stand_in_start": ("auto", "ask"),
     "move_before_turn_off": ("always", "ask", "never"),
 }
+# Standing in by itself needs a fresh copy: nobody is there to judge how old it is.
+FRESH_COPIES = frozenset({"15m", "hourly"})
 HOME_REASONS = ("install", "move", "stand_in", "hand_back")
 INSTALL_STATES = frozenset(
     {
@@ -196,6 +198,10 @@ class ControlState:
         values: dict[str, Any] = {
             key: stored[key] if stored.get(key) in allowed else allowed[0] for key, allowed in HOME_SETTINGS.items()
         }
+        if "stand_in_start" not in stored and values["copy_every"] not in FRESH_COPIES:
+            # Saved before standing in by itself existed, when daily copies were the default: standing in by
+            # itself is the default now, and it needs fresh copies.
+            values["copy_every"] = HOME_SETTINGS["copy_every"][0]
         snoozed = stored.get("hand_back_snoozed_until")
         values["hand_back_snoozed_until"] = snoozed if isinstance(snoozed, str) else ""
         return values

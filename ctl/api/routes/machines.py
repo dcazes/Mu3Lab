@@ -44,6 +44,7 @@ from ctl.machines import (
 )
 from ctl.sharing import tailscale_share
 from ctl.store import records
+from ctl.store.control_state import FRESH_COPIES
 from ctl.tasks.jobs import JobConflict
 
 router = APIRouter(prefix="/api/v1/machines", tags=["machines"], route_class=ContractRoute)
@@ -238,7 +239,7 @@ def change_home_settings(payload: models.HomeSettingsPatch, admin: OperatorMutat
             raise ApiError(404, "There is no such machine.", code="machine_not_found") from exc
     if changes:
         actor = str(admin.get("username") or "admin")
-        if changes.get("stand_in_start") == "auto" and state.home_settings()["copy_every"] not in {"15m", "hourly"}:
+        if changes.get("stand_in_start") == "auto" and state.home_settings()["copy_every"] not in FRESH_COPIES:
             changes.setdefault("copy_every", "15m")  # nobody is there to judge how old the copy is
         state.set_home_settings(actor, **changes)
         if changes.keys() & {"stand_in_start", "stand_in_after_minutes"}:
