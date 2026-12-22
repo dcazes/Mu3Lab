@@ -264,11 +264,13 @@ class JobStore:
         *,
         lease_seconds: int = 45,
         accept: Callable[[dict[str, Any]], bool] | None = None,
+        overtake: Callable[[dict[str, Any]], bool] | None = None,
     ) -> dict[str, Any] | None:
         """Atomically claim the oldest queued job or reclaim an expired runner.
 
         ``accept`` (while other jobs run): the oldest job is claimed only if it may run beside
-        them; otherwise nothing is, so jobs still start in the order they were asked for.
+        them; otherwise nothing is, so jobs still start in the order they were asked for. Only a job
+        ``overtake`` names may pass the ones waiting before it.
         """
         if not worker_id or lease_seconds < 10:
             raise ValueError("invalid worker lease")
@@ -298,16 +300,18 @@ class JobStore:
                     "INSERT INTO audit (job_id, actor, event, created_at, detail) VALUES (?, ?, ?, ?, ?)",
                     (item["id"], worker_id, "job.cancelled", now, "Cancelled after its worker's lease expired."),
                 )
-            row = conn.execute(
+            waiting = conn.execute(
                 """
                 SELECT * FROM jobs
                 WHERE state = 'queued'
                    OR (state = 'running' AND lease_expires_at != '' AND lease_expires_at < ?)
-                ORDER BY created_at ASC, rowid ASC LIMIT 1
+                ORDER BY created_at ASC, rowid ASC
             """,
                 (now,),
-            ).fetchone()
-            if not row or (accept is not None and not accept(dict(row))):
+            ).fetchall()
+            passing = [row for row in waiting[1:] if overtake is not None and overtake(dict(row))]
+            row = next((row for row in [*waiting[:1], *passing] if accept is None or accept(dict(row))), None)
+            if row is None:
                 return None
             conn.execute(
                 """

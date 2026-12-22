@@ -399,6 +399,12 @@ def users(library: Library, paths: RuntimePaths) -> list[str]:
     return found
 
 
+def apps_of(library_id: str, paths: RuntimePaths | None = None) -> set[str]:
+    """The projects a job on this library may stop and start."""
+    paths = paths or RuntimePaths()
+    return set(users(_find(library_id, paths), paths))
+
+
 # ---------------------------------------------------------------- root file work
 
 

@@ -165,7 +165,7 @@ class _Stop(Exception):
 class WorkerStartTests(_Paths):
     """A new worker changes nothing until an earlier worker's commands and backup containers are gone."""
 
-    def run_worker(self, leftovers, containers, **extra):
+    def run_worker(self, leftovers, containers, store_=None, **extra):
         events: list[str] = []
         store = SimpleNamespace(database=self.paths.state / "mu3lab.db", active_jobs=lambda: [])
 
@@ -173,7 +173,9 @@ class WorkerStartTests(_Paths):
             events.append("claim")
             raise _Stop
 
-        store.claim = claim
+        store = store_ or store
+        if store_ is None:
+            store.claim = claim
         processes = SimpleNamespace(install=lambda: None, settle=lambda _log: leftovers.pop(0))
         lock = SimpleNamespace(held=False, release=lambda: None)
 
@@ -227,6 +229,50 @@ class WorkerStartTests(_Paths):
         # Revoking access is never held up.
         self.assertLess(events.index("revocation"), waits[0])
         self.assertEqual(events[-1], "claim")
+
+    def test_a_backup_is_prepared_and_sharing_ends_while_an_import_runs(self):
+        store = JobStore(self.paths.state / "mu3lab.db")
+        jobs = {
+            "import": store.create(
+                kind="lifecycle", service_id="system:imports", action="import", actor="sam", params={"app": "immich"}
+            ),
+            "install": store.create(kind="lifecycle", service_id="mealie", action="install", actor="sam"),
+            "backup": store.create(kind="lifecycle", service_id="wallos", action="backup_prepare", actor="kopia"),
+        }
+        backed_up = threading.Event()
+        waited: list[bool] = []
+
+        def run_job(store, job, worker_id):
+            if job["action"] == "import":
+                before = expire.call_count
+                waited.append(backed_up.wait(20))
+                waited.append(expire.call_count > before)
+            if job["action"] == "install":
+                raise _Stop  # its turn comes once the import is done; the test ends here
+            store.transition(job["id"], "succeeded", actor=worker_id)
+            if job["action"] == "backup_prepare":
+                backed_up.set()
+
+        with (
+            patch("ctl.worker.POLL_SECONDS", 0.05),
+            patch("ctl.worker.signals.every", return_value=0),  # hourly work is due on every pass
+            patch("ctl.sharing.outside_sharing.expire") as expire,
+        ):
+            self.run_worker(
+                None,
+                None,
+                store_=store,
+                **{
+                    "ctl.worker.JobProcesses": lambda _events: (
+                        lambda _database: SimpleNamespace(install=lambda: None, settle=lambda _log: [])
+                    ),
+                    "ctl.backup.backups._running_backups": lambda _events: lambda: [],
+                    "ctl.worker.run_job": lambda _events: run_job,
+                },
+            )
+        self.assertEqual(waited, [True, True])
+        self.assertEqual(store.get(jobs["import"]["id"])["state"], "succeeded")
+        self.assertEqual(store.get(jobs["backup"]["id"])["state"], "succeeded")
 
     def test_a_backup_container_that_never_ends_is_stopped_after_the_survivor_wait(self):
         running = ["0123456789abcdef"]

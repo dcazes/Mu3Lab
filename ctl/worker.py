@@ -9,10 +9,18 @@ one, or a restarted one while a paused one still lives, waits. Each job holds
 its resource's lock while it runs, and no job is claimed while a command an
 earlier worker started is still running (``job_processes``).
 
-Jobs run one at a time, in the order they were asked for, with one exception:
-updates of catalog apps that have nothing to do with each other run side by
-side, up to ``SIDE_BY_SIDE`` at once (``_together``). What they share (the
-private ingress, sign-in, the backup repository, chat) is locked step by step.
+Jobs run one at a time, in the order they were asked for, with two exceptions
+(``_together``), up to ``SIDE_BY_SIDE`` at once:
+
+- updates of catalog apps that have nothing to do with each other run side by side;
+- beside a job that copies for hours (``_changing``: an import, a library or app
+  move, the second backup copy), other apps can be started, stopped and
+  restarted, and Kopia's backups get the database copies they wait for. Those
+  copies also pass jobs waiting before them, since a backup is skipped when its
+  copy comes too late.
+
+What jobs share (the private ingress, sign-in, the backup repository, chat) is
+locked step by step.
 While updates wait or run, the upkeep that talks to apps waits too, and runs
 once after the last one, instead of after each app.
 """
@@ -53,7 +61,7 @@ from ctl.store import records
 from ctl.store import workflows as workflow_secrets
 from ctl.store.control_state import ControlState
 from ctl.tasks.job_processes import JobProcesses
-from ctl.tasks.jobs import JobConflict, JobStore
+from ctl.tasks.jobs import JobConflict, JobStore, job_params
 
 ROOT = Path(__file__).resolve().parent.parent
 POLL_SECONDS = 2  # while an earlier worker's command or the runtime layout is still settling
@@ -99,7 +107,7 @@ def _backup_busy() -> bool:
     return bool(records.names(backup_service.HOLDS))
 
 
-# App updates that may run at once (see ``_together``).
+# Jobs that may run at once (see ``_together``).
 SIDE_BY_SIDE = 3
 # Apps whose update always runs alone: every chat app, and the backup service the others' backups use.
 _ALONE_CAPABILITIES = frozenset({"chat", "backup_service"})
@@ -130,15 +138,79 @@ def _related(one: Service, other: Service) -> bool:
     return bool(offers[0] & wants[1] or offers[1] & wants[0])
 
 
+BACKUP_COPY = "backup_prepare"
+_SWITCHES = frozenset({"start", "stop", "restart"})
+
+
+def _changing(job: dict) -> set[str] | None:
+    """The apps a job that copies for hours works on; None for every other job."""
+    service_id, params = str(job.get("service_id") or ""), job_params(job)
+    if service_id == imports.SERVICE_ID:
+        files = imports.files_app()
+        return {params["app"], *([files.id] if files else [])}
+    if service_id == second_copy.SERVICE_ID:
+        return set()
+    if service_id == libraries.SERVICE_ID:
+        return libraries.apps_of(params["library"])
+    if service_id == machines.SERVICE_ID and job.get("action") == "move-app":
+        return set(machine_jobs.moving(params))
+    return None
+
+
+def _needs(service: Service, registry: Registry) -> set[str]:
+    """Every app this one needs, and what those need."""
+    found: set[str] = set()
+    waiting = list(service.dependencies)
+    while waiting:
+        app_id = waiting.pop()
+        if app_id not in found and app_id in registry.catalog:
+            found.add(app_id)
+            waiting += registry.get(app_id).dependencies
+    return found
+
+
+def _apart(service: Service, others: set[str], registry: Registry) -> bool:
+    """Whether ``service`` has nothing to do with any of ``others`` (project names; some are not apps)."""
+    if others & {service.id, *_needs(service, registry)}:
+        return False
+    apps = [registry.get(app_id) for app_id in others if app_id in registry.catalog]
+    return not any(service.id in _needs(app, registry) or _related(service, app) for app in apps)
+
+
+def _beside_long(job: dict, other: dict, registry: Registry) -> bool:
+    """Whether a start, stop, restart or backup copy may run beside ``other``."""
+    service = registry.get(str(job.get("service_id") or ""))
+    changing = _changing(other)
+    if job.get("action") == BACKUP_COPY:
+        if changing is None:
+            return other.get("action") in _SWITCHES | {BACKUP_COPY}
+        # The second copy reads the backups, so nothing may add to them meanwhile. An import adds to a
+        # running app the way its people do, which backups allow for.
+        if other.get("service_id") == second_copy.SERVICE_ID:
+            return False
+        return other.get("service_id") == imports.SERVICE_ID or service.id not in changing
+    if service.stage != "optional" or set(service.manifest.capabilities) & _ALONE_CAPABILITIES:
+        return False
+    if changing is None:
+        if other.get("action") == BACKUP_COPY:
+            return True
+        if other.get("action") not in _SWITCHES:
+            return False
+        changing = {str(other.get("service_id"))}
+    return _apart(service, changing, registry)
+
+
 def _together(job: dict, running: list[dict]) -> bool:
-    """Whether ``job`` may start while ``running`` jobs run: unrelated app updates, a few at once."""
+    """Whether ``job`` may start while ``running`` jobs run (see the module docstring), a few at once."""
     if not running or len(running) >= SIDE_BY_SIDE:
         return False
     from ctl.catalog.registry import load as load_registry
 
     try:
         registry = load_registry()
-    except Exception:
+        if job.get("action") in _SWITCHES | {BACKUP_COPY}:
+            return all(_beside_long(job, other, registry) for other in running)
+    except Exception:  # unsure what it would touch: it waits its turn
         return False
     service = _side_by_side(job, registry)
     if service is None:
@@ -345,7 +417,7 @@ def run() -> int:
     signal.signal(signal.SIGINT, stop)
     downloads_stopping = threading.Event()
     status_thread: threading.Thread | None = None
-    # App updates running beside each other, on their own threads (see ``_together``).
+    # Jobs that others may run beside, on their own threads (see ``_together``).
     running: dict[str, tuple[threading.Thread, dict]] = {}
 
     def finished(store: JobStore, job: dict) -> None:
@@ -461,15 +533,25 @@ def run() -> int:
                 thread.join()
                 del running[job_id]
                 finished(store, done)
+        if due("outside-sharing", 3600, 3600):
+            try:
+                # People outside the household whose sharing time is up (ctl/sharing/outside_sharing.py).
+                # It reads Mu3Lab's own list; Tailscale and Nextcloud are called only for someone due.
+                # Before the jobs below, so hours of copying never keep someone's access open.
+                from ctl.sharing import outside_sharing
+
+                outside_sharing.expire(log.info)
+            except Exception as exc:
+                log.warning(f"Mu3Lab could not end outside sharing yet: {exc}")
         if running:
-            # Only another app update that has nothing to do with these may start now.
+            # Only a job that has nothing to do with these may start now.
             others = [job for _thread, job in running.values()]
 
             def accept(row: dict, others: list[dict] = others) -> bool:
                 return _together(row, others)
 
             try:
-                job = store.claim(worker_id, accept=accept)
+                job = store.claim(worker_id, accept=accept, overtake=lambda row: row.get("action") == BACKUP_COPY)
             except Exception as exc:  # a locked store: try again shortly
                 log.warning(f"Mu3Lab could not look for the next job yet: {exc}")
                 job = None
@@ -553,15 +635,6 @@ def run() -> int:
                     log.info(f"Mu3Lab removed old history: {removed}")
             except Exception as exc:
                 log.warning(f"Mu3Lab history clean-up deferred: {exc}")
-        if due("outside-sharing", 3600, 3600):
-            try:
-                # People outside the household whose sharing time is up (ctl/sharing/outside_sharing.py).
-                # It reads Mu3Lab's own list; Tailscale and Nextcloud are called only for someone due.
-                from ctl.sharing import outside_sharing
-
-                outside_sharing.expire(log.info)
-            except Exception as exc:
-                log.warning(f"Mu3Lab could not end outside sharing yet: {exc}")
         if upkeep and not store.active_jobs() and event_due("storage"):
             try:
                 # Shared folders (ctl/drives/storage.py): drives that came or went, people new to Nextcloud,
@@ -629,11 +702,11 @@ def run() -> int:
         try:
             from ctl.catalog.registry import load as load_registry
 
-            alongside = _side_by_side(job, load_registry()) is not None
+            alongside = _side_by_side(job, load_registry()) is not None or _changing(job) is not None
         except Exception:
             alongside = False
         if alongside:
-            # Updates after it that have nothing to do with it may start beside it.
+            # Jobs after it that have nothing to do with it may start beside it.
             beside(store, job)
             continue
         try:
