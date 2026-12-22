@@ -23,6 +23,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -31,7 +32,7 @@ from ctl.catalog.platform_apps import by_capability
 from ctl.home.app_widgets import NeedsSetup, WidgetContext, WidgetError
 from ctl.home.widget_fields import Field, check
 from ctl.host.runtime import RuntimePaths
-from ctl.store import records
+from ctl.store import db, records
 
 SCOPE = "automations"
 MAX_DONE = 500
@@ -142,6 +143,19 @@ def _record(uid: str, paths: RuntimePaths) -> dict[str, Any]:
     return saved if isinstance(saved, dict) else {}
 
 
+@db.transactional
+def _change[T](uid: str, change: Callable[[dict[str, Any]], T], paths: RuntimePaths) -> T:
+    """Read the person's record, change it and save it in one step, so nothing saved meanwhile is lost.
+
+    Their settings, what waits and what was done share one record, which the dashboard and the worker
+    both write. ``change`` must be quick: never call an app from it.
+    """
+    saved = _record(uid, paths)
+    result = change(saved)
+    records.put(SCOPE, uid, saved, paths)
+    return result
+
+
 def _settings(item: Automation, saved: dict[str, Any]) -> dict[str, Any]:
     mine = (saved.get("on") or {}).get(item.id) or {}
     return {"on": mine.get("on") is True, "ask": mine.get("ask", item.asks) is not False} | check(item.fields, mine)
@@ -184,13 +198,16 @@ def configure(uid: str, automation: str, given: dict[str, Any], *, is_admin: boo
     item = _all().get(automation)
     if item is None or (item.household and not is_admin):
         raise AutomationError("There is no such automation.")
-    saved = _record(uid, paths)
-    mine = dict((saved.get("on") or {}).get(automation) or {})
-    for key in ("on", "ask"):
-        if isinstance(given.get(key), bool):
-            mine[key] = given[key]
-    mine |= check(item.fields, {**mine, **{key: value for key, value in given.items() if key not in ("on", "ask")}})
-    records.put(SCOPE, uid, saved | {"on": {**(saved.get("on") or {}), automation: mine}}, paths)
+
+    def save(saved: dict[str, Any]) -> None:
+        mine = dict((saved.get("on") or {}).get(automation) or {})
+        for key in ("on", "ask"):
+            if isinstance(given.get(key), bool):
+                mine[key] = given[key]
+        mine |= check(item.fields, {**mine, **{key: value for key, value in given.items() if key not in ("on", "ask")}})
+        saved["on"] = {**(saved.get("on") or {}), automation: mine}
+
+    _change(uid, save, paths)
 
 
 def _note(saved: dict[str, Any], automation: str, ok: bool, message: str, done: int = 0) -> None:
@@ -220,17 +237,16 @@ def run_one(person: dict[str, Any], item: Automation, *, paths: RuntimePaths, fo
     try:
         proposals = [proposal for proposal in item.find(run) if force or proposal.key not in done]
     except (NeedsSetup, WidgetError, AutomationError) as exc:
-        _note(saved, item.id, False, str(exc))
-        records.put(SCOPE, uid, saved, paths)
-        return str(exc)
-    return _offer(run, item, saved, done, proposals)
+        message = str(exc)
+        _change(uid, lambda now: _note(now, item.id, False, message), paths)
+        return message
+    return _offer(run, item, proposals, again=force)
 
 
 def offer(person: dict[str, Any], item: Automation, proposals: list[Proposal], *, paths: RuntimePaths) -> str:
     """Offer (or, with Ask me first off, do) proposals that came from outside a run: a photo sent in."""
     uid = str(person["uid"])
     saved = _record(uid, paths)
-    done = set((saved.get("done") or {}).get(item.id) or [])
     run = Run(
         uid,
         str(person.get("email") or ""),
@@ -238,44 +254,76 @@ def offer(person: dict[str, Any], item: Automation, proposals: list[Proposal], *
         bool(person.get("is_admin")),
         _settings(item, saved),
         paths,
-        done,
     )
-    return _offer(run, item, saved, done, proposals)
+    return _offer(run, item, proposals, again=True)
 
 
-def _offer(run: Run, item: Automation, saved: dict[str, Any], done: set[str], proposals: list[Proposal]) -> str:
-    settings = run.settings
-    pending = list(saved.get("pending") or [])
+def _take(saved: dict[str, Any], automation: str, key: str) -> bool:
+    """Mark ``key`` as offered or done; False when it already was."""
+    done = set((saved.get("done") or {}).get(automation) or [])
+    if key in done:
+        return False
+    saved.setdefault("done", {})[automation] = sorted(done | {key})[-MAX_DONE:]
+    return True
+
+
+def _untake(saved: dict[str, Any], automation: str, key: str) -> None:
+    saved["done"][automation] = [other for other in saved["done"][automation] if other != key]
+
+
+def _offer(run: Run, item: Automation, proposals: list[Proposal], *, again: bool) -> str:
+    """Offer or do ``proposals``; ``again``: also those offered before."""
+
+    def ask(saved: dict[str, Any]) -> tuple[bool, int] | None:
+        """(whether to ask first, how many now wait); None when it was switched off during the run."""
+        settings = _settings(item, saved)
+        if run.settings["on"] and not settings["on"]:
+            return None
+        if not (settings["ask"] and item.asks):
+            return False, 0
+        new = [proposal for proposal in proposals if _take(saved, item.id, proposal.key) or again]
+        waiting = [
+            {
+                "id": secrets.token_hex(6),
+                "automation": item.id,
+                "title": proposal.title,
+                "detail": proposal.detail,
+                "data": proposal.data,
+                "at": datetime.now().isoformat(timespec="seconds"),
+            }
+            for proposal in new
+        ]
+        saved["pending"] = [*(saved.get("pending") or []), *waiting][-MAX_PENDING:]
+        return True, len(new)
+
+    decided = _change(run.uid, ask, run.paths)
+    if decided is None:
+        return "Switched off"
+    asking, waiting = decided
     applied = 0
     messages = []
-    for proposal in proposals:
-        done.add(proposal.key)
-        if settings["ask"] and item.asks:
-            pending.append(
-                {
-                    "id": secrets.token_hex(6),
-                    "automation": item.id,
-                    "title": proposal.title,
-                    "detail": proposal.detail,
-                    "data": proposal.data,
-                    "at": datetime.now().isoformat(timespec="seconds"),
-                }
-            )
+    for proposal in [] if asking else proposals:
+        # Taken before it is done, so a second run at the same time doesn't do it too.
+        if not _change(run.uid, partial(_take, automation=item.id, key=proposal.key), run.paths) and not again:
             continue
         try:
             messages.append(item.apply(run, proposal.data))
             applied += 1
         except (NeedsSetup, WidgetError, AutomationError) as exc:
             messages.append(f"{proposal.title}: {exc}")
-    saved.setdefault("done", {})[item.id] = sorted(done)[-MAX_DONE:]
-    saved["pending"] = pending[-MAX_PENDING:]
-    message = "; ".join(messages) or (f"{len(proposals)} waiting for your OK" if proposals else "Nothing new")
-    if item.daily:
-        saved.setdefault("last_daily", {})[item.id] = datetime.now().date().isoformat()
-    _note(saved, item.id, True, message, applied)
-    records.put(SCOPE, run.uid, saved, run.paths)
-    if proposals and settings["ask"] and item.asks:
-        _tell(run.uid, item, len(proposals), run.paths)
+        except BaseException:
+            _change(run.uid, partial(_untake, automation=item.id, key=proposal.key), run.paths)
+            raise
+    message = "; ".join(messages) or (f"{waiting} waiting for your OK" if waiting else "Nothing new")
+
+    def finish(saved: dict[str, Any]) -> None:
+        if item.daily:
+            saved.setdefault("last_daily", {})[item.id] = datetime.now().date().isoformat()
+        _note(saved, item.id, True, message, applied)
+
+    _change(run.uid, finish, run.paths)
+    if waiting:
+        _tell(run.uid, item, waiting, run.paths)
     return message
 
 
@@ -294,25 +342,34 @@ def _tell(uid: str, item: Automation, count: int, paths: RuntimePaths) -> None:
 
 def decide(uid: str, pending_id: str, add: bool, *, is_admin: bool, paths: RuntimePaths) -> str:
     """Do (or skip) one thing that waited for the person's OK."""
-    saved = _record(uid, paths)
-    pending = list(saved.get("pending") or [])
-    entry = next((item for item in pending if item.get("id") == pending_id), None)
+
+    def take(saved: dict[str, Any]) -> dict[str, Any] | None:
+        pending = list(saved.get("pending") or [])
+        found = next((item for item in pending if item.get("id") == pending_id), None)
+        saved["pending"] = [other for other in pending if other is not found]
+        return found
+
+    def put_back(saved: dict[str, Any]) -> None:
+        saved["pending"] = [entry, *(saved.get("pending") or [])]
+
+    # Taken off the list before it is done, so a second click finds nothing to do.
+    entry = _change(uid, take, paths)
     if entry is None:
         raise AutomationError("That was already done or skipped.")
     item = _all().get(str(entry.get("automation")))
-    message = "Skipped"
-    if add and item is not None:
+    if not add or item is None:
+        return "Skipped"
+    try:
         person = _person(uid)
-        run = Run(
-            uid, str(person.get("email") or ""), str(person.get("name") or ""), is_admin, _settings(item, saved), paths
-        )
-        try:
-            message = item.apply(run, dict(entry.get("data") or {}))
-        except (NeedsSetup, WidgetError) as exc:
+        settings = _settings(item, _record(uid, paths))
+        run = Run(uid, str(person.get("email") or ""), str(person.get("name") or ""), is_admin, settings, paths)
+        message = item.apply(run, dict(entry.get("data") or {}))
+    except BaseException as exc:
+        _change(uid, put_back, paths)
+        if isinstance(exc, (NeedsSetup, WidgetError)):
             raise AutomationError(str(exc)) from None
-        _note(saved, item.id, True, message, 1)
-    saved["pending"] = [other for other in pending if other.get("id") != pending_id]
-    records.put(SCOPE, uid, saved, paths)
+        raise
+    _change(uid, lambda saved: _note(saved, item.id, True, message, 1), paths)
     return message
 
 
