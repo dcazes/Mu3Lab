@@ -197,7 +197,6 @@ class WorkerStartTests(_Paths):
             "ctl.worker.JobStore.runtime": lambda: store,
             "ctl.worker.resource_locks.WorkerLock": lambda: lock,
             "ctl.worker.JobProcesses": lambda _database: processes,
-            "ctl.worker.time.sleep": lambda _seconds: events.append("wait"),
             "ctl.backup.backups._running_backups": lambda: containers.pop(0),
             "ctl.backup.backups.start_verification": record("verification"),
             "ctl.worker.run_periodic": record("maintenance"),
@@ -217,7 +216,10 @@ class WorkerStartTests(_Paths):
             "ctl.worker.storage.reconcile": lambda *_args, **_kwargs: None,
         }
         patches |= {target: value(events) for target, value in extra.items()}
+        # The worker's own clock: replacing time.sleep itself also counts the waiting of any other code.
+        clock = SimpleNamespace(monotonic=time.monotonic, sleep=lambda _seconds: events.append("wait"))
         with ExitStack() as stack:
+            stack.enter_context(patch("ctl.worker.time", clock))
             for target, value in patches.items():
                 stack.enter_context(patch(target, side_effect=value))
             with self.assertRaises(_Stop):
