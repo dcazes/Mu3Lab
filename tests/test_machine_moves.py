@@ -114,6 +114,39 @@ class TransferTests(Household):
         self.assertTrue({"--checksum", "--dry-run", "--itemize-changes", "--omit-dir-times"} <= set(argv))
         self.assertIn("/b:/to:ro", argv)  # a comparison never writes
 
+    def test_a_checked_copy_is_compared_by_size_and_time_and_only_changed_files_are_read(self):
+        source, target = (transfer.Endpoint(None, Path("/a")), transfer.Endpoint(None, Path("/b")))
+        answers = iter([(0, ">f.st...... new.txt\n"), (0, ""), (0, ">fc........ damaged\n")])
+        with (
+            patch.object(transfer.actions, "docker_cmd_stream", side_effect=lambda *_a, **_k: next(answers)) as stream,
+            patch.object(transfer, "_clock", side_effect=[1000.0, 1000.0 + 25 * 3600]),
+        ):
+            since = transfer.check(source, target, no_log, exclude=("/.marker",))
+            found = transfer.compare(source, target, no_log, exclude=("/.marker",), since=since)
+        self.assertEqual(found, [">fc........ damaged"])
+        check, all_files, changed = (call.args[0] for call in stream.call_args_list)
+        self.assertIn("--checksum", check)
+        self.assertNotIn("--dry-run", check)  # what differs is sent again
+        self.assertIn("--dry-run", all_files)
+        self.assertNotIn("--checksum", all_files)
+        self.assertIn("find . -type f -ctime -2 -print0", changed[-1])  # the check began 25 hours ago
+        self.assertIn("--checksum --from0 --files-from=/tmp/changed", changed[-1])
+        self.assertIn("--dry-run", changed[-1])
+        self.assertIn("/b:/to:ro", changed)
+
+    def test_a_damaged_copy_is_read_in_full_again(self):
+        source, target = (transfer.Endpoint(None, Path("/a")), transfer.Endpoint(None, Path("/b")))
+        for line in (">fc........ damaged", "[12 earlier output lines omitted]"):
+            with patch.object(transfer.actions, "docker_cmd_stream", return_value=(0, line)):
+                self.assertIsNone(transfer.check(source, target, no_log), line)
+
+    def test_a_file_an_app_deletes_while_it_copies_is_no_failure_but_a_comparison_never_skips_one(self):
+        source, target = (transfer.Endpoint(None, Path("/a")), transfer.Endpoint(None, Path("/b")))
+        with patch.object(transfer.actions, "docker_cmd_stream", return_value=(24, "")):
+            self.assertIsNotNone(transfer.check(source, target, no_log))
+            with self.assertRaises(transfer.TransferError):
+                transfer.compare(source, target, no_log)
+
     def test_between_machines_the_target_runs_a_receiver_and_the_source_the_sender(self):
         source = transfer.Endpoint(self.home, Path("/srv/mu3lab/data/mealie"))
         target = transfer.Endpoint(self.power, Path("/srv/mu3lab/data/mealie"))
@@ -162,7 +195,7 @@ class TransferTests(Household):
         receiver = self.runs("-d")[0][0]
         self.assertIn("read only = false", receiver[-1])
         sender = next(entry[0][-1] for entry in self.commands if "--password-file=/tmp/rsync.pass" in entry[0][-1])
-        self.assertIn("--checksum --dry-run --itemize-changes", sender)
+        self.assertIn("--dry-run --itemize-changes --omit-dir-times --checksum", sender)
 
     def test_the_receiver_is_stopped_when_the_copy_fails(self):
         self.answers["other"] = 0
@@ -216,6 +249,8 @@ class MoveCase(Household):
         self.calls: list[str] = []
         self.copies: list[tuple[str, bool]] = []
         self.differences: list[str] = []
+        self.checked: dict[str, float | None] = {"radarr": 5.0}  # Sonarr's copy needs reading in full again
+        self.compared_since: dict[str, float | None] = {}
         self.start_result: dict[str, tuple[bool, str]] = {}
         self.services = load()
         for app_id in self.apps:
@@ -275,8 +310,14 @@ class MoveCase(Household):
             self.calls.append(f"copy {'final' if final else 'first'} {Path(str(source.place)).name}")
             self.copies.append((Path(str(source.place)).name, final))
 
-        def compare(source, _target, _log, **_kwargs):
-            self.calls.append(f"compare {Path(str(source.place)).name}")
+        def check(source, _target, _log, **_kwargs):
+            self.calls.append(f"check {Path(str(source.place)).name}")
+            return self.checked.get(Path(str(source.place)).name)
+
+        def compare(source, _target, _log, *, since=None, **_kwargs):
+            name = Path(str(source.place)).name
+            self.calls.append(f"compare {name}")
+            self.compared_since[name] = since
             return list(self.differences)
 
         targets = {
@@ -291,6 +332,7 @@ class MoveCase(Household):
             ),
             "down": ("actions.compose_down", MagicMock(side_effect=down)),
             "copy": ("transfer.copy", MagicMock(side_effect=copy)),
+            "check": ("transfer.check", MagicMock(side_effect=check)),
             "compare": ("transfer.compare", MagicMock(side_effect=compare)),
             "sync": (
                 "agent_client.sync_project",
@@ -325,10 +367,14 @@ class SuccessfulMove(MoveCase):
         radarr, sonarr = (str(self.paths.data / app) for app in GROUP)
         first = [call for call in self.calls if call.startswith("copy first")]
         self.assertEqual(first, ["copy first radarr", "copy first sonarr"])
-        order = [call for call in self.calls if call.split()[0] in {"stop", "down", "compare", "start", "verify"}]
+        order = [
+            call for call in self.calls if call.split()[0] in {"check", "stop", "down", "compare", "start", "verify"}
+        ]
         self.assertEqual(
             order,
             [
+                "check radarr",
+                "check sonarr",
                 "stop sonarr",
                 "down sonarr placed",
                 "stop radarr",
@@ -341,6 +387,8 @@ class SuccessfulMove(MoveCase):
                 "verify sonarr",
             ],
         )
+        # Each comparison reads what changed since that copy's own check.
+        self.assertEqual(self.compared_since, {"radarr": 5.0, "sonarr": None})
         # The apps are stopped before the last copy, which comes before the comparison.
         self.assertLess(self.calls.index("down radarr placed"), self.calls.index("copy final radarr"))
         self.assertLess(self.calls.index("copy final sonarr"), self.calls.index("compare radarr"))

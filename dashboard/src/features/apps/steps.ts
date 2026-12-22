@@ -11,6 +11,7 @@ const STEP_LABEL: Record<string, string> = {
   check_move: 'Checking the move is still possible',
   prepare_files: 'Preparing its files for the new machine',
   first_copy: 'Copying (apps still running)',
+  check_copy: 'Checking the copy (apps still running)',
   stop_apps: 'Stopping the apps for the last copy',
   final_copy: 'Final copy',
   compare: 'Comparing the copy with the original',

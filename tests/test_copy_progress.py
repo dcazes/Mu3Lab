@@ -5,6 +5,7 @@ from __future__ import annotations
 import threading
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from ctl.drives import transfer
@@ -74,6 +75,49 @@ class CopyProgressTests(unittest.TestCase):
         self.assertTrue(commands[0][-1].startswith("mu3lab-copy-"))
         progress = [detail for event, detail in store.events if event == "progress"]
         self.assertTrue(progress and progress[0].startswith("Copied 0.0 of 0.0 GB (40%)"), progress)
+
+    def test_measuring_never_keeps_the_drive_busy(self):
+        store, clock, measured = FakeStore(pause_after=8), [0.0], []
+
+        def size(place, **_kwargs):
+            clock[0] += 20  # a slow drive: each look at the folder takes 20 seconds
+            measured.append(str(place))
+            return 100
+
+        class Done:
+            def is_set(self):
+                return False
+
+            def set(self):
+                pass
+
+            def wait(self, seconds):
+                clock[0] += seconds
+                return False
+
+        class Now:
+            """The watcher runs to its end before the copy goes on."""
+
+            def __init__(self, target, daemon):
+                self.start = target
+
+        with (
+            patch.object(transfer.threading, "Event", Done),
+            patch.object(transfer.threading, "Thread", Now),
+            patch.object(transfer.time, "monotonic", side_effect=lambda: clock[0]),
+            patch.object(transfer, "size", side_effect=size),
+            patch.object(transfer.actions, "docker_cmd", return_value=(0, "")),
+            patch.object(
+                job_guard,
+                "current",
+                return_value=SimpleNamespace(store=store, job_id="job-1", worker_id="worker-1", shielded=0),
+            ),
+        ):
+            source, target = transfer.Endpoint(None, Path("/from")), transfer.Endpoint(None, Path("/to"))
+            with transfer._watching(source, target, "copy", progress=True):
+                pass
+        # Eight looks for a pause, four and a half minutes: the folder was measured twice, not eight times.
+        self.assertEqual(measured, ["/from", "/to", "/to"])
 
 
 if __name__ == "__main__":

@@ -516,6 +516,8 @@ def move_app(
         stage("first_copy", f"Copying to {target.name} while the apps keep working.")
         for where_from, where_to, leave in copies:
             transfer.copy(where_from, where_to, log, final=False, exclude=leave)
+        stage("check_copy", f"Checking the copy on {target.name} while the apps keep working.")
+        checked = [transfer.check(where_from, where_to, log, exclude=leave) for where_from, where_to, leave in copies]
     except BaseException:
         _discard_staging(group, target, paths, log)
         raise
@@ -537,8 +539,8 @@ def move_app(
         for where_from, where_to, leave in copies:
             transfer.copy(where_from, where_to, log, final=True, exclude=leave)
         stage("compare", f"Comparing the copy on {target.name} with the original.")
-        for where_from, where_to, leave in copies:
-            differences = transfer.compare(where_from, where_to, log, exclude=leave)
+        for (where_from, where_to, leave), since in zip(copies, checked, strict=True):
+            differences = transfer.compare(where_from, where_to, log, exclude=leave, since=since)
             if differences:
                 raise MoveFailed(f"The copy on {target.name} doesn't match: {differences[0].strip()}.")
         stage("switch_machine", f"Switching to {target.name}.")
