@@ -56,7 +56,7 @@ describe('You pages', () => {
   it('shows the grouped index on a phone, and goes to the first page on desktop', () => {
     stubFetch(() => ({ ok: true }));
     const original = window.matchMedia;
-    window.matchMedia = ((query: string) => ({ ...original(query), matches: true })) as typeof window.matchMedia;
+    window.matchMedia = (query) => Object.defineProperty(original(query), 'matches', { value: true });
     renderWithDashboard(<SettingsPage section="menu" />, dashboardData([]));
     expect(screen.getByRole('heading', { name: 'Household' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Sign-in & passwords' })).toHaveAttribute('href', '/settings/sign-in');
