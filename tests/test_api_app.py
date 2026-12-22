@@ -59,10 +59,6 @@ class DashboardServingTests(unittest.TestCase):
         self.assertTrue(self.client.get("/api/health").json()["ok"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class StartupTests(unittest.TestCase):
     def test_the_dashboard_answers_before_sign_in_is_synced(self):
         # Syncing every app's sign-in takes minutes; the installer and the update
