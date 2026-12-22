@@ -369,7 +369,7 @@ class PlacementRulesTests(unittest.TestCase):
     def test_an_unknown_free_size_is_not_a_blocker_and_the_downtime_counts_the_check(self):
         plan = self.plan(sizes={"sonarr": 600 * 10**9}, free_bytes=None)
         self.assertEqual((plan.blockers, plan.target_free_bytes), ((), 0))
-        # A minute to stop and start each of the seven apps, and the byte-for-byte check at 300 MB/s.
+        # A minute to stop and start each of the seven apps, and reading the apps' own data at 300 MB/s.
         self.assertEqual(plan.downtime_seconds, 7 * 60 + 2000)
 
     def test_the_move_lists_each_apps_folders_and_volumes(self):

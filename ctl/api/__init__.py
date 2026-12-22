@@ -16,7 +16,6 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import ValidationError
 
 from ctl import __version__
-from ctl.api import runtime
 from ctl.api.errors import (
     ApiError,
     api_error_handler,
@@ -62,7 +61,7 @@ from ctl.household.identity import sync_sign_in
 from ctl.integrations.authentik import Authentik, AuthentikError
 from ctl.machines import registry as machine_registry
 from ctl.status import signals
-from ctl.tasks.jobs import JobConflict, redact
+from ctl.tasks.jobs import JobConflict, JobStore, redact
 
 ROOT = Path(__file__).resolve().parents[2]
 DIST = ROOT / "dashboard" / "dist"
@@ -82,7 +81,8 @@ def _reconcile_runtime_state() -> None:
     # the installer's and the update guard's health checks.
     threading.Thread(target=_reconcile_sign_in, name="sign-in-sync", daemon=True).start()
     # A camera stream helper left running by the previous process stops once it has been idle.
-    camera_stream.after_restart(runtime.job_store())
+    if jobs := JobStore.runtime():  # none yet on a computer still being set up
+        camera_stream.after_restart(jobs)
 
 
 def _reconcile_sign_in() -> None:

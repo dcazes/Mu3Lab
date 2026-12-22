@@ -1,8 +1,9 @@
 """Copy files between folders and named volumes, on one machine or from one machine to another.
 
 Moving a library to another drive and moving an app to another machine both copy a lot of data
-while the apps keep working, copy what changed meanwhile once they are stopped, and compare the two
-copies byte for byte before anything is switched. This is that one piece of code.
+while the apps keep working, check that copy byte for byte (``check``), copy what changed meanwhile
+once they are stopped, and compare again before anything is switched, reading only the files changed
+since the check. This is that one piece of code.
 
 All file work runs as root in a throwaway container (``platform/file-mover``) that sees only the
 places involved. On one machine the copy is a local rsync in one container with no network. Between
@@ -45,8 +46,12 @@ _DIFFERENCE = re.compile(r"^[<>ch.*][fdLDS]")
 # rsync's exit code for a socket error: the receiver is not listening yet.
 _NOT_LISTENING = 10
 _CONNECT_TRIES = 20
+# rsync's exit code when a file was deleted while it copied, as apps that keep working do.
+_VANISHED = 24
 # How often a long copy reports how far it is, and notices a pause.
 PROGRESS_SECONDS = 30
+_DAY = 24 * 3600
+_CHECK_MARGIN = 600  # a write can reach a file's change time some seconds late
 
 
 class TransferError(RuntimeError):
@@ -95,13 +100,15 @@ def mover(
     network: bool = False,
     env: dict[str, str] | None = None,
     name: str = "",
+    accept: int = 0,
 ) -> str:
     """One step as root in the file mover on the ``context`` machine, seeing only ``mounts``.
 
     A mount's source is a folder (``Path``) or a named volume (its name). The container has no
     network unless ``network`` asks for the host's (the copy between machines). ``env`` names
     variables the container gets from this process's environment; their values never appear in
-    the command. ``name`` names the container, so a pause can stop it.
+    the command. ``name`` names the container, so a pause can stop it. ``accept`` is one more
+    exit code that is no failure.
     """
     if not network and not env and all(isinstance(source, Path) for source, _target, _ro in mounts):
         command = ["docker", "compose", "-f", str(MOVER), "run", "--rm", "--no-deps"]
@@ -118,7 +125,7 @@ def mover(
         command = _run(mounts, network=network, env=env, shell=shell, name=name)
         command.extend(["-c", arguments[0]] if shell else arguments)
         rc, output = actions.docker_cmd_stream(command, log, timeout=timeout, env=_values(env), context=context)
-    if rc:
+    if rc and rc != accept:
         raise TransferError(f"A file step failed: {output.strip()[-400:]}")
     return output
 
@@ -222,18 +229,66 @@ def copy(source: Endpoint, target: Endpoint, log: Log, *, final: bool, exclude: 
     """
     _prepare(target, log)
     log("Copying what changed meanwhile." if final else "Copying while the apps keep working. This can take a while.")
+    # The last copy compares times to the nanosecond: rsync's whole seconds miss a change made right after a copy.
+    flags = [*_flags(exclude), *(["--modify-window=-1"] if final else [])]
+    _pausable(source, target, flags, log, progress=True)
+
+
+def check(source: Endpoint, target: Endpoint, log: Log, *, exclude: tuple[str, ...] = ()) -> float | None:
+    """Read both copies in full while the apps keep working, and send again what differs.
+
+    Returns when it began, for ``compare`` to read only what changed since; None when a file of the
+    copy was wrong though nothing about the original had changed, so ``compare`` reads everything.
+    """
+    log("Checking every file of the copy while the apps keep working. This reads both copies.")
+    began = _clock()
+    flags = [*_flags(exclude), "--checksum", "--itemize-changes", "--omit-dir-times"]
+    lines = _pausable(source, target, flags, log).splitlines()
+    # ">fc........": the contents differ, the size and time don't.
+    wrong = any(re.match(r"^[<>]fc\.\.", line) for line in lines)
+    if wrong or (lines and "earlier output lines omitted" in lines[0]):
+        log("Some files of the copy were not right and were sent again, so every file is compared once more.")
+        return None
+    return began
+
+
+def _clock() -> float:
+    """Seconds that also pass while the computer sleeps, whatever is done to its clock."""
+    return time.clock_gettime(time.CLOCK_BOOTTIME)
+
+
+def _pausable(
+    source: Endpoint,
+    target: Endpoint,
+    flags: list[str],
+    log: Log,
+    *,
+    progress: bool = False,
+    read_only: bool = False,
+    changed_days: int = 0,
+) -> str:
+    """``_rsync`` for hours of work: pausing the job stops it."""
     name = f"mu3lab-copy-{secrets.token_hex(4)}"
-    with _watching(source, target, name):
+    with _watching(source, target, name, progress=progress):
         try:
-            _rsync(source, target, _flags(exclude), log, timeout=COPY_TIMEOUT, name=name)
+            return _rsync(
+                source,
+                target,
+                flags,
+                log,
+                timeout=COPY_TIMEOUT,
+                read_only=read_only,
+                name=name,
+                changed_days=changed_days,
+            )
         except TransferError:
-            job_guard.checkpoint()  # a pause stopped the copy: the job ends cancelled, not failed
+            job_guard.checkpoint()  # a pause stopped it: the job ends cancelled, not failed
             raise
 
 
 @contextmanager
-def _watching(source: Endpoint, target: Endpoint, name: str) -> Iterator[None]:
-    """While a job copies: report how far it is every ``PROGRESS_SECONDS``, and stop the copy when it is paused.
+def _watching(source: Endpoint, target: Endpoint, name: str, *, progress: bool) -> Iterator[None]:
+    """While a job copies: stop the copy when it is paused, and with ``progress`` report how far it is.
 
     A cancel otherwise waits for the running command to end (``job_guard``), which for a big
     library is hours. What was copied stays; starting the move again sends only the rest.
@@ -249,17 +304,23 @@ def _watching(source: Endpoint, target: Endpoint, name: str) -> Iterator[None]:
         return bool(reason) and not (reason == job_guard.CANCELLED and execution.shielded)
 
     def watch() -> None:
-        total = size(source.place, context=source.context) or 0
+        total = (size(source.place, context=source.context) or 0) if progress else 0
         first: tuple[float, int] | None = None
+        measure_at = 0.0
         while not done.wait(PROGRESS_SECONDS):
             if stop_asked():
                 actions.docker_cmd(
                     ["docker", "stop", "--time", "3", name], lambda _line: None, timeout=60, context=source.context
                 )
                 return
+            started = time.monotonic()
+            if not total or started < measure_at:
+                continue
             copied = size(target.place, context=target.context) or 0
+            # Measuring reads the whole folder tree: at most a tenth of the time, so the drive stays free to copy.
+            measure_at = time.monotonic() + 9 * (time.monotonic() - started)
             first = first or (time.monotonic(), copied)
-            if total and not done.is_set():
+            if not done.is_set():
                 execution.store.append_event(execution.job_id, "progress", progress_text(copied, total, first))
 
     def guarded() -> None:
@@ -286,15 +347,26 @@ def progress_text(copied: int, total: int, first: tuple[float, int], now: float 
     return f"Copied {copied / 1e9:.1f} of {total / 1e9:.1f} GB ({percent}%){left}."
 
 
-def compare(source: Endpoint, target: Endpoint, log: Log, *, exclude: tuple[str, ...] = ()) -> list[str]:
+def compare(
+    source: Endpoint, target: Endpoint, log: Log, *, exclude: tuple[str, ...] = (), since: float | None = None
+) -> list[str]:
     """Every difference between the two copies, file by file (an empty list: they match).
 
-    A dry run that checks each file's contents, so it reads both copies in full.
+    Dry runs, which write nothing. ``since`` is what ``check`` returned: then every file's presence, size,
+    time and owner is compared, and the contents of those that changed since. Without it both copies are
+    read in full.
     """
-    log("Comparing every file of the copy with the original, byte for byte. This reads both copies.")
     # A folder's own date is no difference: two copies into one folder (state and its databases) always change it.
-    flags = [*_flags(exclude), "--checksum", "--dry-run", "--itemize-changes", "--omit-dir-times"]
-    output = _rsync(source, target, flags, log, timeout=COPY_TIMEOUT, read_only=True)
+    flags = [*_flags(exclude), "--dry-run", "--itemize-changes", "--omit-dir-times"]
+    if since is None:
+        log("Comparing every file of the copy with the original, byte for byte. This reads both copies.")
+        output = _pausable(source, target, [*flags, "--checksum"], log, read_only=True)
+    else:
+        log("Comparing the copy with the original, byte for byte where files changed since the check.")
+        output = _pausable(source, target, flags, log, read_only=True)
+        # shortcut: whole days, all the file mover's find can tell, so files up to a day older are read again
+        days = int((_clock() - since + _CHECK_MARGIN) // _DAY) + 1
+        output += "\n" + _pausable(source, target, [*flags, "--checksum"], log, read_only=True, changed_days=days)
     return [line for line in output.splitlines() if _DIFFERENCE.match(line)]
 
 
@@ -325,16 +397,39 @@ def _rsync(
     timeout: int,
     read_only: bool = False,
     name: str = "",
+    changed_days: int = 0,
 ) -> str:
-    """Run one rsync from the source to the target, wherever they are; returns its output."""
+    """Run one rsync from the source to the target, wherever they are; returns its output.
+
+    ``changed_days`` looks only at the source's files that changed in that many days.
+    """
+    accept = 0 if read_only else _VANISHED  # a comparison never overlooks a file that went away
+    listed = ""
+    if changed_days:
+        # By change time, which no program can set back. The list stays in the container: it can be any length.
+        listed = f"cd /from && find . -type f -ctime -{changed_days} -print0 > /tmp/changed || exit 1; "
+        flags = [*flags, "--from0", "--files-from=/tmp/changed"]
     if _same_machine(source, target):
         mounts = [(source.place, "/from", True), (target.place, "/to", read_only)]
-        return mover([*flags, "/from/", "/to/"], mounts, log, timeout=timeout, context=source.context, name=name)
+        if listed:
+            script = listed + shlex.join(["rsync", *flags, "/from/", "/to/"])
+            return mover(
+                [script], mounts, log, shell=True, timeout=timeout, context=source.context, name=name, accept=accept
+            )
+        return mover(
+            [*flags, "/from/", "/to/"],
+            mounts,
+            log,
+            timeout=timeout,
+            context=source.context,
+            name=name,
+            accept=accept,
+        )
     secret = secrets.token_urlsafe(32)
     # The receiver stays writable even for the comparison: rsync's server refuses any push into a
     # read-only module, a dry run included, and a dry run writes nothing.
     with _receiver(source, target, secret, log) as address:
-        return _send(source, flags, address, secret, log, timeout=timeout, name=name)
+        return _send(source, flags, address, secret, log, timeout=timeout, name=name, first=listed, accept=accept)
 
 
 def _address(machine: Machine | None) -> str:
@@ -391,9 +486,18 @@ def _receiver(source: Endpoint, target: Endpoint, secret: str, log: Log) -> Iter
 
 
 def _send(
-    source: Endpoint, flags: list[str], address: str, secret: str, log: Log, *, timeout: int, name: str = ""
+    source: Endpoint,
+    flags: list[str],
+    address: str,
+    secret: str,
+    log: Log,
+    *,
+    timeout: int,
+    name: str = "",
+    first: str = "",
+    accept: int = 0,
 ) -> str:
-    """Run the sending rsync on the source machine, trying again while the receiver is still starting."""
+    """Run ``first`` and then the sending rsync on the source machine, trying again while the receiver starts."""
     rsync = shlex.join(
         [
             "rsync",
@@ -404,7 +508,7 @@ def _send(
         ]
     )
     script = (
-        "umask 077; "
+        f"umask 077; {first}"
         f'printf "%s" "${SECRET_ENV}" > /tmp/rsync.pass; '
         "n=0; while :; do "
         f"{rsync}; rc=$?; "
@@ -421,4 +525,5 @@ def _send(
         network=True,
         env={SECRET_ENV: secret},
         name=name,
+        accept=accept,
     )

@@ -57,6 +57,11 @@ POWER_WORDS = {
 }
 
 
+def moving(params: dict[str, str]) -> list[str]:
+    """The apps a ``move-app`` job moves."""
+    return [item for item in params.get("apps", params.get("app", "")).split(",") if item]
+
+
 def resources(job: dict[str, Any]) -> tuple[str, ...]:
     """The lock keys a machine job holds while it runs (plan 8.7)."""
     params = job_params(job)
@@ -64,9 +69,8 @@ def resources(job: dict[str, Any]) -> tuple[str, ...]:
     if action == "make-home":
         return ("platform",)
     if action == "move-app":
-        apps = [item for item in params.get("apps", params.get("app", "")).split(",") if item]
         return (
-            *(f"app:{app}" for app in apps),
+            *(f"app:{app}" for app in moving(params)),
             f"machine:{params.get('target', '')}",
             f"machine:{params.get('source', '')}",
         )

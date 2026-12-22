@@ -9,10 +9,18 @@ one, or a restarted one while a paused one still lives, waits. Each job holds
 its resource's lock while it runs, and no job is claimed while a command an
 earlier worker started is still running (``job_processes``).
 
-Jobs run one at a time, in the order they were asked for, with one exception:
-updates of catalog apps that have nothing to do with each other run side by
-side, up to ``SIDE_BY_SIDE`` at once (``_together``). What they share (the
-private ingress, sign-in, the backup repository, chat) is locked step by step.
+Jobs run one at a time, in the order they were asked for, with two exceptions
+(``_together``), up to ``SIDE_BY_SIDE`` at once:
+
+- updates of catalog apps that have nothing to do with each other run side by side;
+- beside a job that copies for hours (``_changing``: an import, a library or app
+  move, the second backup copy), other apps can be started, stopped and
+  restarted, and Kopia's backups get the database copies they wait for. Those
+  copies also pass jobs waiting before them, since a backup is skipped when its
+  copy comes too late.
+
+What jobs share (the private ingress, sign-in, the backup repository, chat) is
+locked step by step.
 While updates wait or run, the upkeep that talks to apps waits too, and runs
 once after the last one, instead of after each app.
 """
@@ -26,6 +34,8 @@ import socket
 import sqlite3
 import threading
 import time
+from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 from ctl import imports, machines, self_update
@@ -53,7 +63,7 @@ from ctl.store import records
 from ctl.store import workflows as workflow_secrets
 from ctl.store.control_state import ControlState
 from ctl.tasks.job_processes import JobProcesses
-from ctl.tasks.jobs import JobConflict, JobStore
+from ctl.tasks.jobs import JobConflict, JobStore, job_params
 
 ROOT = Path(__file__).resolve().parent.parent
 POLL_SECONDS = 2  # while an earlier worker's command or the runtime layout is still settling
@@ -99,7 +109,7 @@ def _backup_busy() -> bool:
     return bool(records.names(backup_service.HOLDS))
 
 
-# App updates that may run at once (see ``_together``).
+# Jobs that may run at once (see ``_together``).
 SIDE_BY_SIDE = 3
 # Apps whose update always runs alone: every chat app, and the backup service the others' backups use.
 _ALONE_CAPABILITIES = frozenset({"chat", "backup_service"})
@@ -130,15 +140,79 @@ def _related(one: Service, other: Service) -> bool:
     return bool(offers[0] & wants[1] or offers[1] & wants[0])
 
 
+BACKUP_COPY = "backup_prepare"
+_SWITCHES = frozenset({"start", "stop", "restart"})
+
+
+def _changing(job: dict) -> set[str] | None:
+    """The apps a job that copies for hours works on; None for every other job."""
+    service_id, params = str(job.get("service_id") or ""), job_params(job)
+    if service_id == imports.SERVICE_ID:
+        files = imports.files_app()
+        return {params["app"], *([files.id] if files else [])}
+    if service_id == second_copy.SERVICE_ID:
+        return set()
+    if service_id == libraries.SERVICE_ID:
+        return libraries.apps_of(params["library"])
+    if service_id == machines.SERVICE_ID and job.get("action") == "move-app":
+        return set(machine_jobs.moving(params))
+    return None
+
+
+def _needs(service: Service, registry: Registry) -> set[str]:
+    """Every app this one needs, and what those need."""
+    found: set[str] = set()
+    waiting = list(service.dependencies)
+    while waiting:
+        app_id = waiting.pop()
+        if app_id not in found and app_id in registry.catalog:
+            found.add(app_id)
+            waiting += registry.get(app_id).dependencies
+    return found
+
+
+def _apart(service: Service, others: set[str], registry: Registry) -> bool:
+    """Whether ``service`` has nothing to do with any of ``others`` (project names; some are not apps)."""
+    if others & {service.id, *_needs(service, registry)}:
+        return False
+    apps = [registry.get(app_id) for app_id in others if app_id in registry.catalog]
+    return not any(service.id in _needs(app, registry) or _related(service, app) for app in apps)
+
+
+def _beside_long(job: dict, other: dict, registry: Registry) -> bool:
+    """Whether a start, stop, restart or backup copy may run beside ``other``."""
+    service = registry.get(str(job.get("service_id") or ""))
+    changing = _changing(other)
+    if job.get("action") == BACKUP_COPY:
+        if changing is None:
+            return other.get("action") in _SWITCHES | {BACKUP_COPY}
+        # The second copy reads the backups, so nothing may add to them meanwhile. An import adds to a
+        # running app the way its people do, which backups allow for.
+        if other.get("service_id") == second_copy.SERVICE_ID:
+            return False
+        return other.get("service_id") == imports.SERVICE_ID or service.id not in changing
+    if service.stage != "optional" or set(service.manifest.capabilities) & _ALONE_CAPABILITIES:
+        return False
+    if changing is None:
+        if other.get("action") == BACKUP_COPY:
+            return True
+        if other.get("action") not in _SWITCHES:
+            return False
+        changing = {str(other.get("service_id"))}
+    return _apart(service, changing, registry)
+
+
 def _together(job: dict, running: list[dict]) -> bool:
-    """Whether ``job`` may start while ``running`` jobs run: unrelated app updates, a few at once."""
+    """Whether ``job`` may start while ``running`` jobs run (see the module docstring), a few at once."""
     if not running or len(running) >= SIDE_BY_SIDE:
         return False
     from ctl.catalog.registry import load as load_registry
 
     try:
         registry = load_registry()
-    except Exception:
+        if job.get("action") in _SWITCHES | {BACKUP_COPY}:
+            return all(_beside_long(job, other, registry) for other in running)
+    except Exception:  # unsure what it would touch: it waits its turn
         return False
     service = _side_by_side(job, registry)
     if service is None:
@@ -276,35 +350,47 @@ def run_job(store: JobStore, job: dict, worker_id: str) -> None:
             signals.changed.set()
 
 
-def run() -> int:
-    logs.configure()
-    worker_id = f"{socket.gethostname()}:{os.getpid()}"
-    stopping = False
-    # Upkeep asks who the household is from many places at once; one reading answers them all.
-    people.reuse_readings()
-    waiting_for_runtime_reported = False
-    # Upkeep runs at its usual pace while someone uses Mu3Lab (``signals.active``), and
-    # rarely while nobody does, so an idle Mu3Lab barely touches Authentik, Vaultwarden or Docker.
-    last_run: dict[str, float] = {}
-    vault_sync_soon = 0.0
-    vault_household_seen = 0.0  # the household change the last vault save already covered
-    build_cache_due = False
+class Upkeep:
+    """The regular work between jobs: what is due runs in turn, and one that fails never stops the others.
 
-    def due(task: str, fast: float, slow: float) -> bool:
+    At its usual pace while someone uses Mu3Lab (``signals.active``), and rarely while nobody does, so
+    an idle Mu3Lab barely touches Authentik, Vaultwarden or Docker.
+    """
+
+    def __init__(self) -> None:
+        self.last_run: dict[str, float] = {}
+        # The worker starting counts as an event: after a boot, an update or a restart every
+        # app's upkeep runs and then follows up.
+        self.last_event = time.monotonic()
+        self.seen: dict[str, object] = {}
+        self.vault_sync_soon = 0.0
+        self.vault_household_seen = 0.0  # the household change the last vault save already covered
+        self.build_cache_due = False
+
+    def due(self, task: str, fast: float, slow: float) -> bool:
         now = time.monotonic()
-        if task in last_run and now - last_run[task] < signals.every(fast, slow):
+        if task in self.last_run and now - self.last_run[task] < signals.every(fast, slow):
             return False
-        last_run[task] = now
+        self.last_run[task] = now
         return True
 
-    # The worker starting counts as an event: after a boot, an update or a restart every
-    # app's upkeep runs and then follows up.
-    last_event = time.monotonic()
-    seen: dict[str, object] = {}
+    def event_due(self, task: str, *, busy: bool = False) -> bool:
+        """Upkeep that talks to apps: after an event, during its follow-up, while ``busy``, or hourly."""
+        now = time.monotonic()
+        last = self.last_run.get(task)
+        following_up = busy or now - self.last_event < EVENT_FOLLOW_UP_SECONDS
+        if (
+            last is None
+            or last < self.last_event
+            or (following_up and now - last >= EVENT_RETRY_SECONDS)
+            or now - last >= SAFETY_PASS_SECONDS
+        ):
+            self.last_run[task] = now
+            return True
+        return False
 
-    def notice_events() -> None:
+    def notice_events(self) -> None:
         """Record an event when an app started or stopped, or the household or backup settings changed."""
-        nonlocal last_event
         try:
             now_seen = {
                 "running": _running_apps(),
@@ -313,27 +399,207 @@ def run() -> int:
             }
         except Exception as exc:  # unreadable for a moment: treat it as a change, to be safe
             log.warning(f"Mu3Lab could not read app states for upkeep: {exc}")
-            last_event = time.monotonic()
+            self.last_event = time.monotonic()
             return
-        if seen and now_seen != seen:
-            last_event = time.monotonic()
-        seen.update(now_seen)
+        if self.seen and now_seen != self.seen:
+            self.last_event = time.monotonic()
+        self.seen.update(now_seen)
 
-    def event_due(task: str, *, busy: bool = False) -> bool:
-        """Upkeep that talks to apps: after an event, during its follow-up, while ``busy``, or hourly."""
-        now = time.monotonic()
-        last = last_run.get(task)
-        following_up = busy or now - last_event < EVENT_FOLLOW_UP_SECONDS
-        if (
-            last is None
-            or last < last_event
-            or (following_up and now - last >= EVENT_RETRY_SECONDS)
-            or now - last >= SAFETY_PASS_SECONDS
+    def after_job(self, store: JobStore, job: dict) -> None:
+        """What follows every job, once it ended."""
+        # Installs, removals, updates, starts, stops and settings changes are the events
+        # app upkeep follows (see EVENT_FOLLOW_UP_SECONDS).
+        self.last_event = time.monotonic()
+        # Once nothing else runs, clear what its builds left (see ctl/drives/disk_cleanup.py).
+        self.build_cache_due = self.build_cache_due or disk_cleanup.builds(job)
+        if resource_usage.touches_disk(job):
+            resource_usage.disk_stale.set()
+        # A finished install may have created logins; save them within a minute.
+        self.vault_sync_soon = self.vault_sync_soon or time.monotonic() + 30
+        try:
+            from ctl.tasks.install_batches import InstallBatchStore
+
+            batches = InstallBatchStore.runtime()
+            if batches:
+                batches.advance_for_job(str(job["id"]), store)
+            workflow_secrets.cleanup()
+        except Exception as exc:  # batch recovery will reconcile on next API/worker pass
+            log.warning(f"Mu3Lab post-job reconciliation deferred safely: {exc}")
+
+    def idle_seconds(self) -> float:
+        """How long the worker may sleep with nothing to do."""
+        if not self.vault_sync_soon:
+            return IDLE_SECONDS
+        return min(IDLE_SECONDS, max(0.0, self.vault_sync_soon - time.monotonic()))
+
+    @staticmethod
+    def attempt(what: str, work: Callable[[], object]) -> None:
+        """Do one piece of upkeep; whatever goes wrong is logged and it waits for its next turn."""
+        try:
+            work()
+        except Exception as exc:
+            log.warning(f"Mu3Lab put off {what}: {exc}")
+
+    def run(self, store: JobStore) -> None:
+        """Every piece that is due now, in this order."""
+        self.notice_events()
+        try:
+            # Updates still waiting: the upkeep that talks to apps runs once, after the last one.
+            settled = not _updates_waiting(store)
+        except Exception:
+            settled = True
+        for what, work, talks_to_apps in (
+            ("app maintenance", self._apps, True),
+            ("saving logins to the vault", self._vault, True),
+            ("backup upkeep", self._backups, True),
+            ("looking for newer app releases", self._releases, False),
+            ("history clean-up", self._history, False),
+            ("shared folders upkeep", self._storage, True),
+            ("alerts upkeep", self._alerts, True),
+            ("automations", self._automations, True),
+            ("bringing people back", self._departures, True),
+            ("connector upkeep", self._connectors, True),
+            ("chat assistants upkeep", self._chat, True),
+            ("the install list", self._batches, False),
+            ("build cache clean-up", self._build_cache, True),
         ):
-            last_run[task] = now
-            return True
-        return False
+            if settled or not talks_to_apps:
+                self.attempt(what, partial(work, store))
 
+    def end_sharing(self) -> None:
+        """People outside the household whose sharing time is up (ctl/sharing/outside_sharing.py).
+
+        It reads Mu3Lab's own list; Tailscale and Nextcloud are called only for someone due.
+        """
+        if self.due("outside-sharing", 3600, 3600):
+            from ctl.sharing import outside_sharing
+
+            self.attempt("ending outside sharing", lambda: outside_sharing.expire(log.info))
+
+    def _apps(self, store: JobStore) -> None:
+        rules, app_upkeep = self.due("rules", 60, 900), self.event_due("app-upkeep")
+        if rules or app_upkeep:
+            run_periodic(store, ROOT, log.info, rules=rules, app_upkeep=app_upkeep)
+
+    def _vault(self, _store: JobStore) -> None:
+        # Logins are saved after each job, when the household changes, and while someone's logins
+        # wait for their vault account; otherwise an hourly pass catches anything changed elsewhere.
+        from ctl.household import vault_sync
+
+        household_at = signals.household_changed_at()
+        if (
+            (self.vault_sync_soon and time.monotonic() >= self.vault_sync_soon)
+            or household_at > self.vault_household_seen
+            or self.due("vault", 300 if vault_sync.someone_waiting() else 3600, 3600)
+        ):
+            self.vault_sync_soon = 0.0
+            self.vault_household_seen = household_at
+            self.last_run["vault"] = time.monotonic()
+            vault_sync.run(log.info, upkeep=True)
+
+    def _backups(self, store: JobStore) -> None:
+        try:
+            busy = _backup_busy()
+        except Exception:
+            busy = True  # unsure: keep the backup upkeep each minute
+        if not self.event_due("backup", busy=busy):
+            return
+        # Kopia's server runs the schedule; keep its folders, actions and policy in step.
+        self.attempt("backup service upkeep", lambda: backup_service.reconcile(store, ROOT, log.info))
+        self.attempt("the copy of the backups", lambda: self._second_copy(store))
+        # After a rebuild on a new computer: start the apps that were running before.
+        self.attempt("starting the restored apps", lambda: rebuild.resume(store, ROOT, log.info))
+
+    @staticmethod
+    def _second_copy(store: JobStore) -> None:
+        """Once backups finished: copy them to the other machine chosen for it (Settings > Backups)."""
+        if not second_copy.due():
+            return
+        try:
+            store.create(
+                kind="lifecycle",
+                service_id=second_copy.SERVICE_ID,
+                action=second_copy.ACTION,
+                actor="mu3lab-backups",
+                detail="Copying the backups to another machine.",
+            )
+        except JobConflict:
+            pass  # a copy is already queued or running
+
+    def _releases(self, _store: JobStore) -> None:
+        # Newer releases from each installed app's makers, about once a day per app
+        # (ctl/lifecycle/upstream.py). Read-only: it only decides what the Update button
+        # offers. It reads GitHub and the registries, so it runs beside the job loop.
+        if self.due("upstream-releases", 3600, 3600) and not _upstream_checking.is_set():
+            _upstream_checking.set()
+            threading.Thread(target=_check_upstream, name="upstream-releases", daemon=True).start()
+
+    def _history(self, store: JobStore) -> None:
+        if self.due("history", 24 * 3600, 24 * 3600):
+            from ctl.tasks import history
+
+            removed = history.prune(store.database)
+            if any(removed.values()):
+                log.info(f"Mu3Lab removed old history: {removed}")
+
+    def _storage(self, store: JobStore) -> None:
+        # Shared folders (ctl/drives/storage.py): drives that came or went, people new to Nextcloud,
+        # files Kopia wrote since, and Nextcloud's folders after it (re)started.
+        if not store.active_jobs() and self.event_due("storage"):
+            storage.reconcile(ROOT, log.info, store=store)
+
+    def _alerts(self, _store: JobStore) -> None:
+        # Backups, free space, updates and the Tailscale key (ctl/alerts/checks.py): Mu3Lab's own
+        # records, the drives and ``tailscale status``; Mu3Lab's own release is asked once a day.
+        if self.event_due("alerts"):
+            alert_checks.server()
+
+    def _automations(self, _store: JobStore) -> None:
+        # ctl/automations/engine.py: what is new in people's apps, after app events or hourly;
+        # a time-of-day one (the morning brief) is looked for once a minute.
+        if self.event_due("automations") or automation_engine.daily_due():
+            automation_engine.run_due(log.info)
+
+    def _departures(self, _store: JobStore) -> None:
+        # Someone brought back from an export: each app's part goes back once their account there exists.
+        if self.event_due("departures"):
+            departures.upkeep(log.info)
+
+    def _connectors(self, _store: JobStore) -> None:
+        if self.event_due("mcp"):
+            from ctl.chat.mcp_ops import reconcile_lifecycle
+
+            reconcile_lifecycle(ROOT, log.info)
+
+    def _chat(self, _store: JobStore) -> None:
+        # App updates hold their chat syncs back (``chat_ops.deferred_sync``): one sync after the last.
+        if chat_ops.sync_pending() or self.due("chat", 300, 3600):
+            sync_agents(log.info)
+
+    @staticmethod
+    def _batches(store: JobStore) -> None:
+        from ctl.tasks.install_batches import InstallBatchStore
+
+        if batches := InstallBatchStore.runtime():
+            batches.reconcile(store)
+
+    def _build_cache(self, store: JobStore) -> None:
+        from ctl.tasks.install_batches import InstallBatchStore
+
+        if self.build_cache_due and not disk_cleanup.busy(store, InstallBatchStore.runtime()):
+            self.build_cache_due = False
+            if disk_cleanup.clear_build_cache(log.info):
+                resource_usage.disk_stale.set()
+
+
+def run() -> int:
+    logs.configure()
+    worker_id = f"{socket.gethostname()}:{os.getpid()}"
+    stopping = False
+    # Upkeep asks who the household is from many places at once; one reading answers them all.
+    people.reuse_readings()
+    waiting_for_runtime_reported = False
+    upkeep = Upkeep()
     wakeup = signals.waiter()
 
     def stop(_signum, _frame) -> None:
@@ -345,30 +611,8 @@ def run() -> int:
     signal.signal(signal.SIGINT, stop)
     downloads_stopping = threading.Event()
     status_thread: threading.Thread | None = None
-    # App updates running beside each other, on their own threads (see ``_together``).
+    # Jobs that others may run beside, on their own threads (see ``_together``).
     running: dict[str, tuple[threading.Thread, dict]] = {}
-
-    def finished(store: JobStore, job: dict) -> None:
-        """What follows every job, once it ended."""
-        nonlocal last_event, build_cache_due, vault_sync_soon
-        # Installs, removals, updates, starts, stops and settings changes are the events
-        # app upkeep follows (see EVENT_FOLLOW_UP_SECONDS).
-        last_event = time.monotonic()
-        # Once nothing else runs, clear what its builds left (see ctl/drives/disk_cleanup.py).
-        build_cache_due = build_cache_due or disk_cleanup.builds(job)
-        if resource_usage.touches_disk(job):
-            resource_usage.disk_stale.set()
-        # A finished install may have created logins; save them within a minute.
-        vault_sync_soon = vault_sync_soon or time.monotonic() + 30
-        try:
-            from ctl.tasks.install_batches import InstallBatchStore
-
-            batches = InstallBatchStore.runtime()
-            if batches:
-                batches.advance_for_job(str(job["id"]), store)
-            workflow_secrets.cleanup()
-        except Exception as exc:  # batch recovery will reconcile on next API/worker pass
-            log.warning(f"Mu3Lab post-job reconciliation deferred safely: {exc}")
 
     def beside(store: JobStore, job: dict) -> None:
         def body() -> None:
@@ -460,16 +704,18 @@ def run() -> int:
             if not thread.is_alive():
                 thread.join()
                 del running[job_id]
-                finished(store, done)
+                upkeep.after_job(store, done)
+        # Before the jobs below, so hours of copying never keep someone's access open.
+        upkeep.end_sharing()
         if running:
-            # Only another app update that has nothing to do with these may start now.
+            # Only a job that has nothing to do with these may start now.
             others = [job for _thread, job in running.values()]
 
             def accept(row: dict, others: list[dict] = others) -> bool:
                 return _together(row, others)
 
             try:
-                job = store.claim(worker_id, accept=accept)
+                job = store.claim(worker_id, accept=accept, overtake=lambda row: row.get("action") == BACKUP_COPY)
             except Exception as exc:  # a locked store: try again shortly
                 log.warning(f"Mu3Lab could not look for the next job yet: {exc}")
                 job = None
@@ -479,167 +725,31 @@ def run() -> int:
             wakeup.wait(POLL_SECONDS)
             wakeup.clear()
             continue
-        notice_events()
+        upkeep.run(store)
         try:
-            # Updates still waiting: the upkeep that talks to apps runs once, after the last one.
-            upkeep = not _updates_waiting(store)
-        except Exception:
-            upkeep = True
-        rules_due = upkeep and due("rules", 60, 900)
-        app_upkeep_due = upkeep and event_due("app-upkeep")
-        if rules_due or app_upkeep_due:
-            try:
-                run_periodic(store, ROOT, log.info, rules=rules_due, app_upkeep=app_upkeep_due)
-            except Exception as exc:
-                log.warning(f"Mu3Lab app maintenance deferred safely: {exc}")
-        # Logins are saved after each job, when the household changes, and while someone's logins
-        # wait for their vault account; otherwise an hourly pass catches anything changed elsewhere.
-        from ctl.household import vault_sync
-
-        household_at = signals.household_changed_at()
-        if upkeep and (
-            (vault_sync_soon and time.monotonic() >= vault_sync_soon)
-            or household_at > vault_household_seen
-            or due("vault", 300 if vault_sync.someone_waiting() else 3600, 3600)
-        ):
-            vault_sync_soon = 0.0
-            vault_household_seen = household_at
-            last_run["vault"] = time.monotonic()
-            try:
-                vault_sync.run(log.info, upkeep=True)
-            except Exception as exc:
-                log.warning(f"Mu3Lab vault saving deferred safely: {exc}")
-        try:
-            backup_busy = _backup_busy()
-        except Exception:
-            backup_busy = True  # unsure: keep the backup upkeep each minute
-        if upkeep and event_due("backup", busy=backup_busy):
-            try:
-                # Kopia's server runs the schedule; keep its folders, actions and policy in step.
-                backup_service.reconcile(store, ROOT, log.info)
-            except Exception as exc:
-                log.warning(f"Mu3Lab backup service upkeep deferred safely: {exc}")
-            try:
-                # Once backups finished: copy them to the other machine chosen for it (Settings > Backups).
-                if second_copy.due():
-                    store.create(
-                        kind="lifecycle",
-                        service_id=second_copy.SERVICE_ID,
-                        action=second_copy.ACTION,
-                        actor="mu3lab-backups",
-                        detail="Copying the backups to another machine.",
-                    )
-            except JobConflict:
-                pass  # a copy is already queued or running
-            except Exception as exc:
-                log.warning(f"Mu3Lab could not start the copy of the backups yet: {exc}")
-            try:
-                # After a rebuild on a new computer: start the apps that were running before.
-                rebuild.resume(store, ROOT, log.info)
-            except Exception as exc:
-                log.warning(f"Mu3Lab could not start the restored apps yet: {exc}")
-        if due("upstream-releases", 3600, 3600) and not _upstream_checking.is_set():
-            # Newer releases from each installed app's makers, about once a day per app
-            # (ctl/lifecycle/upstream.py). Read-only: it only decides what the Update button
-            # offers. It reads GitHub and the registries, so it runs beside the job loop.
-            _upstream_checking.set()
-            threading.Thread(target=_check_upstream, name="upstream-releases", daemon=True).start()
-        if due("history", 24 * 3600, 24 * 3600):
-            try:
-                from ctl.tasks import history
-
-                removed = history.prune(store.database)
-                if any(removed.values()):
-                    log.info(f"Mu3Lab removed old history: {removed}")
-            except Exception as exc:
-                log.warning(f"Mu3Lab history clean-up deferred: {exc}")
-        if due("outside-sharing", 3600, 3600):
-            try:
-                # People outside the household whose sharing time is up (ctl/sharing/outside_sharing.py).
-                # It reads Mu3Lab's own list; Tailscale and Nextcloud are called only for someone due.
-                from ctl.sharing import outside_sharing
-
-                outside_sharing.expire(log.info)
-            except Exception as exc:
-                log.warning(f"Mu3Lab could not end outside sharing yet: {exc}")
-        if upkeep and not store.active_jobs() and event_due("storage"):
-            try:
-                # Shared folders (ctl/drives/storage.py): drives that came or went, people new to Nextcloud,
-                # files Kopia wrote since, and Nextcloud's folders after it (re)started.
-                storage.reconcile(ROOT, log.info, store=store)
-            except Exception as exc:
-                log.warning(f"Mu3Lab shared folders upkeep deferred safely: {exc}")
-        if upkeep and event_due("alerts"):
-            try:
-                # Backups, free space, updates and the Tailscale key (ctl/alerts/checks.py): Mu3Lab's own
-                # records, the drives and ``tailscale status``; Mu3Lab's own release is asked once a day.
-                alert_checks.server()
-            except Exception as exc:
-                log.warning(f"Mu3Lab alerts upkeep deferred: {exc}")
-        # Automations (ctl/automations/engine.py): what is new in people's apps, after app events or
-        # hourly; a time-of-day one (the morning brief) is looked for once a minute.
-        if upkeep and (event_due("automations") or automation_engine.daily_due()):
-            try:
-                automation_engine.run_due(log.info)
-            except Exception as exc:
-                log.warning(f"Mu3Lab automations deferred: {exc}")
-        # Someone brought back from an export: each app's part goes back once their account there exists.
-        if upkeep and event_due("departures"):
-            try:
-                departures.upkeep(log.info)
-            except Exception as exc:
-                log.warning(f"Mu3Lab bring-back deferred: {exc}")
-        if upkeep and event_due("mcp"):
-            try:
-                from ctl.chat.mcp_ops import reconcile_lifecycle
-
-                reconcile_lifecycle(ROOT, log.info)
-            except Exception as exc:
-                log.warning(f"Mu3Lab MCP lifecycle reconciliation deferred: {exc}")
-        # App updates hold their chat syncs back (``chat_ops.deferred_sync``): one sync after the last.
-        if upkeep and (chat_ops.sync_pending() or due("chat", 300, 3600)):
-            try:
-                sync_agents(log.info)
-            except Exception as exc:
-                log.warning(f"Mu3Lab chat assistant synchronization deferred: {exc}")
-        batches = None
-        try:
-            from ctl.tasks.install_batches import InstallBatchStore
-
-            batches = InstallBatchStore.runtime()
-            if batches:
-                batches.reconcile(store)
-        except Exception as exc:
-            log.warning(f"Mu3Lab batch reconciliation deferred safely: {exc}")
-        if upkeep and build_cache_due and not disk_cleanup.busy(store, batches):
-            build_cache_due = False
-            try:
-                if disk_cleanup.clear_build_cache(log.info):
-                    resource_usage.disk_stale.set()
-            except Exception as exc:
-                log.warning(f"Mu3Lab build cache clean-up deferred: {exc}")
-        job = store.claim(worker_id)
+            job = store.claim(worker_id)
+        except Exception as exc:  # a locked store: try again shortly
+            log.warning(f"Mu3Lab could not look for the next job yet: {exc}")
+            time.sleep(POLL_SECONDS)
+            continue
         if job is None:
-            idle = IDLE_SECONDS
-            if vault_sync_soon:
-                idle = min(idle, max(0.0, vault_sync_soon - time.monotonic()))
-            wakeup.wait(idle)
+            wakeup.wait(upkeep.idle_seconds())
             wakeup.clear()
             continue
         try:
             from ctl.catalog.registry import load as load_registry
 
-            alongside = _side_by_side(job, load_registry()) is not None
+            alongside = _side_by_side(job, load_registry()) is not None or _changing(job) is not None
         except Exception:
             alongside = False
         if alongside:
-            # Updates after it that have nothing to do with it may start beside it.
+            # Jobs after it that have nothing to do with it may start beside it.
             beside(store, job)
             continue
         try:
             run_job(store, job, worker_id)
         finally:
-            finished(store, job)
+            upkeep.after_job(store, job)
     # Updates already under way finish first: stopping one half-way is worse than waiting.
     for thread, _job in running.values():
         thread.join()

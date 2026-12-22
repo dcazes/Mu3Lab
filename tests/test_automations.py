@@ -1,3 +1,4 @@
+import dataclasses
 import tempfile
 import unittest
 from datetime import date, datetime
@@ -71,6 +72,71 @@ class EngineTests(unittest.TestCase):
         broken = engine.Automation("groceries", "G", "s", (), missing, lambda run, data: "")
         self.assertEqual(engine.run_one(PERSON, broken, paths=self.paths), "Paste your key first.")
         self.assertFalse(self.overview()["runs"][0]["ok"])
+
+    def test_a_choice_made_during_a_run_is_kept(self) -> None:
+        engine.configure("u1", "groceries", {"on": True}, is_admin=False, paths=self.paths)
+
+        def find(_run):
+            engine.configure("u1", "groceries", {"on": False, "list": "Weekly"}, is_admin=False, paths=self.paths)
+            return list(self.found)
+
+        engine.run_one(PERSON, dataclasses.replace(self.item, find=find), paths=self.paths)
+        overview = self.overview()
+        self.assertEqual(overview["automations"][0]["settings"], {"on": False, "ask": True, "list": "Weekly"})
+        self.assertEqual(overview["pending"], [])  # switched off: nothing more is offered
+
+    def test_the_run_button_works_while_it_is_off(self) -> None:
+        engine.run_one(PERSON, self.item, paths=self.paths)
+        self.assertEqual(len(self.overview()["pending"]), 2)
+
+    def test_a_double_click_adds_once(self) -> None:
+        engine.run_one(PERSON, self.item, paths=self.paths)
+        first = self.overview()["pending"][0]["id"]
+
+        def apply(_run, data):
+            self.applied.append(data)
+            with self.assertRaises(engine.AutomationError):
+                engine.decide("u1", first, True, is_admin=False, paths=self.paths)
+            return "Added"
+
+        with mock.patch.object(engine, "_all", return_value={"groceries": dataclasses.replace(self.item, apply=apply)}):
+            engine.decide("u1", first, True, is_admin=False, paths=self.paths)
+        self.assertEqual(len(self.applied), 1)
+
+    def test_two_runs_at_once_add_each_thing_once(self) -> None:
+        engine.configure("u1", "groceries", {"on": True, "ask": False}, is_admin=False, paths=self.paths)
+
+        def find(_run):
+            engine.run_one(PERSON, self.item, paths=self.paths)
+            return list(self.found)
+
+        engine.run_one(PERSON, dataclasses.replace(self.item, find=find), paths=self.paths)
+        self.assertEqual(len(self.applied), 2)
+
+    def test_what_could_not_be_added_waits_again(self) -> None:
+        engine.run_one(PERSON, self.item, paths=self.paths)
+        before = self.overview()["pending"]
+
+        def apply(_run, _data):
+            raise NeedsSetup("Paste your key first.")
+
+        with (
+            mock.patch.object(engine, "_all", return_value={"groceries": dataclasses.replace(self.item, apply=apply)}),
+            self.assertRaises(engine.AutomationError),
+        ):
+            engine.decide("u1", before[0]["id"], True, is_admin=False, paths=self.paths)
+        self.assertCountEqual(self.overview()["pending"], before)
+
+    def test_an_unexpected_failure_is_tried_again_next_time(self) -> None:
+        engine.configure("u1", "groceries", {"on": True, "ask": False}, is_admin=False, paths=self.paths)
+
+        def apply(_run, _data):
+            raise OSError("app is down")
+
+        with self.assertRaises(OSError):
+            engine.run_one(PERSON, dataclasses.replace(self.item, apply=apply), paths=self.paths)
+        engine.run_one(PERSON, self.item, paths=self.paths)
+        self.assertEqual(len(self.applied), 2)
 
     def test_household_automations_are_for_administrators(self) -> None:
         household = engine.Automation("groceries", "G", "s", (), lambda run: [], lambda run, data: "", household=True)

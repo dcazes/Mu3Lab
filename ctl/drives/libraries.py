@@ -7,8 +7,8 @@ folder wherever the app's own files bind its default place, or a folder around i
 Jellyfin, qBittorrent, Nextcloud and the backup service see the same paths as before, and the
 backups keep each library under the same name, so its history carries on.
 
-Moving copies the library while its apps keep working, stops them for a last copy, compares the
-two copies byte for byte, and only then switches. The old copy stays until an administrator
+Moving copies the library and checks the copy byte for byte while its apps keep working, stops
+them to copy and check what changed meanwhile, and only then switches. The old copy stays until an administrator
 deletes it. Each moved library holds a marker file; the override binds with ``create_host_path``
 off, so if its drive is missing Docker refuses to start the app instead of letting it write an
 empty library onto the main drive.
@@ -35,7 +35,7 @@ import yaml
 
 from ctl.drives import storage, transfer
 from ctl.engine.compose import LIBRARIES_FILE, option_files
-from ctl.host import compute
+from ctl.host import compute, job_guard
 from ctl.host.runtime import RuntimePaths
 from ctl.machines import agent_client, drive_list
 from ctl.machines import registry as machine_registry
@@ -399,6 +399,12 @@ def users(library: Library, paths: RuntimePaths) -> list[str]:
     return found
 
 
+def apps_of(library_id: str, paths: RuntimePaths | None = None) -> set[str]:
+    """The projects a job on this library may stop and start."""
+    paths = paths or RuntimePaths()
+    return set(users(_find(library_id, paths), paths))
+
+
 # ---------------------------------------------------------------- root file work
 
 
@@ -488,6 +494,7 @@ def move(library_id: str, drive_id: str, root: Path, log: Log, paths: RuntimePat
     where_from, where_to = transfer.Endpoint(machine, old), transfer.Endpoint(machine, new)
     log(f"Copying {library.title} to {drive['name']} while its apps keep working. This can take a while.")
     transfer.copy(where_from, where_to, log, final=False, exclude=keep)
+    checked = transfer.check(where_from, where_to, log, exclude=keep)
 
     registry = load()
     on_machine = _machine_id(locations(paths).get(library.id) or {}, paths)  # apps on other machines don't bind it
@@ -498,20 +505,15 @@ def move(library_id: str, drive_id: str, root: Path, log: Log, paths: RuntimePat
     ]
     state = ControlState.runtime(paths)
     running = [service for service in affected if _running(state, service.id)]
-    for service in running:
-        log(f"Stopping {service.name} for the last copy.")
-        try:
-            app_control.stop(service, root, log)
-        except app_control.StopFailed as exc:
-            for started in running:
-                app_control.start(started, root, log)
-            raise LibraryError(str(exc)) from exc
     before = locations(paths)
     places = json.loads(json.dumps(before))
     switched = False
     try:
+        for service in running:
+            log(f"Stopping {service.name} for the last copy.")
+            app_control.stop(service, root, log)
         transfer.copy(where_from, where_to, log, final=True, exclude=keep)
-        changed = transfer.compare(where_from, where_to, log, exclude=keep)
+        changed = transfer.compare(where_from, where_to, log, exclude=keep, since=checked)
         if changed:
             raise LibraryError(
                 f"The copy does not match the original ({len(changed)} differences); nothing was switched."
@@ -541,17 +543,22 @@ def move(library_id: str, drive_id: str, root: Path, log: Log, paths: RuntimePat
         switched = True
         log("Pointing its apps at the new place.")
         write_all(paths)
-    except (LibraryError, OSError) as exc:
-        if switched:
-            log("Going back to the library in its old place.")
-            _save(before, paths)
-            try:
-                write_all(paths)
-            except LibraryError as again:
-                log(f"The old place could not be sent to its machine: {again}")
-        for service in running:
-            app_control.start(service, root, log)
-        raise LibraryError(str(exc)) from exc
+    except BaseException as exc:
+        if isinstance(exc, job_guard.JobInterrupted) and exc.reason != job_guard.CANCELLED:
+            raise  # another worker owns the job now and decides
+        with job_guard.uncancellable():  # a pause too: the apps come back before the job ends
+            if switched:
+                log("Going back to the library in its old place.")
+                _save(before, paths)
+                try:
+                    write_all(paths)
+                except LibraryError as again:
+                    log(f"The old place could not be sent to its machine: {again}")
+            for service in running:
+                app_control.start(service, root, log)
+        if isinstance(exc, (app_control.StopFailed, OSError)):
+            raise LibraryError(str(exc)) from exc
+        raise
     for service in running:
         log(f"Starting {service.name}.")
         healthy, why = app_control.start(service, root, log)

@@ -40,6 +40,37 @@ VERIFY_SECONDS = 300
 # Answering this many checks in a row, 10 seconds apart, counts as started.
 STEADY_CHECKS = 3
 
+# What going back must never lose: table -> (the columns that matter, which rows). A change here since
+# the checkpoint keeps the new database and asks for a person. Every other table may lose its last minutes.
+PROTECTED = {
+    # Accepted work and its effects, except this update's own job.
+    "jobs": ("id kind service_id action state params_json", "id IS NOT :job"),
+    "install_batches": ("id state", "1"),
+    "install_batch_items": ("batch_id service_id ordinal state job_id", "1"),
+    "service_installations": ("service_id state manifest_version image_digests_json", "1"),
+    "app_machines": ("app_id machine_id old_copy_json", "1"),
+    "app_owner": ("service_id owner_uid", "1"),
+    # Machines, without what they report about themselves every minute.
+    "machines": ("id name role power preferred_home can_stand_in forgotten_at", "1"),
+    "machine_joins": ("id used_at machine_id", "1"),
+    "home_epoch": ("id generation machine_id", "1"),
+    # Passwords and keys, without running jobs' own inputs and the calendar copy refreshed on its own.
+    "secrets": ("scope name ciphertext", "scope NOT IN ('job', 'calendar-mirror')"),
+    # Who may do what: going back must never give someone their access again.
+    "access_holds": ("subject kind", "1"),
+    "tool_permissions": ("server_id tool_name permission", "1"),
+    "category_switches": ("server_id category_id enabled", "1"),
+    "records": (
+        "scope name value_json",
+        "scope IN ('sharing', 'departures', 'chat-changes', 'in-progress') OR (scope = 'storage' AND name = 'folders')",
+    ),
+    # What people connected and chose.
+    "calendar_connections": ("owner_uid selected_calendar_id", "1"),
+    "provider_connections": ("provider_id label enabled config_revision", "1"),
+    "mcp_servers": ("server_id service_id enabled", "1"),
+    "system_config": ("key value_json", "1"),
+}
+
 Runner = Callable[..., tuple[int, str]]
 
 
@@ -134,47 +165,27 @@ def _audit(database: Path, job_id: str, event: str, detail: str, *, job_state: s
 
 
 def checkpoint_safe(database: Path, checkpoint: Path, job_id: str) -> bool:
-    """Refuse to rewind any state except this update's own progress.
+    """Whether putting the checkpoint back loses nothing that matters (``PROTECTED``).
 
-    Stop the services before checking. Unknown schema/data changes fail closed:
-    a failed downgrade must keep later accepted jobs and completed effects.
+    Stop the services before checking. Everything else is written again within the hour (status,
+    sizes, alerts), so it never blocks going back; a new release always wrote some of it. Only the
+    columns the old release has are compared: a layout change usually just adds one.
+    A database that can't be read or compared fails closed.
     """
-
-    def quote(name: str) -> str:
-        return '"' + name.replace('"', '""') + '"'
-
     try:
         with closing(sqlite3.connect(f"file:{database}?mode=ro", uri=True)) as conn:
             conn.execute("ATTACH DATABASE ? AS checkpoint", (f"file:{checkpoint}?mode=ro",))
-            tables = {}
-            for schema_name in ("main", "checkpoint"):
-                tables[schema_name] = {
-                    row[0]: row[1]
-                    for row in conn.execute(
-                        f"SELECT name, sql FROM {schema_name}.sqlite_master "
-                        "WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name != 'schema_version'"
-                    )
-                }
-            if set(tables["checkpoint"]) - set(tables["main"]):
-                return False
-            for table, definition in tables["main"].items():
-                name = quote(table)
-                if table not in tables["checkpoint"]:
-                    if conn.execute(f"SELECT 1 FROM main.{name} LIMIT 1").fetchone():
-                        return False
-                    continue
-                if definition != tables["checkpoint"][table]:
-                    return False
-                column = (
-                    "id" if table == "jobs" else "job_id" if table in {"audit", "job_events", "job_processes"} else ""
-                )
-                where = f" WHERE {column} IS NOT ?" if column else ""
-                args = (job_id,) if column else ()
-                queries = [f"SELECT * FROM {schema_name}.{name}{where}" for schema_name in ("main", "checkpoint")]
-                counts = [conn.execute(f"SELECT COUNT(*) FROM ({query})", args).fetchone()[0] for query in queries]
+            for table, (wanted, where) in PROTECTED.items():
+                before = {row[1] for row in conn.execute(f"PRAGMA checkpoint.table_info({table})")}
+                columns = ", ".join(column for column in wanted.split() if column in before)
+                if not columns:
+                    continue  # the new release added this table; the old one has no use for it
+                queries = [f"SELECT {columns} FROM {side}.{table} WHERE {where}" for side in ("main", "checkpoint")]
+                job = {"job": job_id}
+                counts = [conn.execute(f"SELECT COUNT(*) FROM ({query})", job).fetchone()[0] for query in queries]
                 if counts[0] != counts[1]:
                     return False
-                if conn.execute(f"{queries[0]} EXCEPT {queries[1]} LIMIT 1", args + args).fetchone():
+                if conn.execute(f"{queries[0]} EXCEPT {queries[1]} LIMIT 1", job).fetchone():
                     return False
             return True
     except (sqlite3.Error, OSError):
@@ -210,7 +221,7 @@ def rollback(plan: dict, reason: str, runner: Runner, check, sleep, clock) -> di
             "Services remain stopped; the current database and checkpoint were kept for administrator recovery.",
         )
     if upgraded:
-        # No later work or unknown schema changes can be discarded by this copy.
+        # Nothing protected can be lost by this copy (``checkpoint_safe``).
         for suffix in ("-wal", "-shm"):
             Path(f"{database}{suffix}").unlink(missing_ok=True)
         shutil.copy2(copy, database)

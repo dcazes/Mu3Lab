@@ -83,7 +83,7 @@ def choose(machine_id: str, drive_id: str, paths: RuntimePaths | None = None) ->
     return chosen
 
 
-def _newest(paths: RuntimePaths) -> str:
+def newest_backup(paths: RuntimePaths) -> str:
     """When the newest backup of anything finished, as Kopia said (``backups.record_backup``)."""
     return max(
         (
@@ -112,7 +112,7 @@ def due(paths: RuntimePaths | None = None) -> bool:
     chosen = settings(paths)
     if not chosen.get("machine"):
         return False
-    newest = _newest(paths)
+    newest = newest_backup(paths)
     if not newest or (chosen.get("newest") and _when(newest) <= _when(str(chosen["newest"]))):
         return False
     try:
@@ -126,7 +126,7 @@ def behind(paths: RuntimePaths | None = None) -> str:
     """The machine's name when its copy is more than ``BEHIND`` older than the newest backup, else ""."""
     paths = paths or RuntimePaths()
     chosen = settings(paths)
-    newest = _newest(paths)
+    newest = newest_backup(paths)
     if not chosen.get("machine") or not newest:
         return ""
     # Until the first copy is made, it is counted from when the machine was chosen.
@@ -200,7 +200,7 @@ def run(log: Log, paths: RuntimePaths | None = None) -> str:
     source = backup_location.folder(paths) / "kopia"
     if not (source / backups.REPOSITORY_MARKER).is_file():
         raise CopyError("There are no backups to copy yet.")
-    newest = _newest(paths)
+    newest = newest_backup(paths)
     target = Path(str(chosen["path"])) / "kopia"
     log(f"Copying the backups to {machine.name} ({target}).")
     try:

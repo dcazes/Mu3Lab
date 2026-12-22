@@ -52,7 +52,7 @@ class IngressSecurityTests(unittest.TestCase):
         class Dashboard(BaseHTTPRequestHandler):
             def do_GET(self):
                 outer.dashboard_headers.append(dict(self.headers))
-                if self.path.startswith("/api/"):
+                if self.path.startswith("/api/v1/"):
                     response = outer.api.get(self.path, headers=dict(self.headers))
                     payload = response.content
                     status = response.status_code
@@ -196,6 +196,20 @@ class IngressSecurityTests(unittest.TestCase):
         except HTTPError as exc:
             exc.close()
             return exc.code, {}
+
+    def test_the_dashboards_files_are_compressed_and_the_api_is_not(self):
+        self._start("Caddyfile.authenticated")
+        for path, encoding in (("/assets/index.js", "gzip"), ("/api/echo", None)):
+            request = Request(
+                self.url + path,
+                headers={"Cookie": "test-auth=valid", "Accept-Encoding": "gzip", "X-Filler": "x" * 2000},
+            )
+            try:
+                response = urlopen(request, timeout=5)
+            except HTTPError as exc:
+                response = exc
+            with response:
+                self.assertEqual(response.headers.get("Content-Encoding"), encoding, path)
 
     def test_starter_never_forwards_dashboard_or_csrf_requests(self):
         self._start("Caddyfile")

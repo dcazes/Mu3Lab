@@ -122,29 +122,31 @@ class _Tail:
         return "\n".join(line for source, line in self.lines if stream is None or source == stream).strip()
 
 
+def _put(inbox: queue.Queue, stop: threading.Event, item: tuple[Stream, str] | None) -> bool:
+    """Hand over one line, waiting while the reader is behind; False once it has stopped reading."""
+    while True:
+        try:
+            inbox.put(item, timeout=_POLL_SECONDS)
+            return True
+        except queue.Full:
+            if stop.is_set():
+                return False
+
+
 def _read(pipe: IO[bytes], stream: Stream, inbox: queue.Queue, stop: threading.Event, max_line: int) -> None:
     """Forward complete lines; keep only the first ``max_line`` bytes of an overlong one."""
-
-    def put(item: tuple[Stream, str] | None) -> bool:
-        while True:
-            try:
-                inbox.put(item, timeout=_POLL_SECONDS)
-                return True
-            except queue.Full:
-                if stop.is_set():
-                    return False
 
     try:
         skipping = False
         while chunk := pipe.readline(max_line):
             complete = chunk.endswith(b"\n")
-            if not skipping and not put((stream, chunk.decode("utf-8", "replace").rstrip("\r\n"))):
+            if not skipping and not _put(inbox, stop, (stream, chunk.decode("utf-8", "replace").rstrip("\r\n"))):
                 return
             skipping = not complete
     except (OSError, ValueError):
         pass
     finally:
-        put(None)
+        _put(inbox, stop, None)
 
 
 def _read_cr(pipe: IO[bytes], stream: Stream, inbox: queue.Queue, stop: threading.Event, max_line: int) -> None:
@@ -154,30 +156,21 @@ def _read_cr(pipe: IO[bytes], stream: Stream, inbox: queue.Queue, stop: threadin
     one line with ``\\r`` and may not print ``\\n`` for minutes.
     """
 
-    def put(item: tuple[Stream, str] | None) -> bool:
-        while True:
-            try:
-                inbox.put(item, timeout=_POLL_SECONDS)
-                return True
-            except queue.Full:
-                if stop.is_set():
-                    return False
-
     try:
         pending = b""
         while chunk := pipe.read1(65536):  # type: ignore[attr-defined]
             pending += chunk
             *lines, pending = re.split(rb"\r\n|\r|\n", pending)
             for line in lines:
-                if line and not put((stream, line[:max_line].decode("utf-8", "replace"))):
+                if line and not _put(inbox, stop, (stream, line[:max_line].decode("utf-8", "replace"))):
                     return
             pending = pending[-max_line:]
         if pending:
-            put((stream, pending.decode("utf-8", "replace")))
+            _put(inbox, stop, (stream, pending.decode("utf-8", "replace")))
     except (OSError, ValueError):
         pass
     finally:
-        put(None)
+        _put(inbox, stop, None)
 
 
 def start_ticks(pid: int) -> int | None:

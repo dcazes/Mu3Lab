@@ -235,6 +235,28 @@ class NextcloudOnAnotherMachineTests(unittest.TestCase):
         self.assertEqual(at_home[0], elsewhere[0])
         self.assertTrue(any(storage.DRIVES_RW in volume for volume in at_home))
 
+    def test_backup_files_are_opened_once_per_backup_and_again_until_it_worked(self) -> None:
+        from ctl.backup import backups
+        from ctl.drives import storage
+
+        shared = [{"kind": "backups", "access": {"everyone": "view", "people": {}}}]
+        with (
+            patch("ctl.drives.storage.drives", lambda paths: []),
+            patch("ctl.drives.storage._people_for", lambda paths: []),
+            patch("ctl.drives.storage.folders", lambda people, paths: shared),
+            patch("ctl.catalog.registry.load", side_effect=RuntimeError),
+            patch("ctl.drives.storage._backups_readable", side_effect=[False, True, True, True]) as opened,
+        ):
+            counts = []
+            for finished in ("2026-12-01T03:30:00Z", "", "", "2026-12-08T03:30:00Z", ""):
+                if finished:
+                    backups.record_backup("mealie", finished, self.paths)
+                storage.reconcile(Path("."), lambda _line: None, self.paths)
+                counts.append(opened.call_count)
+            storage.reconcile(Path("."), lambda _line: None, self.paths, changed=True)
+        self.assertEqual(counts, [1, 2, 2, 3, 3])
+        self.assertEqual(opened.call_count, 4)
+
     def test_the_shared_folders_are_not_pushed_into_it(self) -> None:
         from ctl.drives import storage
 

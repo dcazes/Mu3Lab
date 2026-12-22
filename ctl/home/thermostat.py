@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sys
 import time
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -62,12 +63,25 @@ def _remember_address(pairing: Any, saved: dict[str, Any], store: SecretStore | 
         _log.warning("Could not save the thermostat's new address", exc_info=True)
 
 
+def _remembered(saved: dict[str, Any] | None) -> Any:
+    """What the HomeKit library remembers of the paired thermostat: that it knows the newest configuration.
+
+    Otherwise the library reads everything by itself as soon as the thermostat announces itself. Every
+    operation here reads everything anyway, and has closed the connection by the time that reading runs.
+    """
+    from aiohomekit.characteristic_cache import CharacteristicCacheMemory
+
+    cache = CharacteristicCacheMemory()
+    if saved:
+        cache.async_create_or_update_map(saved["pairing"]["AccessoryPairingID"], sys.maxsize, [])
+    return cache
+
+
 @asynccontextmanager
-async def _controller() -> AsyncIterator[Any]:
-    """A HomeKit controller listening for devices on the home network, for one operation."""
+async def _controller(saved: dict[str, Any] | None = None) -> AsyncIterator[Any]:
+    """A HomeKit controller listening for devices on the home network, for one operation (on ``saved``)."""
     try:
         from aiohomekit import Controller
-        from aiohomekit.characteristic_cache import CharacteristicCacheMemory
         from aiohomekit.zeroconf import ZeroconfServiceListener
         from zeroconf import IPVersion
         from zeroconf.asyncio import AsyncServiceBrowser, AsyncZeroconf
@@ -77,7 +91,7 @@ async def _controller() -> AsyncIterator[Any]:
     # whenever the router hands out a new one. Listening on IPv4 alone, the stale address from pairing
     # is all there is to dial.
     zeroconf = AsyncZeroconf(ip_version=IPVersion.All)
-    controller = Controller(async_zeroconf_instance=zeroconf, char_cache=CharacteristicCacheMemory())
+    controller = Controller(async_zeroconf_instance=zeroconf, char_cache=_remembered(saved))
     async with zeroconf:
         browser = AsyncServiceBrowser(
             zeroconf.zeroconf, ["_hap._tcp.local.", "_hap._udp.local."], listener=ZeroconfServiceListener()
@@ -154,7 +168,7 @@ async def unpair(store: SecretStore | None = None) -> None:
     if saved:
         async with _lock:
             try:
-                async with _controller() as controller:
+                async with _controller(saved) as controller:
                     pairing = controller.load_pairing(ALIAS, saved["pairing"])
                     await pairing.remove_pairing(saved["pairing"]["iOSPairingId"])
                     await pairing.close()
@@ -284,7 +298,7 @@ async def status(store: SecretStore | None = None) -> dict[str, Any]:
 
 async def _read(saved: dict[str, Any]) -> dict[str, Any]:
     try:
-        async with _controller() as controller:
+        async with _controller(saved) as controller:
             pairing = controller.load_pairing(ALIAS, saved["pairing"])
             try:
                 data = await asyncio.wait_for(pairing.list_accessories_and_characteristics(), timeout=15)
@@ -328,7 +342,7 @@ async def change(
         raise ThermostatError("Choose Home, Sleep or Away.")
     async with _lock:
         try:
-            async with _controller() as controller:
+            async with _controller(saved) as controller:
                 pairing = controller.load_pairing(ALIAS, saved["pairing"])
                 try:
                     data = await asyncio.wait_for(pairing.list_accessories_and_characteristics(), timeout=15)

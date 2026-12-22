@@ -53,7 +53,69 @@ class SideBySideTests(unittest.TestCase):
         self.assertFalse(self.together(_job("mealie"), [_job("wallos", "install")]))
 
 
+class BesideLongCopiesTests(unittest.TestCase):
+    """Hours of copying never hold up a backup, or a tap on an app that has nothing to do with it."""
+
+    def setUp(self):
+        self.registry = load_registry()
+        self.photos = _job("system:imports", "import") | {"params_json": '{"app": "immich"}'}
+        self.moving = _job("system:machines", "move-app") | {"params_json": '{"app": "qbittorrent"}'}
+        self.library = _job("system:libraries", "move") | {"params_json": '{"library": "movies"}'}
+        self.copying = _job("system:backup-copy", "copy") | {"service_id": worker.second_copy.SERVICE_ID}
+
+    def together(self, candidate: dict, *running: dict) -> bool:
+        with (
+            patch("ctl.catalog.registry.load", return_value=self.registry),
+            patch.object(worker.libraries, "apps_of", return_value={"jellyfin", "radarr", "mu3lab-link-x"}),
+        ):
+            return worker._together(candidate, list(running))
+
+    def test_unrelated_apps_start_and_stop_beside_a_long_copy(self):
+        for long in (self.photos, self.moving, self.library, self.copying):
+            for action in ("start", "stop", "restart"):
+                with self.subTest(long["service_id"], action=action):
+                    self.assertTrue(self.together(_job("wallos", action), long))
+        self.assertTrue(self.together(_job("mealie", "start"), self.photos, _job("wallos", "stop")))
+
+    def test_apps_the_copy_works_on_wait_and_so_do_apps_that_need_them(self):
+        self.assertFalse(self.together(_job("immich", "stop"), self.photos))
+        self.assertFalse(self.together(_job("nextcloud", "restart"), self.photos))  # the export is read from it
+        self.assertFalse(self.together(_job("jellyfin", "start"), self.library))
+        self.assertFalse(self.together(_job("seerr", "start"), self.library))  # works with Jellyfin
+        self.assertFalse(self.together(_job("sonarr", "start"), self.moving))  # would start qBittorrent
+
+    def test_a_backup_is_prepared_beside_everything_but_a_change_to_its_app(self):
+        for app in ("wallos", "immich", "nextcloud", "librechat"):
+            self.assertTrue(self.together(_job(app, "backup_prepare"), self.photos), app)
+        self.assertTrue(self.together(_job("wallos", "backup_prepare"), self.library))
+        self.assertFalse(self.together(_job("jellyfin", "backup_prepare"), self.library))
+        self.assertFalse(self.together(_job("qbittorrent", "backup_prepare"), self.moving))
+        # The second copy must not read backups that are being added to.
+        self.assertFalse(self.together(_job("wallos", "backup_prepare"), self.copying))
+
+    def test_anything_bigger_still_waits(self):
+        for action in ("install", "update", "uninstall", "restore"):
+            self.assertFalse(self.together(_job("wallos", action), self.photos), action)
+        self.assertFalse(self.together(_job("litellm", "restart"), self.photos))
+        self.assertFalse(self.together(self.library, self.photos))
+        self.assertFalse(self.together(_job("wallos", "backup_prepare"), _job("mealie", "restore")))
+        unknown = self.photos | {"params_json": "{}"}
+        self.assertFalse(self.together(_job("wallos", "stop"), unknown))
+
+
 class ClaimOrderTests(unittest.TestCase):
+    def test_only_a_job_allowed_to_overtake_passes_the_ones_before_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = JobStore(Path(tmp) / "db.sqlite3")
+            for app, action in (("mealie", "install"), ("outline", "stop"), ("wallos", "backup_prepare")):
+                store.create(kind="lifecycle", service_id=app, action=action, actor="owner")
+            claimed = store.claim(
+                "worker",
+                accept=lambda row: row["action"] != "install",
+                overtake=lambda row: row["action"] == "backup_prepare",
+            )
+        self.assertEqual(claimed["service_id"], "wallos")
+
     def test_a_job_that_may_not_run_beside_others_holds_the_ones_behind_it(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = JobStore(Path(tmp) / "db.sqlite3")

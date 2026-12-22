@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -12,7 +13,7 @@ import unittest
 from contextlib import ExitStack
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from ctl import worker
 from ctl.host import job_guard, process, resource_locks
@@ -158,14 +159,18 @@ class WorkerLockTests(_Paths):
         self.assertEqual(store.get(job["id"])["error_code"], "resource_busy")
 
 
-class _Stop(Exception):
-    pass
+def locked() -> sqlite3.OperationalError:
+    return sqlite3.OperationalError("database is locked")
+
+
+class _Stop(BaseException):
+    """Ends the worker's loop, which keeps going after an ordinary error."""
 
 
 class WorkerStartTests(_Paths):
     """A new worker changes nothing until an earlier worker's commands and backup containers are gone."""
 
-    def run_worker(self, leftovers, containers, **extra):
+    def run_worker(self, leftovers, containers, store_=None, **extra):
         events: list[str] = []
         store = SimpleNamespace(database=self.paths.state / "mu3lab.db", active_jobs=lambda: [])
 
@@ -173,7 +178,9 @@ class WorkerStartTests(_Paths):
             events.append("claim")
             raise _Stop
 
-        store.claim = claim
+        store = store_ or store
+        if store_ is None:
+            store.claim = claim
         processes = SimpleNamespace(install=lambda: None, settle=lambda _log: leftovers.pop(0))
         lock = SimpleNamespace(held=False, release=lambda: None)
 
@@ -190,7 +197,6 @@ class WorkerStartTests(_Paths):
             "ctl.worker.JobStore.runtime": lambda: store,
             "ctl.worker.resource_locks.WorkerLock": lambda: lock,
             "ctl.worker.JobProcesses": lambda _database: processes,
-            "ctl.worker.time.sleep": lambda _seconds: events.append("wait"),
             "ctl.backup.backups._running_backups": lambda: containers.pop(0),
             "ctl.backup.backups.start_verification": record("verification"),
             "ctl.worker.run_periodic": record("maintenance"),
@@ -210,7 +216,10 @@ class WorkerStartTests(_Paths):
             "ctl.worker.storage.reconcile": lambda *_args, **_kwargs: None,
         }
         patches |= {target: value(events) for target, value in extra.items()}
+        # The worker's own clock: replacing time.sleep itself also counts the waiting of any other code.
+        clock = SimpleNamespace(monotonic=time.monotonic, sleep=lambda _seconds: events.append("wait"))
         with ExitStack() as stack:
+            stack.enter_context(patch("ctl.worker.time", clock))
             for target, value in patches.items():
                 stack.enter_context(patch(target, side_effect=value))
             with self.assertRaises(_Stop):
@@ -227,6 +236,70 @@ class WorkerStartTests(_Paths):
         # Revoking access is never held up.
         self.assertLess(events.index("revocation"), waits[0])
         self.assertEqual(events[-1], "claim")
+
+    def test_upkeep_that_fails_or_a_locked_store_never_stops_the_worker(self):
+        def fail(_events):
+            return Mock(side_effect=locked())
+
+        store = SimpleNamespace(database=self.paths.state / "mu3lab.db", active_jobs=Mock(side_effect=locked()))
+        store.claim = Mock(side_effect=[locked(), _Stop()])
+        events = self.run_worker(
+            [[], []],
+            [[]],
+            store_=store,
+            **{
+                "ctl.worker.run_periodic": fail,
+                "ctl.household.vault_sync.someone_waiting": fail,
+                "ctl.worker.automation_engine.daily_due": fail,
+            },
+        )
+        self.assertEqual(store.claim.call_count, 2)
+        for later in ("backup upkeep", "connectors", "chat"):
+            self.assertIn(later, events)
+
+    def test_a_backup_is_prepared_and_sharing_ends_while_an_import_runs(self):
+        store = JobStore(self.paths.state / "mu3lab.db")
+        jobs = {
+            "import": store.create(
+                kind="lifecycle", service_id="system:imports", action="import", actor="sam", params={"app": "immich"}
+            ),
+            "install": store.create(kind="lifecycle", service_id="mealie", action="install", actor="sam"),
+            "backup": store.create(kind="lifecycle", service_id="wallos", action="backup_prepare", actor="kopia"),
+        }
+        backed_up = threading.Event()
+        waited: list[bool] = []
+
+        def run_job(store, job, worker_id):
+            if job["action"] == "import":
+                before = expire.call_count
+                waited.append(backed_up.wait(20))
+                waited.append(expire.call_count > before)
+            if job["action"] == "install":
+                raise _Stop  # its turn comes once the import is done; the test ends here
+            store.transition(job["id"], "succeeded", actor=worker_id)
+            if job["action"] == "backup_prepare":
+                backed_up.set()
+
+        with (
+            patch("ctl.worker.POLL_SECONDS", 0.05),
+            patch("ctl.worker.signals.every", return_value=0),  # hourly work is due on every pass
+            patch("ctl.sharing.outside_sharing.expire") as expire,
+        ):
+            self.run_worker(
+                None,
+                None,
+                store_=store,
+                **{
+                    "ctl.worker.JobProcesses": lambda _events: (
+                        lambda _database: SimpleNamespace(install=lambda: None, settle=lambda _log: [])
+                    ),
+                    "ctl.backup.backups._running_backups": lambda _events: lambda: [],
+                    "ctl.worker.run_job": lambda _events: run_job,
+                },
+            )
+        self.assertEqual(waited, [True, True])
+        self.assertEqual(store.get(jobs["import"]["id"])["state"], "succeeded")
+        self.assertEqual(store.get(jobs["backup"]["id"])["state"], "succeeded")
 
     def test_a_backup_container_that_never_ends_is_stopped_after_the_survivor_wait(self):
         running = ["0123456789abcdef"]

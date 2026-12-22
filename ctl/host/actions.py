@@ -49,16 +49,6 @@ def _fail(log_lines: list[str], **extra) -> dict:
     return {"ok": False, "changed": False, "log": log_lines, **extra}
 
 
-def _run_user(argv: list[str], log: Callable[[str], None], _exec=privilege._exec) -> tuple[int, str]:
-    """Run an UNPRIVILEGED command (docker, compose, curl-equivalents).
-
-    Logged the same way as privileged calls ($-prefixed, no sudo).
-    Separated so tests can distinguish "needed root" from "ran as user".
-    """
-    log("$ " + " ".join(argv))  # argv here is internally built, never user input
-    return _exec(argv)
-
-
 def user_contexts_dir() -> Path:
     """Where the person's own Docker keeps its contexts (``~/.docker/contexts``, or under ``DOCKER_CONFIG``)."""
     return Path(_os.environ.get("DOCKER_CONFIG") or Path.home() / ".docker") / "contexts"

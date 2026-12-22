@@ -132,8 +132,8 @@ class LibraryMove:
     drive: str = ""  # id of the drive it will go to
 
 
-# What the downtime estimate counts: stopping and starting, and the byte-for-byte check, which reads
-# both copies at about this speed while the apps are stopped.
+# What the downtime estimate counts: stopping and starting, and reading the apps' own data in both copies
+# at about this speed. Libraries were checked before the stop; only what changed in them is read again.
 _STOP_START_SECONDS = 60
 _CHECK_BYTES_PER_SECOND = 300 * 1000**2
 
@@ -303,7 +303,7 @@ def plan_move(
         target_free_bytes=free_bytes or 0,
         gpu_switch=next(iter(switches.values()), ""),
         home_port_changes=port_changes,
-        downtime_seconds=_STOP_START_SECONDS * len(group) + total // _CHECK_BYTES_PER_SECOND,
+        downtime_seconds=_STOP_START_SECONDS * len(group) + app_total // _CHECK_BYTES_PER_SECOND,
         libraries=chosen,
     )
 
