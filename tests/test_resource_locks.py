@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -12,7 +13,7 @@ import unittest
 from contextlib import ExitStack
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from ctl import worker
 from ctl.host import job_guard, process, resource_locks
@@ -158,8 +159,12 @@ class WorkerLockTests(_Paths):
         self.assertEqual(store.get(job["id"])["error_code"], "resource_busy")
 
 
-class _Stop(Exception):
-    pass
+def locked() -> sqlite3.OperationalError:
+    return sqlite3.OperationalError("database is locked")
+
+
+class _Stop(BaseException):
+    """Ends the worker's loop, which keeps going after an ordinary error."""
 
 
 class WorkerStartTests(_Paths):
@@ -229,6 +234,26 @@ class WorkerStartTests(_Paths):
         # Revoking access is never held up.
         self.assertLess(events.index("revocation"), waits[0])
         self.assertEqual(events[-1], "claim")
+
+    def test_upkeep_that_fails_or_a_locked_store_never_stops_the_worker(self):
+        def fail(_events):
+            return Mock(side_effect=locked())
+
+        store = SimpleNamespace(database=self.paths.state / "mu3lab.db", active_jobs=Mock(side_effect=locked()))
+        store.claim = Mock(side_effect=[locked(), _Stop()])
+        events = self.run_worker(
+            [[], []],
+            [[]],
+            store_=store,
+            **{
+                "ctl.worker.run_periodic": fail,
+                "ctl.household.vault_sync.someone_waiting": fail,
+                "ctl.worker.automation_engine.daily_due": fail,
+            },
+        )
+        self.assertEqual(store.claim.call_count, 2)
+        for later in ("backup upkeep", "connectors", "chat"):
+            self.assertIn(later, events)
 
     def test_a_backup_is_prepared_and_sharing_ends_while_an_import_runs(self):
         store = JobStore(self.paths.state / "mu3lab.db")
