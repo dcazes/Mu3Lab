@@ -41,7 +41,6 @@ import re
 import secrets
 import shutil
 import subprocess
-import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -69,7 +68,6 @@ MEDIA_RW = "/mnt/mu3lab-media"
 MEDIA_RO = "/mnt/mu3lab-media-ro"
 BACKUPS_RO = "/mnt/mu3lab-backups"
 WWW_DATA = 33  # Nextcloud's user and group, the same number inside and outside its container
-BACKUPS_EVERY = 600  # seconds between making Kopia's newest files readable, outside a change
 # Never offered as shared folders: the filesystem's own, and Mu3Lab's backups (shown as Backups).
 HIDDEN = frozenset({"lost+found", "mu3lab-backups"})
 NAME = re.compile(r"^[^/\x00-\x1f]{1,120}$")
@@ -621,24 +619,30 @@ def _acl(folder: Path, log: Log, run=subprocess.run) -> bool:
     return True
 
 
-def _backups_readable(paths: RuntimePaths, log: Log) -> None:
-    """Give the backups to the desktop login, read-only, readable by Nextcloud's group (Kopia, root, still writes)."""
+def _backups_readable(paths: RuntimePaths, log: Log) -> bool:
+    """Give the backups to the desktop login, read-only, readable by Nextcloud's group (Kopia, root, still writes).
+
+    Only the files that aren't yet. False when they could not be made readable.
+    """
     from ctl.backup import backup_location
 
     if backup_location.problem(paths):
-        return
+        return False
     repository = backup_location.folder(paths) / "kopia"
     if not repository.is_dir():
-        return
+        return False
     me = os.getuid()
     script = (
-        f"chown -R {me}:{WWW_DATA} /repo && find /repo -type d -exec chmod 0550 {{}} + "
-        "&& find /repo -type f -exec chmod 0440 {} +"
+        f"find /repo \\( ! -user {me} -o ! -group {WWW_DATA} \\) -exec chown {me}:{WWW_DATA} {{}} + "
+        "&& find /repo -type d ! -perm 0550 -exec chmod 0550 {} + "
+        "&& find /repo -type f ! -perm 0440 -exec chmod 0440 {} +"
     )
     try:
         backup_location._root_shell(script, [(repository, "/repo", False)], log, timeout=900)
     except backup_location.MoveError as exc:
         log(f"The backups could not be made readable: {exc}")
+        return False
+    return True
 
 
 # ---------------------------------------------------------------- applying
@@ -689,6 +693,7 @@ def reconcile(root: Path, log: Log, paths: RuntimePaths | None = None, store=Non
 
     ``changed``: an administrator just changed something (the Settings job), so nothing waits.
     """
+    from ctl.backup import backup_location, second_copy
     from ctl.catalog.registry import load
     from ctl.engine.compose import Compose
     from ctl.engine.runtime import render_service
@@ -710,14 +715,13 @@ def reconcile(root: Path, log: Log, paths: RuntimePaths | None = None, store=Non
             opened = True
     if opened:
         _save(settings, paths)
-    # Kopia writes new files as root with no access for others, so this runs again: after a change
-    # here at once, otherwise at most every ten minutes (it starts a short-lived container).
+    # Kopia writes new files as root with no access for others, so this runs again after each backup,
+    # when the backups moved, and after a change here.
     backups = next(item for item in folders(people, paths) if item["kind"] == "backups")
     shown = any(level != "none" for level in [backups["access"]["everyone"], *backups["access"]["people"].values()])
-    last = float(records.get(SCOPE, "backups-readable", paths).get("at") or 0)
-    if shown and (changed or time.time() - last > BACKUPS_EVERY):
-        _backups_readable(paths, log)
-        records.put(SCOPE, "backups-readable", {"at": time.time()}, paths)
+    done = {"backup": second_copy.newest_backup(paths), "folder": str(backup_location.folder(paths))}
+    if shown and (changed or records.get(SCOPE, "backups-readable", paths) != done) and _backups_readable(paths, log):
+        records.put(SCOPE, "backups-readable", done, paths)
     try:
         service = load().get(_nextcloud().id)
     except Exception:
