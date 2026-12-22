@@ -972,18 +972,6 @@ class SystemResponse(ApiModel):
     drive_warning: int = 85
 
 
-class IntegrationsResponseIntegrationsItem(ApiModel):
-    source: str
-    destination: str
-    kind: str
-
-
-class IntegrationsResponse(ApiModel):
-    ok: bool
-    policy: str
-    integrations: list[IntegrationsResponseIntegrationsItem]
-
-
 class IdentityResponse(ApiModel):
     ok: bool
     control_plane_auth: str

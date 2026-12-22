@@ -215,9 +215,6 @@ class ContextForge:
             pass  # the tools it already knows still work; the next start or update asks again
         return updated or current
 
-    def delete_gateway(self, gateway_id: str) -> None:
-        self._delete(f"/v1/gateways/{gateway_id}")
-
     def set_gateway_active(self, gateway_id: str, active: bool) -> None:
         self.request("POST", f"/v1/gateways/{gateway_id}/state", params={"activate": str(active).lower()})
 
@@ -265,9 +262,6 @@ class ContextForge:
         if _field(server, "team_id") == team_id and _field(server, "visibility") == "team":
             return
         self.request("PUT", f"/v1/servers/{server['id']}", json={"team_id": team_id, "visibility": "team"})
-
-    def delete_server(self, server_id: str) -> None:
-        self._delete(f"/v1/servers/{server_id}")
 
     # --- Teams: one per person, for their own app tools -----------------------------
 

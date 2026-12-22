@@ -426,40 +426,6 @@ def _compose_state(compose_file: Path, run=process.completed) -> str:
     return "stopped"
 
 
-def compose_states(run=process.completed, context: str | None = None) -> dict[str, str]:
-    """Inspect all Compose working directories on one machine (``context``) with one bounded Docker call."""
-    try:
-        proc = run(
-            docker_argv(
-                [
-                    "docker",
-                    "ps",
-                    "--all",
-                    "--format",
-                    '{{.Label "com.docker.compose.project.working_dir"}}\t{{.State}}',
-                ],
-                context=context,
-            ),
-            capture_output=True,
-            text=True,
-            timeout=8,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return {}
-    if proc.returncode != 0:
-        return {}
-    collected: dict[str, list[str]] = {}
-    for line in proc.stdout.splitlines():
-        directory, separator, state = line.partition("\t")
-        if not separator or not directory:
-            continue
-        collected.setdefault(str(Path(directory).resolve()), []).append(state.lower())
-    return {
-        directory: ("running" if states and set(states) == {"running"} else "stopped")
-        for directory, states in collected.items()
-    }
-
-
 def compose_snapshot(
     run=process.completed, context: str | None = None
 ) -> tuple[dict[str, str], dict[str, list[dict[str, str]]]]:

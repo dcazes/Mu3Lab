@@ -17,10 +17,6 @@ def read(paths: RuntimePaths = RuntimePaths()) -> dict[str, object]:
     return records.get("bootstrap", "steps", paths)
 
 
-def is_complete(step: str, paths: RuntimePaths = RuntimePaths(), inputs: dict | None = None) -> bool:
-    return bool((inputs or {}).get(f"{step}_confirmed") or read(paths).get(step))
-
-
 def confirm(step: str, paths: RuntimePaths = RuntimePaths()) -> None:
     with locked(paths.state / "bootstrap.lock"):
         values = read(paths)
