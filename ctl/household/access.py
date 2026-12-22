@@ -24,6 +24,7 @@ from typing import Any, Literal
 
 from ctl.host.runtime import RuntimePaths
 from ctl.store import db
+from ctl.store.control_state import ControlState
 from ctl.tasks.jobs import redact
 
 Kind = Literal["deactivated", "demoted"]
@@ -268,7 +269,7 @@ def run(
         return 0
     with db.connect(_database(paths)) as connection:
         due = connection.execute(
-            "SELECT r.subject, r.target, r.attempts, h.username FROM access_revocations r "
+            "SELECT r.subject, r.target, r.attempts, r.last_error, h.username FROM access_revocations r "
             "JOIN access_holds h ON h.subject = r.subject "
             "WHERE r.state='pending' AND (r.next_attempt_at <= ? OR ? IS NOT NULL) AND (? IS NULL OR r.subject=?) "
             "ORDER BY r.created_at",
@@ -287,7 +288,8 @@ def run(
             delay = min(RETRY_MAX_SECONDS, RETRY_BASE_SECONDS * 2 ** (attempts - 1))
             message = redact(str(exc))[:300] or type(exc).__name__
             _update(task, "pending", attempts, now() + delay, message, paths)
-            log(f"Revoking {TARGET_LABELS.get(task['target'], task['target'])} deferred: {message}")
+            if message != task["last_error"]:  # said once, not at every retry
+                log(f"Revoking {TARGET_LABELS.get(task['target'], task['target'])} deferred: {message}")
         else:
             _update(task, "done", int(task["attempts"]) + 1, 0, "", paths)
     with db.connect(_database(paths)) as connection:
@@ -309,10 +311,29 @@ def _update(task, state: str, attempts: int, next_attempt: float, error: str, pa
         )
 
 
+def after_apps_started(before: frozenset[str], now: frozenset[str], paths: RuntimePaths | None = None) -> int:
+    """When an app started since ``before``, try everything still pending again now; returns how many.
+
+    A revocation mostly waits for an app that is off, and by then its next try can be an hour away.
+    The tries start over, so an app that is still starting is asked again within a minute.
+    """
+    if not now - before or not available(paths):
+        return 0
+    with db.connect(_database(paths)) as connection:
+        return connection.execute(
+            "UPDATE access_revocations SET attempts=0, next_attempt_at=0 WHERE state='pending'"
+        ).rowcount
+
+
 def start(stopping: threading.Event, log: Callable[[str], None]) -> threading.Thread:
     def loop() -> None:
+        apps: frozenset[str] = frozenset()  # so the worker's own start, as after a boot, counts too
         while not stopping.wait(timeout=INTERVAL):
             try:
+                state = ControlState.runtime()
+                running = state.running_apps() if state else frozenset()
+                after_apps_started(apps, running)
+                apps = running
                 run(log)
             except (OSError, sqlite3.Error, ValueError, RuntimeError) as exc:
                 logging.getLogger(__name__).warning("Access revocation deferred: %s", redact(str(exc)))
