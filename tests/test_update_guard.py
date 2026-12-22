@@ -12,6 +12,10 @@ from pathlib import Path
 from unittest.mock import patch
 
 from ctl import update_guard
+from ctl.host.runtime import RuntimePaths
+from ctl.status import snapshots
+from ctl.store import db, records
+from ctl.store.secrets import SecretStore
 from ctl.tasks.jobs import JobStore
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -136,6 +140,83 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(result["state"], "rolled_back", result["detail"])
         self.assertNotEqual(update_guard.schema(self.database), 999)
         self.assertEqual(self.store.get(self.job["id"])["state"], "failed")
+
+    def upgraded(self, *statements: str) -> None:
+        """The new release changed the database's layout before it failed."""
+        with closing(sqlite3.connect(self.database)) as conn, conn:
+            for statement in (*statements, "INSERT INTO schema_version (version) VALUES (999)"):
+                conn.execute(statement)
+
+    def test_status_checks_and_new_columns_do_not_block_going_back(self):
+        # Both happen in almost every update: status is written again within a minute, and most
+        # layout changes add a column to a table that has rows.
+        projection = {"id": "demo", "health_state": "up", "detail": "", "containers": [], "route_ready": True}
+        with patch.object(db, "database", return_value=self.database):
+            snapshots.write([projection], "2026-12-22T10:00:00+00:00")
+            records.put("status", "core", {"seen": 2})
+        self.upgraded(
+            "ALTER TABLE jobs ADD COLUMN extra TEXT NOT NULL DEFAULT ''",
+            "CREATE TABLE brand_new (id TEXT)",
+            "INSERT INTO brand_new VALUES ('x')",
+        )
+        result = self.guard("rollback", FakeSystem(), answers=True)
+        self.assertEqual(result["state"], "rolled_back", result["detail"])
+        self.assertNotEqual(update_guard.schema(self.database), 999)
+
+    def test_going_back_never_loses_a_password_or_gives_access_back(self):
+        paths = RuntimePaths(Path(self.temp.name) / "root")
+        hold = "INSERT INTO access_holds VALUES ('u1', 'sam', 'deactivated', 'now', 'owner')"
+        for change in ("secret", "hold", "share"):
+            with self.subTest(change), patch.object(db, "database", return_value=self.database):
+                if change == "secret":
+                    SecretStore(paths).put("app:demo", "env:PASSWORD", "new")
+                elif change == "share":
+                    records.put("sharing", "links", {"a": {}})
+                else:
+                    with closing(sqlite3.connect(self.database)) as conn, conn:
+                        conn.execute(hold)
+                self.assertFalse(update_guard.checkpoint_safe(self.database, self.copy, self.job["id"]))
+                with closing(sqlite3.connect(self.database)) as conn, conn:
+                    for table in ("secrets", "access_holds", "records"):
+                        conn.execute(f"DELETE FROM {table}")
+                self.assertTrue(update_guard.checkpoint_safe(self.database, self.copy, self.job["id"]))
+
+    def test_every_table_is_either_protected_or_known_to_be_replaceable(self):
+        # A new table fails here until someone decides whether going back may lose its newest rows.
+        replaceable = {
+            "access_revocations",  # done again for every access hold, which is protected
+            "alert_reads",
+            "alerts",
+            "app_sizes",
+            "audit",
+            "batch_requests",
+            "call_keys",
+            "calls",
+            "image_downloads",
+            "job_events",
+            "job_processes",
+            "machine_wake_requests",
+            "mutation_requests",
+            "person_checklist",
+            "provisioning_steps",
+            "push_subscriptions",
+            "schema_version",
+            "service_identity_state",
+            "service_initializations",
+            "status_snapshot",
+            "write_confirmations",
+        }
+        with closing(sqlite3.connect(self.database)) as conn:
+            tables = {
+                row[0]
+                for row in conn.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+                )
+            }
+            self.assertEqual(tables - replaceable, set(update_guard.PROTECTED))
+            for table, (columns, _where) in update_guard.PROTECTED.items():
+                known = {row[1] for row in conn.execute(f"PRAGMA table_info({table})")}
+                self.assertLessEqual(set(columns.split()), known, table)
 
     def test_completed_effect_is_not_requeued_by_schema_rollback(self):
         effect = self.store.create(kind="lifecycle", service_id="demo", action="reset", actor="owner")
