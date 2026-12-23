@@ -7,7 +7,8 @@ import threading
 import time
 import unittest
 import unittest.mock
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 from ctl.home import app_widgets
 from ctl.manifest.catalog import cached
@@ -236,6 +237,17 @@ class SavedFiguresTests(unittest.TestCase):
         with patch.object(app_widgets.records, "put", side_effect=AssertionError("written again")):
             self.read()
         self.assertEqual(self.store, written)
+
+
+class SlideshowTests(unittest.TestCase):
+    def test_an_albums_photos_come_from_immichs_search(self):
+        photo = {"id": "a" * 36, "type": "IMAGE", "exifInfo": {"city": "Paris", "country": "France"}}
+        ctx = MagicMock(settings={"source": "album", "album_id": "b" * 36})
+        ctx.get.return_value = []
+        ctx.request.return_value = {"assets": {"items": [photo]}}
+        slides = app_widgets._reader(cached().get("immich"), SimpleNamespace(id="slideshow"))(ctx)["view"]["slides"]
+        self.assertEqual([slide["place"] for slide in slides], ["Paris, France"])
+        self.assertEqual(ctx.request.call_args.kwargs["json"]["albumIds"], ["b" * 36])
 
 
 class TimeWordsTests(unittest.TestCase):

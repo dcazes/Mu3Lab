@@ -174,6 +174,10 @@ class ImmichImportTests(unittest.TestCase):
             hooks.run_import(ctx, "google-photos", Path("/files/laura"), ["a.zip"], PERSON)
         self.assertEqual(stream.call_args.kwargs["context"], "mu3lab-box")
 
+    def test_the_importer_never_asks_for_administrator_rights(self):
+        compose = Path("platform/photo-import/docker-compose.yml").read_text(encoding="utf-8")
+        self.assertIn("--pause-immich-jobs=FALSE", compose)
+
     def test_a_failed_import_still_removes_the_key(self):
         logged: list[str] = []
         ctx = self.ctx(logged)

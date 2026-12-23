@@ -5,6 +5,7 @@ from __future__ import annotations
 import importlib.util
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
@@ -54,6 +55,26 @@ class NetworkTests(unittest.TestCase):
         services = yaml.safe_load((ROOT / "apps/prowlarr/docker-compose.yml").read_text(encoding="utf-8"))["services"]
         self.assertEqual(services["flaresolverr"]["networks"], ["default"])
         self.assertNotIn("ports", services["flaresolverr"])
+
+
+class CleanuparrSearchTests(unittest.TestCase):
+    def setUp(self):
+        self.hooks = _module(ROOT / "apps/cleanuparr/hooks.py")
+
+    def test_searching_is_left_alone_until_an_app_is_connected(self):
+        api = mock.Mock()
+        self.hooks._ensure_seeker(api, {}, rules=True)
+        self.assertEqual(api.mock_calls, [])
+
+    def test_an_app_that_arrives_later_is_searched_at_once(self):
+        for changed, rules in ((["Sonarr connected"], True), ([], False)):
+            with (
+                mock.patch.object(self.hooks, "_api"),
+                mock.patch.object(self.hooks, "connect", return_value=(changed, {"sonarr": "1"})),
+                mock.patch.object(self.hooks, "_ensure_seeker") as seeker,
+            ):
+                self.hooks.Hooks().periodic(mock.Mock())
+            self.assertEqual(seeker.call_args.kwargs, {"rules": rules})
 
 
 class FinishedTorrentTests(unittest.TestCase):
