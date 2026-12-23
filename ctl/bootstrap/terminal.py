@@ -653,6 +653,9 @@ def print_intro(screen: Screen, fresh: bool) -> None:
 
 def print_join_intro(screen: Screen) -> None:
     screen.pause()
+    if install_join.target() == install_join.AGAIN:
+        print("\n  This computer belongs to the Mu3Lab on your other computer, so only its own setup runs again.")
+        return
     print("\n  Setup connects this computer to your Mu3Lab. It may ask you to approve this computer in")
     print("  Tailscale in your browser; after that it runs by itself. Nothing is moved or installed")
     print("  for your apps until you choose to, in the dashboard.")
@@ -660,7 +663,7 @@ def print_join_intro(screen: Screen) -> None:
 
 def report_joined(screen: Screen) -> int:
     print()
-    print(screen.color(BOLD, install_join.JOINED))
+    print(screen.color(BOLD, install_join.result()))
     return 0
 
 

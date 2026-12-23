@@ -328,7 +328,7 @@ def _open(password: str, paths: RuntimePaths, log: Log) -> dict[str, dict]:
     if backups.PLATFORM_SOURCE not in found:
         raise RebuildError(
             "These backups hold no backup of Mu3Lab itself, so the old settings and passwords cannot come back. "
-            "On the old computer, press Back up now under Security & backups, or let a scheduled backup run."
+            "On the old computer, press Back up now under Settings > Backups, or let a scheduled backup run."
         )
     return found
 
