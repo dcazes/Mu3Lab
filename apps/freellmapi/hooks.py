@@ -23,7 +23,6 @@ COOLDOWN_CEILING_MS = 60_000
 VOICE_MODELS = (
     ("google", "gemini-3-flash-preview"),
     ("google", "gemini-3.1-flash-lite"),
-    ("google", "gemini-3.1-flash-lite-preview"),
     ("google", "gemini-flash-latest"),
     ("google", "gemini-3.8-flash"),
     ("google", "gemini-3.7-flash"),
@@ -93,13 +92,19 @@ class Hooks(AppHooks):
             token=token,
         )
         try:
-            self._voice_list(ctx, token)
+            if saved := self._voice_list(ctx, token):
+                ctx.log(saved)
         except LoopbackError as exc:
             # Voice then uses any model, with a little thinking (ctl/ai/local_models.py).
             ctx.log(f"The voice assistant's model list could not be saved: {exc}")
 
-    def _voice_list(self, ctx: HookContext, token: str) -> None:
-        """Keep the voice list (a FreeLLMAPI profile, "auto:mu3lab-voice") to exactly VOICE_MODELS."""
+    def periodic(self, ctx: HookContext) -> str:
+        # FreeLLMAPI starts with a few built-in models and downloads its full catalog a little later
+        # (and Google's models come and go), so the list saved at the start can be short.
+        return self._voice_list(ctx, _sign_in(ctx, "voice_models"))
+
+    def _voice_list(self, ctx: HookContext, token: str) -> str:
+        """Keep the voice list (a FreeLLMAPI profile, "auto:mu3lab-voice") to exactly VOICE_MODELS; "" when it was."""
         port = ctx.app.manifest.service.local_port
         profiles = request(port, "/api/profiles", token=token)
         profile = next((p for p in profiles if str(p.get("name", "")).lower() == VOICE_OUTSIDE_LIST), None)
@@ -108,8 +113,13 @@ class Hooks(AppHooks):
             profile = request(
                 port, "/api/profiles", method="POST", data={"name": VOICE_OUTSIDE_LIST, "empty": True}, token=token
             )
-        catalog = {(m["platform"], m["modelId"]): m["id"] for m in request(port, "/api/models", token=token)}
+        # A model that is switched off is left out: a list's own models are read back without those.
+        models = request(port, "/api/models", token=token)
+        catalog = {(m["platform"], m["modelId"]): m["id"] for m in models if m["enabled"]}
         known = [catalog[model] for model in VOICE_MODELS if model in catalog]
+        saved = request(port, f"/api/profiles/{profile['id']}/models", token=token)
+        if [(row["model_db_id"], row["enabled"]) for row in saved] == [(model, True) for model in known]:
+            return ""
         request(
             port,
             f"/api/profiles/{profile['id']}/reorder",
@@ -117,4 +127,4 @@ class Hooks(AppHooks):
             data=[{"modelDbId": model, "priority": order, "enabled": True} for order, model in enumerate(known, 1)],
             token=token,
         )
-        ctx.log(f"The voice assistant's model list has {len(known)} of {len(VOICE_MODELS)} models.")
+        return f"The voice assistant's model list has {len(known)} of {len(VOICE_MODELS)} models."
