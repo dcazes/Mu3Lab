@@ -17,6 +17,8 @@ from ctl.manifest.catalog import App, Catalog, cached
 from ctl.store.control_state import ControlState
 
 CAPABILITY = "chat"
+# Apps chat uses for itself while they run: web search, reading web pages, and speech.
+HELPERS = ("web_search", "web_fetch", "speech")
 Log = Callable[[str], None]
 
 
@@ -131,6 +133,7 @@ def desired_assistants(
     gateway: bool | None = None,
     now: str = "",
     person_view: bool = False,
+    cards: bool = False,
 ) -> list[dict[str, Any]]:
     """Everyone's assistants: one per installed app whose connector is switched on and has a ContextForge virtual server.
 
@@ -148,7 +151,8 @@ def desired_assistants(
     ``person`` (whose it is) and an ID of its own.
 
     ``now`` is how the chat app gives the date and time, and ``person_view`` says who the
-    instructions serve (``operator``) even for the household's.
+    instructions serve (``operator``) even for the household's. ``cards``: the chat app itself shows a card
+    to approve before each change, so the assistants do not ask in words too.
     """
     from ctl.catalog.registry import load as load_registry
     from ctl.chat import chat_rights, contextforge, contextforge_ops, person_connectors
@@ -219,11 +223,13 @@ def desired_assistants(
                 now=now,
                 changes=changes,
                 machine=machine,
+                cards=cards,
             )
 
         instructions = instructions_for()
         item = {
             "id": app.id,
+            "connector": connector_id,
             "title": assistant.title,
             "app_name": app.manifest.name,
             "description": assistant.description,
@@ -289,7 +295,12 @@ def desired_assistants(
 
     for item in calendar_tools.assistants(uid):
         # Calendar tools reach the calendar through ContextForge too.
-        item |= {"status": "ready" if gateway else "gateway_down", "active": gateway, "app_name": "your calendar"}
+        item |= {
+            "status": "ready" if gateway else "gateway_down",
+            "active": gateway,
+            "app_name": "your calendar",
+            "connector": "calendar",
+        }
         if uid and email and item["active"]:
             item["token"] = contextforge_ops.person_key(
                 uid, email, "calendar", str(item["server_id"]), team_id=str(item["team_id"])

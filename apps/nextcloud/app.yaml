@@ -142,15 +142,18 @@ rules:
 chat:
   assistant:
     title: Nextcloud
-    description: Work with files and calendars.
+    description: Find, read and write your files.
     # Suggested first questions, shown on a new chat with this assistant.
     starters:
-    - "What's on my calendar this week?"
-    - "Find the file I edited yesterday"
-    - "Which files were shared with me recently?"
-    - "Add an event to my calendar for Friday"
-    instructions: Help with Nextcloud files and calendars. Do not claim to have accessed live data unless a reviewed
-      Nextcloud tool is assigned. Ask before changing data.
+    - "What's in my Documents folder?"
+    - "Read a text file and sum it up"
+    - "Save these notes as a text file"
+    - "How do I share a file with someone?"
+    first_for: files and folders that are neither paperwork nor household notes
+    instructions: Help with the person's Nextcloud files. You can list a folder, and read or write a text file; you cannot
+      open other kinds of file, search all folders at once, or see when a file changed or who shared it, so say so and
+      point to Nextcloud. Calendars are not yours, the main Mu3Lab assistant has the person's calendar. Ask before
+      writing a file.
     faq:
     - question: "What is Nextcloud for?"
       answer: "Your files, calendar and contacts on this server, synced to your computer and phone."

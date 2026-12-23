@@ -218,8 +218,11 @@ class ContextForge:
     def set_gateway_active(self, gateway_id: str, active: bool) -> None:
         self.request("POST", f"/v1/gateways/{gateway_id}/state", params={"activate": str(active).lower()})
 
-    def tools(self, gateway_id: str) -> list[dict[str, Any]]:
-        params = {"gateway_id": gateway_id, "limit": 0, "include_inactive": True}
+    def tools(self, gateway_id: str = "") -> list[dict[str, Any]]:
+        """One connector's tools, or everyone's without ``gateway_id``."""
+        params: dict[str, Any] = {"limit": 0, "include_inactive": True}
+        if gateway_id:
+            params["gateway_id"] = gateway_id
         return _items(self.request("GET", "/v1/tools", params=params), "tools")
 
     # --- Virtual servers -----------------------------------------------------------

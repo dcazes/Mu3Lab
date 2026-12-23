@@ -105,9 +105,9 @@ interface:
         appearance:
           fontFamily: "Inter, system-ui, -apple-system, Segoe UI, sans-serif"
   # No document search (RAG API) or paid code sandbox in Mu3Lab's LibreChat.
+  # Web search is not set here: Mu3Lab allows it only while SearXNG runs (ctl/chat/librechat_ops.py).
   fileSearch: false
   runCode: false
-  webSearch: false
   mcpServers:
     placeholder: App tools
 
@@ -119,6 +119,26 @@ endpoints:
     # The main assistant hands each app's questions to that app's agent, one per connected app.
     # LibreChat allows 10 by default, too few for a household with many apps: its ceiling is 50.
     maxSubagents: 50
+    # An approval card in chat before any app tool that changes something, whichever assistant calls it.
+    # A tool that is not on Mu3Lab's list of tools that only read (toolApproval.allow, which
+    # ctl/chat/librechat_ops.py keeps per person) asks, so a new or unreviewed tool asks too.
+    toolApproval:
+      enabled: true
+      mode: default
+      reason: Check what this will do, then approve or reject it.
+      # "Always allow" on the card: that one tool, for the rest of that chat. Never for the ones below.
+      allowAlways: true
+      ask:
+      - "mcp:*:*delete*"
+      - "mcp:*:*remove*"
+      - "mcp:*:*merge*"
+      - "mcp:*:*purge*"
+      - "mcp:*:*empty*"
+      - "mcp:*:*resolve*"
+    # A chat waiting for an answer survives a restart; after a day the request expires.
+    checkpointer:
+      type: mongo
+      ttl: 86400
   custom:
   # Every model comes through Mu3Lab's AI gateway (LiteLLM) with LibreChat's own key.
   - name: Mu3Lab
@@ -135,6 +155,62 @@ mcpSettings:
   # App tools live on ContextForge, on Mu3Lab's private container network.
   allowedAddresses:
   - contextforge:4444
+
+# Web search through the household's own SearXNG, with Firecrawl reading the pages it finds. Both are optional
+# apps: Mu3Lab lets chat search only while SearXNG runs. While Firecrawl does not, reading a page fails and
+# the search still gives each result's title and preview (LibreChat searches only with a page reader set).
+webSearch:
+  searchProvider: searxng
+  searxngInstanceUrl: http://searxng:8080
+  searxngSearchOptions:
+    # What apps/searxng/settings.yml has on; LibreChat would otherwise ask Google, which is off there.
+    engines: [duckduckgo, brave, bing, wikipedia]
+  scraperProvider: firecrawl
+  firecrawlApiUrl: http://firecrawl-api:3002
+  # The private Firecrawl checks no key, but LibreChat wants one written down.
+  firecrawlApiKey: not-needed
+  rerankerType: none
+  # Private addresses LibreChat may call for this; it refuses every other one.
+  allowedAddresses:
+  - searxng:8080
+  - firecrawl-api:3002
+
+# What a person asks chat to remember, kept for that person only and used in their later chats. Nothing is
+# saved unless they ask (no memory agent). Each person can switch it off in chat's own settings.
+memory:
+  disabled: false
+  personalize: true
+  # Sent with every message, so kept short.
+  tokenLimit: 2000
+  charLimit: 1000
+
+# Keys, tokens and passwords are refused as memories. LibreChat reads this only from this file.
+filters:
+  memories:
+    pii:
+      # With LibreChat's own patterns for API keys and sign-in headers.
+      customPatterns:
+      - id: password
+        label: Password or API key
+        regex: "(?i)(password|passcode|passphrase|api[ _-]?key)"
+      - id: secret
+        label: Secret
+        regex: "(?i)\\b(secret|token)\\b[^a-z0-9]{0,3}(is|=|:)\\s*\\S+"
+      - id: pin
+        label: PIN or access code
+        regex: "(?i)\\b(pin|(door|gate|alarm|access|security) code)\\b.{0,20}[0-9]{3,}"
+      - id: known_token
+        label: Access token
+        regex: "\\b(gh[pousr]_|github_pat_|glpat-|xox[abprs]-|AKIA|mu3cal_|ol_api_)[A-Za-z0-9_-]{8,}"
+      - id: jwt
+        label: Sign-in token
+        regex: "\\beyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]{8,}"
+      - id: private_key
+        label: Private key
+        regex: "-----BEGIN [A-Z ]*PRIVATE KEY"
+      - id: payment_card
+        label: Card number
+        regex: "\\b[0-9]{4}[ -]?[0-9]{4}[ -]?[0-9]{4}[ -]?[0-9]{1,7}\\b"
 
 modelSpecs:
   prioritize: true

@@ -392,6 +392,8 @@ class Assistant(Model):
     description: str
     # The app's own rules; ctl/ai/agent_context.py adds the rest of the assistant's context.
     instructions: str
+    # What the main assistant brings here first when another installed app could do it too.
+    first_for: str = Field(default="", max_length=120)
     # Who may use it: the whole household, or administrators only (an infrastructure app's
     # read-only assistant, which shows the whole server's people, sign-ins or backups).
     audience: Literal["household", "operators"] = "household"

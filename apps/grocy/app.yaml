@@ -87,6 +87,7 @@ chat:
     - "What's on the shopping list?"
     - "Which chores are due today?"
     - "Are we running low on anything?"
+    first_for: stock, expiry dates, the shopping list and chores
     instructions: Help with Grocy stock, expiry dates, shopping lists, recipes, and chores. Ask before consuming,
       purchasing, or changing products or lists. Use only Grocy tools assigned to this agent.
     faq:
