@@ -26,8 +26,8 @@ async function call(token, method, route, body) {
     body: body ? JSON.stringify(body) : undefined
   })
   if (!response.ok) throw new Error(`Audiobookshelf refused ${method} ${route} (HTTP ${response.status})`)
-  const text = await response.text()
-  return text ? JSON.parse(text) : null
+  // A delete answers with a plain "OK".
+  return (response.headers.get('content-type') || '').includes('json') ? response.json() : null
 }
 
 async function main() {
@@ -45,7 +45,7 @@ async function main() {
   if (!root) throw new Error('Audiobookshelf has no active owner account')
 
   const now = Math.floor(Date.now() / 1000)
-  const token = sign({ userId: root.id, username: root.username, iat: now, exp: now + 300 }, secret)
+  const token = sign({ userId: root.id, username: root.username, type: 'access', iat: now, exp: now + 300 }, secret)
   const listed = (await call(token, 'GET', '/api-keys')) || {}
   for (const key of listed.apiKeys || []) {
     if (key.name === NAME && key.userId === root.id) await call(token, 'DELETE', `/api-keys/${key.id}`)

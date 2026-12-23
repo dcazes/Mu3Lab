@@ -37,3 +37,19 @@ def sync_python(root: Path, timeout: int = 1800) -> tuple[int, str]:
     except (OSError, subprocess.TimeoutExpired) as exc:
         return 1, str(exc)
     return proc.returncode, (proc.stdout + proc.stderr).strip()
+
+
+def ensure_bw(root: Path, timeout: int = 900) -> tuple[int, str]:
+    """The Bitwarden CLI ``tools/toolchain.sh`` pins, on machines that have one (a joined machine has none)."""
+    if not (root / ".tools" / "bin" / "bw").is_file():
+        return 0, ""
+    try:
+        proc = process.completed(
+            ["bash", "-c", "source tools/toolchain.sh && mu3lab_ensure_bw"],
+            cwd=root,
+            env={**os.environ, "ROOT": str(root)},
+            timeout=timeout,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return 1, str(exc)
+    return proc.returncode, (proc.stdout + proc.stderr).strip()

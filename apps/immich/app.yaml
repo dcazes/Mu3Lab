@@ -34,7 +34,7 @@ widgets:
   smallest: [2, 2]
   largest: [12, 14]
   start: [4, 4]
-version: "v3.4.2"
+version: "4.0.1"
 upstream: immich-app/immich
 # A big library Settings > Storage can move to another drive (ctl/drives/libraries.py).
 libraries:

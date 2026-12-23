@@ -16,6 +16,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from ctl.integrations.vaultwarden.bootstrap import (
+    CLIENT_HEADERS,
     SymmetricKey,
     VaultError,
     _b64,
@@ -37,7 +38,7 @@ def _normalize(value: Any) -> Any:
 
 def organization_bootstrap(base_url: str, email: str, password: str, name: str = "Mu3Lab") -> str:
     """Create the missing organization using the official web-vault protocol."""
-    with httpx.Client(base_url=base_url.rstrip("/"), timeout=30) as client:
+    with httpx.Client(base_url=base_url.rstrip("/"), timeout=30, headers=CLIENT_HEADERS) as client:
 
         def request(method: str, path: str, **kwargs: Any) -> dict[str, Any]:
             try:
@@ -110,7 +111,7 @@ def invite_member(base_url: str, owner_email: str, password: str, org_id: str, e
     This supported Vaultwarden API exception was approved by the owner.
     Its authentication is used only for this unsupported CLI operation.
     """
-    with httpx.Client(base_url=base_url.rstrip("/"), timeout=30) as client:
+    with httpx.Client(base_url=base_url.rstrip("/"), timeout=30, headers=CLIENT_HEADERS) as client:
         try:
             response = client.post("/identity/accounts/prelogin", json={"email": owner_email})
             response.raise_for_status()

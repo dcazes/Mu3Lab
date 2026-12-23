@@ -17,7 +17,7 @@ widgets:
   refresh_seconds: 1800
   largest: [12, 12]
   start: [4, 5]
-version: "v26.11.0"
+version: "26.12.0"
 upstream: actualbudget/actual
 service:
   local_port: 5006

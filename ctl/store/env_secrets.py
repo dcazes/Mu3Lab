@@ -23,7 +23,7 @@ ROOT_ENV_KEYS = ("MU3LAB_CTL_TOKEN", "MU3LAB_INGRESS_TOKEN")
 
 
 def ensure_authentik_env(
-    root: Path, token_factory=None, *, email: str = "", password_hash: str = ""
+    root: Path, token_factory=None, *, email: str = "", password_hash: str = "", base_url: str = ""
 ) -> tuple[Path, list[str]]:
     """Keep stable credentials and supply first-start values before Compose starts."""
     token_factory = token_factory or generate_hex
@@ -46,8 +46,10 @@ def ensure_authentik_env(
             for key, value in (
                 ("AUTHENTIK_BOOTSTRAP_EMAIL", email),
                 ("AUTHENTIK_BOOTSTRAP_PASSWORD_HASH", password_hash),
+                # Authentik 2026.11 will not start a new installation without its own address.
+                ("AUTHENTIK_WEB__BASE_URL", base_url),
             ):
-                if not values.get(key):
+                if value and not values.get(key):
                     values[key] = value
                     added.append(key)
                     # Canonical too, so a render before first start keeps it.

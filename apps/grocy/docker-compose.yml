@@ -2,7 +2,7 @@ name: mu3lab-grocy
 
 services:
   grocy:
-    image: lscr.io/linuxserver/grocy:version-v4.7.1@sha256:c0d0d9d22d3a54fe3f779a743baa2d7bab96b73fad5597ff1a631e2be4b863c8
+    image: lscr.io/linuxserver/grocy:version-v4.8.0@sha256:59ccbca5983fa1dd2d1a2c4cd5fdd9c9bebbbd0fd4a6caa06aa1588547fb7bc4
     restart: unless-stopped
     ports: ["127.0.0.1:8003:80"]
     environment:

@@ -20,7 +20,7 @@ widgets:
   refresh_seconds: 300
   largest: [12, 10]
   start: [4, 4]
-version: "v3.1.0.5799"
+version: "3.2.1.5871"
 upstream: Prowlarr/Prowlarr
 # Its image tags add a build counter to the release number (newer releases, ctl/lifecycle/upstream.py).
 upstream_tags:

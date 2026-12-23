@@ -21,7 +21,7 @@ widgets:
   refresh_seconds: 300
   largest: [12, 10]
   start: [4, 4]
-version: v4.7.1
+version: "4.8.0"
 upstream: grocy/grocy
 service:
   local_port: 8003

@@ -62,6 +62,7 @@ tools:
   households_meal_plans_create_one: {category: meal_plans, access: write}
   create_random_meal: {category: meal_plans, access: write}
   households_meal_plans_update_one: {category: meal_plans, access: write}
+  reorder: {category: meal_plans, access: write}
   households_meal_plans_delete_one: {category: meal_plans, access: write}
   households_shopping_lists_get_all: {category: shopping, access: read}
   households_shopping_lists_get_one: {category: shopping, access: read, core: true}
@@ -244,6 +245,8 @@ blocked:
   explore_cookbooks_get_one: Another tool already gives the same answer.
   explore_foods_get_all: Another tool already gives the same answer.
   explore_foods_get_one: Another tool already gives the same answer.
+  explore_labels_get_all: Another tool already gives the same answer.
+  explore_labels_get_one: Another tool already gives the same answer.
   explore_recipes_get_all: Another tool already gives the same answer.
   explore_recipes_suggest_recipes: Another tool already gives the same answer.
   get_recipe: Another tool already gives the same answer.

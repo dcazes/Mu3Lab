@@ -17,7 +17,7 @@ widgets:
   refresh_seconds: 900
   largest: [12, 4]
   start: [4, 2]
-version: "v35.0.3"
+version: "35.0.4"
 upstream: nextcloud/server
 # A big library Settings > Storage can move to another drive (ctl/drives/libraries.py).
 libraries:

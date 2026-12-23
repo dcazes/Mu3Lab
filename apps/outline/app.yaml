@@ -42,7 +42,7 @@ widgets:
   refresh_seconds: 300
   largest: [12, 14]
   start: [4, 4]
-version: "v1.13.0"
+version: "1.14.1"
 upstream: outline/outline
 service:
   local_port: 3005

@@ -7,7 +7,7 @@ preferred: true
 per_person: true
 provenance: official
 repository: https://github.com/outline/outline
-revision: v1.13.0
+revision: v1.14.1
 builtin: true
 transport: streamable-http
 endpoint: http://outline:3000/mcp

@@ -338,6 +338,10 @@ def finish(root: Path, log: Log) -> dict[str, Any]:
     from ctl.install import services as install_services
     from ctl.install import steps as install_steps
 
+    # An older Bitwarden CLI cannot open accounts a newer Vaultwarden makes.
+    rc, out = toolchain.ensure_bw(root)
+    if rc:
+        return {"ok": False, "error": f"The Bitwarden tool could not be updated: {out[-300:]}"}
     ctx = _context(root, log)
     for meta in install_steps.STEPS:
         if meta["id"] not in UNATTENDED:

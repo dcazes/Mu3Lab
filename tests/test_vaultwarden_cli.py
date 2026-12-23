@@ -4,15 +4,23 @@ from __future__ import annotations
 
 import base64
 import json
+import re
 import subprocess
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 from ctl.integrations.vaultwarden import VaultError, VaultSession
+from ctl.integrations.vaultwarden.bootstrap import CLIENT_HEADERS
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 class CliTests(unittest.TestCase):
+    def test_mu3labs_own_sign_ins_name_the_version_of_the_tool_it_ships(self):
+        pinned = re.search(r'MU3LAB_BW_VERSION="([^"]+)"', (ROOT / "tools" / "toolchain.sh").read_text())
+        self.assertEqual(CLIENT_HEADERS["Bitwarden-Client-Version"], pinned.group(1))
+
     def test_password_and_item_are_passed_privately_and_cache_is_erased(self):
         calls = []
 

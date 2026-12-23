@@ -2,7 +2,7 @@ name: mu3lab-litellm
 
 services:
   litellm:
-    image: ghcr.io/berriai/litellm:v1.111.0@sha256:ce00096d012719d58c52cecfa373f7c6256dd1b0ff08f6fa607e10e9628f1f46
+    image: ghcr.io/berriai/litellm:v1.115.0@sha256:985c86adab944dc7d8dc88ff8a1b8d325c221b196c965ab1747f29eb5a33fc07
     restart: unless-stopped
     # Since 1.111 the image runs as 65532, which can't read Mu3Lab's private config.yaml (0600,
     # owned by 1000). Its writable folders are open to group 0 for running as any user.

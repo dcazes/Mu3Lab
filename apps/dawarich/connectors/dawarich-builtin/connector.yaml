@@ -7,7 +7,7 @@ preferred: true
 per_person: true
 provenance: official
 repository: https://github.com/Freika/dawarich
-revision: 1.23.0
+revision: 1.26.1
 builtin: true
 transport: streamable-http
 endpoint: http://dawarich-app:3000/api/v1/mcp
@@ -31,6 +31,6 @@ provision:
   owner_email: true
   # No revoke script: the key is the person's own (their phone sends locations with it).
 provision_note: Uses each person's existing Dawarich API key (the same one their phone uses), so nothing else changes.
-review_note: Dawarich's own experimental MCP server, built into the pinned release. Its three tools only read the
-  timeline, latest location and visits of the person asking; other people's histories are not reachable.
+review_note: Dawarich's own experimental MCP server, built into the pinned release. Its five tools only read the
+  timeline, latest location, visits and travel totals of the person asking; other people's histories are not reachable.
 reviewed: true

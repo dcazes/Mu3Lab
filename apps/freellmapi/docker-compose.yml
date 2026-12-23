@@ -2,7 +2,7 @@ name: mu3lab-freellmapi
 
 services:
   freellmapi:
-    image: ghcr.io/tashfeenahmed/freellmapi:v0.16.46@sha256:6a575cb6dd22b5d99c487db327dbf764725107f5e925317f64d83e8221bc77eb
+    image: ghcr.io/tashfeenahmed/freellmapi:v0.16.84@sha256:856d0b3b5691d84e33e19de62ac7fbac6055ee51f2dff0bd68f2bfa2e643e1f1
     restart: unless-stopped
     ports: ["127.0.0.1:3001:3001"]
     env_file: [".env"]

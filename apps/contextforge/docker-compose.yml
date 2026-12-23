@@ -2,7 +2,7 @@ name: mu3lab-contextforge
 
 services:
   contextforge:
-    image: ghcr.io/ibm/mcp-context-forge:v1.1.2@sha256:63eaf2348f4008ba5427dd2e52da7321dcfb4f89b97ddbfef111deb8f6e41ef2
+    image: ghcr.io/ibm/mcp-context-forge:v1.1.4@sha256:de1528cf35a072bb32366a696b9ce125f8f7770aa4edf32613bd3317fd41494f
     # Containers resolve this server's private name to the tailnet relay (Authentik's sign-in keys),
     # and host.docker.internal to this computer, where Kopia's read-only chat connector listens.
     extra_hosts:

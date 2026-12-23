@@ -2,20 +2,24 @@ schema_version: 1
 data_scope: operator_only
 delegation: none
 server: dawarich-builtin
-revision: 1.23.0
+revision: 1.26.1
 reviewed_at: '2026-12-23'
 guidance: |
   get_timeline covers at most seven days at a time, so ask week by week for a longer stretch, and add up
   journeys only once when one runs past midnight. search_visits finds visits by the name of a place, city or
   country, newest first. A visit marked suggested was detected by Dawarich and not confirmed, so say so. The
-  latest location is the last one the phone sent: give its time, because it can be hours old.
+  latest location is the last one the phone sent: give its time, because it can be hours old. For totals such
+  as distance in a year or countries visited use get_travel_stats, and for the cities get_places_visited; the
+  newest month can lag a little, and one city can appear under two spellings.
 
 categories:
   - id: history
     title: Location history
-    summary: Read your timeline of visits and journeys, find visits by place, and see your latest location.
+    summary: Read your timeline of visits and journeys, find visits by place, see your latest location, and total up your travels.
 
 tools:
   get_timeline: {category: history, access: read, core: true}
   search_visits: {category: history, access: read, core: true}
   get_latest_location: {category: history, access: read, core: true}
+  get_travel_stats: {category: history, access: read}
+  get_places_visited: {category: history, access: read}
