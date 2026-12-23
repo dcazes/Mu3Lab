@@ -17,6 +17,12 @@ from ctl.updates.platform_releases import TAG
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def _shared_files(folder: Path) -> list[str]:
+    """Shared Mu3Lab files a connector's build also needs (``include`` in connector.yaml)."""
+    connector = folder / "connector.yaml"
+    return (yaml.safe_load(connector.read_text()).get("include") or []) if connector.is_file() else []
+
+
 def inventory(root: Path = ROOT) -> list[dict[str, str]]:
     entries = []
     for path in sorted(
@@ -37,6 +43,7 @@ def inventory(root: Path = ROOT) -> list[dict[str, str]]:
                     "dockerfile": str(Path(context_path) / dockerfile),
                     "compose": path.relative_to(root).as_posix(),
                     "image": "ghcr.io/dcazes/mu3lab-" + path.parent.name,
+                    "shared": " ".join(_shared_files(path.parent)),
                 }
             )
     if len({item["name"] for item in entries}) != len(entries):
