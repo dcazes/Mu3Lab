@@ -65,6 +65,25 @@ class UpkeepTests(unittest.TestCase):
     def state_of(self, machine_id: str) -> str:
         return registry.get(machine_id, self.paths).state
 
+    def test_the_usual_home_can_take_over_again_after_a_machine_that_stood_in_before(self) -> None:
+        self.add("box", "on")
+        self.state.set_preferred_home("box")
+        self.state.set_home_epoch("home", "stand_in")
+        with patch.object(standby, "write_kit") as kit:
+            self.look()
+            self.assertTrue(registry.get("box", self.paths).can_stand_in)
+            self.state.set_machine("box", can_stand_in=0)  # an administrator's choice afterwards stays
+            self.look()
+        self.assertFalse(registry.get("box", self.paths).can_stand_in)
+        kit.assert_called_once()
+
+    def test_after_a_deliberate_move_nobody_is_set_up_to_stand_in(self) -> None:
+        self.add("box", "on")
+        self.state.set_preferred_home("box")
+        self.state.set_home_epoch("home", "move")
+        self.look()
+        self.assertFalse(registry.get("box", self.paths).can_stand_in)
+
     def test_nothing_is_asked_when_home_is_the_only_machine(self) -> None:
         self.assertEqual(self.look(), 0)
         self.assertEqual(self.asked, [])

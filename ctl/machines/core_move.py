@@ -54,6 +54,7 @@ VOLATILE = (
     "agent.json",
     "agent.token",
     "helper-kit",  # this home's own way back to being an ordinary machine (standby.write_kit)
+    "split-base",  # what this home and another both started from, before they are combined (own_version)
     "takeover.hash",  # a stand-in's own passphrase hash
     STOPPED,
 )

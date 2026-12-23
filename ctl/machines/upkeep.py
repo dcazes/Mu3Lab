@@ -30,7 +30,19 @@ from ctl.backup import backup_service
 from ctl.engine import service_state
 from ctl.host import resource_locks
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import hand_back, home_guard, join, link, power, readdress, registry, standby, turn_off, versions
+from ctl.machines import (
+    hand_back,
+    home_guard,
+    join,
+    link,
+    own_version,
+    power,
+    readdress,
+    registry,
+    standby,
+    turn_off,
+    versions,
+)
 from ctl.machines.agent_client import AgentClient, MachineUnreachable
 from ctl.sharing import tailnet_relay
 from ctl.status import signals
@@ -106,6 +118,12 @@ def look(
         return  # this machine was cut off long enough to be replaced: nothing here may touch it now
     if int(reported.get("generation") or 0) > int(state.home_epoch()["generation"]) and home_guard.give_way(paths):
         return
+    if not machine.can_stand_in and _stand_in_too(machine, state, paths):
+        machine = registry.get(machine.id, paths)
+    if machine.can_stand_in and reported.get("stand_in") is False and not join.machine_job_active(paths):
+        with contextlib.suppress(MachineUnreachable):  # it came back without the hash that lets it take over
+            if secret := own_version.takeover_hash(paths):
+                agent.set_stand_in(secret)
     if reported.get("stand_in") and not machine.can_stand_in and not join.machine_job_active(paths):
         with contextlib.suppress(MachineUnreachable):
             agent.set_stand_in("")  # it was off when standing in was switched off
@@ -145,6 +163,24 @@ def look(
             return
         records.put("status", system_record(machine.id), report | {"observed_at": now}, paths)
         memory.reported[machine.id] = clock()
+
+
+def _stand_in_too(machine: registry.Machine, state: ControlState, paths: RuntimePaths) -> bool:
+    """The usual home is back after this machine took over, before the two stood in for each other: once, make it so.
+
+    A takeover does this itself since plan 16.16; without it the usual home could never take over again.
+    """
+    name = f"both-ways:{machine.id}"
+    if not machine.preferred_home or state.home_epoch()["reason"] != "stand_in" or records.get("machines", name, paths):
+        return False
+    try:
+        standby.write_kit(paths, registry.home(paths), machine)
+    except (standby.StandbyError, OSError, LookupError) as exc:
+        logging.getLogger(__name__).warning("%s can't stand in yet: %s", machine.name, redact(str(exc)))
+        return False
+    state.set_machine(machine.id, can_stand_in=1)
+    records.put("machines", name, {"at": registry.now()}, paths)
+    return True
 
 
 def consider_update(

@@ -2909,12 +2909,33 @@ class HomeSettingsPatch(RequestModel):
     preferred_home: str | None = Field(default=None, min_length=1, max_length=60)
 
 
+class SyncPerson(ApiModel):
+    """Someone whose vault changed on both machines in a way only a person can settle (plan 16.16)."""
+
+    email: str
+    # "password": the master password was changed on both; "accounts": they made an account on each.
+    reason: Literal["password", "accounts"]
+
+
+class SyncAnswers(RequestModel):
+    """For each person asked about, whose vault password (or account) to keep: this home's or the other machine's."""
+
+    answers: dict[str, Literal["ours", "theirs"]]
+
+
 class StandInMachine(ApiModel):
     machine: str
     # When its copy of the core is from; "" before the first copy.
     copy_at: str = ""
     # Something changed since that copy (as of the last look); it is copied once the machine is on.
     waiting: bool = False
+    # The last time the two were combined after each served Mu3Lab by itself; "" when they never were.
+    sync_state: Literal["", "done", "needs_answer", "failed"] = ""
+    sync_at: str = ""
+    sync_people: list[SyncPerson] = []
+    # What was decided where both had changed the same thing, in sentences.
+    sync_told: list[str] = []
+    sync_error: str = ""
 
 
 class HomeStatus(ApiModel):

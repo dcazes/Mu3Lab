@@ -156,7 +156,13 @@ def docker_cmd(
 
 
 def docker_cmd_stdin(
-    argv: list[str], data: str, log: Callable[[str], None], timeout: int = 60, *, context: str | None = None
+    argv: list[str],
+    data: str,
+    log: Callable[[str], None],
+    timeout: int = 60,
+    *,
+    context: str | None = None,
+    env: dict[str, str] | None = None,
 ) -> tuple[int, str]:
     """Send private SQL/configuration over stdin without logging its contents."""
     job_guard.checkpoint()
@@ -165,7 +171,9 @@ def docker_cmd_stdin(
     command = _docker_invocation(argv)
     if command is None:
         return 1, "docker unavailable: no live group and no DB membership"
-    result = process.run(command, timeout=timeout, input=data, env={**_os.environ, **_docker_config_env()})
+    result = process.run(
+        command, timeout=timeout, input=data, env={**_os.environ, **_docker_config_env(), **(env or {})}
+    )
     if result.status in {"timeout", "not_found", "error"}:
         return 1, result.output
     return result.returncode, result.output

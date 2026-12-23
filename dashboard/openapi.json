@@ -12979,6 +12979,43 @@
             "title": "Machine",
             "type": "string"
           },
+          "sync_at": {
+            "default": "",
+            "title": "Sync At",
+            "type": "string"
+          },
+          "sync_error": {
+            "default": "",
+            "title": "Sync Error",
+            "type": "string"
+          },
+          "sync_people": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/SyncPerson"
+            },
+            "title": "Sync People",
+            "type": "array"
+          },
+          "sync_state": {
+            "default": "",
+            "enum": [
+              "",
+              "done",
+              "needs_answer",
+              "failed"
+            ],
+            "title": "Sync State",
+            "type": "string"
+          },
+          "sync_told": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Sync Told",
+            "type": "array"
+          },
           "waiting": {
             "default": false,
             "title": "Waiting",
@@ -13577,6 +13614,51 @@
           "files_app"
         ],
         "title": "StorageStatus",
+        "type": "object"
+      },
+      "SyncAnswers": {
+        "additionalProperties": false,
+        "description": "For each person asked about, whose vault password (or account) to keep: this home's or the other machine's.",
+        "properties": {
+          "answers": {
+            "additionalProperties": {
+              "enum": [
+                "ours",
+                "theirs"
+              ],
+              "type": "string"
+            },
+            "title": "Answers",
+            "type": "object"
+          }
+        },
+        "required": [
+          "answers"
+        ],
+        "title": "SyncAnswers",
+        "type": "object"
+      },
+      "SyncPerson": {
+        "description": "Someone whose vault changed on both machines in a way only a person can settle (plan 16.16).",
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "password",
+              "accounts"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "reason"
+        ],
+        "title": "SyncPerson",
         "type": "object"
       },
       "SystemConfig": {
@@ -29256,6 +29338,119 @@
           }
         },
         "summary": "Refresh Stand In",
+        "tags": [
+          "machines"
+        ]
+      }
+    },
+    "/api/v1/machines/{machine_id}/sync-answers": {
+      "post": {
+        "description": "Say whose vault password to keep for each person asked about, and combine the two machines with that.",
+        "operationId": "answer_sync_api_v1_machines__machine_id__sync_answers_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "machine_id",
+            "required": true,
+            "schema": {
+              "title": "Machine Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SyncAnswers"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Answer Sync",
         "tags": [
           "machines"
         ]

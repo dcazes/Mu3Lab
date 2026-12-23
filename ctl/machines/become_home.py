@@ -442,6 +442,7 @@ def _load_dumps(paths: RuntimePaths, log: Log) -> None:
     from ctl.backup import database_dumps
     from ctl.catalog.registry import load
     from ctl.lifecycle.uninstall import data_directories
+    from ctl.machines import own_version
 
     for service in core_move.core_services(load().services):
         folders = {folder.name: folder for folder in data_directories(service, ROOT, paths=paths) if folder.is_dir()}
@@ -452,6 +453,7 @@ def _load_dumps(paths: RuntimePaths, log: Log) -> None:
             database_dumps.load(service, ROOT, wanted, log, paths)
         except database_dumps.DumpFailed as exc:
             raise BecomeHomeError(str(exc)) from exc
+    own_version.keep_base(paths, paths.state / COPY_DATABASE, log)
 
 
 @dataclass
@@ -648,14 +650,19 @@ def switch_roles(run: Run) -> None:
         # Standing in keeps its mark: home goes back from it, and it stands in again afterwards.
         state.set_machine(run.own_id, can_stand_in=0, standby_copy_at=None, standby_copy_fingerprint=None)
     if stands_in:
+        state.set_machine(old["id"], can_stand_in=1)
+    if standing_in:
+        # The old home is silent: it is off until it comes back, steps down (home_guard) and answers. Its own
+        # version is combined with this one then; until then this is when the two last held the same.
+        state.set_machine_state(old["id"], "offline", now=now)
+        state.set_machine(
+            old["id"], standby_copy_at=str(run.data.get("matched_at") or "") or None, standby_copy_fingerprint=None
+        )
+    elif stands_in:
         # The old home keeps its core, but standing in starts from dumps, which are older: send it a copy soon.
         from ctl.machines import standby
 
-        state.set_machine(old["id"], can_stand_in=1)
         standby.copy_lost(registry.get(old["id"], paths), paths)
-    elif standing_in:
-        # The old home is silent: it is off until it comes back, steps down (home_guard) and answers.
-        state.set_machine_state(old["id"], "offline", now=now)
     else:
         # The old home keeps its own state as ``state.previous-home``: the machine's Old copies card lists it.
         registry.note_previous_home(old["id"], paths)
@@ -777,7 +784,9 @@ def finish(run: Run) -> None:
     name = registry.get(run.own_id, run.paths).name
     if run.data.get("stand_in"):
         from ctl.alerts import checks
+        from ctl.machines import own_version
 
+        own_version.in_use(run.paths)
         checks.standing_in(run.own_id, name, registry.get(run.data["old_home"]["id"], run.paths).name, run.paths)
     else:
         run.fx.alert(run.own_id, name, run.paths)

@@ -41,6 +41,7 @@ from ctl.machines import (
     power,
     registry,
     standby,
+    sync,
 )
 from ctl.sharing import tailscale_share
 from ctl.store import records
@@ -394,6 +395,19 @@ def refresh_stand_in(machine_id: str, admin: OperatorMutation) -> models.JobResp
     if machine.state != "on":
         raise ApiError(409, f"{machine.name} isn't on. Its copy is refreshed once it is.", code="machine_not_on")
     return _queue(machine, "stand-in-copy", admin, f"Copying the core to {machine.name}.")
+
+
+@router.post("/{machine_id}/sync-answers", response_model=models.JobResponse, response_model_exclude_none=True)
+def answer_sync(machine_id: str, payload: models.SyncAnswers, admin: OperatorMutation) -> models.JobResponse:
+    """Say whose vault password to keep for each person asked about, and combine the two machines with that."""
+    machine = _machine(machine_id)
+    if machine.state != "on":
+        raise ApiError(409, f"{machine.name} isn't on. Answer once it is.", code="machine_not_on")
+    try:
+        sync.answer(machine.id, dict(payload.answers))
+    except ValueError as exc:
+        raise ApiError(409, "That question was answered already, or has changed.", code="sync_not_asked") from exc
+    return _queue(machine, "stand-in-copy", admin, f"Combining {machine.name}'s changes with this computer's.")
 
 
 @router.post("/{machine_id}/wake-switch", response_model=models.MachineView, response_model_exclude_none=True)
