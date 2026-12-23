@@ -156,6 +156,7 @@ class ReportTests(AgentServerCase):
         self.assertEqual(body["protocol"], 1)
         self.assertIn("version", body)
         self.assertIn("T", body["booted_at"])
+        self.assertEqual(set(body["lan"]), {"ip", "mac", "iface", "cidr"})
 
     def test_facts_carry_the_machine_facts_fields_and_the_addresses(self):
         lan = registry.MachineFacts  # the agent's keys must be ones MachineFacts reads
@@ -301,6 +302,36 @@ class ProjectTests(AgentServerCase):
         self.assertEqual((self.paths.projects / "demo.previous" / "v").read_text(), "1")
         self.upload("demo", tarball({"v": b"3"}))
         self.assertEqual((self.paths.projects / "demo.previous" / "v").read_text(), "2")
+
+    def test_a_folder_that_holds_the_same_stays_so_running_containers_keep_their_mounts(self):
+        logs = tarfile.TarInfo("logs")
+        logs.type = tarfile.DIRTYPE
+        same = tarball({"Caddyfile": b"1", ".env": b"A=1"}, [(logs, None)])
+        self.assertTrue(self.upload("demo", same).json()["replaced"])
+        mounted = (self.project() / "logs").stat().st_ino, (self.project() / "Caddyfile").stat().st_ino
+        (self.project() / "logs" / "home.log").write_text("used")  # a container's
+        for _ in range(3):
+            self.assertFalse(self.upload("demo", same).json()["replaced"])
+        self.assertEqual(
+            mounted, ((self.project() / "logs").stat().st_ino, (self.project() / "Caddyfile").stat().st_ino)
+        )
+        self.assertEqual((self.project() / "logs" / "home.log").read_text(), "used")
+        self.assertEqual([path.name for path in self.paths.projects.iterdir()], ["demo"])
+
+    def test_any_difference_replaces_the_folder(self):
+        base = {"a": b"1", "conf/b": b"2"}
+        script = tarfile.TarInfo("a")
+        script.mode, script.size = 0o755, 1
+        others = {
+            "content": tarball(base | {"a": b"2"}),
+            "a new file": tarball(base | {"c": b"3"}),
+            "a missing file": tarball({"a": b"1"}),
+            "a mode": tarball({"conf/b": b"2"}, [(script, b"1")]),
+        }
+        for what, data in others.items():
+            with self.subTest(what):
+                self.upload("demo", tarball(base))
+                self.assertTrue(self.upload("demo", data).json()["replaced"])
 
     def test_names_must_be_an_app_or_a_connector_project(self):
         data = tarball({"a": b"1"})
@@ -519,7 +550,10 @@ class ClientTests(AgentServerCase):
         (source / "docker-compose.yml").write_text("services: {}")
         (source / "conf" / "a.conf").write_text("a")
         (source / ".env").write_text("A=1")
-        self.client.put_project("demo", source)
+        self.assertTrue(self.client.put_project("demo", source))
+        self.assertFalse(self.client.put_project("demo", source))
+        with patch.object(agent_client.AgentClient, "_call", return_value={"ok": True}):
+            self.assertTrue(self.client.put_project("demo", source))  # an older agent always replaces it
         target = self.paths.projects / "demo"
         self.assertEqual((target / "conf/a.conf").read_text(), "a")
         self.assertEqual(oct((target / ".env").stat().st_mode & 0o777), "0o600")

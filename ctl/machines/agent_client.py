@@ -86,17 +86,18 @@ class AgentClient:
         """Ask the machine to install Mu3Lab ``ref`` (a release tag or commit) and restart; it answers first."""
         self._call("POST", "/v1/update", json={"ref": ref}, timeout=UPDATE_TIMEOUT)
 
-    def put_project(self, app_id: str, folder: Path) -> None:
-        """Send ``folder`` as the machine's ``projects/<app>``, which replaces what it had."""
+    def put_project(self, app_id: str, folder: Path) -> bool:
+        """Send ``folder`` as the machine's ``projects/<app>``; False when it had the same and kept it."""
         with _archive(folder) as (blocks, size, digest):
             # The size is sent up front: the agent's server doesn't read chunked bodies.
-            self._call(
+            answer = self._call(
                 "PUT",
                 f"/v1/projects/{app_id}",
                 content=blocks,
                 headers={HASH_HEADER: digest, "Content-Length": str(size)},
                 timeout=UPLOAD_TIMEOUT,
             )
+        return answer.get("replaced") is not False  # an agent from before it said so always replaced it
 
     def delete_project(self, app_id: str) -> None:
         self._call("DELETE", f"/v1/projects/{app_id}")
@@ -195,12 +196,12 @@ def sync_project(app_id: str, paths: RuntimePaths = RuntimePaths(), *, client: A
 
 def sync_folder(
     machine: registry.Machine, name: str, paths: RuntimePaths = RuntimePaths(), *, client: AgentClient | None = None
-) -> None:
-    """Send ``projects/<name>`` to another machine, which replaces what it had there.
+) -> bool:
+    """Send ``projects/<name>`` to another machine; whether it replaced what was there (False: it had the same).
 
     For an app's project, and for the machine-link and tailnet relay folders home keeps per machine
     (``mu3lab-link-<id>``, ``tailnet-relay-<id>``). A machine that is asleep can't take it.
     """
     if machine.state in {"asleep", "going_to_sleep", "waking"}:
         raise MachineAsleep(machine.name)
-    (client or AgentClient(machine, paths)).put_project(name, paths.projects / name)
+    return (client or AgentClient(machine, paths)).put_project(name, paths.projects / name)

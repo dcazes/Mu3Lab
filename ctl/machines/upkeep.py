@@ -120,6 +120,7 @@ def look(
         return
     if not machine.can_stand_in and _stand_in_too(machine, state, paths):
         machine = registry.get(machine.id, paths)
+    _record_address(machine, reported.get("lan"), state)
     if machine.can_stand_in and reported.get("stand_in") is False and not join.machine_job_active(paths):
         with contextlib.suppress(MachineUnreachable):  # it came back without the hash that lets it take over
             if secret := own_version.takeover_hash(paths):
@@ -163,6 +164,17 @@ def look(
             return
         records.put("status", system_record(machine.id), report | {"observed_at": now}, paths)
         memory.reported[machine.id] = clock()
+
+
+def _record_address(machine: registry.Machine, lan: object, state: ControlState) -> None:
+    """Follow a machine's home-network address, which the router may change at any time.
+
+    ``lan`` is the agent's ``_lan``: all empty while the network isn't up, when what is known stays.
+    """
+    found = lan if isinstance(lan, dict) else {}
+    fields = {f"lan_{key}": str(found[key]) for key in ("ip", "mac", "iface", "cidr") if found.get(key)}
+    if any(getattr(machine, column) != value for column, value in fields.items()):
+        state.set_machine(machine.id, **fields)
 
 
 def _stand_in_too(machine: registry.Machine, state: ControlState, paths: RuntimePaths) -> bool:
@@ -316,6 +328,19 @@ def record_home_facts(
         state.set_machine(registry.home(paths).id, facts_json=json.dumps(stored, sort_keys=True), **known)
 
 
+def record_home_address(paths: RuntimePaths = RuntimePaths(), lan: Callable[[], dict] | None = None) -> None:
+    """Keep home's own home-network address current: a stand-in looks for home there before it takes over."""
+    if len(registry.all_machines(paths)) < 2:
+        return
+    if lan is None:
+        from ctl.machines import agent  # imported here: it loads the agent's HTTP server code
+
+        lan = agent._lan
+    state = ControlState.runtime(paths)
+    if state is not None:
+        _record_address(registry.home(paths), lan(), state)
+
+
 def send_links(log: Callable[[str], None] = lambda _line: None, paths: RuntimePaths = RuntimePaths()) -> None:
     """Send every machine that is on its link and its relay for sign-in, as this home's state wants them.
 
@@ -377,6 +402,7 @@ def start(stopping: threading.Event) -> threading.Thread:
                     if not home_recorded:
                         record_home_facts()
                         home_recorded = True
+                    record_home_address()
                     keep_link_right()
                     wake_for_backups()
                     run_once(memory)
