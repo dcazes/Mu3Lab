@@ -54,6 +54,50 @@ const posts = (fetchMock: ReturnType<typeof stubFetch>) =>
     .filter(([, init]) => ['POST', 'PATCH'].includes((init as RequestInit | undefined)?.method ?? ''))
     .map(([path, init]) => [path, JSON.parse(String((init as RequestInit).body ?? 'null'))]);
 
+describe('Two machines that served apart', () => {
+  const standIn = (extra: object) =>
+    status({ stand_ins: [{ machine: 'small', copy_at: '', waiting: false, ...extra }] as HomeStatus['stand_ins'] });
+
+  it('asks whose vault password to keep, and sends nothing until everyone has an answer', async () => {
+    const people = [
+      { email: 'ana@example.test', reason: 'password' },
+      { email: 'ben@example.test', reason: 'accounts' },
+    ];
+    const fetchMock = stubFetch((path) =>
+      path.endsWith('/sync-answers')
+        ? { ok: true, job: { id: 'j1', state: 'queued' } }
+        : path.startsWith('/api/v1/machines/home')
+          ? standIn({ sync_state: 'needs_answer', sync_people: people })
+          : undefined,
+    );
+    renderWithDashboard(<HomeStandbyPanel machines={[BIG, SMALL]} />, dashboardData([]));
+    const combine = await screen.findByRole('button', { name: 'Combine them' });
+    const small = screen.getAllByText('The one on Small PC');
+    fireEvent.click(small[0]);
+    expect(combine).toHaveProperty('disabled', true);
+    fireEvent.click(small[1]);
+    fireEvent.click(combine);
+    await waitFor(() =>
+      expect(posts(fetchMock)).toContainEqual([
+        '/api/v1/machines/small/sync-answers',
+        { answers: { 'ana@example.test': 'theirs', 'ben@example.test': 'theirs' } },
+      ]),
+    );
+  });
+
+  it('says what was decided where both had changed the same thing', async () => {
+    const told = ["ana's password was different on the two computers. The newer one was kept."];
+    stubFetch((path) =>
+      path.startsWith('/api/v1/machines/home')
+        ? standIn({ sync_state: 'done', sync_at: new Date().toISOString(), sync_told: told })
+        : undefined,
+    );
+    renderWithDashboard(<HomeStandbyPanel machines={[BIG, SMALL]} />, dashboardData([]));
+    fireEvent.click(await screen.findByRole('button', { name: /Home and standby/ }));
+    expect(await screen.findByText(told[0])).toBeTruthy();
+  });
+});
+
 describe('Home and standby', () => {
   it('changes a setting, and says the copy waits for a machine that is off', async () => {
     const fetchMock = stubFetch((path) => (path.startsWith('/api/v1/machines/home') ? status() : undefined));

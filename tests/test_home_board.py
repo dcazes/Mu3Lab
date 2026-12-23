@@ -9,18 +9,44 @@ from pathlib import Path
 from unittest.mock import patch
 
 from ctl.home import camera, thermostat
-from ctl.home.home_board import STARTER, BoardError, _upgrade, clean, look_of, placement_of
+from ctl.home.home_board import BoardError, _upgrade, arranged, clean, look_of, placement_of
 from ctl.host.runtime import RuntimePaths
 from ctl.store.secrets import SecretStore
 
 
 class BoardTests(unittest.TestCase):
-    def test_the_starter_board_keeps_its_shape(self):
-        shape = [(w["kind"], w["x"], w["y"], w["w"], w["h"]) for w in clean(STARTER, is_admin=False)]
+    def test_a_ready_made_page_has_full_even_rows_under_each_computers_heading(self):
+        def widgets(count: int) -> list[dict]:
+            return [{"id": f"c{index}", "kind": "calendar"} for index in range(count)]
+
+        def shape(sections) -> list[tuple]:
+            return [(w["kind"], w["x"], w["y"], w["w"], w["h"]) for w in arranged(sections, is_admin=False)]
+
+        self.assertEqual(shape([("", widgets(1))]), [("calendar", 0, 0, 6, 4)])
         self.assertEqual(
-            shape,
-            [("weather", 0, 0, 6, 2), ("apps", 6, 0, 6, 2), ("ask", 0, 2, 6, 4), ("calendar", 6, 2, 6, 4)],
+            [spot[1:4] for spot in shape([("", widgets(4))])], [(0, 0, 3), (3, 0, 3), (6, 0, 3), (9, 0, 3)]
         )
+        self.assertEqual([spot[3] for spot in shape([("", widgets(5))])], [4, 4, 4, 6, 6])
+        self.assertEqual([spot[2] for spot in shape([("", widgets(7))])], [0, 0, 0, 0, 4, 4, 4])
+        both = arranged([("pc", widgets(1)), ("mini", []), ("nas", [{"id": "n", "kind": "rss"}])], is_admin=False)
+        # A computer with nothing on the page has no heading.
+        self.assertEqual(
+            [(w["kind"], w["y"]) for w in both], [("computer", 0), ("calendar", 1), ("computer", 5), ("rss", 6)]
+        )
+        self.assertEqual(
+            [w["settings"] for w in both if w["kind"] == "computer"], [{"machine": "pc"}, {"machine": "nas"}]
+        )
+
+    def test_a_phone_keeps_its_own_order_and_widths(self):
+        first, second = clean(
+            [
+                {"id": "a", "kind": "weather", "phone_order": 3, "phone_half": True},
+                {"id": "b", "kind": "weather", "phone_order": "first", "phone_half": "yes"},
+            ],
+            is_admin=False,
+        )
+        self.assertEqual((first["phone_order"], first["phone_half"]), (3, True))
+        self.assertEqual((second["phone_order"], second["phone_half"]), (None, None))
 
     def test_unknown_kinds_go_and_sizes_stay_within_each_kinds_limits(self):
         board = clean(
@@ -32,7 +58,7 @@ class BoardTests(unittest.TestCase):
             is_admin=False,
         )
         # Ask is at least 2 rows tall; a size that is not a number becomes the kind's starting size.
-        self.assertEqual([(w["kind"], w["w"], w["h"]) for w in board], [("ask", 9, 2), ("weather", 6, 2)])
+        self.assertEqual([(w["kind"], w["w"], w["h"]) for w in board], [("ask", 9, 2), ("weather", 4, 4)])
 
     def test_widgets_never_overlap_and_unplaced_ones_take_the_first_free_space(self):
         board = clean(

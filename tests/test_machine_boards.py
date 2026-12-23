@@ -11,6 +11,7 @@ from ctl.home import home_board
 from ctl.machines import jobs as machine_jobs
 from ctl.machines import registry
 from ctl.store import records
+from ctl.store.control_state import ControlState
 from ctl.tasks.jobs import JobStore
 from tests.test_app_security import OPERATOR
 from tests.test_machine_api import WRITE, MachineRoutesCase
@@ -33,6 +34,9 @@ class BoardCase(MachineRoutesCase):
             patch(
                 "ctl.home.home_board.records.delete", lambda scope, name, paths=None: DELETE(scope, name, self.paths)
             ),
+            patch("ctl.home.home_board._thermostat", return_value=[]),
+            # Which apps are installed: this test's own, not what another test left in the shared state.
+            patch.object(ControlState, "runtime", lambda paths=None: self.state),
             patch("ctl.api.runtime.job_store", lambda: JobStore.runtime(self.paths)),
             patch("ctl.api.routes.machines.service_snapshot", lambda person: self.snapshot),
             patch("ctl.api.service_view.service_snapshot", lambda person: self.snapshot),
@@ -74,7 +78,7 @@ class RecordTests(BoardCase):
 
     def test_a_first_visit_to_another_machine_starts_with_its_apps_and_resources(self) -> None:
         self.assertEqual(self.kinds(OPERATOR, "box"), ["apps", "resources", "machine"])
-        self.assertEqual(self.kinds(OPERATOR), ["weather", "apps", "ask", "calendar"])
+        self.assertEqual(self.kinds(OPERATOR), ["weather", "calendar", "ask", "apps"])
 
     def test_the_machine_widget_is_for_administrators(self) -> None:
         self.snapshot = SimpleNamespace(services=[SimpleNamespace(id="x", installed=True, machine="box")])
@@ -91,8 +95,8 @@ class BoardRoutesTests(BoardCase):
         body = {"widgets": [{"id": "c", "kind": "clock"}]}
         self.assertEqual(self.client.put("/api/v1/home/board?machine=box", headers=WRITE, json=body).status_code, 200)
         self.assertEqual(self.kinds(OPERATOR, "box"), ["clock"])
-        self.assertEqual(self.kinds(OPERATOR), ["weather", "apps", "ask", "calendar"])
-        self.assertEqual(self.kinds(OPERATOR, "home"), ["weather", "apps", "ask", "calendar"])
+        self.assertEqual(self.kinds(OPERATOR), ["weather", "calendar", "ask", "apps"])
+        self.assertEqual(self.kinds(OPERATOR, "home"), ["weather", "calendar", "ask", "apps"])
         tabs = {"tabs": [{"id": "home", "name": "Power"}, {"name": "Extra"}]}
         saved = self.client.put("/api/v1/home/board/tabs?machine=box", headers=WRITE, json=tabs).json()["tabs"]
         self.assertEqual([tab["name"] for tab in saved], ["Power", "Extra"])
@@ -101,7 +105,7 @@ class BoardRoutesTests(BoardCase):
         self.assertEqual(
             self.client.get("/api/v1/home/board?machine=box", headers=OPERATOR).json()["tab"], saved[1]["id"]
         )
-        self.assertEqual(self.client.get("/api/v1/home/board", headers=OPERATOR).json()["tabs"][0]["name"], "Home")
+        self.assertEqual(self.client.get("/api/v1/home/board", headers=OPERATOR).json()["tabs"][0]["name"], "Today")
 
     def test_an_unknown_machine_is_a_404_with_a_sentence(self) -> None:
         for call in (
@@ -127,7 +131,7 @@ class BoardRoutesTests(BoardCase):
         self.assertTrue(shared.json()["household"])
         self.assertFalse(self.client.get("/api/v1/home/board", headers=OPERATOR).json()["household"])
         self.assertEqual(
-            self.kinds(MEMBER | {"x-authentik-uid": "other"}, "home"), ["weather", "apps", "ask", "calendar"]
+            self.kinds(MEMBER | {"x-authentik-uid": "other"}, "home"), ["weather", "calendar", "ask", "apps"]
         )
         self.snapshot = SimpleNamespace(services=[SimpleNamespace(id="x", installed=True, machine="box")])
         self.assertEqual(self.kinds(MEMBER | {"x-authentik-uid": "other"}, "box"), ["clock"])

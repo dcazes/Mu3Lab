@@ -392,6 +392,8 @@ class Assistant(Model):
     description: str
     # The app's own rules; ctl/ai/agent_context.py adds the rest of the assistant's context.
     instructions: str
+    # What the main assistant brings here first when another installed app could do it too.
+    first_for: str = Field(default="", max_length=120)
     # Who may use it: the whole household, or administrators only (an infrastructure app's
     # read-only assistant, which shows the whole server's people, sign-ins or backups).
     audience: Literal["household", "operators"] = "household"
@@ -435,6 +437,8 @@ class HomeWidgetSpec(Model):
     # How the dashboard draws it: figures and a list (the usual), or a view of its own, whose data
     # the reader returns under ``view`` (ctl/home/app_widgets.py).
     view: Literal["figures", "notes", "slideshow", "journal", "dreams", "budget", "player"] = "figures"
+    # The ready-made pages it is on (ctl/home/home_board.py); left out: the one for its app's category.
+    pages: tuple[Literal["today", "household", "media", "system"], ...] | None = None
 
 
 class Chat(Model):

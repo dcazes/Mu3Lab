@@ -95,6 +95,7 @@ chat:
     - "Which documents are still in the inbox?"
     - "Show warranty documents for the fridge"
     - "Find tax documents from last year"
+    first_for: bills, letters, receipts, warranties and other paperwork
     instructions: Help find and organize Paperless documents. Ask before changing metadata, uploading, or deleting
       documents. Use only Paperless tools assigned to this agent.
     faq:

@@ -19,7 +19,7 @@ widgets:
     help: In Wallos, open your profile (your name at the top right), find API Key, and copy it here. It shows only your own subscriptions.
   largest: [12, 10]
   start: [4, 4]
-version: "v5.11.3"
+version: "v6.2.0"
 upstream: ellite/Wallos
 service:
   local_port: 8282
@@ -85,3 +85,27 @@ mobile:
     - Use the browser menu to add it to the Home Screen.
 resource_guidance: Very light; one small container with a SQLite database.
 setup_action: Install Wallos to see what your subscriptions cost and when they renew.
+chat:
+  assistant:
+    title: Wallos
+    description: See what your subscriptions cost and what renews next, and keep them up to date.
+    # Suggested first questions, shown on a new chat with this assistant.
+    starters:
+    - "What renews in the next two weeks?"
+    - "How much do my subscriptions cost this month?"
+    - "Add my new phone plan"
+    - "Which of my subscriptions cost the most?"
+    instructions: Help with the person's own Wallos subscriptions. List them before answering, and give prices with their
+      currency. Confirm the name, price, how often it renews and the next payment date before adding or changing one. Use
+      only Wallos tools assigned to this agent.
+    faq:
+    - question: "What is Wallos for?"
+      answer: "Keeping track of subscriptions and regular bills: what each costs, and when it renews."
+    - question: "Who can see my subscriptions?"
+      answer: "Only you. Each person has their own private list, and this assistant only sees yours."
+    - question: "Does removing one here cancel it?"
+      answer: "No. Wallos only keeps track. Cancel it with the company, then mark it inactive here."
+    - question: "Why does the assistant say I have no account?"
+      answer: "Open Wallos once. That makes your account, and chat connects to it within about ten minutes."
+  connectors:
+  - wallos-adapter

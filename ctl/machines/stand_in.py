@@ -16,6 +16,7 @@ import argparse
 import json
 import subprocess
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -138,9 +139,21 @@ def build_input(paths: RuntimePaths) -> dict[str, Any]:
         "backup": {},
         "generation": int(state.home_epoch()["generation"]) + 1,
         "usual": False,
-        "old_stands_in": False,
+        # Each stands in for the other from now on: whichever is on serves (plan 16.16).
+        "old_stands_in": True,
         "stand_in": True,
+        "matched_at": _matched_at(paths),
     }
+
+
+def _matched_at(paths: RuntimePaths) -> str:
+    """When the two machines last held the same: when the copy came, or what this machine's own version says."""
+    from ctl.machines import own_version
+
+    if told := own_version.about(_incoming(paths)):
+        return str(told.get("matched_at") or "")
+    copied = copy_time(paths)
+    return datetime.fromtimestamp(copied, UTC).isoformat(timespec="seconds") if copied else ""
 
 
 def _home_only(app_id: str) -> bool:

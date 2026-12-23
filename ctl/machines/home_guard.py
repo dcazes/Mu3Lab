@@ -7,8 +7,8 @@ database.
 The guard runs before the dashboard and the worker start (``ExecStartPre`` in their units). It asks
 every other machine's link control port which generation it serves. Only a machine that is home
 answers there; when one serves a newer generation, another machine stood in while this one was off,
-so this one must not start as home: it **steps down** to an ordinary machine (its own state kept
-aside as ``state.diverged-<time>``, never merged) and the unit doesn't start. When nothing answers,
+so this one must not start as home: it **steps down** to an ordinary machine (its own version kept to be
+combined with the newer home's, ``own_version``) and the unit doesn't start. When nothing answers,
 it starts normally: that is the home coming back while the other machine is off too. Any doubt in the
 guard itself also lets it start, so a fault here never keeps a lone home off.
 
@@ -194,6 +194,19 @@ def rejoin(paths: Any, log: Log, seconds: float = REJOIN_WAIT, sleep: Callable[[
 # ---------------------------------------------------------------- stepping down
 
 
+def _let_newer_home_in(paths: Any, kit: Path, log: Log) -> None:
+    """Allow home's key in from the newer home. The kit did when it was written, but an undone move takes it out."""
+    from ctl.machines import join, make_home
+
+    try:
+        address = json.loads((kit / "agent.json").read_text(encoding="utf-8"))["home_tailnet_ip"]
+        # The saved key, never a new one: the newer home has this same pair.
+        key = (join.ssh_dir(paths) / "id_ed25519.pub").read_text(encoding="utf-8")
+        make_home.authorize_key(paths, address, key=key)
+    except (OSError, ValueError, KeyError) as exc:  # two homes are worse: step down anyway
+        log(f"The newer home couldn't be let in to this machine's apps: {exc}")
+
+
 def _stopped_apps(paths: Any) -> list[dict[str, Any]]:
     """This machine's own apps that were running when Mu3Lab was turned off here, with their chat connectors.
 
@@ -213,34 +226,84 @@ def _stopped_apps(paths: Any) -> list[dict[str, Any]]:
     ]
 
 
-def step_down(paths: Any, generation: int, log: Log, *, finish: Callable[[Any, Log], None] | None = None) -> str:
-    """Become an ordinary machine of the newer home: stop the core, keep this state aside, take up the kit.
+def _make_kit(paths: Any) -> None:
+    """A home that took over before kits were written then has none: make it now, for the newer home that answers."""
+    from ctl.machines import registry, standby
 
-    Returns the folder the state was kept in. The kit (``standby.write_kit``) is the agent settings
-    and token the newer home already knows, so it reaches this machine as soon as the agent answers.
+    if newer := check(paths):
+        standby.write_kit(paths, registry.home(paths), registry.get(newer[0], paths))
+
+
+def step_down(
+    paths: Any,
+    generation: int,
+    log: Log,
+    *,
+    finish: Callable[[Any, Log], None] | None = None,
+    save: Callable[[Any, Log], None] | None = None,
+) -> str:
+    """Become an ordinary machine of the newer home: stop the core, keep this machine's own version, take up the kit.
+
+    Returns the folder the state was kept in: ``state.incoming``, from where it can take over again and be
+    combined with the newer home's (``own_version``), or, when that couldn't be written, one kept aside. The kit
+    (``standby.write_kit``) is the agent settings and token the newer home already knows, so it reaches this
+    machine as soon as the agent answers.
     """
     from ctl import power
-    from ctl.machines import core_move, make_home, standby
+    from ctl.machines import core_move, make_home, own_version, passphrase, standby
+    from ctl.store.secret_file import write_atomic
 
     kit = paths.state / standby.KIT
     if not (kit / "agent.json").is_file():
+        _make_kit(paths)
+    if not (kit / "agent.json").is_file():
         raise RuntimeError("This machine can't become an ordinary machine: it has no kit from setting up standing in.")
     log("Another machine served Mu3Lab while this one was off: stepping down.")
+    _let_newer_home_in(paths, kit, log)
     apps = _stopped_apps(paths)
     core_move.stop_core(log, paths)
     staged = paths.root / "state.stepping-down"
     shutil.rmtree(staged, ignore_errors=True)
     shutil.copytree(kit, staged)
     staged.chmod(0o700)
+    kept = False
+    try:
+        (save or own_version.save)(paths, log)
+        if secret := own_version.takeover_hash(paths):
+            write_atomic(staged / passphrase.FILE, (secret + "\n").encode())
+        kept = True
+    except Exception as exc:  # whatever it was, two homes are worse: step down with the state kept aside
+        log(f"This machine's version couldn't be made ready to combine: {exc}")
     folder = paths.root / f"{DIVERGED}{datetime.now(UTC).strftime('%Y%m%d-%H%M%S')}"
     os.rename(paths.state, folder)
     folder.chmod(0o700)
     os.rename(staged, paths.state)
     write(paths.state, generation)
+    if kept:
+        folder = _keep_version(paths, folder, generation, log)
     (finish or make_home._finish_here)(paths, log)
     power.start_levels(apps, log)
-    log(f"This machine's own changes were kept in {folder.name}, not merged.")
+    if folder.name == core_move.INCOMING:
+        log("This machine's own changes are combined with the other's when both are on.")
+    else:
+        log(f"This machine's own changes were kept in {folder.name}, not combined.")
     return folder.name
+
+
+def _keep_version(paths: Any, folder: Path, generation: int, log: Log) -> Path:
+    """The state this machine served from waits as its copy to take over from; where it is afterwards."""
+    from ctl.machines import core_move, own_version
+
+    try:
+        address = json.loads((paths.state / "agent.json").read_text(encoding="utf-8"))["home_tailnet_ip"]
+        own_version.become_copy(paths, folder, str(address), generation)
+        incoming = paths.root / core_move.INCOMING
+        core_move.discard(incoming, log)
+        os.rename(folder, incoming)
+    except Exception as exc:  # it is still whole, and kept aside
+        log(f"This machine's version couldn't be made ready to take over from: {exc}")
+        return folder
+    return incoming
 
 
 def _launch_step_down(generation: int) -> None:

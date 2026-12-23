@@ -1,4 +1,4 @@
-import { cleanup, screen } from '@testing-library/react';
+import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { dashboardData, identity, renderWithDashboard, service, stubFetch } from '../../test/fixtures';
 import { HomeDevicesSettings, thermostatReading } from './HomeDevicesSettings';
@@ -53,17 +53,16 @@ describe('You pages', () => {
     expect(deviceType('Firefox on Linux')).toBe('Computer');
   });
 
-  it('shows the grouped index on a phone, and goes to the first page on desktop', () => {
+  it('opens on a front page of groups, and each page leads back to it', () => {
     stubFetch(() => ({ ok: true }));
-    const original = window.matchMedia;
-    window.matchMedia = (query) => Object.defineProperty(original(query), 'matches', { value: true });
-    renderWithDashboard(<SettingsPage section="menu" />, dashboardData([]));
+    renderWithDashboard(<SettingsPage />, dashboardData([]));
     expect(screen.getByRole('heading', { name: 'Household' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Sign-in & passwords' })).toHaveAttribute('href', '/settings/sign-in');
+    expect(screen.getByRole('link', { name: /Sign-in & passwords/ })).toHaveAttribute('href', '/settings/sign-in');
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search settings' }), { target: { value: 'dark' } });
+    expect(screen.getByRole('link', { name: /Appearance/ })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Backups/ })).not.toBeInTheDocument();
     cleanup();
     renderWithDashboard(<SettingsPage section="appearance" />, dashboardData([]));
-    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings/menu');
-    expect(screen.queryByRole('navigation', { name: 'Settings' })).not.toBeInTheDocument();
-    window.matchMedia = original;
+    expect(screen.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings');
   });
 });

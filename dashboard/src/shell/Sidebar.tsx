@@ -28,7 +28,7 @@ export const NAV: { label: string; to: string; icon: LucideIcon; match: (path: s
   { label: 'Calendar', to: '/calendar', icon: CalendarDays, match: (path) => path === '/calendar' },
   { label: 'People', to: '/people', icon: Users, match: (path) => path.startsWith('/people') },
   { label: 'Chat', to: '/chat', icon: MessageSquare, match: (path) => path.startsWith('/chat') },
-  { label: 'Settings', to: '/settings/ai', icon: Settings, match: (path) => path.startsWith('/settings') },
+  { label: 'Settings', to: '/settings', icon: Settings, match: (path) => path.startsWith('/settings') },
 ];
 
 const COLLAPSED_KEY = 'mu3lab.sidebarCollapsed';
@@ -135,7 +135,7 @@ export function Sidebar({
   // Asleep on purpose is grey (the Tone Rule); a warning or a machine that stopped answering is amber.
   const resting = away && (current.state === 'asleep' || current.state === 'going_to_sleep');
   const health = warnings
-    ? `${warnings} ${warnings === 1 ? 'thing needs' : 'things need'} attention`
+    ? `${warnings} ${warnings === 1 ? 'thing needs' : 'things need'} you`
     : silent
       ? `${displayName(silent.name)} not answering`
       : away
@@ -231,15 +231,15 @@ export function MobileBar({
           <button type="button" className="btn btn-ghost btn-md btn-icon" aria-label="Search" onClick={openSearch}>
             <Search />
           </button>
-          <UserMenu theme={theme} setTheme={setTheme} compact />
+          <UserMenu theme={theme} setTheme={setTheme} compact settings />
         </span>
       </header>
       <nav className="mobile-tabs" aria-label="Main">
-        {NAV.map(({ label, to, icon: Icon, match }) => (
+        {/* Settings is in the person's menu at the top, which leaves five buttons wide enough to press. */}
+        {NAV.filter(({ to }) => to !== '/settings').map(({ label, to, icon: Icon, match }) => (
           <Link
             key={to}
-            // On a phone, Settings opens its grouped index (SettingsPage's SETTINGS_INDEX), not one page.
-            to={to.startsWith('/settings') ? '/settings/menu' : to}
+            to={to}
             className={match(path) ? 'active' : ''}
             aria-current={match(path) ? 'page' : undefined}
           >

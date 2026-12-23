@@ -1,0 +1,36 @@
+# Reviewed chat connector — see Connector in ctl/manifest/models.py.
+# No community server for Wallos is both used and kept up (looked at 2026-12-23), so Mu3Lab's small adapter calls
+# Wallos's own documented API (https://api.wallosapp.com/).
+id: wallos-adapter
+name: Wallos MCP
+preferred: true
+# Subscriptions are private: everyone gets their own copy, acting as them (ctl/chat/person_connectors.py).
+per_person: true
+provenance: mu3lab-adapter
+repository: https://github.com/ellite/Wallos
+revision: v6.2.0-api
+transport: streamable-http
+endpoint: http://wallos-mcp:8080/mcp
+local_health: http://127.0.0.1:8838/health
+credentials:
+- key: api_key
+  env: WALLOS_API_KEY
+  type: secret
+  label: Wallos API key
+  required: true
+provision:
+  service: wallos
+  script: provision.php
+  # As Wallos's own web user, so its database files keep their owner.
+  interpreter: [su, -s, /bin/sh, www-data, -c, 'exec php -- "$@"', php]
+  owner_email: true
+  # No revoke script: the key is the person's own (their Home widget may use it).
+provision_note: Uses each person's existing Wallos API key, once they have opened Wallos.
+review_note: Mu3Lab adapter with 15 tools for the person's own subscriptions, costs, budget, categories and payment methods.
+  Deleting starts switched off. It never asks Wallos for other people's lists, which its administrator could see.
+secrets:
+- env: MCP_AUTH_TOKEN
+  length: 40
+include:
+- platform/mcp-adapter/server.py
+reviewed: true

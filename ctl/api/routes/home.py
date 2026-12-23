@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+from functools import partial
 from pathlib import Path
 from typing import Annotated, Any
 
@@ -57,6 +58,7 @@ def _board(uid: str, is_admin: bool, tab: str = "", machine: str = "") -> models
             "look": board.look or {},
             "household": board.household,
             "addable": list(board.addable),
+            "new_layout": board.new_layout,
         }
     )
 
@@ -97,6 +99,14 @@ def reset_board(
     return _board(str(person["subject_id"]), bool(person.get("is_admin")), tab, machine)
 
 
+@router.post("/board/layout", response_model=models.HomeBoard)
+def board_layout(payload: models.HomeBoardLayoutRequest, person: OwnerMutation) -> models.HomeBoard:
+    """The person's answer to the new ready-made layout for a board they had arranged: use it, or keep theirs."""
+    uid, is_admin = str(person["subject_id"]), bool(person.get("is_admin"))
+    home_board.answer_layout(uid, payload.tab, use=payload.use, is_admin=is_admin)
+    return _board(uid, is_admin, payload.tab)
+
+
 @router.put("/board/tabs", response_model=models.HomeBoardTabs)
 def save_board_tabs(
     payload: models.HomeBoardTabsRequest, person: OwnerMutation, machine: Machine = ""
@@ -114,14 +124,21 @@ def save_board_tabs(
     return models.HomeBoardTabs.model_validate({"tabs": list(tabs), "addable": list(addable)})
 
 
-def _read(kind: str, settings: dict[str, Any], person: IdentityData, states: dict[str, str]) -> dict[str, Any] | None:
-    """One widget's data: Mu3Lab's own kinds and app widgets alike (None for a kind with no data)."""
+def _read(
+    kind: str, settings: dict[str, Any], person: IdentityData, states: dict[str, str], *, wait: bool = True
+) -> dict[str, Any] | None:
+    """One widget's data: Mu3Lab's own kinds and app widgets alike (None for a kind with no data).
+    ``wait`` false: what is known now, while anything out of date is read in the background."""
     own = home_board.KINDS.get(kind)
     if own is not None:
         if own.read is None:
             return None
         return app_widgets.read_own(
-            kind, own.read, refresh_seconds=own.refresh_seconds, settings=home_board.settings(kind, settings)
+            kind,
+            own.read,
+            refresh_seconds=own.refresh_seconds,
+            settings=home_board.settings(kind, settings),
+            wait=wait,
         )
     is_admin = bool(person.get("is_admin"))
     widget = app_widgets.find(kind, is_admin=is_admin)
@@ -134,6 +151,7 @@ def _read(kind: str, settings: dict[str, Any], person: IdentityData, states: dic
         uid=str(person["subject_id"]),
         email=str(person.get("email") or ""),
         settings=settings,
+        wait=wait,
     )
 
 
@@ -162,12 +180,24 @@ async def widget_data(
     return models.HomeWidgetData.model_validate(data)
 
 
+@router.get("/widgets/known", response_model=models.HomeWidgetsKnown)
+def widgets_known(person: Owner) -> models.HomeWidgetsKnown:
+    """The last figures of each app widget this person may add, for the gallery's previews. No app is asked."""
+    is_admin = bool(person.get("is_admin"))
+    found = {
+        widget.kind: app_widgets.known(widget, is_admin=is_admin, uid=str(person["subject_id"]))
+        for widget in app_widgets.offered(is_admin=is_admin)
+    }
+    return models.HomeWidgetsKnown.model_validate({"widgets": {kind: data for kind, data in found.items() if data}})
+
+
 @router.get("/board/data", response_model=models.HomeBoardData)
 async def board_data(
     person: Owner, tab: str = Query(default="", max_length=40), machine: Machine = ""
 ) -> models.HomeBoardData:
-    """Every widget's data on one of the person's boards, read at once. Each widget's data is still
-    kept for its own time (an app widget's ``refresh_seconds``), so asking often costs little."""
+    """Every widget's data on one of the person's boards, at once: what is known now, without waiting for
+    any app. Each widget's data is kept for its own time (an app widget's ``refresh_seconds``); one that
+    is out of date is read in the background and marked ``refreshing``, and the next ask has it."""
     from ctl.api.service_view import service_states
 
     uid, is_admin = str(person["subject_id"]), bool(person.get("is_admin"))
@@ -177,7 +207,10 @@ async def board_data(
     states = await run_in_threadpool(service_states, person)
     widgets = [child for widget in board.widgets for child in [widget, *widget.get("children", [])]]
     found = await asyncio.gather(
-        *(run_in_threadpool(_read, widget["kind"], widget["settings"], person, states) for widget in widgets)
+        *(
+            run_in_threadpool(partial(_read, widget["kind"], widget["settings"], person, states, wait=False))
+            for widget in widgets
+        )
     )
     return models.HomeBoardData.model_validate(
         {"widgets": {widget["id"]: data for widget, data in zip(widgets, found, strict=True) if data is not None}}

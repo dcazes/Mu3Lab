@@ -11,6 +11,7 @@ summary: A simple daily habit tracker. Tick off habits each day, keep streaks, a
 widgets:
 - id: habits
   title: Habits
+  pages: [today, household]
   description: Your habits for today, ticked off right here, with your streaks.
   personal: true
   refresh_seconds: 300

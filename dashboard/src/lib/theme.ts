@@ -3,6 +3,7 @@ import type { Appearance as SavedAppearance } from '../api';
 import { api, putJsonApi } from '../api/client';
 import {
   accentTokens,
+  surfaceTokens,
   DENSITY,
   type Density,
   ROUNDNESS,
@@ -129,12 +130,14 @@ export function applyAppearance(value: Appearance) {
   else delete root.dataset.backdrop;
   root.style.setProperty('--see-through', `${look.seeThrough}%`);
   root.dataset.icons = value.icons ?? 'tiles';
-  for (const [name, token] of Object.entries(accentTokens(look.accent, look.dark))) root.style.setProperty(name, token);
+  const surfaces = surfaceTokens(look.accent, look.dark);
+  for (const [name, token] of Object.entries({ ...surfaces, ...accentTokens(look.accent, look.dark) }))
+    root.style.setProperty(name, token);
   root.style.setProperty('--round', String(ROUNDNESS[look.roundness]));
   root.style.setProperty('--text-scale', String(TEXT_SCALE[value.text] ?? 1));
   root.style.setProperty('--board-gap', `${look.spacing.gap}px`);
   root.style.setProperty('--widget-pad', `${look.spacing.pad}px`);
-  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', look.dark ? '#0d0e11' : '#fbfbfc');
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', surfaces['--bg']);
 }
 
 /** Kept for the first paint (main.tsx): the look last seen on this device. */

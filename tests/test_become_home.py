@@ -17,7 +17,8 @@ from ctl.backup import backup_service
 from ctl.catalog.platform_apps import by_capability
 from ctl.home import home_board
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import become_home, registry
+from ctl.install import join as install_join
+from ctl.machines import become_home, join, registry
 from ctl.machines.agent import _PathsWithState
 from ctl.machines.become_home import BecomeHomeError, Effects
 from ctl.machines.home_address import AddressChange
@@ -27,6 +28,7 @@ from ctl.store.secrets import SecretStore
 
 NOW = "2026-12-03T10:00:00+00:00"
 TOKEN = "t" * 64
+PUBLIC_KEY = "ssh-ed25519 " + "A" * 68
 DATA: dict[str, Any] = {
     "old_home": {
         "id": "big",
@@ -498,6 +500,35 @@ class HomeFollowsThePowerTests(BecomeHomeCase):
         self.assertIsNone(big.standby_copy_at)  # its dumps are older than its core: a copy is due at once
         self.assertFalse(small.can_stand_in)
         self.assertNotIn("previous-home:big", str(records.get("machines", "previous-home:big", self.paths)))
+
+    def home_lines_after_a_move(self, *, old_stands_in: bool) -> list[str]:
+        """Home's lines in ``authorized_keys`` here after a move, with the real key functions."""
+        ssh = self.paths.root / "home" / ".ssh"
+        ssh.mkdir(parents=True)
+        person = "ssh-ed25519 AAA person@laptop\n"
+        (ssh / "authorized_keys").write_text(install_join.authorized_keys_text(person, PUBLIC_KEY, "100.64.0.1"))
+        SecretStore(self.incoming).put(
+            join.HOME_KEY_SCOPE, join.HOME_KEY_NAME, {"private": "private", "public": PUBLIC_KEY}
+        )
+        self.fx.write_kit, self.fx.stop_agent_later = become_home._write_kit, become_home._stop_agent_later
+        with (
+            patch("pathlib.Path.home", return_value=ssh.parent),
+            patch("ctl.machines.standby.host_key", return_value="ssh-ed25519 " + "B" * 60),
+            patch.object(become_home.subprocess, "run") as run,
+        ):
+            self.start_with(generation=2, old_stands_in=old_stands_in)
+        run.assert_called_once()  # the agent still stops
+        first, *home = (ssh / "authorized_keys").read_text().splitlines(keepends=True)
+        self.assertEqual(first, person)
+        return home
+
+    def test_the_old_home_that_stands_in_now_is_let_in_for_when_it_takes_over(self) -> None:
+        home = self.home_lines_after_a_move(old_stands_in=True)
+        self.assertEqual(len(home), 1)
+        self.assertIn('from="100.64.0.1"', home[0])
+
+    def test_an_old_home_that_does_not_stand_in_is_not_let_in_any_more(self) -> None:
+        self.assertEqual(self.home_lines_after_a_move(old_stands_in=False), [])
 
     def test_backups_wait_on_the_old_home_when_kopia_did_not_come_along(self) -> None:
         self.start_with(generation=2)

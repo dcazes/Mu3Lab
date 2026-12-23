@@ -17,6 +17,7 @@ from ctl.store.secrets import SecretStore
 BUILTIN = {
     "outline-builtin": ("outline", "http://outline:3000/mcp"),
     "dawarich-builtin": ("dawarich", "http://dawarich-app:3000/api/v1/mcp"),
+    "n8n-builtin": ("n8n", "http://n8n:5678/mcp-server/http"),
 }
 
 

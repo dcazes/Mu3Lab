@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { type HomeWidgetActionResult, type HomeWidgetKind, postJsonApi } from '../../../api';
 import { errorText } from '../../../lib/format';
-import { refreshWidget, SavedBanner, Unavailable } from './AppWidget';
+import { SavedBanner, Unavailable } from './AppWidget';
 import { MicButton } from './DictateWidget';
 import { useDictation } from '../../../lib/useDictation';
 import { useWidgetData } from './boardData';
@@ -169,7 +169,7 @@ function QuoteCard({
 export function JournalWidget({ widget, kind, onConfigure }: WidgetProps & { kind?: HomeWidgetKind }) {
   const { height } = useBox();
   const tiny = height > 0 && height < 200;
-  const { data, error, reload } = useWidgetData(widget, kind?.refresh_seconds ?? 900);
+  const { data, error, refreshing, reload } = useWidgetData(widget, kind?.refresh_seconds ?? 900);
   const view = (data?.view ?? {}) as JournalView;
   const [quotes, setQuotes] = useState<Quotes | null>(null);
   const [draft, setDraft] = useState<string | null>(null);
@@ -246,10 +246,7 @@ export function JournalWidget({ widget, kind, onConfigure }: WidgetProps & { kin
 
   if (!data) return error ? <p className="appw-state appw-error">{error}</p> : <p className="muted">Loading…</p>;
   const saved = data.state !== 'ok' && Boolean(data.saved);
-  const retry = () =>
-    void refreshWidget(widget.kind)
-      .catch(() => undefined)
-      .then(() => reload());
+  const retry = () => void reload();
   if (data.state !== 'ok' && !saved)
     return <Unavailable data={data} onRetry={retry} onConfigure={onConfigure} takesKey={false} tiny={tiny} />;
   const url = entry?.url || madeUrl || view.journal_url;
@@ -263,7 +260,8 @@ export function JournalWidget({ widget, kind, onConfigure }: WidgetProps & { kin
             className="notes-text"
             aria-label="Today's journal"
             value={draft ?? entry?.text ?? ''}
-            readOnly={saved}
+            // An older copy shows at once; writing waits a moment for the newest, so nothing is written over.
+            readOnly={saved || (refreshing && draft === null)}
             placeholder="A few lines about today…"
             onChange={(event) => type(event.target.value)}
             onBlur={() => {

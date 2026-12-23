@@ -31,4 +31,5 @@ secrets:
   length: 40
 review_note: Baby Buddy's official MCP server (BSD-2-Clause), built from a pinned commit. It reaches only Baby Buddy, on
   Baby Buddy's own network. Baby Buddy's records are shared by every caregiver, so the owner's key sees what everyone
-  sees.
+  sees. The tool that returns the owner's own API key is blocked.
+reviewed: true

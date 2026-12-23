@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import type { HomeWidgetKind } from '../../../api';
 import { Button } from '../../../components/Button';
 import { errorText } from '../../../lib/format';
-import { refreshWidget, SavedBanner, Unavailable } from './AppWidget';
+import { SavedBanner, Unavailable } from './AppWidget';
 import { useWidgetData } from './boardData';
 import { MicButton } from './DictateWidget';
 import { act } from './JournalWidget';
@@ -35,10 +35,7 @@ export function DreamsWidget({ widget, kind, onConfigure }: WidgetProps & { kind
 
   if (!data) return error ? <p className="appw-state appw-error">{error}</p> : <p className="muted">Loading…</p>;
   const stale = data.state !== 'ok' && Boolean(data.saved);
-  const retry = () =>
-    void refreshWidget(widget.kind)
-      .catch(() => undefined)
-      .then(() => reload());
+  const retry = () => void reload();
   if (data.state !== 'ok' && !stale)
     return <Unavailable data={data} onRetry={retry} onConfigure={onConfigure} takesKey={false} tiny={tiny} />;
 
@@ -48,9 +45,7 @@ export function DreamsWidget({ widget, kind, onConfigure }: WidgetProps & { kind
       const reply = await act(widget.kind, 'write', { text });
       setText('');
       toast.success(`Saved to Dreams: ${String(reply.result?.title ?? 'your dream')}`);
-      void refreshWidget(widget.kind)
-        .catch(() => undefined)
-        .then(() => reload());
+      void reload();
     } catch (cause) {
       toast.error(`Your dream was not saved: ${errorText(cause)}`);
     } finally {

@@ -11,7 +11,8 @@ const REDIRECTS: Record<string, string> = {
   '/settings/security': '/settings/backups',
   '/system': '/settings/system',
   '/system/diagnostics': '/settings/system',
-  '/settings': '/settings/appearance',
+  // The phone's own index until 2026-12-23; now the front page on every screen.
+  '/settings/menu': '/settings',
 };
 
 // One page at a time may hold the way out (Home while its board has unsaved changes): it returns

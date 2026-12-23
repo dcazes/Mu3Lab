@@ -325,7 +325,6 @@ export function HomeDevicesSettings() {
     <>
       <PageHeader
         title="Home devices"
-        description="Devices in your home that Mu3Lab can show on the Home page. They stay on your home network."
         help={
           <>
             <p>
@@ -344,25 +343,27 @@ export function HomeDevicesSettings() {
         <Summary
           tone={tone}
           picture={
-            <ul className="you-devices">
-              <DeviceStatus
-                icon={Thermometer}
-                name="Thermostat"
-                detail={therm?.paired ? reading || 'Paired, no reading yet' : 'Not paired'}
-              />
-              <DeviceStatus
-                icon={Camera}
-                name="Front-door camera"
-                detail={
-                  !configured
-                    ? 'Not set up'
-                    : shot
-                      ? `Last picture ${ago(shot.at)}`
-                      : 'Set up. A picture is taken only when someone watches or you test it.'
-                }
-                picture={shot?.url}
-              />
-            </ul>
+            (therm?.paired || configured) && (
+              <ul className="you-devices">
+                <DeviceStatus
+                  icon={Thermometer}
+                  name="Thermostat"
+                  detail={therm?.paired ? reading || 'Paired, no reading yet' : 'Not paired'}
+                />
+                <DeviceStatus
+                  icon={Camera}
+                  name="Front-door camera"
+                  detail={
+                    !configured
+                      ? 'Not set up'
+                      : shot
+                        ? `Last picture ${ago(shot.at)}`
+                        : 'Set up. A picture is taken only when someone watches or you test it.'
+                  }
+                  picture={shot?.url}
+                />
+              </ul>
+            )
           }
         >
           {thermostatLine}; {cameraLine}.

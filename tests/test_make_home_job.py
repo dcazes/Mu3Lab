@@ -164,6 +164,7 @@ class Fakes(Effects):
         self.open_root = lambda paths_, machines, log: self.note(f"open_root {' '.join(m.id for m in machines)}")
         self.agent = self._agent
         self.agent_record = self._record
+        self.combine = lambda target, paths_, log: False
         self.copy_core = lambda items, target, log, final: self.note(f"copy_core final={final}")
         self.compare_core = lambda *a: self.note("compare_core") or (["x differs"] if fail == "differs" else [])
         self.stop_core = lambda log, paths_: self.note("stop_core")

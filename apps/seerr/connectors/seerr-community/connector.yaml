@@ -1,0 +1,36 @@
+# Reviewed chat connector — see Connector in ctl/manifest/models.py.
+# The most used community server made for Seerr, behind Mu3Lab's gate (platform/mcp-gate). The gate holds Seerr's key
+# and names the person on every call, so requests are theirs and wait for approval as they would in Seerr.
+id: seerr-community
+name: Seerr MCP
+preferred: true
+# Each person's requests are made as them: everyone gets their own copy (ctl/chat/person_connectors.py).
+per_person: true
+provenance: community
+repository: https://github.com/jhomen368/overseerr-mcp
+revision: v2.3.2
+package: overseerr-mcp@2.3.2
+transport: streamable-http
+endpoint: http://seerr-mcp:8080/mcp
+local_health: http://127.0.0.1:8834/mcp
+credentials:
+- key: api_key
+  env: SEERR_API_KEY
+  type: secret
+  label: Seerr API key
+  required: true
+- key: user_id
+  env: SEERR_USER_ID
+  type: string
+  label: This person's Seerr user ID
+  required: true
+provision_hook: true
+provision_note: Uses Seerr's key as each person, once Mu3Lab has added them to Seerr. Only the connector's gate holds it.
+review_note: overseerr-mcp 2.3.2 (community, MIT) with looking kept apart from changing (read-only.js), 7 tools. Seerr
+  applies each person's own rights, so members cannot approve requests or reach the settings.
+secrets:
+- env: MCP_AUTH_TOKEN
+  length: 40
+include:
+- platform/mcp-gate/Caddyfile
+reviewed: true

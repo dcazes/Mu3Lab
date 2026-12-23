@@ -20,11 +20,16 @@ from __future__ import annotations
 
 import secrets
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from ctl.engine.hooks import AppHooks, HookContext
 from ctl.engine.loopback import LoopbackError, request
 from ctl.store import onboarding as onboarding_state
+from ctl.store.env_secrets import read_runtime_env
+
+if TYPE_CHECKING:
+    from ctl.host.runtime import RuntimePaths
+    from ctl.manifest.catalog import App
 
 KEY_ENV = "HOMEBOX_MU3LAB_KEY"
 KEY_NAME = "Mu3Lab"
@@ -105,6 +110,13 @@ class Hooks(AppHooks):
         except LoopbackError as exc:
             ctx.fail(stage, "account_provisioning_failed", str(exc))
         return "HomeBox's household inventory created under your name; Open uses Authentik."
+
+    def connector_credentials(self, app: App, connector_id: str, paths: RuntimePaths) -> dict[str, str]:
+        """Chat uses Mu3Lab's own HomeBox key: the household shares one inventory."""
+        key = read_runtime_env(paths.projects / app.id / ".env").get(KEY_ENV, "")
+        if not key:
+            raise RuntimeError("Mu3Lab's HomeBox key is missing; reinstall HomeBox from its page in Apps.")
+        return {"api_key": key}
 
     def sync_people(self, ctx: HookContext, people: list[dict[str, Any]]) -> None:
         port = ctx.app.manifest.service.local_port

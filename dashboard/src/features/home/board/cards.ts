@@ -6,8 +6,8 @@ import type { Board } from './useBoard';
 /** What every widget card needs from the board, shared so a change reaches cells without rebuilding the grid. */
 export interface CardContext {
   board: Board;
+  /** The widget whose settings are open. */
   picked?: string;
-  onPick: (id: string) => void;
   onConfigure: (id: string) => void;
   onKeys: (widget: HomeWidget) => (event: KeyboardEvent) => void;
 }
@@ -36,7 +36,7 @@ export function useWidgetSetting<T>(widget: HomeWidget, key: string, fallback: T
   const stored = (widget.settings as Record<string, unknown> | undefined)?.[key] as T | undefined;
   const value = (context ? stored : local) ?? fallback;
   const set = (next: T) => {
-    if (context) void context.board.setSetting(widget.id, { [key]: next });
+    if (context) context.board.setSetting(widget.id, { [key]: next });
     else setLocal(next);
   };
   return [value, set] as const;

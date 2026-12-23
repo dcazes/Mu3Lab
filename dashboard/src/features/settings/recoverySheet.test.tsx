@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { dashboardData, renderWithDashboard, stubFetch } from '../../test/fixtures';
-import { groups, RecoverySheetSection } from './RecoverySheet';
+import { groups, RecoverySheetRow } from './RecoverySheet';
 
 afterEach(() => {
   cleanup();
@@ -31,17 +31,17 @@ function setup(status: { opened_at: string; opened_by: string } | null = null) {
     return undefined;
   });
   const onOpened = vi.fn();
-  renderWithDashboard(<RecoverySheetSection status={status} onOpened={onOpened} />, dashboardData([]));
+  renderWithDashboard(<RecoverySheetRow status={status} onOpened={onOpened} />, dashboardData([]));
   return { posts, onOpened };
 }
 
 describe('Recovery sheet', () => {
   it('asks to be printed until someone has opened it', () => {
     setup();
-    expect(screen.getByText('Print your recovery sheet')).toBeTruthy();
+    expect(screen.getByText(/Not printed yet/)).toBeTruthy();
     cleanup();
     setup({ opened_at: '2026-10-09T16:00:00+00:00', opened_by: 'dak' });
-    expect(screen.queryByText('Print your recovery sheet')).toBeNull();
+    expect(screen.queryByText(/Not printed yet/)).toBeNull();
     expect(screen.getByText(/by dak/)).toBeTruthy();
   });
 

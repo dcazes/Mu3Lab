@@ -22,6 +22,7 @@ import {
   useMcpRegistry,
   useReach,
 } from '../integrations/mcp';
+import { ChatTabs } from './ChatTabs';
 import { StartApp } from './StartApp';
 import { useDashboard, useIsAdmin } from '../../state/dashboard';
 
@@ -198,8 +199,7 @@ export function IntegrationsSettings() {
   return (
     <>
       <PageHeader
-        title="Chat integrations"
-        description="Connect supported apps to chat. The tool gateway chooses which of their tools chat can use."
+        title="Chat & AI"
         help={
           <>
             <p>
@@ -213,6 +213,7 @@ export function IntegrationsSettings() {
           </>
         }
       />
+      <ChatTabs />
       {registry.data && servers.length > 0 && (
         <Summary
           tone={tone}
@@ -241,7 +242,7 @@ export function IntegrationsSettings() {
           <EmptyState
             icon={Plug}
             title="No integrations yet"
-            action={<LinkButton to="/apps/discover">Discover apps</LinkButton>}
+            action={<LinkButton to="/apps/discover">Add apps</LinkButton>}
           >
             Integrations appear here for installed apps that support chat.
           </EmptyState>

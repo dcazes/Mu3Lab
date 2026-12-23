@@ -26,8 +26,8 @@ provision:
   owner_email: true
 provision_note: Uses each person's Beaver Habits API token (Settings, API tokens), creating it if they have none.
 review_note: Mu3Lab adapter with three tools, listing habits, listing the days one was done and marking a day done or
-  not done, for the owner's own habit list. Everyone in the household shares the assistant, so switching it on shares
-  the owner's habits with them.
+  not done. Each person's tools act as them, so they reach only that person's own habits.
+reviewed: true
 secrets:
 - env: MCP_AUTH_TOKEN
   length: 40

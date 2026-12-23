@@ -258,8 +258,9 @@ class SetupAndSwitchOff(Case):
                 fingerprint_of=lambda *_a, **_k: "now",
                 open_root=lambda _paths, machines, _log: calls.append("open " + " ".join(m.id for m in machines)),
                 taking_over=lambda _machine, _paths: False,
+                combine=lambda machine, _paths, _log: calls.append("combine " + machine.id) or False,
             )
-        self.assertEqual(calls, ["open home box", "send"])
+        self.assertEqual(calls, ["combine box", "open home box", "send"])
         self.assertEqual(self.box().standby_copy_fingerprint, "now")
 
     def test_a_machine_that_is_home_or_taking_over_is_never_copied_to(self) -> None:

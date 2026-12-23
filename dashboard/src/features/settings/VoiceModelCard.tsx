@@ -43,7 +43,7 @@ export function VoiceModelCard({ api }: { api: ApiState<AiModels> }) {
     <Card
       title={title}
       description={description}
-      actions={<LinkButton to="/settings/ai">Open Settings, AI</LinkButton>}
+      actions={<LinkButton to="/settings/ai">Open Chat &amp; AI</LinkButton>}
     >
       <p className="model-where">{whereVoiceRuns(data)}</p>
       {local && data.runner_asleep && (

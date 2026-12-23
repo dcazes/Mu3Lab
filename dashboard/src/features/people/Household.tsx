@@ -1,14 +1,13 @@
-import { ArrowLeft, Copy, ExternalLink, EyeOff, Send, UserPlus, Users } from 'lucide-react';
+import { ArrowLeft, ChevronRight, Copy, ExternalLink, EyeOff, Send, UserPlus, Users } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { postJsonApi } from '../../api';
 import { Button } from '../../components/Button';
 import { CopyField, copyText } from '../../components/CopyField';
 import { Dialog, useConfirm } from '../../components/Dialog';
 import { Card, Collapsible, EmptyState } from '../../components/Layout';
-import { Menu } from '../../components/Menu';
 import { ShowMore } from '../../components/ShowMore';
 import { QrCode } from '../../components/QrCode';
-import { Badge } from '../../components/Status';
+import { RowGroup, SettingRow } from '../../components/SettingRow';
 import { relativeTime } from '../../lib/format';
 import { useAction } from '../../lib/useAction';
 import { type ApiState, useApi } from '../../lib/useApi';
@@ -217,7 +216,32 @@ export function AddHouseholdPerson({ added, back }: { added: () => void; back?: 
   );
 }
 
-/** People page, Household: everyone with an account here, and what they can do. */
+/** "2 devices · signed in 7 hours ago": how someone last used Mu3Lab. */
+function seen(person: Person) {
+  const devices =
+    person.devices === undefined
+      ? ''
+      : person.devices
+        ? `${person.devices} device${person.devices === 1 ? '' : 's'}`
+        : 'No device yet';
+  return [devices, person.last_login ? `signed in ${relativeTime(person.last_login)}` : 'hasn’t signed in yet']
+    .filter(Boolean)
+    .join(' · ');
+}
+
+// Each person keeps one colour, told apart at a glance; all are dark enough for a white letter.
+const AVATARS = ['#4f5bc4', '#0b7f7a', '#b03a72', '#96600a', '#1a6cb0', '#7c4fd6', '#1a7d48', '#b9501f'];
+const colourOf = (name: string) => AVATARS[[...name].reduce((sum, letter) => sum + letter.charCodeAt(0), 0) % 8];
+
+function PersonAvatar({ name, off }: { name: string; off?: boolean }) {
+  return (
+    <span className="person-avatar" style={off ? undefined : { background: colourOf(name) }} aria-hidden="true">
+      {name.slice(0, 1).toUpperCase()}
+    </span>
+  );
+}
+
+/** People page, Household: a card for everyone with an account here; opening one shows what you can change. */
 export function HouseholdSection({ household, add }: { household: Household; add: () => void }) {
   const confirm = useConfirm();
   const { data } = useDashboard();
@@ -227,6 +251,8 @@ export function HouseholdSection({ household, add }: { household: Household; add
   const [chat, setChat] = useState<{ username: string; name: string } | null>(null);
   // Leaving for good: whose deletion is being confirmed, and the exports it needs.
   const [leaving, setLeaving] = useState<{ username: string; uid: string; name: string } | null>(null);
+  // Whose panel is open.
+  const [open, setOpen] = useState('');
   const departures = useDepartures(Boolean(household.data));
   const list = household.data?.people || [];
   // Removed people stay listed so they can be brought back, folded under the household itself
@@ -259,36 +285,27 @@ export function HouseholdSection({ household, add }: { household: Household; add
     void household.reload();
   };
 
-  const row = (person: Person) => {
-    const self = person.username === data.identity.username;
-    const name = person.name || person.username;
-    return (
-      <div className={`row${person.active ? '' : ' row-faded'}`} key={person.username}>
-        <span className="share-avatar" aria-hidden="true">
-          {name.slice(0, 1).toUpperCase()}
-        </span>
-        <span className="row-text">
-          <b>
-            {name}
-            {self && <Badge>You</Badge>}
-            {/* Beside the name, so a phone row keeps its width for the details. Members are the usual
-                case, so only the exceptions get a badge. */}
-            {!person.active ? (
-              <Badge tone="gray">Removed</Badge>
-            ) : (
-              person.role === 'admin' && <Badge tone="blue">{ROLE_TEXT.admin.label}</Badge>
-            )}
-          </b>
-          <small>
-            {person.email}
-            {person.active &&
-              (person.last_login ? ` · last signed in ${relativeTime(person.last_login)}` : ' · hasn’t signed in yet')}
-            {person.active && person.devices !== undefined
-              ? person.devices
-                ? ` · ${person.devices} device${person.devices === 1 ? '' : 's'} on the private network`
-                : ' · not on the private network yet'
-              : ''}
-          </small>
+  const nameOf = (person: Person) => person.name || person.username;
+  const isSelf = (person: Person) => person.username === data.identity.username;
+  // Followed by name, so the panel shows a change as soon as the list does.
+  const opened = list.find((person) => person.username === open);
+  /** Close the panel first, so the dialog or question that follows is the only thing open. */
+  const then = (next: () => void) => () => {
+    setOpen('');
+    next();
+  };
+  const card = (person: Person) => (
+    <li key={person.username}>
+      <button type="button" className="person-card" onClick={() => setOpen(person.username)}>
+        <PersonAvatar name={nameOf(person)} off={!person.active} />
+        <span className="person-card-text">
+          <b>{nameOf(person)}</b>
+          <span>
+            {!person.active
+              ? 'Removed'
+              : `${isSelf(person) ? 'You · ' : ''}${person.role === 'admin' ? ROLE_TEXT.admin.label : 'Every app'}`}
+          </span>
+          <small>{person.active ? seen(person) : person.email}</small>
           {person.access?.state === 'pending' && (
             <small className="warning-text" role="status" title={person.access.detail}>
               {person.access.kind === 'deactivated'
@@ -297,82 +314,158 @@ export function HouseholdSection({ household, add }: { household: Household; add
             </small>
           )}
         </span>
-        <Menu
-          label={`${name} actions`}
-          items={
-            person.active
-              ? [
-                  {
-                    label: person.role === 'admin' ? 'Make household member' : 'Make administrator',
-                    onSelect: () => void change(person, 'role', person.role === 'admin' ? 'member' : 'admin'),
-                    disabled: self,
-                  },
-                  { label: 'Make a new invite', onSelect: () => void change(person, 'invite') },
-                  {
-                    label: 'Shared folders',
-                    onSelect: () => setFolders({ username: person.username, name }),
-                  },
-                  {
-                    label: 'What chat may change',
-                    onSelect: () => setChat({ username: person.username, name }),
-                  },
-                  { label: 'Export their data', onSelect: () => void startExport(person.username, name) },
-                  {
-                    label: 'Remove',
-                    danger: true,
-                    disabled: self,
-                    onSelect: () => void change(person, 'deactivate'),
-                  },
-                ]
-              : [
-                  { label: 'Bring back', onSelect: () => void change(person, 'reactivate') },
-                  { label: 'Export their data', onSelect: () => void startExport(person.username, name) },
-                  {
-                    label: 'Delete for good…',
-                    danger: true,
-                    divider: true,
-                    onSelect: () => setLeaving({ username: person.username, uid: person.uid, name }),
-                  },
-                ]
-          }
-        />
-      </div>
+        <ChevronRight aria-hidden="true" />
+      </button>
+    </li>
+  );
+  const panel = (person: Person) => {
+    const name = nameOf(person);
+    const self = isSelf(person);
+    const about = { username: person.username, name };
+    const exports = (
+      <SettingRow
+        label="Their data"
+        hint="Everything they keep in your apps, as one file."
+        action={
+          <Button size="sm" onClick={then(() => void startExport(person.username, name))}>
+            Export their data
+          </Button>
+        }
+      />
+    );
+    return (
+      <Dialog
+        open
+        onClose={() => setOpen('')}
+        title={name}
+        description={person.email}
+        icon={<PersonAvatar name={name} off={!person.active} />}
+      >
+        <RowGroup>
+          {person.active ? (
+            <>
+              <SettingRow
+                label={ROLE_TEXT[person.role].label}
+                hint={self ? 'You can’t change your own role.' : ROLE_TEXT[person.role].detail}
+                action={
+                  !self && (
+                    <Button
+                      size="sm"
+                      onClick={then(() => void change(person, 'role', person.role === 'admin' ? 'member' : 'admin'))}
+                    >
+                      {person.role === 'admin' ? 'Make household member' : 'Make administrator'}
+                    </Button>
+                  )
+                }
+              />
+              <SettingRow
+                label="Sign-in"
+                hint={seen(person)}
+                action={
+                  <Button size="sm" onClick={then(() => void change(person, 'invite'))}>
+                    Make a new invite
+                  </Button>
+                }
+              />
+              <SettingRow
+                label="Shared folders"
+                hint="Which drives and folders they see in Nextcloud."
+                action={
+                  <Button size="sm" aria-label="Choose shared folders" onClick={then(() => setFolders(about))}>
+                    Choose
+                  </Button>
+                }
+              />
+              <SettingRow
+                label="What chat may change"
+                hint="In the apps the household shares."
+                action={
+                  <Button size="sm" aria-label="Choose what chat may change" onClick={then(() => setChat(about))}>
+                    Choose
+                  </Button>
+                }
+              />
+              {exports}
+              {!self && (
+                <SettingRow
+                  label="Remove"
+                  hint="Ends their access. You can bring them back later."
+                  action={
+                    <Button size="sm" className="danger-text" onClick={then(() => void change(person, 'deactivate'))}>
+                      Remove
+                    </Button>
+                  }
+                />
+              )}
+            </>
+          ) : (
+            <>
+              <SettingRow
+                label="Removed"
+                hint="Their account and what they saved in apps are kept."
+                action={
+                  <Button size="sm" variant="primary" onClick={then(() => void change(person, 'reactivate'))}>
+                    Bring back
+                  </Button>
+                }
+              />
+              {exports}
+              <SettingRow
+                label="Delete for good"
+                hint="Their account and their data in every app. You see the list first."
+                action={
+                  <Button
+                    size="sm"
+                    className="danger-text"
+                    onClick={then(() => setLeaving({ ...about, uid: person.uid }))}
+                  >
+                    Delete for good…
+                  </Button>
+                }
+              />
+            </>
+          )}
+        </RowGroup>
+      </Dialog>
     );
   };
 
   return (
     <section className="people-section" aria-labelledby="household-title">
       <div className="section-title">
-        <h2 id="household-title">
-          <Users /> Household
-        </h2>
+        <h2 id="household-title">Household</h2>
       </div>
-      <Card flush>
-        {household.error && !household.data ? (
-          <p className="error-text card-pad">Could not load the household: {household.error}</p>
-        ) : !household.data ? (
-          <p className="muted card-pad">Loading…</p>
-        ) : list.length === 0 ? (
-          <EmptyState
-            icon={Users}
-            title="Nobody yet"
-            action={
-              <Button icon={UserPlus} onClick={add}>
-                Add person
-              </Button>
-            }
-          >
-            Add the people in your household.
-          </EmptyState>
-        ) : (
-          <div className="rows">
-            {shown.map(row)}
-            <ShowMore count={removed.length} label={`${removed.length} removed`}>
-              {removed.map(row)}
-            </ShowMore>
-          </div>
-        )}
-      </Card>
+      {household.error && !household.data ? (
+        <p className="error-text">Could not load the household: {household.error}</p>
+      ) : !household.data ? (
+        <p className="muted">Loading…</p>
+      ) : list.length === 0 ? (
+        <EmptyState
+          icon={Users}
+          title="Nobody yet"
+          action={
+            <Button icon={UserPlus} onClick={add}>
+              Add person
+            </Button>
+          }
+        >
+          Add the people in your household.
+        </EmptyState>
+      ) : (
+        <>
+          <ul className="person-cards">{shown.map(card)}</ul>
+          {removed.length > 0 && (
+            <Card flush className="person-removed">
+              <div className="rows">
+                <ShowMore count={removed.length} label={`${removed.length} removed`}>
+                  <ul className="person-cards">{removed.map(card)}</ul>
+                </ShowMore>
+              </div>
+            </Card>
+          )}
+        </>
+      )}
+      {opened && panel(opened)}
       {/* Good to know, not a warning: a quiet note under the list. */}
       <p className="hint">
         <EyeOff />

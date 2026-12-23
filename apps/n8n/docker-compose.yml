@@ -2,7 +2,7 @@ name: mu3lab-n8n
 
 services:
   n8n:
-    image: n8nio/n8n:2.49.7@sha256:17a3e5a8c5e2a7440cc757f5392d57b50eefdfd46eac4532a7dea9bf2735d9ae
+    image: n8nio/n8n:3.7.5@sha256:ffdb8e7579dc895a636f2454beddc52d2fdb96877b5469f89bc5d0d95b955f67
     restart: unless-stopped
     ports: ["127.0.0.1:5678:5678"]
     environment:
@@ -35,6 +35,10 @@ services:
       N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
       N8N_PERSONALIZATION_ENABLED: "false"
       N8N_HIRING_BANNER_ENABLED: "false"
+      # Chat reaches n8n through its own MCP server, with the owner's key (connectors/n8n-builtin). It sees
+      # only the workflows someone made available to MCP in n8n.
+      N8N_MCP_MANAGED_BY_ENV: "true"
+      N8N_MCP_ACCESS_ENABLED: "true"
       # Run history is kept for two weeks.
       EXECUTIONS_DATA_PRUNE: "true"
       EXECUTIONS_DATA_MAX_AGE: "336"
@@ -45,7 +49,7 @@ services:
       home-init: {condition: service_completed_successfully}
     # mu3lab_backend: workflows may call other Mu3Lab apps' internal APIs with their own keys. That
     # power is why n8n is for administrators only (route.audience operators).
-    networks: [mu3lab_frontend, mu3lab_backend, n8n_internal]
+    networks: [mu3lab_frontend, mu3lab_backend, mu3lab_mcp_upstream, n8n_internal]
     security_opt: ["no-new-privileges:true"]
     cap_drop: ["ALL"]
     healthcheck:
@@ -58,7 +62,7 @@ services:
 
   # Runs the JavaScript and Python of Code nodes, away from n8n and with no way out to the internet.
   runners:
-    image: n8nio/runners:2.49.7@sha256:be8031ab2badedb7af0ceb68ea46ac5317bb941c06f97b3f0e9bc3bc2b67050e
+    image: n8nio/runners:3.7.5@sha256:4b9a77daf38f05482e871317e962d9fbac0c67d08309139d4d141d2d5f979aa9
     restart: unless-stopped
     environment:
       N8N_RUNNERS_AUTH_TOKEN: ${N8N_RUNNERS_AUTH_TOKEN:?N8N_RUNNERS_AUTH_TOKEN is required}
@@ -92,7 +96,7 @@ services:
 
   # n8n runs as node (1000); a folder Docker creates belongs to root.
   home-init:
-    image: n8nio/n8n:2.49.7@sha256:17a3e5a8c5e2a7440cc757f5392d57b50eefdfd46eac4532a7dea9bf2735d9ae
+    image: n8nio/n8n:3.7.5@sha256:ffdb8e7579dc895a636f2454beddc52d2fdb96877b5469f89bc5d0d95b955f67
     restart: "no"
     user: "0:0"
     entrypoint: ["chown", "-R", "1000:1000", "/home/node/.n8n"]
@@ -106,4 +110,5 @@ services:
 networks:
   mu3lab_frontend: {external: true}
   mu3lab_backend: {external: true}
+  mu3lab_mcp_upstream: {external: true}
   n8n_internal: {internal: true}

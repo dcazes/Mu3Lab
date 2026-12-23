@@ -18,6 +18,8 @@ from ctl.engine import servarr
 from ctl.engine.hooks import AppHooks, HookContext
 from ctl.engine.loopback import LoopbackError
 from ctl.host.runtime import RuntimePaths
+from ctl.manifest.catalog import App
+from ctl.store.env_secrets import read_runtime_env
 
 KEY_ENV = "SONARR_API_KEY"
 CATEGORY = "sonarr"
@@ -41,6 +43,12 @@ def _api(ctx: HookContext) -> servarr.Servarr:
 
 
 class Hooks(AppHooks):
+    def connector_credentials(self, app: App, connector_id: str, paths: RuntimePaths) -> dict[str, str]:
+        key = read_runtime_env(paths.projects / app.id / ".env").get(KEY_ENV, "")
+        if not key:
+            raise RuntimeError("Sonarr's API key is missing; reinstall Sonarr from its page in Apps.")
+        return {"api_key": key}
+
     def after_healthy(self, ctx: HookContext) -> None:
         ctx.stage("configure_application", "Connect Sonarr to qBittorrent and set its quality.")
         api = _api(ctx)

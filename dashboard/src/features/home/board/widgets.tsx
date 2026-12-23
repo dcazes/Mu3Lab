@@ -11,6 +11,7 @@ import {
   ToggleRight,
   Workflow,
   Mic,
+  Monitor,
   AudioLines,
   type LucideIcon,
   MessageCircle,
@@ -36,6 +37,7 @@ import { ThermostatWidget } from './ThermostatWidget';
 import { WeatherWidget } from './WeatherWidget';
 import { ClockWidget } from './ClockWidget';
 import { BookmarksWidget } from './BookmarksWidget';
+import { ComputerWidget } from './ComputerWidget';
 import { ConvertWidget } from './ConvertWidget';
 import { RssWidget } from './RssWidget';
 import { MachineWidget } from './MachineWidget';
@@ -72,6 +74,8 @@ export interface WidgetInfo {
   title: string;
   description: string;
   icon: LucideIcon | ComponentType<{ className?: string }>;
+  /** The solid tile behind the icon (Mu3Lab's own; an app's icon brings its own). */
+  colour?: string;
   Component: ComponentType<WidgetProps>;
   /** Settings of its own, after the ones its kind declares (FieldsForm): a picker that needs the app. */
   Settings?: ComponentType<SettingsProps>;
@@ -88,12 +92,14 @@ export interface WidgetInfo {
 export const WIDGETS: Record<string, WidgetInfo> = {
   weather: {
     title: 'Weather',
+    colour: '#3a7bf0',
     description: 'Now and the next few days, for a place you choose.',
     icon: CloudSun,
     Component: WeatherWidget,
   },
   calendar: {
     title: 'Calendar',
+    colour: '#cf4a2f',
     description: 'Your upcoming events, from the same calendar as the Calendar page.',
     icon: CalendarDays,
     Component: CalendarWidget,
@@ -101,18 +107,21 @@ export const WIDGETS: Record<string, WidgetInfo> = {
   },
   ask: {
     title: 'Ask',
+    colour: '#5e6ad2',
     description: 'A quick question to the Mu3Lab assistant, answered right here.',
     icon: MessageCircle,
     Component: AskWidget,
   },
   search: {
     title: 'Search',
+    colour: '#0e8f8a',
     description: 'A private web search, or Firecrawl to read a page or search deeper.',
     icon: Search,
     Component: SearchWidget,
   },
   apps: {
     title: 'Apps',
+    colour: '#4b5575',
     description: 'How many apps are running, with the running ones a click away.',
     icon: LayoutGrid,
     Component: AppsWidget,
@@ -120,18 +129,21 @@ export const WIDGETS: Record<string, WidgetInfo> = {
   },
   stocks: {
     title: 'Stocks',
+    colour: '#1b8a52',
     description: 'Prices and today’s change for the tickers you follow (Yahoo Finance).',
     icon: TrendingUp,
     Component: StocksWidget,
   },
   thermostat: {
     title: 'Thermostat',
+    colour: '#c8551b',
     description: 'The temperature at home. Administrators can change it.',
     icon: Thermometer,
     Component: ThermostatWidget,
   },
   automations: {
     title: 'Automations',
+    colour: '#7a4fd0',
     description: 'Send a photo to be filed in the right apps, and add or skip what your automations found.',
     icon: Workflow,
     Component: AutomationsWidget,
@@ -140,6 +152,7 @@ export const WIDGETS: Record<string, WidgetInfo> = {
   },
   'app-switches': {
     title: 'App switches',
+    colour: '#4b5575',
     description: 'Start and stop apps from Home, with a switch for each (administrators only).',
     icon: ToggleRight,
     Component: AppSwitchesWidget,
@@ -148,6 +161,7 @@ export const WIDGETS: Record<string, WidgetInfo> = {
   },
   dictate: {
     title: 'Dictate',
+    colour: '#c2417a',
     description: 'Speak and it writes it down, to copy, add to your journal or a note, or ask the assistant.',
     icon: Mic,
     Component: DictateWidget,
@@ -155,6 +169,7 @@ export const WIDGETS: Record<string, WidgetInfo> = {
   },
   talk: {
     title: 'Talk',
+    colour: '#7a4fd0',
     description: 'A voice conversation with the assistant right here, with captions as you both speak.',
     icon: AudioLines,
     Component: TalkWidget,
@@ -162,6 +177,7 @@ export const WIDGETS: Record<string, WidgetInfo> = {
   },
   pomodoro: {
     title: 'Pomodoro',
+    colour: '#cf3f3f',
     description: 'A focus timer: work, then a short break, and a longer one every few rounds.',
     icon: Timer,
     Component: PomodoroWidget,
@@ -169,12 +185,14 @@ export const WIDGETS: Record<string, WidgetInfo> = {
   },
   group: {
     title: 'Group',
+    colour: '#4b5575',
     description: 'A titled box that keeps several widgets together. Drag widgets into it; they move with it.',
     icon: Group,
     Component: () => null,
   },
   clock: {
     title: 'Clock',
+    colour: '#2f3a56',
     description: 'The time here, and in up to six other places.',
     icon: Clock,
     Component: ClockWidget,
@@ -182,12 +200,14 @@ export const WIDGETS: Record<string, WidgetInfo> = {
   },
   bookmarks: {
     title: 'Links',
+    colour: '#b0720f',
     description: 'Your bookmarks as tiles or a list, a click away.',
     icon: Bookmark,
     Component: BookmarksWidget,
   },
   convert: {
     title: 'Convert',
+    colour: '#0e8f8a',
     description: 'Quick conversions: length, weight, temperature, cooking, and currency at today’s rates.',
     icon: ArrowLeftRight,
     Component: ConvertWidget,
@@ -195,24 +215,36 @@ export const WIDGETS: Record<string, WidgetInfo> = {
   },
   rss: {
     title: 'News',
+    colour: '#c8551b',
     description: 'The newest stories from the news feeds (RSS or Atom) you choose.',
     icon: Newspaper,
     Component: RssWidget,
   },
   resources: {
-    title: 'Server',
-    description: 'This server’s processor, memory, graphics memory and drives at a glance.',
+    title: 'Resources',
+    colour: '#1d78c1',
+    description: 'A computer’s processor, memory, graphics memory and drives at a glance.',
     icon: Gauge,
     Component: ResourcesWidget,
   },
   machine: {
     title: 'Machine',
+    colour: '#1d78c1',
     description: 'How this board’s machine is doing, with a button to wake it when it is asleep (administrators only).',
     icon: Server,
     Component: MachineWidget,
   },
+  computer: {
+    title: 'Computer heading',
+    colour: '#1d78c1',
+    description: 'A heading for the widgets of one computer: whether it is awake, and a button to wake it.',
+    icon: Monitor,
+    Component: ComputerWidget,
+    setUpOnAdd: false,
+  },
   movers: {
     title: 'Top movers',
+    colour: '#1b8a52',
     description: 'A ticker of today’s biggest stock gainers, losers or most traded, or your own tickers.',
     icon: TrendingUpDown,
     Component: MoversWidget,
@@ -220,6 +252,7 @@ export const WIDGETS: Record<string, WidgetInfo> = {
   },
   camera: {
     title: 'Front door',
+    colour: '#2f3a56',
     description: 'The front-door camera, live (administrators only). Adding it sets up what it needs.',
     icon: Cctv,
     Component: CameraWidget,

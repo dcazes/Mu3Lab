@@ -5,7 +5,7 @@ Single sign-on is a paid n8n feature, so Authentik guards the address
 whoever opens it first to create the owner; Mu3Lab answers that same request
 (``POST /rest/owner/setup``) on the loopback port with the owner's Authentik
 email and a generated password, which goes to their vault for Bitwarden to fill
-at n8n's address. Checked against n8n 2.48.5 (owner.controller.ts).
+at n8n's address. Checked against n8n 3.7.5 (owner.controller.ts).
 """
 
 from __future__ import annotations

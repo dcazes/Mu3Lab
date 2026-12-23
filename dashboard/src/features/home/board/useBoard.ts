@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
   api,
@@ -10,6 +10,7 @@ import {
   type HomeWidget,
   type HomeWidgetKind,
   postApi,
+  postJsonApi,
   putJsonApi,
 } from '../../../api';
 import { errorText } from '../../../lib/format';
@@ -43,6 +44,8 @@ const HISTORY = 100;
 // The grid reports one drag as a few changes in a row (the widget, the ones it pushed, the group it
 // left): changes this close together join one step.
 const JOINED = 300;
+// Outside arranging, a change is saved right away; typing (a widget's name) waits for a short pause.
+const TYPING = 500;
 
 /** A board route's address: the board's own machine and, when given, its tab (``?machine=&tab=``). */
 export function boardPath(route: string, machine: string, tab = '') {
@@ -137,10 +140,10 @@ export function collapsedLayout(widgets: readonly Widget[]): Widget[] {
   return widgets.map((widget) => at.get(widget.id) ?? widget);
 }
 
-/** Widgets that `fixed` now covers move down, as far as they must; so does anything they then cover. */
-function pushedAside(widgets: Widget[], fixed: string): Widget[] {
-  const settled = widgets.filter((widget) => widget.id === fixed);
-  const rest = widgets.filter((widget) => widget.id !== fixed).sort((a, b) => a.y - b.y || a.x - b.x);
+/** Widgets that the `fixed` ones now cover move down, as far as they must; so does anything they then cover. */
+function pushedAside(widgets: Widget[], ...fixed: string[]): Widget[] {
+  const settled = widgets.filter((widget) => fixed.includes(widget.id));
+  const rest = widgets.filter((widget) => !fixed.includes(widget.id)).sort((a, b) => a.y - b.y || a.x - b.x);
   for (const widget of rest) {
     let spot = widget;
     while (settled.some((other) => overlaps(other, spot))) spot = { ...spot, y: spot.y + 1 };
@@ -167,6 +170,47 @@ function changeList(widgets: Widget[], group: string | undefined, change: (list:
   return grown ? pushedAside(next, group) : next;
 }
 
+/**
+ * One widget in a new size: it keeps its corner when it can, the widgets it now covers line up in the
+ * rows right under it, from the left, and everything below makes room.
+ */
+export function resized(widgets: Widget[], id: string, size: { w: number; h: number }, columns: number): Widget[] {
+  const old = widgets.find((widget) => widget.id === id);
+  if (!old) return widgets;
+  const w = Math.min(columns, size.w);
+  const next = { ...old, w, h: size.h, x: Math.max(0, Math.min(columns - w, old.x)) };
+  const covered = widgets
+    .filter((widget) => widget.id !== id && overlaps(widget, next))
+    .sort((a, b) => a.y - b.y || a.x - b.x);
+  const under: Widget[] = [];
+  for (const widget of covered) {
+    const spot = firstFree(under, widget.w, widget.h, columns);
+    under.push({ ...widget, x: spot.x, y: spot.y });
+  }
+  const at = new Map(under.map((widget) => [widget.id, { ...widget, y: widget.y + next.y + next.h }]));
+  return pushedAside(
+    widgets.map((widget) => (widget.id === id ? next : (at.get(widget.id) ?? widget))),
+    id,
+    ...at.keys(),
+  );
+}
+
+/** Every widget moved up as far as it goes, top first: what gravity keeps true. */
+function packed(widgets: Widget[]): Widget[] {
+  const settled: Widget[] = [];
+  for (const widget of [...widgets].sort((a, b) => a.y - b.y || a.x - b.x)) {
+    let y = widget.y;
+    while (y > 0 && !settled.some((other) => overlaps(other, { ...widget, y: y - 1 }))) y -= 1;
+    settled.push({ ...widget, y });
+  }
+  const at = new Map(settled.map((widget) => [widget.id, widget]));
+  return widgets.map((widget) => at.get(widget.id) ?? widget);
+}
+
+/** Widgets in the order a phone shows them: the person's own, else the computer's, top-left first. */
+export const phoneOrder = <T extends Pick<Widget, 'x' | 'y' | 'phone_order'>>(widgets: readonly T[]): T[] =>
+  [...widgets].sort((a, b) => (a.phone_order ?? Infinity) - (b.phone_order ?? Infinity) || a.y - b.y || a.x - b.x || 0);
+
 /** How many columns a list of widgets has: the board's, or a group's width. */
 const columnsOf = (draft: Draft, group?: string) =>
   group ? (draft.widgets.find((widget) => widget.id === group)?.w ?? draft.columns) : draft.columns;
@@ -177,7 +221,7 @@ const withNewIds = (widget: Widget): Widget => ({
   children: widget.children?.map((child) => ({ ...child, id: newId(child.kind) })),
 });
 
-interface Draft {
+export interface Draft {
   columns: number;
   placement: Placement;
   widgets: Widget[];
@@ -213,8 +257,9 @@ export function useBoard() {
   const tab = chosen.machine === machine ? chosen.tab : '';
   const setTabState = useCallback((next: string) => setChosen({ machine, tab: next }), [machine]);
   const { data, error, loading, reload } = useApi<HomeBoard>(boardPath('board', machine, tab));
-  // A board shown outside edit mode can still change a widget's setting (fold a group): shown at once, then saved.
-  const [folds, setFolds] = useState<ReadonlyMap<string, Record<string, unknown>>>(new Map());
+  // Outside arranging, a change (a size, a setting, a widget added or removed) is drawn at once and
+  // saved right behind it: this is the board as changed, until the saved one is back.
+  const [changing, setChanging] = useState<Draft | null>(null);
   const shownTab = data?.tab ?? '';
   const [editor, setEditor] = useState<Editor>({ draft: null, past: [], future: [], revision: 0, stamp: 0 });
   const [saving, setSaving] = useState(false);
@@ -222,20 +267,16 @@ export function useBoard() {
   const [tidyRequest, setTidyRequest] = useState(0);
   const { draft } = editor;
   const editing = draft !== null;
-  const saved: Draft = useMemo(() => {
-    const patched = (widget: Widget) =>
-      folds.has(widget.id) ? { ...widget, settings: { ...widget.settings, ...folds.get(widget.id) } } : widget;
-    const widgets = (data?.widgets ?? []).map((widget) => ({
-      ...patched(widget),
-      ...(widget.children ? { children: widget.children.map(patched) } : {}),
-    }));
-    return {
+  const stored: Draft = useMemo(
+    () => ({
       columns: data?.columns ?? BASE,
       placement: data?.placement ?? 'free',
-      widgets,
+      widgets: data?.widgets ?? [],
       look: lookOf(data?.look),
-    };
-  }, [data, folds]);
+    }),
+    [data],
+  );
+  const saved = changing ?? stored;
   const current = draft ?? saved;
   // Whether leaving edit mode would lose anything: undone back to the start counts as unchanged.
   const changed = useMemo(
@@ -253,7 +294,7 @@ export function useBoard() {
    * `amend`: a report from the grid, which joins the step taken just before it when that was part of the
    * same drag (a widget dropped in, and the ones it pushed aside), so one Undo takes back both.
    */
-  const commit = useCallback((change: (draft: Draft) => Draft | null, redraw = true, amend = false) => {
+  const arrange = useCallback((change: (draft: Draft) => Draft | null, redraw = true, amend = false) => {
     setEditor((state) => {
       if (state.draft === null) return state;
       const next = change(state.draft);
@@ -269,6 +310,63 @@ export function useBoard() {
       };
     });
   }, []);
+
+  // What is waiting to be saved, and the saves on their way, one after another.
+  const waiting = useRef<Draft | null>(null);
+  const timer = useRef(0);
+  const sending = useRef<Promise<unknown>>(Promise.resolve());
+  const send = useCallback(() => {
+    window.clearTimeout(timer.current);
+    sending.current = sending.current.then(async () => {
+      const next = waiting.current;
+      if (!next) return;
+      let kept = true;
+      try {
+        await putJsonApi<HomeBoard>(boardPath('board', machine), { ...next, tab: shownTab });
+        await reload();
+      } catch (cause) {
+        kept = false;
+        toast.error(`That was not saved: ${errorText(cause)}`);
+      }
+      // Something newer changed meanwhile: its own save follows, and the board stays as it shows.
+      if (waiting.current !== next) return;
+      waiting.current = null;
+      setChanging(null);
+      if (!kept) setEditor((state) => ({ ...state, revision: state.revision + 1 }));
+    });
+    return sending.current;
+  }, [reload, shownTab, machine]);
+  const latestSend = useRef(send);
+  useLayoutEffect(() => {
+    latestSend.current = send;
+  });
+  // Leaving Home while a name was just typed: it is saved on the way out.
+  useEffect(() => () => void (waiting.current && latestSend.current()), []);
+
+  /** The board now, for a change that offers Undo. */
+  const latestBoard = useRef<Draft>(current);
+  useLayoutEffect(() => {
+    latestBoard.current = current;
+  });
+  const loaded = Boolean(data);
+  const commit = useCallback(
+    (change: (draft: Draft) => Draft | null, redraw = true, amend = false, typing = false) => {
+      if (editing) {
+        arrange(change, redraw, amend);
+        return;
+      }
+      if (!loaded) return;
+      const before = waiting.current ?? latestBoard.current;
+      const next = change(before);
+      if (next === null || next === before) return;
+      waiting.current = next;
+      setChanging(next);
+      if (redraw) setEditor((state) => ({ ...state, revision: state.revision + 1 }));
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => void latestSend.current(), typing ? TYPING : 0);
+    },
+    [editing, arrange, loaded],
+  );
 
   const startEditing = useCallback(
     () => setEditor((state) => ({ ...state, draft: saved, past: [], future: [] })),
@@ -309,40 +407,29 @@ export function useBoard() {
     [],
   );
 
-  /** A new widget: on the board, or in `group`; where it was dropped when that space is free. */
+  /** A new widget in the first free space, in the size and with the settings chosen for it. */
   const add = useCallback(
-    (kind: WidgetKind, at?: { x: number; y: number }, amend = false, group?: string) => {
+    (kind: WidgetKind, { size, settings }: { size?: { w: number; h: number }; settings?: object } = {}) => {
       const id = newId(kind.kind);
-      const into = isGroup(kind) ? undefined : group;
-      commit(
-        (draft) => {
-          const columns = columnsOf(draft, into);
-          const w = Math.min(columns, scaled(kind.w, draft.columns, base));
-          const h = isGroup(kind) ? groupHeight([]) : kind.h;
-          const widget: Widget = {
-            id,
-            kind: kind.kind,
-            x: 0,
-            y: 0,
-            w,
-            h,
-            hide_on_phone: false,
-            settings: isGroup(kind) ? { title: 'Group' } : {},
-            ...(isGroup(kind) ? { children: [] } : {}),
-          };
-          return {
-            ...draft,
-            widgets: changeList(draft.widgets, into, (list) => {
-              const wanted = at && { x: Math.max(0, Math.min(columns - w, at.x)), y: Math.max(0, at.y), w, h };
-              const spot =
-                wanted && !list.some((other) => overlaps(other, wanted)) ? wanted : firstFree(list, w, h, columns);
-              return [...list, { ...widget, ...spot }];
-            }),
-          };
-        },
-        true,
-        amend,
-      );
+      commit((draft) => {
+        const w = Math.min(draft.columns, size?.w ?? scaled(kind.w, draft.columns, base));
+        const h = isGroup(kind) ? groupHeight([]) : (size?.h ?? kind.h);
+        const widget: Widget = {
+          id,
+          kind: kind.kind,
+          x: 0,
+          y: 0,
+          w,
+          h,
+          hide_on_phone: false,
+          settings: (isGroup(kind) ? { title: 'Group', ...settings } : { ...settings }) as Widget['settings'],
+          ...(isGroup(kind) ? { children: [] } : {}),
+        };
+        return {
+          ...draft,
+          widgets: [...draft.widgets, { ...widget, ...firstFree(draft.widgets, w, h, draft.columns) }],
+        };
+      });
       return id;
     },
     [commit, base],
@@ -400,7 +487,38 @@ export function useBoard() {
           };
         },
         ['x', 'y', 'w', 'h'].some((key) => key in patch),
+        false,
+        'title' in patch || 'settings' in patch,
       ),
+    [commit],
+  );
+  /** A size chosen by name (``resized``). */
+  const resize = useCallback(
+    (id: string, size: { w: number; h: number }) =>
+      commit((draft) => {
+        const found = locate(draft.widgets, id);
+        if (!found) return null;
+        const columns = columnsOf(draft, found.group?.id);
+        const widgets = changeList(draft.widgets, found.group?.id, (list) => {
+          const next = resized(list, id, size, columns);
+          return draft.placement === 'gravity' ? packed(next) : next;
+        });
+        return { ...draft, widgets };
+      }),
+    [commit],
+  );
+  /** The phone's own order: these widgets (the board's, or one group's), first to last. */
+  const orderOnPhone = useCallback(
+    (ids: readonly string[], group?: string) =>
+      commit((draft) => {
+        const at = new Map(ids.map((id, index) => [id, index]));
+        return {
+          ...draft,
+          widgets: changeList(draft.widgets, group, (list) =>
+            list.map((item) => (at.has(item.id) ? { ...item, phone_order: at.get(item.id) } : item)),
+          ),
+        };
+      }, false),
     [commit],
   );
   /** The grid's arrangement after a drag, a resize or tidying up: of the board, or of one group's widgets. */
@@ -479,81 +597,102 @@ export function useBoard() {
     if (draft === null) return true;
     setSaving(true);
     try {
+      await sending.current;
       await putJsonApi<HomeBoard>(boardPath('board', machine), { ...draft, tab: shownTab });
       await reload();
       setEditor((state) => ({ ...state, draft: null, past: [], future: [], revision: state.revision + 1 }));
       return true;
     } catch (cause) {
-      toast.error(`Your board was not saved: ${errorText(cause)}`);
+      toast.error(`Your page was not saved: ${errorText(cause)}`);
       return false;
     } finally {
       setSaving(false);
     }
   }, [draft, reload, shownTab, machine]);
 
+  /** Back to where this board started. While arranging that is one more step, which Undo takes back. */
   const reset = useCallback(async () => {
     try {
       const fresh = await deleteApi<HomeBoard>(boardPath('board', machine, shownTab));
       await reload();
-      // Starting over is one more step: Undo brings the person's own board back.
-      commit(() => ({
+      const next = {
         columns: fresh.columns,
         placement: fresh.placement,
         widgets: fresh.widgets,
         look: lookOf(fresh.look),
-      }));
+      };
+      if (editing) commit(() => next);
+      else setEditor((state) => ({ ...state, revision: state.revision + 1 }));
+      return true;
     } catch (cause) {
-      toast.error(`The board was not reset: ${errorText(cause)}`);
+      toast.error(`The page was not reset: ${errorText(cause)}`);
+      return false;
     }
-  }, [reload, commit, shownTab, machine]);
+  }, [reload, commit, editing, shownTab, machine]);
 
   /**
-   * Change part of one widget's settings: while arranging, as one more step; otherwise drawn at once
-   * and saved with the board straight away (a group folded, the chat the Ask widget uses, the Search
-   * widget's mode), so the choice follows the person to every device.
+   * Change part of one widget's settings right on it (a group folded, the chat the Ask widget uses,
+   * the Search widget's mode), so the choice follows the person to every device.
    */
   const setSetting = useCallback(
-    async (id: string, patch: Record<string, unknown>) => {
-      if (draft !== null) {
-        commit((current) => {
-          const found = locate(current.widgets, id);
-          if (!found) return null;
-          const settings = { ...found.widget.settings, ...patch };
-          return {
-            ...current,
-            widgets: changeList(current.widgets, found.group?.id, (list) =>
-              list.map((item) => (item.id === id ? { ...item, settings } : item)),
-            ),
-          };
-        }, false);
-        return;
-      }
-      if (!data) return;
-      setFolds((current) => new Map(current).set(id, patch));
-      const widgets = data.widgets.map((widget) => {
-        const patched = (item: Widget) =>
-          item.id === id ? { ...item, settings: { ...item.settings, ...patch } } : item;
-        return { ...patched(widget), children: widget.children?.map(patched) };
-      });
+    (id: string, patch: Record<string, unknown>) =>
+      commit((current) => {
+        const found = locate(current.widgets, id);
+        if (!found) return null;
+        const settings = { ...found.widget.settings, ...patch } as Widget['settings'];
+        return {
+          ...current,
+          widgets: changeList(current.widgets, found.group?.id, (list) =>
+            list.map((item) => (item.id === id ? { ...item, settings } : item)),
+          ),
+        };
+      }, false),
+    [commit],
+  );
+
+  /** Put the board back as it was (Undo after a change made outside arranging). */
+  const restore = useCallback((before: Draft) => commit(() => before), [commit]);
+
+  /** Take a widget to another of the person's boards, in its first free space there. */
+  const sendTo = useCallback(
+    async (id: string, target: string) => {
+      const found = locate(latestBoard.current.widgets, id);
+      if (!found) return false;
       try {
+        const other = await api<HomeBoard>(boardPath('board', machine, target));
+        const w = scaled(found.widget.w, other.columns, latestBoard.current.columns);
+        const moved = { ...withNewIds(found.widget), ...firstFree(other.widgets, w, found.widget.h, other.columns) };
         await putJsonApi<HomeBoard>(boardPath('board', machine), {
-          columns: data.columns,
-          placement: data.placement,
-          widgets,
-          tab: data.tab,
+          columns: other.columns,
+          placement: other.placement,
+          widgets: [...other.widgets, { ...moved, phone_order: null }],
+          tab: target,
         });
-        await reload();
       } catch (cause) {
-        toast.error(`That was not saved: ${errorText(cause)}`);
-      } finally {
-        setFolds((current) => {
-          const next = new Map(current);
-          next.delete(id);
-          return next;
-        });
+        toast.error(`It was not moved: ${errorText(cause)}`);
+        return false;
+      }
+      remove(id);
+      return true;
+    },
+    [remove, machine],
+  );
+
+  /** Take the new ready-made layout for this board, or keep the person's own; not asked again. */
+  const answerLayout = useCallback(
+    async (use: boolean) => {
+      const before = latestBoard.current;
+      try {
+        await postJsonApi<HomeBoard>(boardPath('board/layout', machine), { tab: shownTab, use });
+        await reload();
+        if (!use) return;
+        setEditor((state) => ({ ...state, revision: state.revision + 1 }));
+        toast.success('This page has the new layout.', { action: { label: 'Undo', onClick: () => restore(before) } });
+      } catch (cause) {
+        toast.error(`The page was not changed: ${errorText(cause)}`);
       }
     },
-    [data, draft, reload, commit, machine],
+    [reload, restore, shownTab, machine],
   );
 
   /** Show another of the person's boards. While arranging, this board is saved first and arranging goes on there. */
@@ -562,6 +701,7 @@ export function useBoard() {
       if (id === (shownTab || tab)) return;
       const arranging = draft !== null;
       if (arranging && !(await save())) return;
+      await sending.current;
       setTabState(id);
       // Remembered with the person, so Home opens on it next time; only a convenience if it fails.
       putJsonApi(boardPath('board/shown', machine), { tab: id }).catch(() => undefined);
@@ -576,7 +716,7 @@ export function useBoard() {
           revision: state.revision + 1,
         }));
       } catch (cause) {
-        toast.error(`That board could not be opened for arranging: ${errorText(cause)}`);
+        toast.error(`That page could not be opened for arranging: ${errorText(cause)}`);
       }
     },
     [shownTab, tab, draft, save, machine, setTabState],
@@ -595,7 +735,7 @@ export function useBoard() {
         } else await reload();
         return result.tabs;
       } catch (cause) {
-        toast.error(`Your boards were not changed: ${errorText(cause)}`);
+        toast.error(`Your pages were not changed: ${errorText(cause)}`);
         return null;
       }
     },
@@ -615,10 +755,10 @@ export function useBoard() {
     try {
       await postApi<HomeBoard>(boardPath('board/household', machine, shownTab));
       await reload();
-      toast.success('This board is now the household board. New people start from it.');
+      toast.success('This page is now the household page. New people start from it.');
       return true;
     } catch (cause) {
-      toast.error(`The board was not shared: ${errorText(cause)}`);
+      toast.error(`The page was not shared: ${errorText(cause)}`);
       return false;
     }
   }, [save, reload, shownTab, machine]);
@@ -627,7 +767,7 @@ export function useBoard() {
     try {
       await deleteApi<HomeBoard>(boardPath('board/household', machine));
       await reload();
-      toast.success('The household board is no longer shared. New people start from the starter board.');
+      toast.success('The household page is no longer shared. New people start from the Today page.');
     } catch (cause) {
       toast.error(`That did not change: ${errorText(cause)}`);
     }
@@ -641,6 +781,15 @@ export function useBoard() {
     switchTab,
     saveTabs,
     setSetting,
+    resize,
+    orderOnPhone,
+    restore,
+    sendTo,
+    /** The board as it shows now, to put back with ``restore``. */
+    now: () => latestBoard.current,
+    /** A ready-made layout made since the person arranged this board, not answered yet. */
+    newLayout: data?.new_layout ?? false,
+    answerLayout,
     setLook,
     shareHousehold,
     stopHousehold,

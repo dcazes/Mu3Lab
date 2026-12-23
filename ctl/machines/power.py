@@ -318,14 +318,18 @@ def wake(
 def refresh_chat(machine: registry.Machine, state: ControlState, log: Log) -> None:
     """Mark the assistants of the machine's apps "(asleep)" in chat, or back, when it sleeps or wakes.
 
-    Only when an app with a chat assistant runs there. A convenience: chat's hourly sync catches up,
+    Only when an app with a chat assistant, or one chat searches or speaks with, runs there. A convenience: chat's hourly sync catches up,
     so a failure is logged and never fails the sleep or wake.
     """
     placed = {app for app, machine_id in state.placements().items() if machine_id == machine.id}
     try:
-        if not any(app.id in placed and app.manifest.chat.assistant for app in cached().apps):
+        from ctl.chat.chat_ops import HELPERS, sync_agents
+
+        if not any(
+            app.id in placed and (app.manifest.chat.assistant or set(HELPERS) & set(app.manifest.capabilities))
+            for app in cached().apps
+        ):
             return
-        from ctl.chat.chat_ops import sync_agents
 
         ok, detail = sync_agents(log)
     except Exception as exc:  # any failure here must leave the sleep or wake standing

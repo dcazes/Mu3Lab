@@ -499,6 +499,22 @@ class Guard(unittest.TestCase):
             home_guard.step_down(paths, 5, lambda _line: None, finish=lambda _p, _log: None)
         self.assertEqual({item["name"] for item in start.call_args.args[0]}, {"immich", "mcp-immich-photo-manager"})
 
+    def test_stepping_down_lets_the_newer_home_in_even_when_its_line_was_lost(self) -> None:
+        """An undone move takes the line out again, and homes from before this was fixed never had it."""
+        paths = self.home_with_a_stand_in()
+        (paths.state / standby.KIT).mkdir()
+        (paths.state / standby.KIT / "agent.json").write_text('{"home_tailnet_ip": "100.64.0.2"}')
+        (paths.state / "ssh").mkdir()
+        (paths.state / "ssh" / "id_ed25519.pub").write_text(f"ssh-ed25519 {'A' * 68} mu3lab-home\n")
+        with (
+            patch("pathlib.Path.home", return_value=paths.root),
+            patch("ctl.machines.core_move.stop_core"),
+        ):
+            home_guard.step_down(paths, 5, lambda _line: None, finish=lambda _p, _log: None)
+        lines = (paths.root / ".ssh" / "authorized_keys").read_text().splitlines()
+        self.assertEqual(len(lines), 1)
+        self.assertIn('from="100.64.0.2"', lines[0])
+
     def test_without_a_kit_it_does_not_step_down(self) -> None:
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)

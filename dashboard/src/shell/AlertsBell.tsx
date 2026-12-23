@@ -1,4 +1,4 @@
-import { Bell, CircleCheck, Info, Settings, TriangleAlert } from 'lucide-react';
+import { Bell, CircleCheck, History, Info, Settings, TriangleAlert } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { ShowMore } from '../components/ShowMore';
 import type { AlertItem, AlertsResponse } from '../api';
@@ -6,6 +6,7 @@ import { postJsonApi } from '../api/client';
 import { navigate } from '../lib/router';
 import { useApi } from '../lib/useApi';
 import { usePopover } from '../lib/usePopover';
+import { useIsAdmin } from '../state/dashboard';
 
 const REFRESH_MS = 60_000;
 
@@ -60,6 +61,7 @@ export function AlertsBell({ placement = 'up' }: { placement?: 'up' | 'down' }) 
   const [shown, setShown] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   const id = useId();
+  const admin = useIsAdmin();
   const alerts = data?.alerts ?? [];
   // What still needs someone stays in sight; of the rest, the newest three do.
   const needsYou = alerts.filter((alert) => alert.severity === 'problem' && !alert.resolved_at);
@@ -131,6 +133,19 @@ export function AlertsBell({ placement = 'up' }: { placement?: 'up' | 'down' }) 
             </div>
           ) : (
             <p className="alerts-empty">Nothing needs you. Mu3Lab tells you here, and on your phone if you like.</p>
+          )}
+          {admin && (
+            <button
+              type="button"
+              className="alerts-all"
+              onClick={() => {
+                setShown(false);
+                navigate('/settings/activity');
+              }}
+            >
+              <History aria-hidden="true" />
+              Everything that happened
+            </button>
           )}
         </section>
       )}

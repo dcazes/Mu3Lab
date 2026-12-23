@@ -102,3 +102,29 @@ mobile:
     - Connect your phone to the Mu3Lab tailnet, or to your home Wi-Fi.
     - Open the address shown on this page (the home address at home); Bitwarden fills in your Jellyfin login.
     - Search for a film or show and tap Request.
+chat:
+  assistant:
+    title: Seerr
+    description: Find a film or show, ask for it, and see where your requests are.
+    # Suggested first questions, shown on a new chat with this assistant.
+    starters:
+    - "Is the new Dune film available?"
+    - "Ask for the next season of my show"
+    - "Where are my requests?"
+    - "Find a good comedy series we don't have"
+    instructions: Help the person find films and shows and ask for them in Seerr. Check whether one is already in the
+      library or already asked for before requesting it, and confirm the title and year, and the seasons for a show. To
+      watch something that is ready, point them to Jellyfin. Use only Seerr tools assigned to this agent.
+    faq:
+    - question: "What is Seerr for?"
+      answer: "Asking for films and shows. Once a request is approved, it is downloaded and appears in Jellyfin."
+    - question: "Why is my request waiting?"
+      answer: "An administrator approves other people's requests. Administrators' own requests go straight through."
+    - question: "How long does it take?"
+      answer: "Often within the hour once it is approved, if a good copy exists. A film still in cinemas waits until it is released."
+    - question: "Can I ask for something from here?"
+      answer: "Yes. Requests made in chat are in your name, just like the ones you make in Seerr."
+    - question: "How do I sign in to Seerr?"
+      answer: "With your Jellyfin login. Mu3Lab saved it to your vault, so Bitwarden fills it in."
+  connectors:
+  - seerr-community

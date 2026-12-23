@@ -18,9 +18,10 @@ import { useEffect, useState } from 'react';
 import type { AlertSettingsResponse, OkResponse } from '../../api';
 import { postJsonApi, putJsonApi } from '../../api/client';
 import { Button } from '../../components/Button';
-import { Callout, Card, PageHeader } from '../../components/Layout';
+import { Card, PageHeader } from '../../components/Layout';
 import { Segmented } from '../../components/Segmented';
-import { Flow, setDriveWarning, Summary } from '../../components/Viz';
+import { RowGroup, SettingRow } from '../../components/SettingRow';
+import { setDriveWarning, Summary } from '../../components/Viz';
 import { toastUndo } from '../../lib/undo';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
@@ -99,13 +100,11 @@ export function NotificationsSettings() {
       shown.kinds.filter((item) => item.muted).map((item) => item.id),
     );
   };
-  const others = (shown?.devices.length ?? 0) - (on ? 1 : 0);
 
   return (
     <>
       <PageHeader
         title="Notifications"
-        description="Mu3Lab speaks up when something needs you: a backup that failed, a drive filling up, an app that stopped. Alerts always show in the bell; here you choose where else they reach you."
         help={
           <>
             <p>
@@ -119,109 +118,83 @@ export function NotificationsSettings() {
         }
       />
       {shown && (
-        <Summary
-          tone={shown.devices.length ? 'green' : 'gray'}
-          picture={
-            // Where an alert goes: the bell always, then this device, then your other ones.
-            <Flow
-              label="Where alerts reach you"
-              steps={[
-                { key: 'bell', icon: <Bell aria-hidden />, title: 'The bell', detail: 'Always', tone: 'green' },
-                {
-                  key: 'here',
-                  icon: <Monitor aria-hidden />,
-                  title: 'This device',
-                  detail: on
-                    ? 'Gets them'
-                    : !shown.push_available
-                      ? 'Not ready yet'
-                      : blocker
-                        ? 'Not on this browser'
-                        : 'Off',
-                  tone: on ? 'green' : 'gray',
-                },
-                {
-                  key: 'others',
-                  icon: <Smartphone aria-hidden />,
-                  title: 'Your other devices',
-                  detail: others ? `${others} ${others === 1 ? 'gets' : 'get'} them` : 'None',
-                  tone: others ? 'green' : 'gray',
-                },
-              ]}
-            />
-          }
-        >
+        <Summary tone={shown.devices.length ? 'green' : 'gray'}>
           {shown.devices.length
             ? `Alerts reach ${shown.devices.length} ${shown.devices.length === 1 ? 'device' : 'devices'}${on ? ', this one included' : ''}, and always show in the bell.`
-            : 'Alerts only show in the bell, no phone or computer is set up to hear them.'}
+            : 'Alerts only show in the bell: no phone or computer is set up to get them.'}
         </Summary>
       )}
-      <Card
-        title="This device"
-        description="Get alerts here even when Mu3Lab isn’t open. The message goes straight to this device, encrypted, through its maker’s notification service."
-      >
-        {!shown ? null : !shown.push_available ? (
-          <Callout title="Not ready yet">
-            Phone and computer notifications need Mu3Lab’s installer to run once more (./install.sh).
-          </Callout>
-        ) : blocker ? (
-          <Callout title="Not on this browser">{blocker}</Callout>
-        ) : (
-          <div className="row-actions">
-            {on ? (
-              <>
+      <RowGroup title="Where alerts reach you">
+        <SettingRow
+          icon={<Bell className="row-icon" aria-hidden="true" />}
+          label="The bell"
+          hint="In Mu3Lab itself, on every page."
+          value="Always"
+        />
+        {shown && (
+          <SettingRow
+            icon={<Monitor className="row-icon" aria-hidden="true" />}
+            label="This device"
+            hint={
+              !shown.push_available
+                ? 'Not ready yet: phone and computer notifications need Mu3Lab’s installer to run once more (./install.sh).'
+                : (blocker ?? 'Even when Mu3Lab isn’t open. The message is encrypted on its way here.')
+            }
+            value={on ? 'On' : 'Off'}
+            action={
+              shown.push_available &&
+              !blocker &&
+              (on ? (
+                <>
+                  <Button
+                    size="sm"
+                    icon={Send}
+                    loading={pending === 'test'}
+                    onClick={() =>
+                      void run(
+                        'test',
+                        () => postJsonApi<OkResponse>('/api/v1/alerts/devices/test', {}),
+                        (result) => result.message ?? 'Sent.',
+                      )
+                    }
+                  >
+                    Send a test
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    loading={pending === 'off'}
+                    onClick={() => void run('off', turnOffHere).then(update)}
+                  >
+                    Turn off here
+                  </Button>
+                </>
+              ) : (
                 <Button
-                  icon={Send}
-                  loading={pending === 'test'}
+                  size="sm"
+                  variant="primary"
+                  icon={BellRing}
+                  loading={pending === 'on'}
                   onClick={() =>
-                    void run(
-                      'test',
-                      () => postJsonApi<OkResponse>('/api/v1/alerts/devices/test', {}),
-                      (result) => result.message ?? 'Sent.',
-                    )
+                    void run('on', () => turnOnHere(shown.public_key), 'Alerts will reach this device.').then(update)
                   }
                 >
-                  Send a test
+                  Turn on notifications here
                 </Button>
-                <Button
-                  variant="ghost"
-                  loading={pending === 'off'}
-                  onClick={() => void run('off', turnOffHere).then(update)}
-                >
-                  Turn off here
-                </Button>
-              </>
-            ) : (
-              <Button
-                variant="primary"
-                icon={BellRing}
-                loading={pending === 'on'}
-                onClick={() =>
-                  void run('on', () => turnOnHere(shown.public_key), 'Alerts will reach this device.').then(update)
-                }
-              >
-                Turn on notifications here
-              </Button>
-            )}
-          </div>
+              ))
+            }
+          />
         )}
-      </Card>
-      {shown && shown.devices.length > 0 && (
-        <Card title="Your devices" description="Every phone and computer where you turned notifications on.">
-          <ul className="device-list">
-            {shown.devices.map((device) => (
-              <li key={device.id}>
-                <Smartphone aria-hidden="true" />
-                <span>
-                  <b>
-                    {device.device}
-                    {device.id === here ? ' (this device)' : ''}
-                  </b>
-                  <small>
-                    Since {when(device.created_at)}
-                    {device.last_sent_at ? ` · last alert ${when(device.last_sent_at)}` : ''}
-                  </small>
-                </span>
+        {shown?.devices
+          .filter((device) => device.id !== here)
+          .map((device) => (
+            <SettingRow
+              key={device.id}
+              icon={<Smartphone className="row-icon" aria-hidden="true" />}
+              label={device.device}
+              hint={`Since ${when(device.created_at)}${device.last_sent_at ? ` · last alert ${when(device.last_sent_at)}` : ''}`}
+              value="On"
+              action={
                 <Button
                   variant="ghost"
                   size="sm"
@@ -230,20 +203,16 @@ export function NotificationsSettings() {
                   loading={pending === device.id}
                   onClick={() =>
                     void run(device.id, () =>
-                      device.id === here
-                        ? turnOffHere()
-                        : postJsonApi<AlertSettingsResponse>('/api/v1/alerts/devices/remove', { id: device.id }),
+                      postJsonApi<AlertSettingsResponse>('/api/v1/alerts/devices/remove', { id: device.id }),
                     ).then(update)
                   }
                 />
-              </li>
-            ))}
-          </ul>
-        </Card>
-      )}
+              }
+            />
+          ))}
+      </RowGroup>
       {shown && (
         <>
-          <p className="muted">Turn off a kind to keep it in the bell only.</p>
           {GROUPS.map((group, index) => {
             // A kind the groups do not know yet lands under Changes.
             const known = GROUPS.flatMap((item) => Object.keys(item.kinds));

@@ -80,8 +80,8 @@ chat:
     - "Where did we travel last year?"
     - "Start planning a weekend trip"
     - "Which places are on our wish list?"
-    instructions: Help plan and review AdventureLog trips. Do not claim to have accessed live data unless a reviewed
-      AdventureLog tool is assigned. Ask before changing data.
+    instructions: Help plan and review AdventureLog trips. You can list trips and saved places and start a
+      new trip; adding places, dates or notes to a trip is done in AdventureLog. Ask before changing data.
     faq:
     - question: "What is AdventureLog for?"
       answer: "Planning and remembering trips: places you've been or want to go, with dates, notes, photos and maps, grouped into collections."

@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { Toaster } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { AppDetailPage } from './features/apps/AppDetailPage';
@@ -51,14 +52,22 @@ const BOARD = {
 };
 
 describe('Home board', () => {
-  it('shows the board, and Edit adds a widget that Done saves', async () => {
-    const fetchMock = stubFetch((path, init) => {
-      if (path === '/api/v1/home/board' && init?.method === 'PUT')
-        return { ...BOARD, widgets: JSON.parse(String(init.body)).widgets };
-      if (path === '/api/v1/home/board') return BOARD;
-      if (path.startsWith('/api/v1/home/stocks')) return { ok: true, quotes: [] };
-      return {};
+  const saves = (fetchMock: ReturnType<typeof stubFetch>) =>
+    fetchMock.mock.calls
+      .filter(([path, init]) => path === '/api/v1/home/board' && init?.method === 'PUT')
+      .map(([, init]) => JSON.parse(String(init!.body)).widgets as { kind: string; w: number; h: number }[]);
+  /** A server that keeps what is saved. */
+  const keeping = (start = BOARD) => {
+    let board = start;
+    return stubFetch((path, init) => {
+      if (path !== '/api/v1/home/board') return {};
+      if (init?.method === 'PUT') board = { ...board, widgets: JSON.parse(String(init.body)).widgets };
+      return board;
     });
+  };
+
+  it('shows the page, and adds a widget from the gallery in the size and with the settings chosen', async () => {
+    const fetchMock = keeping();
     const immich = service('immich', 'Immich', 'optional', {
       identity: identity({ launch_url: 'https://host/immich' }),
     });
@@ -72,37 +81,73 @@ describe('Home board', () => {
       within(screen.getByRole('article', { name: 'Weather' })).getByRole('button', { name: 'Choose a place' }),
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
-    // A phone-sized window waits to be asked for the list, so it never covers the board.
-    fireEvent.click(screen.getByRole('button', { name: 'Add widget' }));
-    const panel = screen.getByRole('complementary', { name: 'Add a widget' });
-    // Choosing a name shows it with Add. Apps belongs on a board once.
-    fireEvent.click(within(panel).getByRole('button', { name: /^Apps/ }));
-    expect(within(panel).getByRole('button', { name: 'Already on your board' })).toBeDisabled();
-    fireEvent.click(within(panel).getByRole('button', { name: /^Stocks/ }));
-    fireEvent.click(within(panel).getByRole('button', { name: 'Add to board' }));
-    // A widget with settings opens them straight away.
-    // It drops down from the new widget's gear once the grid has drawn it.
-    const settings = await screen.findByRole('dialog', { name: 'Stocks settings' });
-    fireEvent.change(within(settings).getByRole('textbox', { name: 'Ticker symbol' }), { target: { value: 'aapl' } });
-    fireEvent.click(within(settings).getByRole('button', { name: 'Add' }));
-    expect(within(settings).getByRole('button', { name: 'Remove AAPL' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith('/api/v1/home/board', expect.objectContaining({ method: 'PUT' })),
+    fireEvent.click(screen.getByRole('button', { name: 'Add a widget' }));
+    const gallery = screen.getByRole('dialog', { name: 'Add a widget' });
+    // Apps belongs on a page once.
+    fireEvent.change(within(gallery).getByRole('searchbox'), { target: { value: 'apps' } });
+    fireEvent.click(within(gallery).getByRole('button', { name: /^Apps/ }));
+    expect(within(gallery).getByRole('button', { name: 'Already on this page' })).toBeDisabled();
+    fireEvent.click(within(gallery).getByRole('button', { name: 'All widgets' }));
+    fireEvent.change(within(gallery).getByRole('searchbox'), { target: { value: 'stocks' } });
+    fireEvent.click(within(gallery).getByRole('button', { name: /^Stocks/ }));
+    fireEvent.change(within(gallery).getByRole('textbox', { name: 'Ticker symbol' }), { target: { value: 'aapl' } });
+    fireEvent.click(within(gallery).getByRole('button', { name: 'Add' }));
+    fireEvent.click(within(gallery).getByRole('radio', { name: 'Wide' }));
+    fireEvent.click(within(gallery).getByRole('button', { name: 'Add to this page' }));
+
+    // It is on the page and saved at once: no edit mode, no Done.
+    expect(await screen.findByRole('article', { name: 'Stocks' })).toBeInTheDocument();
+    await waitFor(() => expect(saves(fetchMock)).toHaveLength(1));
+    const [saved] = saves(fetchMock);
+    expect(saved.map((widget) => widget.kind)).toEqual(['weather', 'apps', 'stocks']);
+    // It takes the first free space: under the two across the top.
+    expect(saved[2]).toMatchObject({ x: 0, y: 2, w: 12, h: 2, settings: { symbols: ['AAPL'] } });
+  });
+
+  it("removes a widget from its own menu, and Undo's board is the one from before", async () => {
+    const fetchMock = keeping();
+    renderWithDashboard(
+      <>
+        <HomePage />
+        <Toaster />
+      </>,
+      dashboardData([]),
     );
-    const put = fetchMock.mock.calls.find(([path, init]) => path === '/api/v1/home/board' && init?.method === 'PUT');
-    const saved = JSON.parse(String(put![1]!.body)).widgets;
-    expect(saved.map((widget: { kind: string }) => widget.kind)).toEqual(['weather', 'apps', 'stocks']);
-    // A new widget takes the first free space: under the two across the top.
-    expect(saved[2]).toMatchObject({ x: 0, y: 2, w: 6, h: 2, settings: { symbols: ['AAPL'] } });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument());
+    await screen.findByRole('article', { name: 'Weather' });
+    fireEvent.click(screen.getByRole('button', { name: 'Weather actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
+    await waitFor(() => expect(screen.queryByRole('article', { name: 'Weather' })).not.toBeInTheDocument());
+    await waitFor(() => expect(saves(fetchMock).map((list) => list.map(({ kind }) => kind))).toEqual([['apps']]));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(await screen.findByRole('article', { name: 'Weather' })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        saves(fetchMock)
+          .pop()
+          ?.map(({ kind }) => kind),
+      ).toEqual(['weather', 'apps']),
+    );
+  });
+
+  it('puts the page back when a change could not be saved', async () => {
+    const fetchMock = stubFetch((path, init) => {
+      if (path !== '/api/v1/home/board') return {};
+      if (init?.method === 'PUT') throw new Error('offline');
+      return BOARD;
+    });
+    renderWithDashboard(<HomePage />, dashboardData([]));
+    await screen.findByRole('article', { name: 'Weather' });
+    fireEvent.click(screen.getByRole('button', { name: 'Weather actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
+    expect(screen.queryByRole('article', { name: 'Weather' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('article', { name: 'Weather' })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/home/board', expect.objectContaining({ method: 'PUT' }));
   });
 
   it('drops a half-made arrangement on Cancel', async () => {
     const fetchMock = stubFetch((path) => (path === '/api/v1/home/board' ? BOARD : {}));
     renderWithDashboard(<HomePage />, dashboardData([]));
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Arrange' }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove Weather' }));
     expect(screen.queryByRole('article', { name: 'Weather' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -114,7 +159,7 @@ describe('Home board', () => {
 });
 
 describe('App stacks', () => {
-  it('shows a picked app in a card beside the tiles, never a pop-up, and folds Backups & system to its heading', () => {
+  it('opens an app with one click, shows details from its menu, and keeps AI & system in one closed group', () => {
     stubFetch(() => ({}));
     const immich = service('immich', 'Immich', 'optional', {
       identity: identity({ launch_url: 'https://host.ts.net:8449/auth/login?autoLaunch=1' }),
@@ -128,36 +173,51 @@ describe('App stacks', () => {
     const kopia = service('kopia-ui', 'Kopia backups', 'core', { category: 'system' });
     localStorage.removeItem('mu3lab.homeFolded');
     renderWithDashboard(<AppStacks services={[immich, mealie, kopia]} />, dashboardData([immich, mealie, kopia]));
-    // Backups & system come last, folded on Home to the heading alone.
-    const system = () => screen.getByRole('button', { name: 'Backups & system' });
-    expect(system()).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('button', { name: 'Kopia backups: Running' })).not.toBeInTheDocument();
-    fireEvent.click(system());
-    expect(screen.getByRole('button', { name: 'Kopia backups: Running' })).toBeInTheDocument();
+    // The apps behind the scenes come last, closed.
+    const behind = screen.getByRole('button', { name: /AI & system/ });
+    expect(behind).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('Kopia backups')).not.toBeInTheDocument();
+    fireEvent.click(behind);
+    expect(screen.getByText('Kopia backups')).toBeInTheDocument();
     // Everyday apps stay open under their own section.
     expect(screen.getByRole('button', { name: /Productivity/ })).toHaveAttribute('aria-expanded', 'true');
 
-    // Before a pick, the card sums up the apps.
-    expect(screen.getByRole('complementary', { name: 'Apps that need a look' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Immich: Running' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    let card = screen.getByRole('complementary', { name: 'Immich details' });
-    expect(within(card).getByRole('link', { name: 'Open' })).toHaveAttribute(
+    // A running app's tile is the way in.
+    expect(screen.getByRole('link', { name: 'Open Immich' })).toHaveAttribute(
       'href',
       'https://host.ts.net:8449/auth/login?autoLaunch=1',
     );
+    fireEvent.click(screen.getByRole('button', { name: 'Immich details' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    let card = screen.getByRole('complementary', { name: 'Immich details' });
     expect(within(card).getByRole('button', { name: 'Stop' })).toBeInTheDocument();
     expect(within(card).getByRole('link', { name: 'All details' })).toHaveAttribute('href', '/apps/immich');
     // The sign-in type is on the app's own page only.
     expect(within(card).queryByText('Sign-in')).not.toBeInTheDocument();
 
-    // Picking another tile swaps the card; Close goes back to the summary.
+    // A stopped app has nothing to open, so its tile shows the details, with Start.
     fireEvent.click(screen.getByRole('button', { name: 'Mealie: Stopped' }));
     card = screen.getByRole('complementary', { name: 'Mealie details' });
     expect(within(card).queryByRole('link', { name: 'Open' })).not.toBeInTheDocument();
     expect(within(card).getByRole('button', { name: 'Start' })).toBeInTheDocument();
     fireEvent.click(within(card).getByRole('button', { name: 'Close' }));
-    expect(screen.getByRole('complementary', { name: 'Apps that need a look' })).toBeInTheDocument();
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
+  });
+
+  it('filters the Apps page by what needs a look, opening the closed group for what it finds', () => {
+    localStorage.removeItem('mu3lab.homeFolded');
+    stubFetch(() => ({}));
+    const immich = service('immich', 'Immich', 'optional');
+    const ollama = service('ollama', 'Ollama', 'core', { category: 'ai', display_state: 'needs_attention' });
+    renderWithDashboard(<AppsPage discover={false} />, dashboardData([immich, ollama]));
+    expect(screen.queryByText('Ollama')).not.toBeInTheDocument();
+    const filter = screen.getByRole('button', { name: 'Need you 1' });
+    fireEvent.click(filter);
+    expect(filter).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Ollama')).toBeInTheDocument();
+    expect(screen.queryByText('Immich')).not.toBeInTheDocument();
+    fireEvent.click(filter);
+    expect(screen.getByText('Immich')).toBeInTheDocument();
   });
 
   it('groups a stack, counts what of it runs without naming the stopped apps, and marks chat assistants', () => {
@@ -187,17 +247,15 @@ describe('App stacks', () => {
     // The app people open comes first, the helper the others need last.
     expect(
       within(stack)
-        .getAllByRole('button', { name: /: / })
-        .map((tile) => tile.getAttribute('aria-label')),
-    ).toEqual(['Jellyfin: Running', 'Radarr: Stopped', 'qBittorrent: Running']);
+        .getAllByRole('button', { name: / details$/ })
+        .map((more) => more.getAttribute('aria-label')),
+    ).toEqual(['Jellyfin details', 'Radarr details', 'qBittorrent details']);
     // A stopped tile is greyed and no taller: its state is a dot, not a line of text.
     const stopped = within(stack).getByRole('button', { name: 'Radarr: Stopped' });
-    expect(stopped).toHaveClass('is-off');
+    expect(stopped.parentElement).toHaveClass('is-off');
     expect(stopped).not.toHaveTextContent('Stopped');
     expect(within(stack).getByRole('button', { name: 'Start all' })).toBeInTheDocument();
-    expect(
-      within(screen.getByRole('button', { name: 'Immich: Running' })).getByText('Chat can use this app'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Chat can use this app')).toBeInTheDocument();
     // An assistant chat can't use is not marked on every tile.
     expect(within(stack).queryByText('Chat can use this app')).not.toBeInTheDocument();
   });
@@ -230,7 +288,8 @@ describe('App stacks', () => {
       disk: { total: 100 * GB, used: 96 * GB, percent: 96 },
     };
     renderWithDashboard(<HomePage />, data);
-    // The stopped worker is a Home warning, not a row in the panel.
+    // The stopped worker is a Home warning, not a row in the panel; two warnings share one line until opened.
+    fireEvent.click(screen.getByRole('button', { name: /things need you/ }));
     expect(screen.getByRole('link', { name: /background worker is failed/ })).toHaveAttribute(
       'href',
       '/settings/system',
@@ -314,11 +373,11 @@ describe('App stacks', () => {
       <HomePage />,
       dashboardData([service('paperless-ngx', 'Paperless-ngx', 'optional', { display_state: 'needs_attention' })]),
     );
-    const strip = screen.getByRole('region', { name: 'Needs attention' });
-    expect(within(strip).getByText('Paperless-ngx: needs attention')).toBeInTheDocument();
+    const strip = screen.getByRole('region', { name: 'Needs you' });
+    expect(within(strip).getByText('Paperless-ngx needs attention')).toBeInTheDocument();
   });
 
-  it('points to System settings when a setup step failed', () => {
+  it('points to Updates & power when a setup step failed', () => {
     renderWithDashboard(
       <HomePage />,
       dashboardData([], {
@@ -333,10 +392,11 @@ describe('App stacks', () => {
         },
       }),
     );
-    const strip = screen.getByRole('region', { name: 'Needs attention' });
-    expect(
-      within(strip).getByRole('link', { name: 'A setup step didn’t finish. Open System settings to try again.' }),
-    ).toHaveAttribute('href', '/settings/system');
+    const strip = screen.getByRole('region', { name: 'Needs you' });
+    expect(within(strip).getByRole('link', { name: 'Try again: A setup step didn’t finish' })).toHaveAttribute(
+      'href',
+      '/settings/system',
+    );
   });
 
   it('asks for attention when backups fall behind, linking to Backups', () => {
@@ -346,11 +406,9 @@ describe('App stacks', () => {
         backup_attention: [{ key: 'backup-overdue', message: "Mu3Lab's last backup was 9 days ago." }],
       }),
     );
-    const strip = screen.getByRole('region', { name: 'Needs attention' });
-    expect(within(strip).getByRole('link', { name: "Mu3Lab's last backup was 9 days ago." })).toHaveAttribute(
-      'href',
-      '/settings/backups',
-    );
+    const strip = screen.getByRole('region', { name: 'Needs you' });
+    expect(within(strip).getByText("Mu3Lab's last backup was 9 days ago.")).toBeInTheDocument();
+    expect(within(strip).getByRole('link', { name: /Open Backups/ })).toHaveAttribute('href', '/settings/backups');
   });
 });
 
@@ -897,6 +955,7 @@ describe('Settings', () => {
         },
       }),
     );
+    fireEvent.click(screen.getByRole('button', { name: /Private network/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Copy tailnet address' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('mu3lab.tail.ts.net'));
     expect(screen.getByText('2 private HTTPS routes')).toBeInTheDocument();

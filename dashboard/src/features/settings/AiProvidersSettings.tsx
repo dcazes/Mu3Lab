@@ -33,6 +33,7 @@ import { Link } from '../../lib/router';
 import { isRunning } from '../../lib/services';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
+import { ChatTabs } from './ChatTabs';
 import { JOB_POLL_MS, jobActive } from '../../lib/jobs';
 import { useDashboard } from '../../state/dashboard';
 import {
@@ -569,8 +570,7 @@ export function AiProvidersSettings() {
   return (
     <>
       <PageHeader
-        title="AI providers"
-        description="The outside AI providers chat and the voice assistant may use."
+        title="Chat & AI"
         help={
           <>
             <p>Providers are outside AI services. Add a key and chat and the voice assistant can use that service.</p>
@@ -582,6 +582,7 @@ export function AiProvidersSettings() {
           </>
         }
       />
+      <ChatTabs />
       {providers.data && (
         <Summary
           tone={localOnly ? 'gray' : (problem?.tone ?? (status.ok ? 'green' : 'amber'))}

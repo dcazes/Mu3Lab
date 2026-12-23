@@ -2,7 +2,7 @@ import { cleanup, fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { MachineSummary } from '../../api';
 import { dashboardData, renderWithDashboard, service } from '../../test/fixtures';
-import { Attention } from './HomePage';
+import { NeedsYou } from './NeedsYou';
 import { SystemStatus } from './SystemStatus';
 import { useHomeNotices } from './warnings';
 
@@ -10,7 +10,7 @@ function Notices() {
   return (
     <ul>
       {useHomeNotices().notices.map((notice) => (
-        <li key={notice.key}>{notice.text}</li>
+        <li key={notice.key}>{`${notice.title}. ${notice.detail}`}</li>
       ))}
     </ul>
   );
@@ -50,7 +50,7 @@ describe('Home’s warnings', () => {
   it('say when another machine stops answering; the selected one has its own banner', () => {
     const machines = [machine('first', { is_home: true }), machine('second', { state: 'offline' })];
     renderWithDashboard(<Notices />, dashboardData([], { machines }));
-    expect(screen.getByText('second isn’t answering, so its apps can’t be opened.')).toBeInTheDocument();
+    expect(screen.getByText('second isn’t answering. Its apps can’t be opened.')).toBeInTheDocument();
     cleanup();
     localStorage.setItem('mu3lab.machine', 'second');
     renderWithDashboard(<Notices />, dashboardData([], { machines }));
@@ -66,9 +66,9 @@ describe('Home’s warnings', () => {
       service('immich', 'Immich', 'optional', { display_state: 'needs_attention', reason: 'It stopped.' }),
     ];
     renderWithDashboard(<Notices />, dashboardData(services, { machines }));
-    expect(screen.getByText('second isn’t answering, so its 2 apps can’t be opened.')).toBeInTheDocument();
+    expect(screen.getByText('second isn’t answering. Its 2 apps can’t be opened.')).toBeInTheDocument();
     expect(screen.queryByText(/Jellyfin|Seerr/)).toBeNull();
-    expect(screen.getByText('Immich needs attention: It stopped.')).toBeInTheDocument();
+    expect(screen.getByText('Immich needs attention. It stopped.')).toBeInTheDocument();
   });
 });
 
@@ -85,9 +85,9 @@ describe('Home’s notice list', () => {
     const services = ['Cleanuparr', 'Jellyfin', 'Prowlarr', 'qBittorrent', 'Radarr', 'Seerr', 'Sonarr'].map((name) =>
       service(name.toLowerCase(), name, 'optional', down),
     );
-    renderWithDashboard(<Attention />, dashboardData(services, { machines: [home, helper] }));
+    renderWithDashboard(<NeedsYou />, dashboardData(services, { machines: [home, helper] }));
     expect(screen.getAllByRole('link')).toHaveLength(1);
-    expect(screen.getByText('Dak MS 7B48 isn’t answering, so its 7 apps can’t be opened.')).toBeInTheDocument();
+    expect(screen.getByText('Its 7 apps can’t be opened.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /more need/ })).toBeNull();
   });
 
@@ -96,7 +96,7 @@ describe('Home’s notice list', () => {
     const services = ['One', 'Two', 'Three', 'Four', 'Five'].map((name) =>
       service(name.toLowerCase(), name, 'optional', stopped),
     );
-    renderWithDashboard(<Attention />, dashboardData(services, { machines: [home] }));
+    renderWithDashboard(<NeedsYou />, dashboardData(services, { machines: [home] }));
     expect(screen.getAllByRole('link')).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: '3 more need you' }));
     expect(screen.getAllByRole('link')).toHaveLength(5);

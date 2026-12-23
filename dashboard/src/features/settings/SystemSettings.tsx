@@ -1,4 +1,17 @@
-import { AlertTriangle, CheckCircle2, Copy, Network, Power, RefreshCw, Rocket, RotateCw, Sparkles } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Copy,
+  Gauge,
+  History,
+  Network,
+  Plug,
+  Power,
+  RefreshCw,
+  Rocket,
+  RotateCw,
+  Sparkles,
+} from 'lucide-react';
 import { useState } from 'react';
 import {
   api,
@@ -14,7 +27,8 @@ import { Button, ExternalButton, LinkButton } from '../../components/Button';
 import { copyText } from '../../components/CopyField';
 import { useConfirm } from '../../components/Dialog';
 import { Callout, Card, Facts, PageHeader } from '../../components/Layout';
-import { Badge, Dot, StateBadge } from '../../components/Status';
+import { RowGroup, SettingRow } from '../../components/SettingRow';
+import { Dot, StateBadge } from '../../components/Status';
 import { driveTone, Summary } from '../../components/Viz';
 import type { Tone } from '../../lib/services';
 import { useAction } from '../../lib/useAction';
@@ -60,10 +74,7 @@ function Line({ tone, name, text, to }: { tone: Tone; name: string; text: string
   );
 }
 
-/**
- * The sentence the page opens with, and its picture: Mu3Lab's version on each machine and whether the
- * private network reaches it. Memory and drives are Machines' picture; only a drive getting full is named.
- */
+/** The sentence the page opens with and, with several machines, Mu3Lab's version on each. */
 function ServerSummary({
   system,
   name,
@@ -85,7 +96,6 @@ function ServerSummary({
   }));
   const fullest = [...drives].sort((a, b) => b.percent - a.percent)[0];
   const full = fullest ? driveTone(fullest.percent) : 'green';
-  const network = tailscale.state === 'connected';
   const updateTrouble = update?.last_update?.state === 'needs_attention';
   const tone: Tone =
     !system.docker_ready || tailscale.state === 'disconnected' || full === 'red'
@@ -113,10 +123,11 @@ function ServerSummary({
   return (
     <Summary
       tone={tone}
+      // One machine is what the sentence is about; several each get a line with their version.
       picture={
-        <div>
-          {rows.length > 1 ? (
-            rows.map((machine) => (
+        rows.length > 1 && (
+          <div>
+            {rows.map((machine) => (
               <Line
                 key={machine.id}
                 tone={machine.up_to_date ? STATE[machine.state].tone : notAnswering(machine) ? 'amber' : 'gray'}
@@ -124,29 +135,9 @@ function ServerSummary({
                 text={versionText(machine)}
                 to={`/settings/machine/${encodeURIComponent(machine.id)}`}
               />
-            ))
-          ) : (
-            <Line
-              tone={update?.available ? 'gray' : 'green'}
-              name={name}
-              text={update ? `${update.version}, ${update.available ? 'update ready' : 'up to date'}` : 'Checking…'}
-            />
-          )}
-          <Line
-            tone={network ? 'green' : tailscale.state === 'disconnected' ? 'red' : 'gray'}
-            name="Private network"
-            text={
-              network
-                ? `Connected${tailscale.dns_name ? ` · ${tailscale.dns_name}` : ''}`
-                : tailscale.state === 'disconnected'
-                  ? 'Disconnected'
-                  : 'Unavailable'
-            }
-          />
-          <p className="muted">
-            Memory, drives and apps of each computer: <Link to="/settings/machines">Machines</Link>
-          </p>
-        </div>
+            ))}
+          </div>
+        )
       }
     >
       {sentence}
@@ -199,35 +190,24 @@ function SetupProblem() {
   );
 }
 
+const NETWORK: Record<string, { tone: Tone; label: string }> = {
+  connected: { tone: 'green', label: 'Connected' },
+  disconnected: { tone: 'red', label: 'Disconnected' },
+};
+
+/** The private network your devices reach Mu3Lab over: its state in the row, its address inside. */
 function Tailnet({ status }: { status: TailscaleStatus }) {
-  const tone = status.state === 'connected' ? 'green' : status.state === 'disconnected' ? 'red' : 'gray';
-  const label =
-    status.state === 'connected' ? 'Connected' : status.state === 'disconnected' ? 'Disconnected' : 'Unavailable';
+  const { tone, label } = NETWORK[status.state] ?? { tone: 'gray' as Tone, label: 'Unavailable' };
   return (
-    <Card
-      title={
-        <>
-          <Network className="inline-icon" /> Private network
-        </>
-      }
-      description="Tailscale provides private access to Mu3Lab for authorized devices on your network."
-      actions={
-        <ExternalButton size="sm" href="https://login.tailscale.com/admin">
-          Tailscale admin
-        </ExternalButton>
-      }
+    <SettingRow
+      icon={<Network className="row-icon" aria-hidden="true" />}
+      label="Private network"
+      hint="Only devices you allowed reach Mu3Lab, through Tailscale."
+      value={label}
+      tone={tone}
     >
       <Facts
         items={[
-          {
-            label: 'Status',
-            value: (
-              <Badge tone={tone}>
-                <Dot tone={tone} />
-                {label}
-              </Badge>
-            ),
-          },
           {
             label: 'Address',
             value: status.dns_name ? (
@@ -258,7 +238,12 @@ function Tailnet({ status }: { status: TailscaleStatus }) {
           },
         ]}
       />
-    </Card>
+      <div className="button-row">
+        <ExternalButton size="sm" href="https://login.tailscale.com/admin">
+          Tailscale admin
+        </ExternalButton>
+      </div>
+    </SettingRow>
   );
 }
 
@@ -292,7 +277,7 @@ export function Mu3LabUpdates() {
   const more = changes.length - 8;
   return (
     <Card
-      title="Mu3Lab updates"
+      title="Mu3Lab"
       description={
         update
           ? `Version ${update.version} · ${(update.commit ?? '').slice(0, 7)} (${update.date})`
@@ -422,20 +407,28 @@ export function PowerActions() {
   };
   return (
     <>
-      <Card
-        title="Restart or turn off"
-        description="Restart clears anything stuck in the dashboard; your apps keep running. Turn off stops Mu3Lab for everyone."
-        actions={
-          <>
-            <Button size="sm" icon={RotateCw} loading={pending === 'restart'} onClick={() => void restart()}>
+      <RowGroup title="Power">
+        <SettingRow
+          icon={<RotateCw className="row-icon" aria-hidden="true" />}
+          label="Restart"
+          hint="Clears anything stuck in the dashboard. Your apps keep running."
+          action={
+            <Button size="sm" loading={pending === 'restart'} onClick={() => void restart()}>
               Restart Mu3Lab
             </Button>
-            <Button size="sm" icon={Power} loading={pending === 'power-off'} onClick={() => void turnOff()}>
+          }
+        />
+        <SettingRow
+          icon={<Power className="row-icon" aria-hidden="true" />}
+          label="Turn off"
+          hint="Stops every app and this dashboard, for everyone."
+          action={
+            <Button size="sm" loading={pending === 'power-off'} onClick={() => void turnOff()}>
               Turn off Mu3Lab
             </Button>
-          </>
-        }
-      />
+          }
+        />
+      </RowGroup>
       {choosing && <TurnOffDialog machines={machines} onClose={() => setChoosing(false)} />}
     </>
   );
@@ -457,8 +450,7 @@ export function SystemSettings() {
   return (
     <>
       <PageHeader
-        title="System"
-        description="Keep Mu3Lab up to date, and monitor server health and network access."
+        title="Updates & power"
         help={
           <>
             <p>This page shows how healthy the server is and keeps Mu3Lab itself up to date.</p>
@@ -477,46 +469,43 @@ export function SystemSettings() {
       )}
       <Mu3LabUpdates />
       <PowerActions />
-      {/* Its one-line summary says enough most days; the per-app table opens on demand. */}
-      <Card
-        title={data.machines && data.machines.length > 1 ? `Server: ${displayName(machine.name)}` : 'Server'}
-        description={shown ? 'Memory and disk, app by app' : 'Loading…'}
-        collapsible
-        defaultOpen={false}
-      >
-        <ResourceCharts detailed system={system} />
-        <Facts
-          items={[
-            {
-              label: 'Docker',
-              value: <StateBadge state={system.docker_ready ? 'ready' : 'failed'} />,
-            },
-            { label: 'Data location', value: <code>{system.runtime_root}</code> },
-          ]}
+      <RowGroup title={data.machines && data.machines.length > 1 ? `Server: ${displayName(machine.name)}` : 'Server'}>
+        {/* The figures say enough most days; the per-app table opens on demand. */}
+        <SettingRow
+          icon={<Gauge className="row-icon" aria-hidden="true" />}
+          label="Memory and disk"
+          hint="App by app."
+          value={
+            shown
+              ? `${Math.round(system.memory.percent)}% memory, ${Math.round(system.disk.percent)}% disk`
+              : 'Loading…'
+          }
+        >
+          <ResourceCharts detailed system={system} />
+          <Facts
+            items={[
+              {
+                label: 'Docker',
+                value: <StateBadge state={system.docker_ready ? 'ready' : 'failed'} />,
+              },
+              { label: 'Data location', value: <code>{system.runtime_root}</code> },
+            ]}
+          />
+        </SettingRow>
+        <Tailnet status={tailscale} />
+        <SettingRow
+          to="/settings/activity"
+          icon={<History className="row-icon" aria-hidden="true" />}
+          label="Activity"
+          hint="Installs, updates and changes, newest first."
         />
-      </Card>
-      <Tailnet status={tailscale} />
-      <Card
-        title="Advanced"
-        description="For finding your way around the server itself."
-        collapsible
-        defaultOpen={false}
-      >
-        <div className="rows">
-          <Link to="/settings/ports" className="row">
-            <span className="row-text">
-              <b>Ports</b>
-              <small>Every port each installed app uses on this server, and how to reach it.</small>
-            </span>
-          </Link>
-          <Link to="/settings/activity" className="row">
-            <span className="row-text">
-              <b>Activity</b>
-              <small>Installs, updates and changes, newest first.</small>
-            </span>
-          </Link>
-        </div>
-      </Card>
+        <SettingRow
+          to="/settings/ports"
+          icon={<Plug className="row-icon" aria-hidden="true" />}
+          label="Ports"
+          hint="Advanced: every port each installed app uses, and how to reach it."
+        />
+      </RowGroup>
     </>
   );
 }

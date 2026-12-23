@@ -1,0 +1,53 @@
+schema_version: 1
+data_scope: operator_only
+delegation: none
+server: outline-builtin
+revision: v1.13.0
+reviewed_at: '2026-12-23'
+guidance: |
+  Search with list_documents, then read a document with fetch before quoting or changing it. To change part
+  of a document use update_document in patch mode, which keeps the rest as it is; replacing the whole text
+  can lose formatting. Do not repeat the title as a heading in the text. Ask which collection a new document
+  goes in; the person's own collection is seen only by them, and most others by the household. A deleted
+  document goes to the trash and restore_document brings it back. Use get_document_changes for what changed
+  and who changed it.
+
+categories:
+  - id: documents
+    title: Pages
+    summary: Search, read, write, edit, move, delete and restore pages, see what changed, and start from a template.
+  - id: collections
+    title: Collections
+    summary: List the collections pages are kept in.
+  - id: comments
+    title: Comments
+    summary: Read, write, change and delete comments, and find people to mention.
+  # Off at first: it decides who can see a whole set of pages, and deleting one takes its pages with it.
+  - id: collection_setup
+    title: Changing collections
+    summary: Create, change or delete a collection.
+    default_on: false
+
+tools:
+  list_documents: {category: documents, access: read, core: true}
+  fetch: {category: documents, access: read, core: true}
+  list_collection_documents: {category: documents, access: read}
+  get_document_changes: {category: documents, access: read, core: true}
+  list_templates: {category: documents, access: read}
+  create_document: {category: documents, access: write, core: true}
+  update_document: {category: documents, access: write, core: true}
+  move_document: {category: documents, access: write}
+  delete_document: {category: documents, access: write}
+  restore_document: {category: documents, access: write}
+  list_collections: {category: collections, access: read, core: true}
+  list_comments: {category: comments, access: read}
+  list_users: {category: comments, access: read}
+  create_comment: {category: comments, access: write}
+  update_comment: {category: comments, access: write}
+  delete_comment: {category: comments, access: write}
+  create_collection: {category: collection_setup, access: write}
+  update_collection: {category: collection_setup, access: write}
+  delete_collection: {category: collection_setup, access: write}
+
+blocked:
+  create_attachment: It only prepares an upload, and chat cannot send the file.

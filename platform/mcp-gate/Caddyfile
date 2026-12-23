@@ -1,0 +1,48 @@
+# The gate in front of a community MCP server, which Mu3Lab runs but did not write.
+#
+# The server sits alone with this gate on a network of its own: nothing else can call it, and it
+# has no way out except through here. It never holds the app's key. It gets the connector's own
+# token instead, which is worth something only at this gate; the gate swaps it for the real key,
+# and for Seerr stamps every call with the person the connector acts for.
+#
+# Settings (each connector's docker-compose.yml): MCP_AUTH_TOKEN, MCP_SERVER and SERVER_AUTH (how
+# to reach the server, and what it asks for), APP, APP_KEY_HEADER and APP_KEY (the app and its
+# key), APP_USER_HEADER and APP_USER (whom the app should take the call as, where it can).
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+# ContextForge calls the server's tools here.
+:8080 {
+	@caller {
+		path /mcp
+		header Authorization "Bearer {$MCP_AUTH_TOKEN}"
+	}
+	handle @caller {
+		reverse_proxy {$MCP_SERVER} {
+			header_up Authorization "{$SERVER_AUTH}"
+			# The server checks that calls are meant for itself.
+			header_up Host {upstream_hostport}
+			flush_interval -1
+		}
+	}
+	handle {
+		respond 401
+	}
+}
+
+# The server calls its app here.
+:8081 {
+	@server header {$APP_KEY_HEADER} "{$MCP_AUTH_TOKEN}"
+	handle @server {
+		reverse_proxy {$APP} {
+			header_up {$APP_KEY_HEADER} "{$APP_KEY}"
+			header_up {$APP_USER_HEADER:X-Mu3Lab-User} "{$APP_USER}"
+		}
+	}
+	handle {
+		respond 401
+	}
+}

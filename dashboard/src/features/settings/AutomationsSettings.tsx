@@ -1,4 +1,4 @@
-import { Check, ExternalLink, Inbox, Play, Sparkles, Workflow, Zap } from 'lucide-react';
+import { ExternalLink, Play, Sparkles, Workflow } from 'lucide-react';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import {
@@ -12,7 +12,7 @@ import {
 } from '../../api';
 import { Button } from '../../components/Button';
 import { Card, PageHeader } from '../../components/Layout';
-import { Flow, Summary } from '../../components/Viz';
+import { Summary } from '../../components/Viz';
 import { errorText } from '../../lib/format';
 import { useApi } from '../../lib/useApi';
 import { useIsAdmin } from '../../state/dashboard';
@@ -187,10 +187,9 @@ export function AutomationsSettings() {
   const runs = view?.runs ?? [];
   const titleOf = (id: string) => automations.find((item) => item.id === id)?.title ?? id;
   return (
-    <div className="page settings-page">
+    <>
       <PageHeader
         title="Automations"
-        description="Your apps working together: when something happens in one, Mu3Lab does the next step in another, as you."
         help={
           <>
             <p>
@@ -202,30 +201,12 @@ export function AutomationsSettings() {
         }
       />
       {view && (
-        <Summary
-          tone={pending.length ? 'amber' : on ? 'green' : 'gray'}
-          picture={
-            <Flow
-              label="How an automation works"
-              steps={[
-                { key: 'when', icon: <Zap aria-hidden />, title: 'Something happens', detail: 'A bill, a renewal…' },
-                {
-                  key: 'ask',
-                  icon: <Inbox aria-hidden />,
-                  title: 'You say yes',
-                  detail: pending.length ? `${pending.length} waiting` : 'Or it just does it',
-                  tone: pending.length ? 'amber' : undefined,
-                },
-                { key: 'do', icon: <Check aria-hidden />, title: 'Done in your apps', detail: `${on} switched on` },
-              ]}
-            />
-          }
-        >
+        <Summary tone={pending.length ? 'amber' : on ? 'green' : 'gray'}>
           {pending.length
             ? `${pending.length} ${pending.length === 1 ? 'thing waits' : 'things wait'} for your OK.`
             : on
               ? `${on} ${on === 1 ? 'automation is' : 'automations are'} working for you.`
-              : 'Switch on the ones you want below.'}
+              : 'Your apps can do the next step for you. Switch on the ones you want.'}
         </Summary>
       )}
       {pending.length > 0 && (
@@ -276,6 +257,6 @@ export function AutomationsSettings() {
           </ul>
         </Card>
       )}
-    </div>
+    </>
   );
 }

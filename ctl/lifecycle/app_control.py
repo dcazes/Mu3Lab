@@ -114,12 +114,14 @@ def refresh_chat(service: Service, root: Path, log: Log, *, running: bool) -> No
     A chat app starts without Mu3Lab's tool connections (it keeps none): give them back
     now. ContextForge connects chat to every app: while it is stopped every assistant says so, and
     once it is back the connectors that could not reach it meanwhile are linked again. A
-    convenience: the worker tries again within the hour, so a failure never fails the job.
+    convenience: the worker tries again within the hour, so a failure never fails the job. Chat's web search
+    and speech come from apps of their own (``chat_ops.HELPERS``), offered only while those run.
     """
+    from ctl.chat.chat_ops import HELPERS, sync_agents
+
     capabilities = set(service.manifest.capabilities)
-    if "tool_gateway" not in capabilities and not ("chat" in capabilities and running):
+    if not capabilities & {"tool_gateway", *HELPERS} and not ("chat" in capabilities and running):
         return
-    from ctl.chat.chat_ops import sync_agents
 
     try:
         if running and "tool_gateway" in capabilities:

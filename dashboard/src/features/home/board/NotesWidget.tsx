@@ -7,7 +7,7 @@ import { Picker } from '../../../components/Picker';
 import { errorText } from '../../../lib/format';
 import { useApi } from '../../../lib/useApi';
 import { useWidgetData } from './boardData';
-import { dataPath, refreshWidget, SavedBanner, Unavailable } from './AppWidget';
+import { dataPath, SavedBanner, Unavailable } from './AppWidget';
 import { useBox } from './size';
 import type { SettingsProps, WidgetProps } from './widgets';
 
@@ -47,7 +47,7 @@ type Saving = 'saved' | 'waiting' | 'saving' | 'failed';
 export function NotesWidget({ widget, kind, onConfigure }: WidgetProps & { kind?: HomeWidgetKind }) {
   const { height } = useBox();
   const tiny = height > 0 && height < 110;
-  const { data, error, reload } = useWidgetData(widget, kind?.refresh_seconds ?? 300);
+  const { data, error, refreshing, reload } = useWidgetData(widget, kind?.refresh_seconds ?? 300);
   const view = (data?.view ?? {}) as NotesView;
   const document = view.document ?? null;
   const [draft, setDraft] = useState<string | null>(null);
@@ -102,10 +102,7 @@ export function NotesWidget({ widget, kind, onConfigure }: WidgetProps & { kind?
 
   if (!data) return error ? <p className="appw-state appw-error">{error}</p> : <p className="muted">Loading…</p>;
   const saved = data.state !== 'ok' && Boolean(data.saved);
-  const retry = () =>
-    void refreshWidget(widget.kind)
-      .catch(() => undefined)
-      .then(() => reload());
+  const retry = () => void reload();
   if (data.state !== 'ok' && !saved)
     return <Unavailable data={data} onRetry={retry} onConfigure={onConfigure} takesKey={false} tiny={tiny} />;
   if (!document)
@@ -121,7 +118,8 @@ export function NotesWidget({ widget, kind, onConfigure }: WidgetProps & { kind?
         </Button>
       </div>
     );
-  const readOnly = saved;
+  // An older copy shows at once; writing waits a moment for the newest, so nothing is written over.
+  const readOnly = saved || (refreshing && draft === null);
   return (
     <div className={`notes${saved ? ' is-saved' : ''}`}>
       {saved && <SavedBanner data={data} onRetry={retry} tiny={tiny} />}

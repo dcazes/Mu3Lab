@@ -728,6 +728,15 @@ def _finish_here(paths: RuntimePaths, log: Log) -> None:
     subprocess.run(["tailscale", "serve", "reset"], capture_output=True, timeout=60, check=False)
 
 
+def _combine(target: Machine, paths: RuntimePaths, log: Log) -> bool:
+    from ctl.machines import sync
+
+    try:
+        return sync.combine(target, paths, log)
+    except sync.SyncError as exc:
+        raise MakeHomeError(str(exc)) from exc
+
+
 def _next_generation(paths: RuntimePaths) -> int:
     from ctl.store.control_state import ControlState
 
@@ -839,6 +848,7 @@ class Effects:
     open_root: Callable[..., None] = core_move.open_root
     agent: Callable[[Machine, str, dict[str, Any] | None, RuntimePaths], None] = _agent
     agent_record: Callable[[Machine, RuntimePaths], dict[str, Any]] = _agent_record
+    combine: Callable[[Machine, RuntimePaths, Log], bool] = _combine
     copy_core: Callable[..., None] = core_move.copy_core
     compare_core: Callable[..., list[str]] = core_move.compare_core
     stop_core: Callable[..., None] = core_move.stop_core
@@ -944,6 +954,7 @@ def prepare(job: Job) -> None:
 
 
 def first_copy(job: Job) -> None:
+    job.fx.combine(job.target, job.paths, job.log)  # the copy replaces what the target holds
     job.items, job.backup, job.staying = job.fx.items(job.target, job.choices, job.paths, job.log)
     job.fx.copy_core(job.items, job.target, job.log, final=False)
 

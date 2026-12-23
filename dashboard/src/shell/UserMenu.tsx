@@ -7,6 +7,7 @@ import {
   Moon,
   Power,
   Rocket,
+  Settings,
   Sparkles,
   Sun,
 } from 'lucide-react';
@@ -15,13 +16,19 @@ import type { Mu3LabUpdate } from '../api';
 import { navigate } from '../lib/router';
 import type { ThemePreference } from '../lib/theme';
 import { rovingKeys } from '../lib/roving';
-import { useApi } from '../lib/useApi';
+import { eraseApiAnswers, useApi } from '../lib/useApi';
 import { usePopover } from '../lib/usePopover';
 import { useDashboard, useIsAdmin } from '../state/dashboard';
 
 const REPOSITORY_URL = 'https://github.com/dcazes/Mu3Lab';
 // Authentik's outpost ends the dashboard session and sends the person to its sign-out page.
 const SIGN_OUT_URL = '/outpost.goauthentik.io/sign_out';
+
+// What this device remembers goes first, so it is gone even if the sign-out page never loads. Never waits long.
+const signOut = () => {
+  const leave = () => window.location.assign(SIGN_OUT_URL);
+  void Promise.race([eraseApiAnswers(), new Promise((resolve) => setTimeout(resolve, 1000))]).then(leave, leave);
+};
 
 const THEMES: { value: ThemePreference; label: string; icon: LucideIcon }[] = [
   { value: 'system', label: 'Match system', icon: Monitor },
@@ -42,10 +49,13 @@ export function UserMenu({
   theme,
   setTheme,
   compact = false,
+  settings = false,
 }: {
   theme: ThemePreference;
   setTheme: (theme: ThemePreference) => void;
   compact?: boolean;
+  /** On a phone, Settings opens from here instead of the tab bar. */
+  settings?: boolean;
 }) {
   const { data } = useDashboard();
   const admin = useIsAdmin();
@@ -60,14 +70,15 @@ export function UserMenu({
   const go = (path: string) => () => navigate(path);
   const external = (url: string) => () => window.open(url, '_blank', 'noopener,noreferrer');
   const groups: Item[][] = [
+    settings ? [{ label: 'Settings', icon: Settings, run: go('/settings') }] : [],
     [
       { label: 'Get started', icon: Rocket, run: go('/settings/get-started') },
       ...(admin ? [{ label: 'What’s new', icon: Sparkles, run: go('/settings/whats-new') }] : []),
       { label: 'GitHub', icon: GitBranch, run: external(REPOSITORY_URL) },
     ],
-    // Update, Restart and Turn off live on Settings > System; the dot says an update waits there.
+    // Update, Restart and Turn off live on Settings > Updates & power; the dot says an update waits there.
     admin ? [{ label: 'Power', icon: Power, run: go('/settings/system'), badge: Boolean(update?.available) }] : [],
-    [{ label: 'Log out', icon: LogOut, run: () => window.location.assign(SIGN_OUT_URL), danger: true }],
+    [{ label: 'Log out', icon: LogOut, run: signOut, danger: true }],
   ].filter((items) => items.length);
   return (
     <div className={`user-menu${compact ? ' is-compact' : ''}`} ref={root}>

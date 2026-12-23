@@ -1112,8 +1112,9 @@ export interface paths {
     };
     /**
      * Board Data
-     * @description Every widget's data on one of the person's boards, read at once. Each widget's data is still
-     *     kept for its own time (an app widget's ``refresh_seconds``), so asking often costs little.
+     * @description Every widget's data on one of the person's boards, at once: what is known now, without waiting for
+     *     any app. Each widget's data is kept for its own time (an app widget's ``refresh_seconds``); one that
+     *     is out of date is read in the background and marked ``refreshing``, and the next ask has it.
      */
     get: operations['board_data_api_v1_home_board_data_get'];
     put?: never;
@@ -1142,6 +1143,26 @@ export interface paths {
     post: operations['share_household_api_v1_home_board_household_post'];
     /** Stop Household */
     delete: operations['stop_household_api_v1_home_board_household_delete'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/home/board/layout': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Board Layout
+     * @description The person's answer to the new ready-made layout for a board they had arranged: use it, or keep theirs.
+     */
+    post: operations['board_layout_api_v1_home_board_layout_post'];
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -1381,6 +1402,26 @@ export interface paths {
      * @description The words in a short recording (the body: audio/webm, ogg, mp4 or wav), from the speech model.
      */
     post: operations['transcribe_api_v1_home_transcribe_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/home/widgets/known': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Widgets Known
+     * @description The last figures of each app widget this person may add, for the gallery's previews. No app is asked.
+     */
+    get: operations['widgets_known_api_v1_home_widgets_known_get'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -2094,6 +2135,26 @@ export interface paths {
      * @description Copy the core to a machine that stands in, now (it must be on: nothing wakes it for this).
      */
     post: operations['refresh_stand_in_api_v1_machines__machine_id__stand_in_refresh_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/machines/{machine_id}/sync-answers': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Answer Sync
+     * @description Say whose vault password to keep for each person asked about, and combine the two machines with that.
+     */
+    post: operations['answer_sync_api_v1_machines__machine_id__sync_answers_post'];
     delete?: never;
     options?: never;
     head?: never;
@@ -5657,6 +5718,11 @@ export interface components {
        */
       look?: components['schemas']['HomeBoardLook'];
       /**
+       * New Layout
+       * @default false
+       */
+      new_layout?: boolean;
+      /**
        * Ok
        * @default true
        */
@@ -5696,6 +5762,19 @@ export interface components {
       widgets?: {
         [key: string]: components['schemas']['HomeWidgetData'];
       };
+    };
+    /**
+     * HomeBoardLayoutRequest
+     * @description Take the new ready-made layout for a board the person had arranged, or keep theirs.
+     */
+    HomeBoardLayoutRequest: {
+      /**
+       * Tab
+       * @default
+       */
+      tab?: string;
+      /** Use */
+      use: boolean;
     };
     /**
      * HomeBoardLook
@@ -5975,6 +6054,10 @@ export interface components {
       id: string;
       /** Kind */
       kind: string;
+      /** Phone Half */
+      phone_half?: boolean | null;
+      /** Phone Order */
+      phone_order?: number | null;
       /**
        * Settings
        * @default {}
@@ -6081,6 +6164,11 @@ export interface components {
       ok?: boolean;
       own?: components['schemas']['HomeWidgetOwn'] | null;
       /**
+       * Refreshing
+       * @default false
+       */
+      refreshing?: boolean;
+      /**
        * Saved
        * @default false
        */
@@ -6089,7 +6177,7 @@ export interface components {
        * State
        * @enum {string}
        */
-      state: 'ok' | 'not_installed' | 'starting' | 'stopped' | 'setup' | 'error';
+      state: 'ok' | 'loading' | 'not_installed' | 'starting' | 'stopped' | 'setup' | 'error';
       /**
        * Stats
        * @default []
@@ -6275,6 +6363,8 @@ export interface components {
       refresh_seconds?: number | null;
       /** Title */
       title?: string | null;
+      /** Uses App */
+      uses_app?: string | null;
       /**
        * View
        * @default figures
@@ -6305,6 +6395,24 @@ export interface components {
       tone?: '' | 'good' | 'warn' | 'bad';
       /** Value */
       value: string;
+    };
+    /**
+     * HomeWidgetsKnown
+     * @description The last figures of every app widget this person may add, by kind, without asking any app.
+     */
+    HomeWidgetsKnown: {
+      /**
+       * Ok
+       * @default true
+       */
+      ok?: boolean;
+      /**
+       * Widgets
+       * @default {}
+       */
+      widgets?: {
+        [key: string]: components['schemas']['HomeWidgetData'];
+      };
     };
     /** IdentityResponse */
     IdentityResponse: {
@@ -9259,6 +9367,32 @@ export interface components {
       /** Machine */
       machine: string;
       /**
+       * Sync At
+       * @default
+       */
+      sync_at?: string;
+      /**
+       * Sync Error
+       * @default
+       */
+      sync_error?: string;
+      /**
+       * Sync People
+       * @default []
+       */
+      sync_people?: components['schemas']['SyncPerson'][];
+      /**
+       * Sync State
+       * @default
+       * @enum {string}
+       */
+      sync_state?: '' | 'done' | 'needs_answer' | 'failed';
+      /**
+       * Sync Told
+       * @default []
+       */
+      sync_told?: string[];
+      /**
        * Waiting
        * @default false
        */
@@ -9508,6 +9642,29 @@ export interface components {
       ok: boolean;
       /** People */
       people: components['schemas']['StoragePerson'][];
+    };
+    /**
+     * SyncAnswers
+     * @description For each person asked about, whose vault password (or account) to keep: this home's or the other machine's.
+     */
+    SyncAnswers: {
+      /** Answers */
+      answers: {
+        [key: string]: 'ours' | 'theirs';
+      };
+    };
+    /**
+     * SyncPerson
+     * @description Someone whose vault changed on both machines in a way only a person can settle (plan 16.16).
+     */
+    SyncPerson: {
+      /** Email */
+      email: string;
+      /**
+       * Reason
+       * @enum {string}
+       */
+      reason: 'password' | 'accounts';
     };
     /** SystemConfig */
     SystemConfig: {
@@ -16602,6 +16759,93 @@ export interface operations {
       };
     };
   };
+  board_layout_api_v1_home_board_layout_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['HomeBoardLayoutRequest'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HomeBoard'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
   upload_picture_api_v1_home_board_pictures_post: {
     parameters: {
       query?: never;
@@ -18067,6 +18311,89 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['TranscriptResponse'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  widgets_known_api_v1_home_widgets_known_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['HomeWidgetsKnown'];
         };
       };
       /** @description Bad Request */
@@ -21573,6 +21900,95 @@ export interface operations {
       cookie?: never;
     };
     requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['JobResponse'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  answer_sync_api_v1_machines__machine_id__sync_answers_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        machine_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SyncAnswers'];
+      };
+    };
     responses: {
       /** @description Successful Response */
       200: {

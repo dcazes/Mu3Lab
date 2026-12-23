@@ -18,13 +18,21 @@ export interface MenuItem {
   checked?: boolean;
 }
 
+/** A few short choices side by side at the top of a menu, one in use (a widget's size). */
+export interface MenuChoice {
+  label: string;
+  options: { label: string; checked: boolean; onSelect: () => void }[];
+}
+
 export function Menu({
   items,
+  choice,
   label = 'More actions',
   compact = false,
   trigger,
 }: {
   items: MenuItem[];
+  choice?: MenuChoice;
   label?: string;
   /** A small icon button, for tight places such as a widget's title bar. */
   compact?: boolean;
@@ -36,7 +44,7 @@ export function Menu({
   const id = useId();
   usePopover(open, () => setOpen(false), root);
   const place = useMenuPlace(open, root);
-  if (!items.length) return null;
+  if (!items.length && !choice) return null;
   return (
     <div className="menu" ref={root}>
       <button
@@ -63,6 +71,26 @@ export function Menu({
               style={place.style}
               onKeyDown={rovingKeys}
             >
+              {choice && (
+                <div className="menu-choice" role="group" aria-label={choice.label}>
+                  {choice.options.map((option) => (
+                    <button
+                      key={option.label}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={option.checked}
+                      tabIndex={-1}
+                      onClick={() => {
+                        setOpen(false);
+                        root.current?.querySelector<HTMLElement>('[aria-expanded]')?.focus();
+                        option.onSelect();
+                      }}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              )}
               {items.map(({ label: itemLabel, icon: Icon, onSelect, danger, disabled, detail, divider, checked }) => (
                 <button
                   key={itemLabel}

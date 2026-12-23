@@ -6,6 +6,7 @@ import {
   type MachineDetail,
   type MachineView,
   type MakeHomeRenameResult,
+  type StandInMachine,
   patchJsonApi,
   postApi,
   postJsonApi,
@@ -108,7 +109,10 @@ export function HomeStandbyPanel({ machines }: { machines: MachineView[] }) {
       description={summary}
       collapsible
       // Folded under the map; open when it has a warning to show.
-      defaultOpen={status.address_mode !== 'swap'}
+      defaultOpen={
+        status.address_mode !== 'swap' ||
+        status.stand_ins.some((item) => ['needs_answer', 'failed'].includes(item.sync_state ?? ''))
+      }
     >
       <div className="form">
         <Picker
@@ -159,7 +163,7 @@ export function HomeStandbyPanel({ machines }: { machines: MachineView[] }) {
                   ? 'An administrator starts it from the page of the machine that stands in, with the takeover passphrase.'
                   : status.address_mode !== 'swap'
                     ? 'This can’t happen until Mu3Lab may rename machines in Tailscale (see Address below).'
-                    : 'Mu3Lab’s usual address then opens from the machine that stands in. It only happens when Mu3Lab was turned off on the home, or when Tailscale also says that computer is offline. What changed after the last copy stays on the home.'}
+                    : 'Mu3Lab’s usual address then opens from the machine that stands in. It only happens when Mu3Lab was turned off on the home, or when Tailscale also says that computer is offline. What changed on each while they were apart is combined once both are on.'}
               </small>
             </div>
             <div className="field">
@@ -224,10 +228,18 @@ export function HomeStandbyPanel({ machines }: { machines: MachineView[] }) {
           <>
             <h3>Standing in</h3>
             {standIns.map((item) => (
-              <p key={item.machine} className="muted">
-                {nameOf(machines, item.machine)}: copy from {item.copy_at ? relativeTime(item.copy_at) : 'not yet'}
-                {item.waiting ? ' · changes wait for it to be on' : ''}
-              </p>
+              <div key={item.machine}>
+                <p className="muted">
+                  {shown(item.machine)}: in step {item.copy_at ? relativeTime(item.copy_at) : 'not yet'}
+                  {item.waiting ? ' · changes wait for it to be on' : ''}
+                </p>
+                <Combined
+                  item={item}
+                  here={shown(status.home)}
+                  there={shown(item.machine)}
+                  onChange={() => void home.reload()}
+                />
+              </div>
             ))}
           </>
         )}
@@ -243,6 +255,105 @@ export function HomeStandbyPanel({ machines }: { machines: MachineView[] }) {
         )}
       </div>
     </Card>
+  );
+}
+
+/** Both machines served Mu3Lab while apart: what combining them came to, or what only a person can decide (16.16). */
+function Combined({
+  item,
+  here,
+  there,
+  onChange,
+}: {
+  item: StandInMachine;
+  here: string;
+  there: string;
+  onChange: () => void;
+}) {
+  const { busy, error, attempt } = useAttempt(onChange);
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [jobId, setJobId] = useState<string | null>(null);
+  const people = item.sync_people ?? [];
+  const told = item.sync_told ?? [];
+  const send = () =>
+    attempt('answer', async () => {
+      const path = `/api/v1/machines/${encodeURIComponent(item.machine)}/sync-answers`;
+      setJobId((await postJsonApi<JobResponse>(path, { answers })).job.id);
+    });
+  return (
+    <>
+      {item.sync_state === 'done' && item.sync_at && (
+        <>
+          <p className="muted">
+            {here} and {there} each served Mu3Lab for a while; their changes were combined {relativeTime(item.sync_at)}.
+          </p>
+          {told.length > 0 && (
+            <ul className="muted">
+              {told.map((line) => (
+                <li key={line}>{line}</li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+      {item.sync_state === 'failed' && (
+        <Callout tone="warning" title={`The changes on ${there} aren’t combined yet`}>
+          Nothing was lost: {there} keeps its own version, and Mu3Lab tries again. {item.sync_error}
+        </Callout>
+      )}
+      {item.sync_state === 'needs_answer' && (
+        <Callout
+          tone="warning"
+          title="Which vault password should stay?"
+          action={
+            <Button
+              variant="primary"
+              loading={busy === 'answer'}
+              disabled={people.some((person) => !answers[person.email])}
+              onClick={() => void send()}
+            >
+              Combine them
+            </Button>
+          }
+        >
+          <p>
+            Nothing was changed yet. Vault items from both are kept, except items that only the other password opens:
+            those stay in the version Mu3Lab saves before combining.
+          </p>
+          {people.map((person) => (
+            <div key={person.email} className="field">
+              <span>
+                {person.email}{' '}
+                {person.reason === 'accounts'
+                  ? 'made a vault account on each computer'
+                  : 'has a different vault password on each computer'}
+              </span>
+              <Segmented
+                label={`Vault password to keep for ${person.email}`}
+                value={answers[person.email] ?? ''}
+                options={[
+                  { value: 'ours', label: `The one on ${here}` },
+                  { value: 'theirs', label: `The one on ${there}` },
+                ]}
+                onChange={(value) => setAnswers((now) => ({ ...now, [person.email]: value }))}
+              />
+            </div>
+          ))}
+          {error && (
+            <p className="error-text" role="alert">
+              {error}
+            </p>
+          )}
+        </Callout>
+      )}
+      <JobDialog
+        jobId={jobId}
+        onClose={() => {
+          setJobId(null);
+          onChange();
+        }}
+      />
+    </>
   );
 }
 

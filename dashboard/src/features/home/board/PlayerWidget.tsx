@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { type HomeWidgetActionResult, type HomeWidgetKind, postJsonApi } from '../../../api';
 import { errorText } from '../../../lib/format';
-import { refreshWidget, SavedBanner, Unavailable } from './AppWidget';
+import { SavedBanner, Unavailable } from './AppWidget';
 import { useWidgetData } from './boardData';
 import { useBox } from './size';
 import type { WidgetProps } from './widgets';
@@ -120,11 +120,9 @@ export function PlayerWidget({ widget, kind, onConfigure }: WidgetProps & { kind
   const { data, error, reload } = useWidgetData(widget, kind?.refresh_seconds ?? 15);
   if (!data) return error ? <p className="appw-state appw-error">{error}</p> : <p className="muted">Loading…</p>;
   const stale = data.state !== 'ok' && Boolean(data.saved);
-  const retry = () =>
-    void refreshWidget(widget.kind)
-      .catch(() => undefined)
-      .then(() => reload());
-  if (data.state !== 'ok' && !stale)
+  const retry = () => void reload();
+  // What was playing before the app stopped is not playing now.
+  if (data.state === 'stopped' || (data.state !== 'ok' && !stale))
     return <Unavailable data={data} onRetry={retry} onConfigure={onConfigure} takesKey={false} tiny={tiny} />;
   const players = ((data.view ?? {}) as { players?: Player[] }).players ?? [];
   return (
