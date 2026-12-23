@@ -25,6 +25,7 @@ widgets:
   start: [4, 3]
 - id: continue-watching
   title: Continue watching
+  pages: [today, media]
   description: Your own half-watched films and episodes, with how much is left.
   personal: true
   refresh_seconds: 300

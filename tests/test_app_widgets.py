@@ -3,7 +3,10 @@ the widgets, and the states, that are theirs to see."""
 
 from __future__ import annotations
 
+import threading
+import time
 import unittest
+import unittest.mock
 from unittest.mock import patch
 
 from ctl.home import app_widgets
@@ -164,6 +167,68 @@ class SavedFiguresTests(unittest.TestCase):
         self.assertEqual(self.store, {})
         self.assertFalse(self.read("stopped").get("saved"))
 
+    def later(self, reader):
+        """What a board gets at once, and then, once the read in the background is done."""
+        with patch.object(app_widgets, "_reader", return_value=reader):
+            first = app_widgets.read(self.widget, service_state="ready", is_admin=True, wait=False)
+            for _ in range(500):
+                then = app_widgets.read(self.widget, service_state="ready", is_admin=True, wait=False)
+                if not then.get("refreshing"):
+                    return first, then
+                time.sleep(0.01)
+        self.fail("The figures were never read.")
+
+    def test_a_board_never_waits_for_a_slow_app(self):
+        asked = threading.Event()
+
+        def slow(_ctx):
+            asked.wait(5)
+            return {"stats": [{"label": "Photos", "value": 13}]}
+
+        with patch.object(app_widgets, "_reader", return_value=slow):
+            first = app_widgets.read(self.widget, service_state="ready", is_admin=True, wait=False)
+        self.assertEqual((first["state"], first["refreshing"]), ("loading", True))
+        asked.set()
+        _first, then = self.later(slow)
+        self.assertEqual((then["state"], then["stats"][0]["value"]), ("ok", "13"))
+
+    def test_figures_from_before_a_restart_show_and_are_read_again_only_when_due(self):
+        self.read()
+        app_widgets._saved.clear()  # as after a restart: only the database has them
+        app_widgets._cache.clear()
+        never = unittest.mock.Mock(side_effect=AssertionError("asked though its figures are fresh"))
+        first, _then = self.later(never)
+        self.assertEqual((first["state"], first["stats"][0]["value"]), ("ok", "12"))
+        self.assertFalse(first.get("refreshing"))
+        # An hour later they still show at once, while new ones are read.
+        (name,) = self.store
+        self.store[name] = self.store[name] | {"updated_at": time.time() - 3600}
+        app_widgets._saved.clear()
+        app_widgets._cache.clear()
+        first, then = self.later(lambda _ctx: {"stats": [{"label": "Photos", "value": 14}]})
+        self.assertEqual((first["stats"][0]["value"], first["refreshing"]), ("12", True))
+        self.assertEqual(then["stats"][0]["value"], "14")
+
+    def test_a_refresh_is_never_answered_with_the_figures_from_before_it(self):
+        self.read()
+        app_widgets.forget(self.widget.kind)
+        first, then = self.later(lambda _ctx: {"stats": [{"label": "Photos", "value": 15}]})
+        self.assertTrue(first["refreshing"])
+        self.assertEqual(then["stats"][0]["value"], "15")
+
+    def test_a_sleeping_computer_keeps_its_figures_and_says_so(self):
+        self.read()
+        asleep = self.read("asleep")
+        self.assertEqual((asleep["state"], asleep["saved"]), ("stopped", True))
+        self.assertIn("asleep", asleep["detail"])
+
+    def test_the_gallery_shows_the_last_figures_without_asking(self):
+        self.assertEqual(app_widgets.known(self.widget, is_admin=True), {})
+        self.read()
+        self.assertEqual(app_widgets.known(self.widget, is_admin=True)["stats"][0]["value"], "12")
+        # Administrators' figures are not a member's to see.
+        self.assertEqual(app_widgets.known(self.widget, is_admin=False), {})
+
     def test_unchanged_figures_are_not_written_on_every_refresh(self):
         self.read()
         written = dict(self.store)
@@ -175,8 +240,6 @@ class SavedFiguresTests(unittest.TestCase):
 
 class TimeWordsTests(unittest.TestCase):
     def test_ago_and_until_read_naturally(self):
-        import time
-
         self.assertEqual(app_widgets.ago(time.time() - 30), "just now")
         self.assertEqual(app_widgets.ago(time.time() - 3 * 86400 - 60), "3 days ago")
         self.assertEqual(app_widgets.until(time.time() + 3600 * 5 + 30), "in 5 hours")

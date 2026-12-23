@@ -1,0 +1,974 @@
+/* ---------- Home's pages of widgets: the row above them, the card around each, adding and settings ---------- */
+
+/* The person's pages on the left; adding and arranging on the right. */
+.board-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: -4px;
+}
+
+.board-bar .board-tabs {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.board-bar-actions {
+  display: inline-flex;
+  flex: none;
+  gap: 8px;
+}
+
+.board-editbar .btn {
+  border-radius: var(--radius-pill);
+}
+
+.board-editbar-hint {
+  font-size: var(--text-sm);
+}
+
+@media (max-width: 1100px) {
+  .board-editbar-hint {
+    display: none;
+  }
+}
+
+/* A phone: the actions keep their icons, so the pages have room. */
+@media (max-width: 560px) {
+  .board-bar-actions .btn {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    font-size: 0;
+  }
+
+  .board-bar-actions .btn svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .board-editbar {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+
+  /* Icons say these two; Cancel and Done keep their words. */
+  .board-editbar .look > .btn,
+  .board-editbar-end .btn-secondary {
+    width: 40px;
+    padding: 0;
+    font-size: 0;
+  }
+
+  .board-editbar-end {
+    gap: 4px;
+  }
+
+  .board-editbar-end .btn {
+    padding-inline: 12px;
+  }
+}
+
+/* A new ready-made layout, offered once. */
+.new-layout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 12px 16px;
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+}
+
+.new-layout > svg {
+  width: 20px;
+  height: 20px;
+  color: var(--accent-text);
+}
+
+.new-layout p {
+  display: flex;
+  flex: 1 1 240px;
+  flex-direction: column;
+}
+
+.new-layout b {
+  font-weight: 600;
+}
+
+.new-layout small {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+/* ---------- A widget's card ---------- */
+.widget-tile {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 28%;
+  background: var(--tile);
+  color: #fff;
+}
+
+.widget-tile .widget-icon {
+  width: 14px;
+  height: 14px;
+  color: inherit;
+}
+
+/* An app's icon brings its own tile. */
+.widget-tile:not([style]) .widget-icon,
+.widget-tile .app-icon {
+  width: 24px;
+  height: 24px;
+}
+
+.widget-head {
+  min-height: 26px;
+}
+
+.widget-head .menu {
+  margin-right: -6px;
+}
+
+/* Which computer a widget runs on, and how old its figures are. */
+.widget-foot,
+.widget-about {
+  display: flex;
+  align-items: center;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+
+.widget-foot {
+  flex: none;
+  gap: 12px;
+  height: 18px;
+  margin: 8px 0 -4px;
+}
+
+.widget-foot .widget-age {
+  margin-left: auto;
+}
+
+.widget-about {
+  flex: none;
+  gap: 8px;
+}
+
+.widget-source,
+.widget-age {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.widget-source svg,
+.widget-age svg {
+  flex: none;
+  width: 13px;
+  height: 13px;
+}
+
+.widget-age svg {
+  width: 11px;
+  height: 11px;
+}
+
+.widget-source > span:not(.sr-only) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Another computer's widgets carry its colour: a breath of it on the card, clearly on its name. */
+.widget-source[data-computer] {
+  color: color-mix(in srgb, var(--computer-tint) 68%, var(--text));
+  font-weight: 550;
+}
+
+[data-computer='violet'] {
+  --computer-tint: var(--series-14);
+}
+
+[data-computer='teal'] {
+  --computer-tint: var(--series-9);
+}
+
+[data-computer='amber'] {
+  --computer-tint: var(--amber);
+}
+
+[data-computer='pink'] {
+  --computer-tint: var(--series-5);
+}
+
+[data-computer='blue'] {
+  --computer-tint: var(--blue);
+}
+
+[data-computer='green'] {
+  --computer-tint: var(--green);
+}
+
+.board .widget[data-computer]:not([data-look], [data-colour]) {
+  background: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--computer-tint) 9%, var(--surface)) calc(100% - var(--see-through, 0%)),
+    transparent
+  );
+}
+
+/* Asleep: what it last said, with the colour drained so it never passes for news. The words stay as dark. */
+.widget.is-asleep .widget-body {
+  filter: saturate(0.3);
+}
+
+/* The heading over one computer's widgets: no card, a rule's worth of room. */
+.board .widget.widget-computer {
+  justify-content: flex-end;
+  padding: 0 4px;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+.board.is-editing .widget.widget-computer {
+  align-items: center;
+  padding: 0 14px;
+  background: var(--surface);
+  border: 1px dashed var(--border-strong);
+}
+
+.board .widget-computer .widget-body {
+  flex: 0 0 44px;
+  height: 44px;
+}
+
+.board .widget-computer.is-one-row .widget-body {
+  align-self: flex-end;
+  width: 100%;
+  flex: 1;
+}
+
+.widget-computer.is-one-row > .widget-head {
+  display: none;
+}
+
+.board.is-editing .widget-computer.is-one-row > .widget-head {
+  display: flex;
+}
+
+.board.is-editing .widget-computer .widget-tile,
+.board.is-editing .widget-computer .widget-head h3 {
+  display: none;
+}
+
+.computer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+}
+
+.computer-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 28%;
+  background: color-mix(in srgb, var(--computer-tint, var(--accent)) 18%, var(--surface));
+  color: color-mix(in srgb, var(--computer-tint, var(--accent)) 70%, var(--text));
+}
+
+.computer-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+.computer p {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 10px;
+  min-width: 0;
+}
+
+.computer strong {
+  font-size: var(--text-lg);
+  font-weight: 650;
+}
+
+.computer small {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+/* On a theme's backdrop the heading's words need something solid behind them. */
+.home:has(.board-backdrop) .board .widget.widget-computer {
+  padding: 0 14px;
+  background: var(--surface);
+}
+
+/* ---------- Arranging ---------- */
+.board.is-editing .widget:not(.widget-group) {
+  cursor: grab;
+}
+
+.widget.is-editing .widget-body {
+  opacity: 1;
+}
+
+.widget-remove {
+  position: absolute;
+  z-index: 4;
+  top: -9px;
+  left: -9px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 2px solid var(--bg);
+  border-radius: 50%;
+  background: var(--text);
+  color: var(--surface);
+  cursor: pointer;
+}
+
+.widget-remove:hover {
+  background: var(--red);
+  color: #fff;
+}
+
+.widget-remove svg {
+  width: 13px;
+  height: 13px;
+}
+
+@media (pointer: coarse) {
+  .widget-remove::after {
+    content: '';
+    position: absolute;
+    inset: -10px;
+  }
+}
+
+/* ---------- On a phone ---------- */
+.board-stack {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--board-gap);
+}
+
+.board-stack-item {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.board-stack-item.is-half {
+  grid-column: auto;
+}
+
+.board-stack-item.is-dragged {
+  z-index: 5;
+  border-radius: var(--radius-lg);
+  box-shadow:
+    0 0 0 2px var(--accent),
+    var(--shadow-lg);
+}
+
+.board-stack .widget-computer {
+  min-height: 48px;
+}
+
+.board-stack .widget-grip {
+  width: 36px;
+  height: 36px;
+  margin: -6px 0 -6px -10px;
+}
+
+.widget.is-half .widget-head {
+  gap: 6px;
+}
+
+/* ---------- Loading a page this device has not shown before ---------- */
+.board-skeleton {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: var(--board-gap);
+}
+
+.board-skeleton .widget {
+  height: 230px;
+  animation: board-breathe 1.6s ease-in-out infinite;
+}
+
+@keyframes board-breathe {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .board-skeleton .widget {
+    animation: none;
+  }
+}
+
+/* ---------- One widget's settings, beside it ---------- */
+.board-settings {
+  position: fixed;
+  z-index: 40;
+  top: 16px;
+  right: 16px;
+  bottom: 16px;
+  display: flex;
+  flex-direction: column;
+  width: 348px;
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius-lg) * 1.2);
+  background: var(--surface);
+  box-shadow: var(--shadow-lg);
+  animation: panel-in 0.18s ease-out;
+}
+
+.board-settings:focus {
+  outline: none;
+}
+
+.board-settings-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 18px 14px 6px 22px;
+}
+
+.board-settings-head h2 {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-xl);
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-settings-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 18px;
+  padding: 12px 22px 22px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.board-settings-look {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.board-settings-look > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 40px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.board-settings-look > button svg {
+  width: 18px;
+  height: 18px;
+  color: var(--text-3);
+  transition: transform 0.15s ease;
+}
+
+.board-settings-look > button[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+
+.board-settings-foot {
+  display: flex;
+  justify-content: space-between;
+  padding: 12px 18px;
+  border-top: 1px solid var(--border);
+}
+
+.danger-text {
+  color: var(--red-text);
+}
+
+/* The panel covers the page's right edge: the board gives way so the widget it is about stays in view. */
+@media (min-width: 1101px) {
+  body:has(.board-settings) .home {
+    padding-right: 356px;
+  }
+}
+
+@media (max-width: 760px) {
+  .board-settings {
+    top: auto;
+    right: 8px;
+    bottom: calc(8px + env(safe-area-inset-bottom));
+    left: 8px;
+    width: auto;
+    max-height: 64vh;
+    animation-name: dock-up;
+  }
+
+  .board-settings-size {
+    display: none;
+  }
+}
+
+/* ---------- Sizes at the top of a widget's menu ---------- */
+.menu-choice {
+  display: flex;
+  gap: 4px;
+  margin: 2px 2px 6px;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-hover);
+}
+
+.menu-choice button {
+  flex: 1;
+  justify-content: center;
+  min-height: 32px;
+  padding: 4px 12px;
+  border-radius: var(--radius-pill);
+  font-size: var(--text-sm);
+  font-weight: 550;
+}
+
+.menu-list .menu-choice button[aria-checked='true'] {
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.move-pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* ---------- The gallery ---------- */
+.dialog-gallery {
+  width: min(1120px, calc(100vw - 48px));
+  height: min(780px, calc(100vh - 48px));
+}
+
+.dialog-gallery .dialog-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  max-height: none;
+}
+
+.dialog-gallery .dialog-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+.gallery {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 220px 1fr;
+  min-width: 0;
+  min-height: 0;
+}
+
+.gallery-shelves {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px 20px;
+  overflow-y: auto;
+}
+
+.gallery-shelves h3 {
+  margin: 16px 12px 6px;
+  color: var(--text-3);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.gallery-shelves button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text-2);
+  font: inherit;
+  font-weight: 550;
+  text-align: left;
+  cursor: pointer;
+}
+
+.gallery-shelves button:hover {
+  background: var(--surface-hover);
+}
+
+.gallery-shelves button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.gallery-shelves button svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+
+.gallery-shelves button span {
+  flex: 1;
+}
+
+.gallery-shelves button small {
+  color: var(--text-3);
+  font-size: var(--text-xs);
+}
+
+.gallery-main {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: 8px 24px 28px 12px;
+  overflow-y: auto;
+}
+
+.gallery-search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+}
+
+.gallery-search:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.gallery-search svg {
+  width: 17px;
+  height: 17px;
+  color: var(--text-3);
+}
+
+.gallery-search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  outline: 0;
+}
+
+.gallery-hint {
+  font-size: var(--text-sm);
+}
+
+.gallery-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(236px, 1fr));
+  gap: 22px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gallery-cards li {
+  min-width: 0;
+}
+
+.gallery-cards li > button {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.gallery-cards .widget-source {
+  margin: 3px 4px 0;
+  font-size: var(--text-xs);
+  color: var(--text-3);
+}
+
+.gallery-cards .widget-source[data-computer] {
+  color: color-mix(in srgb, var(--computer-tint) 68%, var(--text));
+}
+
+.gallery-stage {
+  display: grid;
+  place-items: center;
+  height: 176px;
+  margin-bottom: 10px;
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  overflow: hidden;
+  transition: box-shadow 0.12s ease;
+}
+
+.gallery-cards button:hover .gallery-stage {
+  box-shadow: 0 0 0 2px var(--accent);
+}
+
+.gallery-stage.is-large {
+  height: auto;
+  min-height: 0;
+  margin: 0;
+}
+
+.gallery-preview {
+  position: relative;
+  pointer-events: none;
+}
+
+.gallery-preview ul,
+.gallery-preview ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.gallery-preview > .widget {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+
+.gallery-emblem {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  border-radius: 28%;
+  background: var(--tile);
+  color: #fff;
+}
+
+.gallery-emblem .widget-icon {
+  width: 32px;
+  height: 32px;
+  color: inherit;
+}
+
+.gallery-emblem:not([style]) .widget-icon,
+.gallery-emblem .app-icon {
+  width: 64px;
+  height: 64px;
+}
+
+.gallery-emblem .app-icon svg {
+  width: 34px;
+  height: 34px;
+}
+
+.gallery-name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 4px;
+  font-weight: 620;
+}
+
+.gallery-here {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--green-text);
+  font-size: var(--text-xs);
+  font-weight: 550;
+}
+
+.gallery-here svg {
+  width: 12px;
+  height: 12px;
+}
+
+.gallery-about {
+  display: -webkit-box;
+  margin: 1px 4px 0;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.gallery-reset {
+  align-self: flex-start;
+}
+
+.gallery-chosen {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 1fr 320px;
+  gap: 24px;
+  min-height: 0;
+  padding: 4px 24px 24px;
+}
+
+.gallery-side {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+  min-height: 0;
+  padding: 2px;
+  overflow-y: auto;
+}
+
+.gallery-side > .btn:first-child {
+  align-self: flex-start;
+  margin-left: -10px;
+}
+
+.gallery-side h3 {
+  font-size: var(--text-xl);
+  font-weight: 650;
+}
+
+.gallery-side > p {
+  color: var(--text-2);
+}
+
+.gallery-side .widget-source {
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+/* Always in reach, however long the settings above it. */
+.gallery-add {
+  position: sticky;
+  bottom: -2px;
+  margin-top: auto;
+  padding: 10px 0 2px;
+  background: var(--surface);
+}
+
+.gallery-add .btn {
+  width: 100%;
+}
+
+@media (max-width: 760px) {
+  .dialog-gallery {
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+  }
+
+  .dialog-gallery .dialog-panel {
+    border-radius: 0;
+  }
+
+  .gallery {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto 1fr;
+  }
+
+  /* The shelves become a strip to swipe along. */
+  .gallery-shelves {
+    flex-direction: row;
+    gap: 6px;
+    padding: 0 16px 10px;
+    overflow: auto hidden;
+    scrollbar-width: none;
+  }
+
+  .gallery-shelves h3,
+  .gallery-shelves button small {
+    display: none;
+  }
+
+  .gallery-shelves button {
+    flex: none;
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-2);
+    white-space: nowrap;
+  }
+
+  .gallery-main {
+    padding: 2px 16px 24px;
+  }
+
+  .gallery-cards {
+    grid-template-columns: 1fr;
+  }
+
+  .gallery-chosen {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    padding: 0 16px 16px;
+    overflow-y: auto;
+  }
+
+  .gallery-stage.is-large {
+    flex: none;
+    height: 260px;
+  }
+
+  .gallery-side {
+    flex: 1;
+    overflow: visible;
+  }
+}
+
+/* A finger needs more than a line of text to land on. */
+@media (pointer: coarse) {
+  .get-started .link-button {
+    min-height: 32px;
+  }
+}

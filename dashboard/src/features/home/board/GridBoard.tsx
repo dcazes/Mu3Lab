@@ -12,7 +12,6 @@ import { groupMinW } from './keyboard';
 import {
   type Board as BoardState,
   collapsedLayout,
-  GROUP,
   isCollapsed,
   isGroup,
   limitsFor,
@@ -32,7 +31,7 @@ function Cell({ id }: { id?: unknown }) {
         widget={widget}
         board={context.board}
         current={widget.id === context.picked}
-        onPick={context.onPick}
+        onConfigure={context.onConfigure}
         onKeys={context.onKeys}
       />
     );
@@ -42,7 +41,6 @@ function Cell({ id }: { id?: unknown }) {
       board={context.board}
       current={widget.id === context.picked}
       stacked={false}
-      onPick={context.onPick}
       onConfigure={context.onConfigure}
       onKeys={context.onKeys}
     />
@@ -57,14 +55,10 @@ const CELLS = { Cell } as ComponentMap;
  * slide back when it moves away. The grid owns positions while someone drags; every change it reports
  * is one undoable step, and anything else (undo, cancel, adding) is drawn back into the grid.
  */
-// What each grid takes when something is dragged onto it: the board takes widgets from the Add list
-// and from groups; a group takes them too, but never another group.
-const ontoBoard = (element: Element) =>
-  element.hasAttribute('data-kind') || element.classList.contains('grid-stack-item');
-const intoGroup = (element: Element) =>
-  element.hasAttribute('data-kind')
-    ? element.getAttribute('data-kind') !== GROUP
-    : element.classList.contains('grid-stack-item') && !element.classList.contains('board-group-item');
+// What each grid takes when a widget is dragged onto it: the board takes them out of groups; a group
+// takes them too, but never another group.
+const ontoBoard = (element: Element) => element.classList.contains('grid-stack-item');
+const intoGroup = (element: Element) => ontoBoard(element) && !element.classList.contains('board-group-item');
 
 /** After its widgets moved or resized, a group's narrowest width follows them. */
 function refitGroupMin(grid: Grid | undefined) {
@@ -188,6 +182,8 @@ const groupOfGrid = (grid: Grid | undefined) => {
 /** Every grid on the board: the board's own, then each group's. */
 const allGrids = (grid: Grid) => [grid, ...grid.engine.nodes.flatMap((node) => (node.subGrid ? [node.subGrid] : []))];
 
+const coarse = () => window.matchMedia?.('(pointer: coarse)').matches ?? false;
+
 export function GridBoard({ board }: { board: BoardState }) {
   const { row, gap } = useSpacing();
   const handle = useRef<GridStackHandle>(null);
@@ -208,10 +204,15 @@ export function GridBoard({ board }: { board: BoardState }) {
     staticGrid: !board.editing,
     mode: board.placement === 'gravity' ? 'top' : 'float',
     // The page scrolls under a dragged widget by the pointer alone (dragScroll.ts), not gridstack's way.
-    draggable: { handle: '.widget-head', cancel: 'button, a, input, select, textarea', scroll: false },
+    // With a mouse the whole widget is its handle; with a finger only its title bar, so the page still scrolls.
+    draggable: {
+      handle: coarse() ? '.widget-head' : '.widget',
+      cancel: 'button, a, input, select, textarea',
+      scroll: false,
+    },
     resizable: { handles: 'e,se,s' },
     engineClass: SwappingEngine,
-    // Widgets dragged in from the Add list (AddList) or out of a group; see `added` below.
+    // Widgets dragged out of a group; see `added` below.
     acceptWidgets: ontoBoard,
     children: nodesOf(board),
   }));
@@ -321,26 +322,14 @@ export function GridBoard({ board }: { board: BoardState }) {
     for (const each of grids) refitGroupMin(each);
   }, []);
 
-  // Something arrived in a grid. From the Add list, gridstack drops a stand-in where it landed: the
-  // board adds the real widget there and the stand-in goes. A widget dragged into a group, out of one
-  // or between two moves there. Both join the step the drag already made (one Undo takes it back).
+  // A widget was dragged into a group, out of one, or between two: it moves there on the board too,
+  // joining the step the drag already made (one Undo takes it back).
   const added = useCallback((_event: Event, nodes: GridStackNode[]) => {
     const now = latest.current;
     if (redrawing.current || !now.editing) return;
     for (const node of nodes) {
       const id = String(node.id ?? '');
-      const target = node.grid;
-      const group = groupOfGrid(target);
-      if (id.startsWith('drop:')) {
-        const kind = now.kinds.find((item) => item.kind === id.slice(5));
-        const at = { x: node.x ?? 0, y: node.y ?? 0 };
-        // After gridstack has finished the drop it is reporting.
-        queueMicrotask(() => {
-          if (node.el) target?.removeWidget(node.el, true, false);
-          if (kind && latest.current.editing) latest.current.add(kind, at, true, group);
-        });
-        continue;
-      }
+      const group = groupOfGrid(node.grid);
       const found = locate(now.widgets, id);
       if (found && found.group?.id !== group)
         now.move(id, group, { x: node.x ?? 0, y: node.y ?? 0, w: node.w ?? 1, h: node.h ?? 1 }, true);

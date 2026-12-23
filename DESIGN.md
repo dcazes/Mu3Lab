@@ -73,6 +73,10 @@ Phone first for household pages, computer first for server pages. No sideways sc
 
 **The Settings Rule.** Settings opens on a front page: a search box, what needs you, then every setting in its group (You, Household, Chat & voice, This server) with its current value. A new page gets an entry in `features/settings/sections.ts`, with the other words people would search for, and a value in `settingValues.ts`. Settings pages keep one readable column (820px).
 
+**The Widget Rule.** A widget is a card: its icon tile and name, its figures, then a foot with the computer it runs on and how old the figures are ("4 min ago", a date once over a day). It opens on the last figures, never on a spinner, and never clears them when its app stops or its computer sleeps: the colour drains, the words stay readable. Everything about it (size, settings, refresh, move, remove) is in its "⋯" menu, without an edit mode; what can't be asked back gets Undo instead of a question.
+
+**The Computer Rule.** With several computers, each one but home has a colour, used for its heading, its name and a breath of its widgets' background. The heading says whether it is awake and carries the one Wake button. With a single computer, none of this shows.
+
 **The Phone Bar Rule.** Five buttons at most. Settings is in the person's menu at the top.
 
 ## Elevation & Depth

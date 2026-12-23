@@ -204,6 +204,8 @@ Home's checklist is owner-scoped server state; edits merge by item. Resource vie
 
 [`dashboard/public/sw.js`](../dashboard/public/sw.js) caches the application shell and static assets per release. It never caches `/api/` responses. A cached shell enables an offline notice and home-screen installation, not offline server operations or offline access to personal dashboard data.
 
+Home's widgets never wait for an app. `/home/board/data` answers from the figures kept in the database, and [`ctl/home/app_widgets.py`](../ctl/home/app_widgets.py) reads those out of date in the background (`refreshing`); the page asks again shortly for them. The page also keeps its last answers in the browser (IndexedDB, [`dashboard/src/lib/memory.ts`](../dashboard/src/lib/memory.ts)) for one person: they are drawn only after the server has said who is signed in, another person's are erased at that point, and **Log out** erases all of them.
+
 ## 11. AI inference, local models and speech
 
 [`ctl/ai/provider_catalog.py`](../ctl/ai/provider_catalog.py) declares accepted provider types and setup metadata. The current catalog includes Cerebras, Google AI Studio, Groq, Hugging Face, NVIDIA, OpenRouter, Mistral and Zhipu. Mu3Lab stores submitted keys encrypted and exposes only safe metadata through the API.

@@ -1,9 +1,9 @@
-import { ChevronDown, Copy, Ungroup } from 'lucide-react';
-import { type KeyboardEvent, useLayoutEffect, useRef } from 'react';
+import { ChevronDown, Copy, Settings2, Ungroup } from 'lucide-react';
+import { type KeyboardEvent, type PointerEvent, useLayoutEffect, useRef } from 'react';
 import type { HomeWidget } from '../../../api';
 import { Menu } from '../../../components/Menu';
 import { type Board, groupTitle, isCollapsed } from './useBoard';
-import { Grip, PhoneFlag, SettingsGear, WidgetCard } from './WidgetCard';
+import { Grip, PhoneFlag } from './WidgetCard';
 
 const colourOf = (widget: HomeWidget) => String((widget.settings as { colour?: string }).colour || '') || undefined;
 
@@ -11,19 +11,19 @@ const colourOf = (widget: HomeWidget) => String((widget.settings as { colour?: s
  * A group's title bar, the same on the grid and on a phone: fold it outside edit mode; rename it,
  * open its settings, copy it or ungroup it while arranging.
  */
-function GroupHead({
+export function GroupHead({
   widget,
   board,
-  current,
-  onPick,
+  onConfigure,
   onKeys,
+  onGrip,
   stacked,
 }: {
   widget: HomeWidget;
   board: Board;
-  current: boolean;
-  onPick: (id: string) => void;
-  onKeys?: (widget: HomeWidget) => (event: KeyboardEvent) => void;
+  onConfigure: (id: string) => void;
+  onKeys: (widget: HomeWidget) => (event: KeyboardEvent) => void;
+  onGrip?: (event: PointerEvent<HTMLElement>) => void;
   stacked: boolean;
 }) {
   const { editing } = board;
@@ -32,11 +32,12 @@ function GroupHead({
   const count = widget.children?.length ?? 0;
   return (
     <header className={stacked ? 'board-stack-group-head' : 'widget-head'}>
-      {editing && onKeys && (
+      {editing && (
         <Grip
           title={title}
           hint="Drag the title bar to move the group and everything in it. Arrow keys move it."
           onKeyDown={onKeys(widget)}
+          onPointerDown={onGrip}
         />
       )}
       {!editing && (
@@ -46,7 +47,7 @@ function GroupHead({
           aria-expanded={!collapsed}
           aria-label={collapsed ? `Show ${title}` : `Fold ${title}`}
           title={collapsed ? 'Show the widgets in this group' : 'Fold this group to its title'}
-          onClick={() => void board.setSetting(widget.id, { collapsed: !collapsed })}
+          onClick={() => board.setSetting(widget.id, { collapsed: !collapsed })}
         >
           <ChevronDown />
         </button>
@@ -74,25 +75,21 @@ function GroupHead({
         </span>
       )}
       {editing && widget.hide_on_phone && <PhoneFlag />}
-      {editing && <SettingsGear widget={widget} title={title} current={current} onPick={onPick} />}
-      {editing && !stacked && (
-        <Menu
-          items={[{ label: 'Duplicate', icon: Copy, onSelect: () => board.duplicate(widget.id) }]}
-          label={`${title} actions`}
-          compact
-        />
-      )}
-      {editing && !stacked && (
-        <button
-          type="button"
-          className="widget-tool"
-          aria-label={`Ungroup ${title}`}
-          title="Remove the group; its widgets stay on the board"
-          onClick={() => board.remove(widget.id)}
-        >
-          <Ungroup />
-        </button>
-      )}
+      <Menu
+        items={[
+          { label: 'Settings', icon: Settings2, onSelect: () => onConfigure(widget.id) },
+          { label: 'Duplicate', icon: Copy, onSelect: () => board.duplicate(widget.id) },
+          {
+            label: 'Remove the group',
+            icon: Ungroup,
+            detail: 'its widgets stay',
+            divider: true,
+            onSelect: () => board.remove(widget.id),
+          },
+        ]}
+        label={`${title} actions`}
+        compact
+      />
     </header>
   );
 }
@@ -106,13 +103,13 @@ export function GroupCard({
   widget,
   board,
   current,
-  onPick,
+  onConfigure,
   onKeys,
 }: {
   widget: HomeWidget;
   board: Board;
   current: boolean;
-  onPick: (id: string) => void;
+  onConfigure: (id: string) => void;
   onKeys: (widget: HomeWidget) => (event: KeyboardEvent) => void;
 }) {
   const card = useRef<HTMLElement>(null);
@@ -142,57 +139,12 @@ export function GroupCard({
       data-colour={colourOf(widget)}
       aria-label={groupTitle(widget)}
     >
-      <GroupHead widget={widget} board={board} current={current} onPick={onPick} onKeys={onKeys} stacked={false} />
+      <GroupHead widget={widget} board={board} onConfigure={onConfigure} onKeys={onKeys} stacked={false} />
       {empty && !collapsed && (
         <p className="muted widget-group-empty">
           {editing ? 'Drag widgets here by their title bar.' : 'Nothing in this group yet.'}
         </p>
       )}
     </article>
-  );
-}
-
-/** A group on a phone: its title, then its widgets one under another. */
-export function GroupStack({
-  widget,
-  board,
-  picked,
-  onPick,
-  onConfigure,
-  onKeys,
-}: {
-  widget: HomeWidget;
-  board: Board;
-  picked?: string;
-  onPick: (id: string) => void;
-  onConfigure: (id: string) => void;
-  onKeys: (widget: HomeWidget) => (event: KeyboardEvent) => void;
-}) {
-  const collapsed = isCollapsed(widget) && !board.editing;
-  const children = collapsed
-    ? []
-    : [...(widget.children ?? [])]
-        .filter((child) => board.editing || !child.hide_on_phone)
-        .sort((a, b) => a.y - b.y || a.x - b.x);
-  return (
-    <section
-      className={`board-stack-group${collapsed ? ' is-collapsed' : ''}`}
-      data-colour={colourOf(widget)}
-      aria-label={groupTitle(widget)}
-    >
-      <GroupHead widget={widget} board={board} current={picked === widget.id} onPick={onPick} stacked />
-      {children.map((child) => (
-        <WidgetCard
-          key={child.id}
-          widget={child}
-          board={board}
-          current={child.id === picked}
-          stacked
-          onPick={onPick}
-          onConfigure={onConfigure}
-          onKeys={onKeys}
-        />
-      ))}
-    </section>
   );
 }

@@ -11,12 +11,14 @@ summary: Organizes household recipes, meal plans, and shopping lists. Import rec
 widgets:
 - id: meal-plan
   title: Meal plan
+  pages: [today, household]
   description: Today's meals and the rest of the week, from Mealie's household plan.
   refresh_seconds: 900
   largest: [12, 10]
   start: [4, 4]
 - id: shopping-list
   title: Shopping list
+  pages: [today, household]
   description: What is still to buy, ticked off right here.
   refresh_seconds: 60
   largest: [12, 12]

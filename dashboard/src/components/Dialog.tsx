@@ -22,9 +22,9 @@ export function Dialog({
   icon?: ReactNode;
   /**
    * `drawer` slides in from the right at full height; `sheet` is a floating panel only as tall as
-   * its content, at the right. Both rise from the bottom on phones.
+   * its content, at the right. Both rise from the bottom on phones. `gallery` takes most of the window.
    */
-  size?: 'md' | 'lg' | 'drawer' | 'sheet';
+  size?: 'md' | 'lg' | 'drawer' | 'sheet' | 'gallery';
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const focused = useRef<Element | null>(null);

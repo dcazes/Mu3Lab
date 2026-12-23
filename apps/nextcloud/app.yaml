@@ -11,6 +11,7 @@ summary: A self-hosted workspace for files, calendars, and contacts. Sync and sh
 widgets:
 - id: storage
   title: Nextcloud
+  pages: [system]
   description: Free space, files, shares, and how many people used Nextcloud today.
   audience: operators
   refresh_seconds: 900

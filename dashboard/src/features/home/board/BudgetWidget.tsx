@@ -5,7 +5,7 @@ import { type HomeWidgetActionResult, type HomeWidgetKind, postJsonApi } from '.
 import { Button } from '../../../components/Button';
 import { Picker } from '../../../components/Picker';
 import { errorText } from '../../../lib/format';
-import { refreshWidget, SavedBanner, Unavailable } from './AppWidget';
+import { SavedBanner, Unavailable } from './AppWidget';
 import { useWidgetData } from './boardData';
 import { useBox } from './size';
 import type { WidgetProps } from './widgets';
@@ -132,10 +132,7 @@ export function BudgetWidget({ widget, kind, onConfigure }: WidgetProps & { kind
   const tiny = height > 0 && height < 130;
   if (!data) return error ? <p className="appw-state appw-error">{error}</p> : <p className="muted">Loading…</p>;
   const stale = data.state !== 'ok' && Boolean(data.saved);
-  const retry = () =>
-    void refreshWidget(widget.kind)
-      .catch(() => undefined)
-      .then(() => reload());
+  const retry = () => void reload();
   if (data.state !== 'ok' && !stale)
     return <Unavailable data={data} onRetry={retry} onConfigure={onConfigure} takesKey={false} tiny={tiny} />;
   const view = (data.view ?? {}) as BudgetView;

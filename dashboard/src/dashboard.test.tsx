@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { Toaster } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import App from './App';
 import { AppDetailPage } from './features/apps/AppDetailPage';
@@ -51,14 +52,22 @@ const BOARD = {
 };
 
 describe('Home board', () => {
-  it('shows the board, and Edit adds a widget that Done saves', async () => {
-    const fetchMock = stubFetch((path, init) => {
-      if (path === '/api/v1/home/board' && init?.method === 'PUT')
-        return { ...BOARD, widgets: JSON.parse(String(init.body)).widgets };
-      if (path === '/api/v1/home/board') return BOARD;
-      if (path.startsWith('/api/v1/home/stocks')) return { ok: true, quotes: [] };
-      return {};
+  const saves = (fetchMock: ReturnType<typeof stubFetch>) =>
+    fetchMock.mock.calls
+      .filter(([path, init]) => path === '/api/v1/home/board' && init?.method === 'PUT')
+      .map(([, init]) => JSON.parse(String(init!.body)).widgets as { kind: string; w: number; h: number }[]);
+  /** A server that keeps what is saved. */
+  const keeping = (start = BOARD) => {
+    let board = start;
+    return stubFetch((path, init) => {
+      if (path !== '/api/v1/home/board') return {};
+      if (init?.method === 'PUT') board = { ...board, widgets: JSON.parse(String(init.body)).widgets };
+      return board;
     });
+  };
+
+  it('shows the page, and adds a widget from the gallery in the size and with the settings chosen', async () => {
+    const fetchMock = keeping();
     const immich = service('immich', 'Immich', 'optional', {
       identity: identity({ launch_url: 'https://host/immich' }),
     });
@@ -72,37 +81,73 @@ describe('Home board', () => {
       within(screen.getByRole('article', { name: 'Weather' })).getByRole('button', { name: 'Choose a place' }),
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
-    // A phone-sized window waits to be asked for the list, so it never covers the board.
-    fireEvent.click(screen.getByRole('button', { name: 'Add widget' }));
-    const panel = screen.getByRole('complementary', { name: 'Add a widget' });
-    // Choosing a name shows it with Add. Apps belongs on a board once.
-    fireEvent.click(within(panel).getByRole('button', { name: /^Apps/ }));
-    expect(within(panel).getByRole('button', { name: 'Already on your board' })).toBeDisabled();
-    fireEvent.click(within(panel).getByRole('button', { name: /^Stocks/ }));
-    fireEvent.click(within(panel).getByRole('button', { name: 'Add to board' }));
-    // A widget with settings opens them straight away.
-    // It drops down from the new widget's gear once the grid has drawn it.
-    const settings = await screen.findByRole('dialog', { name: 'Stocks settings' });
-    fireEvent.change(within(settings).getByRole('textbox', { name: 'Ticker symbol' }), { target: { value: 'aapl' } });
-    fireEvent.click(within(settings).getByRole('button', { name: 'Add' }));
-    expect(within(settings).getByRole('button', { name: 'Remove AAPL' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    await waitFor(() =>
-      expect(fetchMock).toHaveBeenCalledWith('/api/v1/home/board', expect.objectContaining({ method: 'PUT' })),
+    fireEvent.click(screen.getByRole('button', { name: 'Add a widget' }));
+    const gallery = screen.getByRole('dialog', { name: 'Add a widget' });
+    // Apps belongs on a page once.
+    fireEvent.change(within(gallery).getByRole('searchbox'), { target: { value: 'apps' } });
+    fireEvent.click(within(gallery).getByRole('button', { name: /^Apps/ }));
+    expect(within(gallery).getByRole('button', { name: 'Already on this page' })).toBeDisabled();
+    fireEvent.click(within(gallery).getByRole('button', { name: 'All widgets' }));
+    fireEvent.change(within(gallery).getByRole('searchbox'), { target: { value: 'stocks' } });
+    fireEvent.click(within(gallery).getByRole('button', { name: /^Stocks/ }));
+    fireEvent.change(within(gallery).getByRole('textbox', { name: 'Ticker symbol' }), { target: { value: 'aapl' } });
+    fireEvent.click(within(gallery).getByRole('button', { name: 'Add' }));
+    fireEvent.click(within(gallery).getByRole('radio', { name: 'Wide' }));
+    fireEvent.click(within(gallery).getByRole('button', { name: 'Add to this page' }));
+
+    // It is on the page and saved at once: no edit mode, no Done.
+    expect(await screen.findByRole('article', { name: 'Stocks' })).toBeInTheDocument();
+    await waitFor(() => expect(saves(fetchMock)).toHaveLength(1));
+    const [saved] = saves(fetchMock);
+    expect(saved.map((widget) => widget.kind)).toEqual(['weather', 'apps', 'stocks']);
+    // It takes the first free space: under the two across the top.
+    expect(saved[2]).toMatchObject({ x: 0, y: 2, w: 12, h: 2, settings: { symbols: ['AAPL'] } });
+  });
+
+  it("removes a widget from its own menu, and Undo's board is the one from before", async () => {
+    const fetchMock = keeping();
+    renderWithDashboard(
+      <>
+        <HomePage />
+        <Toaster />
+      </>,
+      dashboardData([]),
     );
-    const put = fetchMock.mock.calls.find(([path, init]) => path === '/api/v1/home/board' && init?.method === 'PUT');
-    const saved = JSON.parse(String(put![1]!.body)).widgets;
-    expect(saved.map((widget: { kind: string }) => widget.kind)).toEqual(['weather', 'apps', 'stocks']);
-    // A new widget takes the first free space: under the two across the top.
-    expect(saved[2]).toMatchObject({ x: 0, y: 2, w: 6, h: 2, settings: { symbols: ['AAPL'] } });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument());
+    await screen.findByRole('article', { name: 'Weather' });
+    fireEvent.click(screen.getByRole('button', { name: 'Weather actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
+    await waitFor(() => expect(screen.queryByRole('article', { name: 'Weather' })).not.toBeInTheDocument());
+    await waitFor(() => expect(saves(fetchMock).map((list) => list.map(({ kind }) => kind))).toEqual([['apps']]));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(await screen.findByRole('article', { name: 'Weather' })).toBeInTheDocument();
+    await waitFor(() =>
+      expect(
+        saves(fetchMock)
+          .pop()
+          ?.map(({ kind }) => kind),
+      ).toEqual(['weather', 'apps']),
+    );
+  });
+
+  it('puts the page back when a change could not be saved', async () => {
+    const fetchMock = stubFetch((path, init) => {
+      if (path !== '/api/v1/home/board') return {};
+      if (init?.method === 'PUT') throw new Error('offline');
+      return BOARD;
+    });
+    renderWithDashboard(<HomePage />, dashboardData([]));
+    await screen.findByRole('article', { name: 'Weather' });
+    fireEvent.click(screen.getByRole('button', { name: 'Weather actions' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove' }));
+    expect(screen.queryByRole('article', { name: 'Weather' })).not.toBeInTheDocument();
+    expect(await screen.findByRole('article', { name: 'Weather' })).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith('/api/v1/home/board', expect.objectContaining({ method: 'PUT' }));
   });
 
   it('drops a half-made arrangement on Cancel', async () => {
     const fetchMock = stubFetch((path) => (path === '/api/v1/home/board' ? BOARD : {}));
     renderWithDashboard(<HomePage />, dashboardData([]));
-    fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Arrange' }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove Weather' }));
     expect(screen.queryByRole('article', { name: 'Weather' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -243,7 +288,8 @@ describe('App stacks', () => {
       disk: { total: 100 * GB, used: 96 * GB, percent: 96 },
     };
     renderWithDashboard(<HomePage />, data);
-    // The stopped worker is a Home warning, not a row in the panel.
+    // The stopped worker is a Home warning, not a row in the panel; two warnings share one line until opened.
+    fireEvent.click(screen.getByRole('button', { name: /things need you/ }));
     expect(screen.getByRole('link', { name: /background worker is failed/ })).toHaveAttribute(
       'href',
       '/settings/system',

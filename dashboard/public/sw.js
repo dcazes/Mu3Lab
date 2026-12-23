@@ -1,6 +1,7 @@
 // Mu3Lab service worker: makes the dashboard installable and quick to open.
-// API responses are never cached, so the dashboard never shows stale data;
-// when the server is unreachable the cached shell shows an offline screen.
+// API responses are never cached here: what Home remembers is kept by the page itself, for the person
+// signed in and with its age (src/lib/memory.ts). When the server is unreachable the cached shell
+// shows an offline screen.
 // One cache per release (the dashboard registers sw.js?release=<its build file>); activating
 // a new release deletes the previous release's cache.
 const CACHE = `mu3lab-shell-${new URL(self.location.href).searchParams.get('release') || 'dev'}`;

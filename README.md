@@ -18,7 +18,7 @@ Mu3Lab installs, connects, updates and backs up well-known open-source apps. Eac
 - **Private by default.** Your devices reach everything over [Tailscale](https://tailscale.com), on private HTTPS addresses. You open no router ports.
 - **One sign-in.** One account opens the dashboard and the apps that support it. Logins for the rest are saved to your own password vault, ready for Bitwarden to fill.
 - **Apps on demand.** Install from a catalog of 39 apps, with download and disk estimates first. Start, stop, update, back up, repair and remove them from the dashboard.
-- **A Home page you arrange.** Over 25 widgets plus one for most apps, ready-made boards, and themes.
+- **A Home page you arrange.** Over 25 widgets plus one for most apps, ready-made pages, and themes.
 - **AI that knows your apps.** Chat has an assistant per app, using outside AI providers or models on your own computer. You can also talk to it.
 - **Automations.** Eleven ready-made ones, from filing receipts to a morning brief, and n8n for building your own.
 - **Encrypted backups.** On a schedule, with one-button restore.
@@ -77,7 +77,7 @@ Every app is defined in its own folder under [`apps/`](apps), starting from its 
 
 ## The dashboard
 
-- **Home:** each person arranges their own widgets: weather, calendar, notes and journals, stocks, timers, camera, thermostat, budget, what's playing and more. Ready-made boards (Media, Money, Focus & journal, Household, Automations, System) fill themselves from the apps you have. A shared household board is there too.
+- **Home:** each person arranges their own widgets: weather, calendar, notes and journals, stocks, timers, camera, thermostat, budget, what's playing and more. Ready-made pages (Today, Household, Media, Computers) fill themselves from the apps you have. Widgets open on their last figures, say how old they are and which computer they run on, and keep showing them while that computer sleeps. A shared household page is there too.
 - **Apps:** everything installed and everything you could install, with each app's health, updates, backups and phone apps.
 - **Calendar:** one calendar per person, as a month or a list. It syncs with Nextcloud, and keeps working while Nextcloud is off or not installed.
 - **People:** the household, guests, and files shared with people outside.

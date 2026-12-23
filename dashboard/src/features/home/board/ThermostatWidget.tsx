@@ -18,6 +18,7 @@ import { errorText } from '../../../lib/format';
 import { Link } from '../../../lib/router';
 import { useApi } from '../../../lib/useApi';
 import { useDashboard } from '../../../state/dashboard';
+import { useReport } from './boardData';
 import { useBox } from './size';
 import type { WidgetProps } from './widgets';
 
@@ -96,7 +97,8 @@ export function ThermostatWidget(_props: WidgetProps) {
   const { width, height } = useBox();
   const { data: dashboard } = useDashboard();
   const isAdmin = dashboard.identity.is_admin;
-  const { data, error, reload } = useApi<ThermostatStatus>('/api/v1/home/thermostat', { interval: 60_000 });
+  const { data, error, at, reload } = useApi<ThermostatStatus>('/api/v1/home/thermostat', { interval: 60_000 });
+  useReport({ at: data?.paired ? at : 0, refreshing: false, refresh: reload });
   const [pending, setPending] = useState(false);
   const [optimistic, setOptimistic] = useState<Partial<ThermostatStatus> | null>(null);
 

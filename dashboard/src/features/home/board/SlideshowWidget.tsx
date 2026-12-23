@@ -5,7 +5,7 @@ import { Picker } from '../../../components/Picker';
 import { Segmented } from '../../../components/Segmented';
 import { useApi } from '../../../lib/useApi';
 import { useWidgetData } from './boardData';
-import { dataPath, refreshWidget, Unavailable } from './AppWidget';
+import { dataPath, Unavailable } from './AppWidget';
 import { useBox } from './size';
 import type { SettingsProps, WidgetProps } from './widgets';
 
@@ -74,11 +74,9 @@ export function SlideshowWidget({ widget, kind, onConfigure }: WidgetProps & { k
     return () => window.clearInterval(timer);
   }, [playing, count, seconds]);
   if (!data) return error ? <p className="appw-state appw-error">{error}</p> : <p className="muted">Loading…</p>;
-  if (data.state !== 'ok' && !count) {
-    const retry = () =>
-      void refreshWidget(widget.kind)
-        .catch(() => undefined)
-        .then(() => reload());
+  // Its photos come from the app itself, so without it there is nothing to show from before.
+  if (data.state !== 'ok' && (!count || data.state === 'stopped')) {
+    const retry = () => void reload();
     return <Unavailable data={data} onRetry={retry} onConfigure={onConfigure} takesKey={false} tiny={tiny} />;
   }
   if (!count) return <p className="muted slideshow-empty">{data.empty || 'No photos to show.'}</p>;

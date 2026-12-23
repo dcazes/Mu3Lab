@@ -3963,6 +3963,11 @@
               "tile": "theme"
             }
           },
+          "new_layout": {
+            "default": false,
+            "title": "New Layout",
+            "type": "boolean"
+          },
           "ok": {
             "default": true,
             "title": "Ok",
@@ -4027,6 +4032,26 @@
           }
         },
         "title": "HomeBoardData",
+        "type": "object"
+      },
+      "HomeBoardLayoutRequest": {
+        "description": "Take the new ready-made layout for a board the person had arranged, or keep theirs.",
+        "properties": {
+          "tab": {
+            "default": "",
+            "maxLength": 40,
+            "title": "Tab",
+            "type": "string"
+          },
+          "use": {
+            "title": "Use",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "use"
+        ],
+        "title": "HomeBoardLayoutRequest",
         "type": "object"
       },
       "HomeBoardLook": {
@@ -4600,6 +4625,28 @@
             "title": "Kind",
             "type": "string"
           },
+          "phone_half": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Half"
+          },
+          "phone_order": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone Order"
+          },
           "settings": {
             "additionalProperties": {
               "$ref": "#/components/schemas/JsonValue"
@@ -4766,6 +4813,11 @@
               }
             ]
           },
+          "refreshing": {
+            "default": false,
+            "title": "Refreshing",
+            "type": "boolean"
+          },
           "saved": {
             "default": false,
             "title": "Saved",
@@ -4774,6 +4826,7 @@
           "state": {
             "enum": [
               "ok",
+              "loading",
               "not_installed",
               "starting",
               "stopped",
@@ -5170,6 +5223,17 @@
             ],
             "title": "Title"
           },
+          "uses_app": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Uses App"
+          },
           "view": {
             "default": "figures",
             "title": "View",
@@ -5266,6 +5330,26 @@
           "value"
         ],
         "title": "HomeWidgetStat",
+        "type": "object"
+      },
+      "HomeWidgetsKnown": {
+        "description": "The last figures of every app widget this person may add, by kind, without asking any app.",
+        "properties": {
+          "ok": {
+            "default": true,
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "widgets": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/HomeWidgetData"
+            },
+            "default": {},
+            "title": "Widgets",
+            "type": "object"
+          }
+        },
+        "title": "HomeWidgetsKnown",
         "type": "object"
       },
       "IdentityResponse": {
@@ -22907,7 +22991,7 @@
     },
     "/api/v1/home/board/data": {
       "get": {
-        "description": "Every widget's data on one of the person's boards, read at once. Each widget's data is still\nkept for its own time (an app widget's ``refresh_seconds``), so asking often costs little.",
+        "description": "Every widget's data on one of the person's boards, at once: what is known now, without waiting for\nany app. Each widget's data is kept for its own time (an app widget's ``refresh_seconds``); one that\nis out of date is read in the background and marked ``refreshing``, and the next ask has it.",
         "operationId": "board_data_api_v1_home_board_data_get",
         "parameters": [
           {
@@ -23234,6 +23318,108 @@
           }
         },
         "summary": "Share Household",
+        "tags": [
+          "home"
+        ]
+      }
+    },
+    "/api/v1/home/board/layout": {
+      "post": {
+        "description": "The person's answer to the new ready-made layout for a board they had arranged: use it, or keep theirs.",
+        "operationId": "board_layout_api_v1_home_board_layout_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HomeBoardLayoutRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeBoard"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Board Layout",
         "tags": [
           "home"
         ]
@@ -24998,6 +25184,98 @@
           }
         },
         "summary": "Transcribe",
+        "tags": [
+          "home"
+        ]
+      }
+    },
+    "/api/v1/home/widgets/known": {
+      "get": {
+        "description": "The last figures of each app widget this person may add, for the gallery's previews. No app is asked.",
+        "operationId": "widgets_known_api_v1_home_widgets_known_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HomeWidgetsKnown"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Widgets Known",
         "tags": [
           "home"
         ]

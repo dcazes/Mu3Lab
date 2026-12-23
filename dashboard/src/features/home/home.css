@@ -1429,3 +1429,45 @@ button.status-chip:hover {
     padding-inline: 6px;
   }
 }
+
+/* Two or more notices on one line that opens, so the widgets stay near the top. */
+.needs-you-line {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  padding: 6px 18px 6px 22px;
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-card);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.needs-you-line:hover {
+  background: var(--surface-2);
+}
+
+.needs-you-line b {
+  flex: none;
+  font-weight: 600;
+}
+
+.needs-you-titles {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.needs-you-line > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--text-3);
+}
