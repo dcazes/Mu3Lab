@@ -93,8 +93,7 @@ export function MoveInSettings() {
   return (
     <>
       <PageHeader
-        title="Move in"
-        description="Bring your photos and files from Google or Dropbox. You make an export there; Mu3Lab brings it into your own apps here. Nothing here signs in to Google or Dropbox."
+        title="Bring in photos & files"
         help={
           <>
             <p>

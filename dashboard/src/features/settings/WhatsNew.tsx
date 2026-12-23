@@ -56,7 +56,7 @@ export function WhatsNew() {
       <PageHeader
         title="What’s new"
         description="What changed in this version of Mu3Lab and the ones before it."
-        breadcrumb={{ label: 'System', to: '/settings/system' }}
+        breadcrumb={{ label: 'Updates & power', to: '/settings/system' }}
         actions={<ExternalButton href={RELEASES_URL}>All releases on GitHub</ExternalButton>}
       />
       {update?.available && (

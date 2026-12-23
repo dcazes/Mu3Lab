@@ -170,7 +170,7 @@ If setup stops, fix what it names and run `./install.sh` again: it carries on wh
 
 ## Updates, turning off and removal
 
-- **Mu3Lab itself:** run `git pull`, then `./install.sh`. Installs from a tagged release can update from **Settings → System** instead.
+- **Mu3Lab itself:** run `git pull`, then `./install.sh`. Installs from a tagged release can update from **Settings → Updates & power** instead.
 - **Apps:** updates show up in the dashboard, and each one backs up the app first.
 - **Turning it off:** **Turn off Mu3Lab** in the menu under your name stops everything except a small wake page with a button that turns it back on. In a terminal, use `./stop.sh` and `./start.sh`.
 - **Removing it:** preview with `./uninstall.sh --dry-run`. `./uninstall.sh` deletes `/srv/mu3lab`, **including backups kept there, saved passwords and media**, so copy what you need first. Adding `--everything` also removes Docker (with any other containers), Tailscale and NVIDIA container support.

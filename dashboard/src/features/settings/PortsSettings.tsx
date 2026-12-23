@@ -183,7 +183,7 @@ export function PortsSettings() {
       <PageHeader
         title={many ? `Ports on ${displayName(current.name)}` : 'Ports'}
         description={`Every port each installed app uses on ${where}, and how to reach it.`}
-        breadcrumb={{ label: 'System', to: '/settings/system' }}
+        breadcrumb={{ label: 'Updates & power', to: '/settings/system' }}
         help={
           <>
             <p>

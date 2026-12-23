@@ -100,7 +100,7 @@ def problem(paths: RuntimePaths | None = None) -> str:
     drive = chosen["name"] or "The backup drive"
     return (
         f"{drive} is not connected, so no backups can be made or restored ({chosen['path']} is missing). "
-        "Connect the drive, or choose another place under Settings > Security & backups."
+        "Connect the drive, or choose another place under Settings > Backups."
     )
 
 

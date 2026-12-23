@@ -23,7 +23,7 @@ export const driveTone = (percent: number): Tone =>
   percent >= 95 ? 'red' : percent >= driveWarning ? 'amber' : 'green';
 
 /**
- * The sentence a page opens with, then its picture: what is true now, before any control. ``tone``
+ * The sentence a page opens with, then its picture in a card: what is true now, before any control. ``tone``
  * follows the Tone Rule: grey (the default) stopped or asleep on purpose, or information; amber
  * someone should do something; red something failed or data is at risk; green working.
  */
@@ -38,13 +38,11 @@ export function Summary({
 }) {
   return (
     <section className={`viz-summary tone-${tone}`}>
-      <div className="viz-summary-body">
-        <p className="viz-summary-line">
-          <Dot tone={tone} />
-          <span>{children}</span>
-        </p>
-        {picture}
-      </div>
+      <p className="viz-summary-line">
+        <Dot tone={tone} />
+        <span>{children}</span>
+      </p>
+      {picture && <div className="viz-summary-picture">{picture}</div>}
     </section>
   );
 }

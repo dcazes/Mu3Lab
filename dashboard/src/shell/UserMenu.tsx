@@ -7,6 +7,7 @@ import {
   Moon,
   Power,
   Rocket,
+  Settings,
   Sparkles,
   Sun,
 } from 'lucide-react';
@@ -42,10 +43,13 @@ export function UserMenu({
   theme,
   setTheme,
   compact = false,
+  settings = false,
 }: {
   theme: ThemePreference;
   setTheme: (theme: ThemePreference) => void;
   compact?: boolean;
+  /** On a phone, Settings opens from here instead of the tab bar. */
+  settings?: boolean;
 }) {
   const { data } = useDashboard();
   const admin = useIsAdmin();
@@ -60,12 +64,13 @@ export function UserMenu({
   const go = (path: string) => () => navigate(path);
   const external = (url: string) => () => window.open(url, '_blank', 'noopener,noreferrer');
   const groups: Item[][] = [
+    settings ? [{ label: 'Settings', icon: Settings, run: go('/settings') }] : [],
     [
       { label: 'Get started', icon: Rocket, run: go('/settings/get-started') },
       ...(admin ? [{ label: 'What’s new', icon: Sparkles, run: go('/settings/whats-new') }] : []),
       { label: 'GitHub', icon: GitBranch, run: external(REPOSITORY_URL) },
     ],
-    // Update, Restart and Turn off live on Settings > System; the dot says an update waits there.
+    // Update, Restart and Turn off live on Settings > Updates & power; the dot says an update waits there.
     admin ? [{ label: 'Power', icon: Power, run: go('/settings/system'), badge: Boolean(update?.available) }] : [],
     [{ label: 'Log out', icon: LogOut, run: () => window.location.assign(SIGN_OUT_URL), danger: true }],
   ].filter((items) => items.length);

@@ -7,18 +7,18 @@ import { Callout, Card, Facts, PageHeader, Tabs } from '../../components/Layout'
 import { Menu } from '../../components/Menu';
 import { Badge, Dot, StatusBadge } from '../../components/Status';
 import { CopyField } from '../../components/CopyField';
-import { Meter, Summary } from '../../components/Viz';
+
 import { bytes, humanize, relativeTime } from '../../lib/format';
 import { useAction } from '../../lib/useAction';
 import { cameFrom, Link, navigate } from '../../lib/router';
-import { isInstalled, isRunning, isWorking, launchTarget, stateTone, statusText } from '../../lib/services';
+import { isInstalled, isRunning, isWorking, launchTarget, signInSummary, statusText } from '../../lib/services';
 import { useApi } from '../../lib/useApi';
 import { useDashboard, useIsAdmin, useMachine } from '../../state/dashboard';
 import { McpPanel } from '../integrations/McpPanel';
 import { connectorsFor, useMcpRegistry, useReach } from '../integrations/mcp';
 import { MachineBanner } from '../machines/MachineBanner';
-import { AdvancedTab } from './AdvancedTab';
-import { awayReason, OldCopy, RunsOn } from './AppMachine';
+import { AdvancedTab, UpkeepCards } from './AdvancedTab';
+import { OldCopy, RunsOn } from './AppMachine';
 import { LostAppActions } from './LostApp';
 import { ConfigurationForm } from './ConfigurationForm';
 import { DevicesSection } from './DevicesSection';
@@ -239,18 +239,44 @@ function Overview({ service, address, devices }: { service: Service; address: st
   const dependencies = service.dependencies
     .map((id) => data.services.services.find((item) => item.id === id))
     .filter((item): item is Service => Boolean(item));
+  const { system } = data;
+  const running = isRunning(service);
+  const memory = system.memory_by_owner?.[service.id] || 0;
+  const graphics = system.gpu?.by_owner?.[service.id] || 0;
+  const share = system.disk_usage?.owners?.[service.id];
+  const disk = (share?.data || 0) + (share?.program || 0);
+  const installed = isInstalled(service);
+  const isAdmin = useIsAdmin();
+  const signIn = service.identity && service.identity.mode !== 'none' ? signInSummary(service).label : '';
   return (
-    <div className="stack">
-      <NextSteps service={service} />
-      <Card title="About">
+    <div className="app-page-grid">
+      <div className="app-page-main">
+        <NextSteps service={service} />
+        {installed && isAdmin && <UpkeepCards service={service} />}
+        {devices && <DevicesSection service={service} address={address} />}
+      </div>
+      <Card title="About" className="app-about">
         <p className="lead">{summary}</p>
         {note && <p className="muted">{note}</p>}
         <Facts
           items={[
             // The status badge sits under the app's name in the header, so it isn't repeated here.
-            // With a devices section below, its server address card carries the address.
+            // With a devices section, its server address card carries the address.
             ...(address && !devices
               ? [{ label: 'Web address', value: <CopyField value={address} label="Web address" /> }]
+              : []),
+            ...(running && memory > 0 ? [{ label: 'Memory', value: bytes(memory) }] : []),
+            ...(running && graphics > 0 ? [{ label: 'Graphics memory', value: bytes(graphics) }] : []),
+            ...(disk > 0 ? [{ label: 'Disk', value: bytes(disk) }] : []),
+            ...(installed && signIn ? [{ label: 'Sign-in', value: signIn }] : []),
+            ...(installed && service.update?.installed_version
+              ? [{ label: 'Version', value: service.update.installed_version }]
+              : []),
+            ...(manyMachines && installed && service.machine
+              ? [{ label: 'Runs on', value: <RunsOn service={service} /> }]
+              : []),
+            ...(service.compute
+              ? [{ label: 'Built for', value: COMPUTE_LABEL[service.compute.running] || service.compute.running }]
               : []),
             ...(dependencies.length
               ? [
@@ -269,13 +295,7 @@ function Overview({ service, address, devices }: { service: Service; address: st
                   },
                 ]
               : []),
-            ...(manyMachines && isInstalled(service) && service.machine
-              ? [{ label: 'Runs on', value: <RunsOn service={service} /> }]
-              : []),
-            ...(service.compute
-              ? [{ label: 'Built for', value: COMPUTE_LABEL[service.compute.running] || service.compute.running }]
-              : []),
-            ...(isInstalled(service) && Object.keys(service.parts || {}).length
+            ...(installed && Object.keys(service.parts || {}).length
               ? [{ label: 'Includes', value: <Parts service={service} /> }]
               : []),
             ...(service.last_job
@@ -286,13 +306,11 @@ function Overview({ service, address, devices }: { service: Service; address: st
                   },
                 ]
               : []),
-            // An installed app's memory and disk are in the page's picture.
-            ...(isInstalled(service) ? [] : [{ label: 'Download size', value: <DownloadSize service={service} /> }]),
+            ...(installed ? [] : [{ label: 'Download size', value: <DownloadSize service={service} /> }]),
           ]}
         />
         <OldCopy service={service} />
       </Card>
-      {devices && <DevicesSection service={service} address={address} />}
     </div>
   );
 }
@@ -322,38 +340,6 @@ function DownloadSize({ service }: { service: Service }) {
     interval: (sizes) => (sizes && sizes.measured ? 0 : 10000),
   }).data?.apps?.[service.id];
   return <>{sizeLabel(size)}</>;
-}
-
-/** The page's sentence and picture: the app's state, and what it takes of its machine's memory and disk. */
-function AppStatus({ service }: { service: Service }) {
-  const { system } = useDashboard().data;
-  const away = awayReason(service);
-  // An away machine's banner just below says why, with what to do.
-  if (away) return null;
-  if (!isInstalled(service)) return <Summary>{`${service.name} isn’t installed.`}</Summary>;
-  const running = isRunning(service);
-  const memory = system.memory_by_owner?.[service.id] || 0;
-  const graphics = system.gpu?.by_owner?.[service.id] || 0;
-  const share = system.disk_usage?.owners?.[service.id];
-  const disk = (share?.data || 0) + (share?.program || 0);
-  const uses = [
-    running && memory > 0 && `${bytes(memory)} of memory`,
-    running && graphics > 0 && `${bytes(graphics)} of graphics memory`,
-    disk > 0 && `${bytes(disk)} of disk`,
-  ].filter(Boolean);
-  // The memory it takes of its machine; disk stays a figure in the sentence, as its data may be on any drive.
-  const meter = running && memory > 0 && system.memory.total > 0 && (
-    <Meter
-      label="Memory"
-      percent={(memory / system.memory.total) * 100}
-      detail={`${bytes(memory)} of ${bytes(system.memory.total)}`}
-    />
-  );
-  return (
-    <Summary tone={stateTone(service.display_state)} picture={meter || undefined}>
-      {`${service.name} is ${statusText(service).toLowerCase().replace('…', '')}.${uses.length ? ` It uses ${uses.join(' and ')}.` : ''}`}
-    </Summary>
-  );
 }
 
 export function AppDetailPage({ id, tab }: { id: string; tab: string }) {
@@ -439,7 +425,6 @@ export function AppDetailPage({ id, tab }: { id: string; tab: string }) {
           {service.name} runs there, so the dashboard switched to it.
         </Callout>
       )}
-      <AppStatus service={service} />
       {/* The banner speaks for the selected machine, so only while that is this app's. */}
       {(!service.machine || service.machine === current.id) && <MachineBanner />}
       <JobProgress service={service} />

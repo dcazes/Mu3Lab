@@ -63,7 +63,6 @@ export function VoiceSettings() {
     <>
       <PageHeader
         title="Voice assistant"
-        description="Talk to your apps and the web. Choose how it sounds and listens, and what it can use. It answers with the same model as chat."
         help={
           <>
             <p>The voice assistant lets you talk to your apps and the web. It answers with the same model as chat.</p>

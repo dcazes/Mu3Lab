@@ -114,7 +114,7 @@ describe('Home board', () => {
 });
 
 describe('App stacks', () => {
-  it('shows a picked app in a card beside the tiles, never a pop-up, and folds Backups & system to its heading', () => {
+  it('opens an app with one click, shows details from its menu, and keeps AI & system in one closed group', () => {
     stubFetch(() => ({}));
     const immich = service('immich', 'Immich', 'optional', {
       identity: identity({ launch_url: 'https://host.ts.net:8449/auth/login?autoLaunch=1' }),
@@ -128,36 +128,51 @@ describe('App stacks', () => {
     const kopia = service('kopia-ui', 'Kopia backups', 'core', { category: 'system' });
     localStorage.removeItem('mu3lab.homeFolded');
     renderWithDashboard(<AppStacks services={[immich, mealie, kopia]} />, dashboardData([immich, mealie, kopia]));
-    // Backups & system come last, folded on Home to the heading alone.
-    const system = () => screen.getByRole('button', { name: 'Backups & system' });
-    expect(system()).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByRole('button', { name: 'Kopia backups: Running' })).not.toBeInTheDocument();
-    fireEvent.click(system());
-    expect(screen.getByRole('button', { name: 'Kopia backups: Running' })).toBeInTheDocument();
+    // The apps behind the scenes come last, closed.
+    const behind = screen.getByRole('button', { name: /AI & system/ });
+    expect(behind).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('Kopia backups')).not.toBeInTheDocument();
+    fireEvent.click(behind);
+    expect(screen.getByText('Kopia backups')).toBeInTheDocument();
     // Everyday apps stay open under their own section.
     expect(screen.getByRole('button', { name: /Productivity/ })).toHaveAttribute('aria-expanded', 'true');
 
-    // Before a pick, the card sums up the apps.
-    expect(screen.getByRole('complementary', { name: 'Apps that need a look' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Immich: Running' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    let card = screen.getByRole('complementary', { name: 'Immich details' });
-    expect(within(card).getByRole('link', { name: 'Open' })).toHaveAttribute(
+    // A running app's tile is the way in.
+    expect(screen.getByRole('link', { name: 'Open Immich' })).toHaveAttribute(
       'href',
       'https://host.ts.net:8449/auth/login?autoLaunch=1',
     );
+    fireEvent.click(screen.getByRole('button', { name: 'Immich details' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    let card = screen.getByRole('complementary', { name: 'Immich details' });
     expect(within(card).getByRole('button', { name: 'Stop' })).toBeInTheDocument();
     expect(within(card).getByRole('link', { name: 'All details' })).toHaveAttribute('href', '/apps/immich');
     // The sign-in type is on the app's own page only.
     expect(within(card).queryByText('Sign-in')).not.toBeInTheDocument();
 
-    // Picking another tile swaps the card; Close goes back to the summary.
+    // A stopped app has nothing to open, so its tile shows the details, with Start.
     fireEvent.click(screen.getByRole('button', { name: 'Mealie: Stopped' }));
     card = screen.getByRole('complementary', { name: 'Mealie details' });
     expect(within(card).queryByRole('link', { name: 'Open' })).not.toBeInTheDocument();
     expect(within(card).getByRole('button', { name: 'Start' })).toBeInTheDocument();
     fireEvent.click(within(card).getByRole('button', { name: 'Close' }));
-    expect(screen.getByRole('complementary', { name: 'Apps that need a look' })).toBeInTheDocument();
+    expect(screen.queryByRole('complementary')).not.toBeInTheDocument();
+  });
+
+  it('filters the Apps page by what needs a look, opening the closed group for what it finds', () => {
+    localStorage.removeItem('mu3lab.homeFolded');
+    stubFetch(() => ({}));
+    const immich = service('immich', 'Immich', 'optional');
+    const ollama = service('ollama', 'Ollama', 'core', { category: 'ai', display_state: 'needs_attention' });
+    renderWithDashboard(<AppsPage discover={false} />, dashboardData([immich, ollama]));
+    expect(screen.queryByText('Ollama')).not.toBeInTheDocument();
+    const filter = screen.getByRole('button', { name: 'Need you 1' });
+    fireEvent.click(filter);
+    expect(filter).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText('Ollama')).toBeInTheDocument();
+    expect(screen.queryByText('Immich')).not.toBeInTheDocument();
+    fireEvent.click(filter);
+    expect(screen.getByText('Immich')).toBeInTheDocument();
   });
 
   it('groups a stack, counts what of it runs without naming the stopped apps, and marks chat assistants', () => {
@@ -187,17 +202,15 @@ describe('App stacks', () => {
     // The app people open comes first, the helper the others need last.
     expect(
       within(stack)
-        .getAllByRole('button', { name: /: / })
-        .map((tile) => tile.getAttribute('aria-label')),
-    ).toEqual(['Jellyfin: Running', 'Radarr: Stopped', 'qBittorrent: Running']);
+        .getAllByRole('button', { name: / details$/ })
+        .map((more) => more.getAttribute('aria-label')),
+    ).toEqual(['Jellyfin details', 'Radarr details', 'qBittorrent details']);
     // A stopped tile is greyed and no taller: its state is a dot, not a line of text.
     const stopped = within(stack).getByRole('button', { name: 'Radarr: Stopped' });
-    expect(stopped).toHaveClass('is-off');
+    expect(stopped.parentElement).toHaveClass('is-off');
     expect(stopped).not.toHaveTextContent('Stopped');
     expect(within(stack).getByRole('button', { name: 'Start all' })).toBeInTheDocument();
-    expect(
-      within(screen.getByRole('button', { name: 'Immich: Running' })).getByText('Chat can use this app'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Chat can use this app')).toBeInTheDocument();
     // An assistant chat can't use is not marked on every tile.
     expect(within(stack).queryByText('Chat can use this app')).not.toBeInTheDocument();
   });
@@ -314,11 +327,11 @@ describe('App stacks', () => {
       <HomePage />,
       dashboardData([service('paperless-ngx', 'Paperless-ngx', 'optional', { display_state: 'needs_attention' })]),
     );
-    const strip = screen.getByRole('region', { name: 'Needs attention' });
-    expect(within(strip).getByText('Paperless-ngx: needs attention')).toBeInTheDocument();
+    const strip = screen.getByRole('region', { name: 'Needs you' });
+    expect(within(strip).getByText('Paperless-ngx needs attention')).toBeInTheDocument();
   });
 
-  it('points to System settings when a setup step failed', () => {
+  it('points to Updates & power when a setup step failed', () => {
     renderWithDashboard(
       <HomePage />,
       dashboardData([], {
@@ -333,10 +346,11 @@ describe('App stacks', () => {
         },
       }),
     );
-    const strip = screen.getByRole('region', { name: 'Needs attention' });
-    expect(
-      within(strip).getByRole('link', { name: 'A setup step didn’t finish. Open System settings to try again.' }),
-    ).toHaveAttribute('href', '/settings/system');
+    const strip = screen.getByRole('region', { name: 'Needs you' });
+    expect(within(strip).getByRole('link', { name: 'Try again: A setup step didn’t finish' })).toHaveAttribute(
+      'href',
+      '/settings/system',
+    );
   });
 
   it('asks for attention when backups fall behind, linking to Backups', () => {
@@ -346,11 +360,9 @@ describe('App stacks', () => {
         backup_attention: [{ key: 'backup-overdue', message: "Mu3Lab's last backup was 9 days ago." }],
       }),
     );
-    const strip = screen.getByRole('region', { name: 'Needs attention' });
-    expect(within(strip).getByRole('link', { name: "Mu3Lab's last backup was 9 days ago." })).toHaveAttribute(
-      'href',
-      '/settings/backups',
-    );
+    const strip = screen.getByRole('region', { name: 'Needs you' });
+    expect(within(strip).getByText("Mu3Lab's last backup was 9 days ago.")).toBeInTheDocument();
+    expect(within(strip).getByRole('link', { name: /Open Backups/ })).toHaveAttribute('href', '/settings/backups');
   });
 });
 
@@ -897,6 +909,7 @@ describe('Settings', () => {
         },
       }),
     );
+    fireEvent.click(screen.getByRole('button', { name: /Private network/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Copy tailnet address' }));
     await waitFor(() => expect(writeText).toHaveBeenCalledWith('mu3lab.tail.ts.net'));
     expect(screen.getByText('2 private HTTPS routes')).toBeInTheDocument();

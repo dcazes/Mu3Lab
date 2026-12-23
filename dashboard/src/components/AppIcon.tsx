@@ -47,6 +47,7 @@ import {
   siTailscale,
   siVaultwarden,
 } from 'simple-icons';
+import { hexToRgb, readable } from '../lib/themes';
 
 const brands: Record<string, SimpleIcon> = {
   ingress: siCaddy,
@@ -96,18 +97,19 @@ const fallbacks: Record<string, { icon: LucideIcon; color: string }> = {
 };
 
 // A near-black brand color would vanish in dark mode and a near-white one (LiveKit's) in light mode;
-// those glyphs follow the text color.
-const readable = (hex: string) => {
-  const [r, g, b] = [0, 2, 4].map((at) => parseInt(hex.slice(at, at + 2), 16));
+// those glyphs follow the text color, and their tiles take the stylesheet's dark one.
+const usable = (hex: string) => {
+  const [r, g, b] = hexToRgb(hex);
   const lightness = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  return lightness < 51 || lightness > 225 ? undefined : `#${hex}`;
+  return lightness < 51 || lightness > 225 ? undefined : hex;
 };
 
 export function AppIcon({ id, size = 'md' }: { id: string; size?: 'sm' | 'md' | 'lg' | 'xl' }) {
   const brand = brands[id];
   const fallback = fallbacks[id] || { icon: ShieldCheck, color: '#64748b' };
-  const color = brand ? readable(brand.hex) : fallback.color;
-  const style = { '--icon-color': color } as CSSProperties;
+  const color = brand ? usable(`#${brand.hex}`) : fallback.color;
+  // The tile is dark enough for its white symbol (3:1, the least a symbol needs).
+  const style = { '--icon-color': color, '--icon-tile': color && readable(color, '#ffffff', 3) } as CSSProperties;
   const Icon = fallback.icon;
   return (
     <span className={`app-icon app-icon-${size}`} style={style} aria-hidden="true">

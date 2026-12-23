@@ -46,8 +46,9 @@ export function AppsWidget({ widget }: WidgetProps) {
   // Names under the icons once there is room for them; the title already links to Apps, so a narrow
   // widget leaves out "All apps".
   const named = !measured || height >= 150;
+  const big = measured && named && width >= 320;
   return (
-    <div className={`apps-widget${named ? ' is-named' : ''}`}>
+    <div className={`apps-widget${named ? ' is-named' : ''}${big ? ' is-big' : ''}`}>
       <div className="apps-widget-summary">
         <p>
           <strong>{running.length}</strong> of {everyday.length} {everyday.length === 1 ? 'app' : 'apps'} running
@@ -82,7 +83,7 @@ export function AppsWidget({ widget }: WidgetProps) {
                     onClick={() => void wakeApp(service)}
                   >
                     <span className="apps-widget-icon">
-                      <AppIcon id={service.id} />
+                      <AppIcon id={service.id} size={big ? 'lg' : 'md'} />
                       <Moon className="state-moon" aria-hidden="true" />
                     </span>
                     <span className="apps-widget-name">{service.name}</span>
@@ -96,7 +97,7 @@ export function AppsWidget({ widget }: WidgetProps) {
                     title={`Open ${service.name}${where ? ` (${where})` : ''}`}
                     aria-label={`Open ${service.name}`}
                   >
-                    <AppIcon id={service.id} />
+                    <AppIcon id={service.id} size={big ? 'lg' : 'md'} />
                     <span className="apps-widget-name">{service.name}</span>
                     {where && <small className="apps-widget-machine">{where}</small>}
                   </a>

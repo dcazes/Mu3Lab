@@ -330,7 +330,6 @@ export function ActivitySettings() {
     <>
       <PageHeader
         title="Activity"
-        description="What happened on this Mu3Lab: installs, updates and changes, newest first."
         help={
           <>
             <p>Every install, update and change on this Mu3Lab is listed here, newest first.</p>

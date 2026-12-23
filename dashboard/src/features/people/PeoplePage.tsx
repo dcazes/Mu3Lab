@@ -1,6 +1,6 @@
 import { Home, Share2, UserPlus } from 'lucide-react';
 import { useState } from 'react';
-import type { SharingOverview, SharingPerson, SharingTailscaleResponse } from '../../api';
+import type { SharingOverview, SharingTailscaleResponse } from '../../api';
 import { Button, LinkButton } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { EmptyState, PageHeader } from '../../components/Layout';
@@ -12,7 +12,7 @@ import { AddPerson } from '../sharing/AddPerson';
 import { ShareDialog } from '../sharing/ShareDialog';
 import { TailscaleConnect, TailscaleConnected } from '../sharing/TailscaleSetup';
 import { FileSharingSection } from './FileSharing';
-import { AddHouseholdPerson, HouseholdSection, type Person, useHousehold } from './Household';
+import { AddHouseholdPerson, HouseholdSection, useHousehold } from './Household';
 import './people.css';
 
 type Adding = 'choose' | 'household' | 'outside';
@@ -24,41 +24,7 @@ const ADD_TITLE: Record<Adding, string> = {
   outside: 'Add someone outside the household',
 };
 
-const PICTURE_MAX = 8;
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-
-/** The page's picture: a circle per person, with what they can use. */
-function PeoplePicture({ household, outside }: { household: Person[]; outside: SharingPerson[] }) {
-  const everyone = [
-    ...household.map((person) => ({
-      key: person.username,
-      name: person.name || person.username,
-      uses: person.access?.state === 'pending' ? 'Being removed' : person.role === 'admin' ? 'Everything' : 'Every app',
-    })),
-    ...outside.map((person) => ({
-      key: person.id,
-      name: person.name,
-      uses: person.apps?.length ? `Files and ${count(person.apps.length, 'app', 'apps')}` : 'Files',
-    })),
-  ];
-  if (!everyone.length) return null;
-  return (
-    <ul className="people-picture" aria-label="Who can use what">
-      {everyone.slice(0, PICTURE_MAX).map((person) => (
-        <li key={person.key}>
-          <span className="share-avatar" aria-hidden="true">
-            {person.name.slice(0, 1).toUpperCase()}
-          </span>
-          <span>
-            <b>{person.name}</b>
-            <small>{person.uses}</small>
-          </span>
-        </li>
-      ))}
-      {everyone.length > PICTURE_MAX && <li className="muted">+{everyone.length - PICTURE_MAX} more</li>}
-    </ul>
-  );
-}
 
 /**
  * People: the household (accounts, for administrators) and file sharing (people outside the
@@ -104,11 +70,6 @@ export function PeoplePage() {
     <div className="page">
       <PageHeader
         title="People"
-        description={
-          admin
-            ? 'Your household, who signs in to every app, and the people outside it you send files to.'
-            : 'The people outside the household you send files to.'
-        }
         actions={
           <>
             {admin && (
@@ -125,22 +86,18 @@ export function PeoplePage() {
         }
       />
 
-      {summary && (
-        <Summary picture={<PeoplePicture household={admin ? people || [] : []} outside={outside} />}>{summary}</Summary>
-      )}
+      {summary && <Summary tone={leaving ? 'amber' : 'gray'}>{summary}</Summary>}
 
       <div className="people-sections">
         {admin && <HouseholdSection household={household} add={() => add('household')} />}
 
         <section className="people-section" aria-labelledby="sharing-title">
           <div className="section-title">
-            <h2 id="sharing-title">
-              <Share2 /> File sharing
-            </h2>
+            <h2 id="sharing-title">Outside the household</h2>
           </div>
           <p className="muted people-section-note">
-            Send files from your Nextcloud to people outside the household. They open them over Tailscale, for as long
-            as you choose, with no account here.
+            People you send files to from your Nextcloud. They open them over Tailscale, for as long as you choose, with
+            no account here.
           </p>
           {sharing.error && !overview ? (
             <p className="error-text">Could not load file sharing: {sharing.error}</p>

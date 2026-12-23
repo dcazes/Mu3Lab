@@ -194,7 +194,7 @@ export function VoiceAppsCard({ page, readOnly = false }: { page: ApiState<Voice
         )}
         {data.apps.length === 0 ? (
           <p className="muted">
-            No app assistants are set up yet. Turn on an app’s chat connector in Settings, Chat integrations.
+            No app assistants are set up yet. Turn on an app’s chat connector in Settings, Chat &amp; AI.
           </p>
         ) : (
           <>

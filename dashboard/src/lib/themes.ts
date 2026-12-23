@@ -113,7 +113,7 @@ export const ACCENTS = [
   '#59606e',
 ];
 
-export const ROUNDNESS: Record<Roundness, number> = { sharp: 0.45, soft: 1, round: 1.6 };
+export const ROUNDNESS: Record<Roundness, number> = { sharp: 0.4, soft: 1, round: 1.35 };
 export const TEXT_SCALE: Record<TextSize, number> = { small: 0.93, default: 1, large: 1.12 };
 /** The Home board's spacing: the gap between widgets, a row's height and a widget's padding (px). */
 export const DENSITY: Record<Density, { gap: number; row: number; pad: number }> = {
@@ -168,11 +168,28 @@ export function readable(hex: string, background: string, ratio = 4.5) {
   return toward;
 }
 
+/** The page and its cards, faintly tinted with the accent so a theme colours the whole page. */
+export function surfaceTokens(accent: string, dark: boolean) {
+  return dark
+    ? {
+        '--bg': mix('#101219', accent, 0.04),
+        '--surface': mix('#191c25', accent, 0.04),
+        '--surface-2': mix('#22252f', accent, 0.04),
+        '--surface-hover': mix('#282c38', accent, 0.05),
+      }
+    : {
+        '--bg': mix('#f4f5f9', accent, 0.05),
+        '--surface': '#ffffff',
+        '--surface-2': mix('#f7f8fb', accent, 0.03),
+        '--surface-hover': mix('#ebedf4', accent, 0.06),
+      };
+}
+
 /** Every accent token for one accent colour, on a light or a dark page. */
 export function accentTokens(accent: string, dark: boolean) {
-  // The darkest surface accent text sits on: a tinted or hovered row.
-  const surface = dark ? '#18191e' : '#f7f7f9';
-  const strength = dark ? 0.16 : 0.1;
+  // The hardest surface accent text sits on: the page in light, a card's inner tint in dark.
+  const surface = surfaceTokens(accent, dark)[dark ? '--surface-2' : '--bg'];
+  const strength = dark ? 0.2 : 0.13;
   // A button's own colour: as chosen, nudged until white (or near-black) text on it reads.
   let fill = dark ? mix(accent, '#ffffff', 0.08) : accent;
   let onAccent = contrast('#ffffff', fill) >= 4.5 ? '#ffffff' : '#111216';

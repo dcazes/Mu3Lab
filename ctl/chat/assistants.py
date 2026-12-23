@@ -87,7 +87,7 @@ def main_instructions(
     else:
         apps = (
             "No app assistants are available yet. When someone asks about their apps, explain that an "
-            "administrator can install apps from the Mu3Lab dashboard (Apps, then Discover); apps with chat "
+            "administrator can install apps from the Mu3Lab dashboard (Apps, then Add apps); apps with chat "
             "support then get their own assistant here."
         )
     household = (

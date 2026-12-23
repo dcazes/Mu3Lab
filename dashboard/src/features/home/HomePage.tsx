@@ -1,10 +1,9 @@
-import { ArrowRight, Check, ChevronDown, ChevronUp, LayoutGrid, Pencil, Plus, Redo2, Undo2, X } from 'lucide-react';
+import { Check, LayoutGrid, Pencil, Plus, Redo2, Undo2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Button } from '../../components/Button';
 import { useConfirm } from '../../components/Dialog';
 import { Segmented } from '../../components/Segmented';
-import { Link, navigate, setLeaveGuard } from '../../lib/router';
-import { jobQueue, JobQueueNotice } from '../apps/JobQueue';
+import { navigate, setLeaveGuard } from '../../lib/router';
 import { useDashboard } from '../../state/dashboard';
 import { BoardView, type Panel, usePanelRoom } from './board/Board';
 import { BoardTabs } from './board/BoardTabs';
@@ -13,55 +12,12 @@ import { type Board, useBoard } from './board/useBoard';
 import { MachineBanner } from '../machines/MachineBanner';
 import { CoreSetupProgress } from './CoreSetupProgress';
 import { GetStarted } from './GetStarted';
+import { NeedsYou } from './NeedsYou';
 import { SystemStatus } from './SystemStatus';
-import { useHomeNotices } from './warnings';
 
 function greeting() {
   const hour = new Date().getHours();
   return hour < 5 ? 'Good evening' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
-}
-
-export function Attention() {
-  const { notices, working, dismiss } = useHomeNotices();
-  const queue = jobQueue(working);
-  // The Fold Rule: the first two lead, the rest wait behind "N more" so the board stays in view.
-  const [all, setAll] = useState(false);
-  const folded = all ? 0 : Math.max(0, notices.length - 2);
-  if (!notices.length && !queue.now.length && !queue.waiting.length) return null;
-  return (
-    <section className="attention" aria-label="Needs attention">
-      {notices.slice(0, notices.length - folded).map(({ key, warnings, icon: Icon, tone, text, more, to }) => (
-        <div key={key} className="attention-row">
-          <Link to={to} className={`attention-item attention-${tone}`}>
-            <Icon />
-            <span>
-              {text}
-              {more > 0 && <small className="attention-more"> +{more} more</small>}
-            </span>
-            <ArrowRight className="attention-arrow" />
-          </Link>
-          {warnings.length > 0 && (
-            <button
-              type="button"
-              className="btn btn-ghost btn-sm btn-icon"
-              aria-label="Hide this warning until it changes"
-              title="Hide until it changes"
-              onClick={() => dismiss(warnings)}
-            >
-              <X />
-            </button>
-          )}
-        </div>
-      ))}
-      {(folded > 0 || (all && notices.length > 2)) && (
-        <button type="button" className="attention-fold" aria-expanded={all} onClick={() => setAll(!all)}>
-          {all ? <ChevronUp aria-hidden="true" /> : <ChevronDown aria-hidden="true" />}
-          {all ? 'Show fewer' : `${folded} more ${folded === 1 ? 'needs' : 'need'} you`}
-        </button>
-      )}
-      <JobQueueNotice services={working} />
-    </section>
-  );
 }
 
 // The grid's three sizes: big tiles, the usual, or fine placement.
@@ -267,7 +223,7 @@ export function HomePage() {
       </header>
       {board.editing && <EditBar board={board} onAdd={() => setPanel('add')} onCancel={cancel} onDone={done} />}
       <MachineBanner />
-      <Attention />
+      <NeedsYou />
       <CoreSetupProgress />
       {!board.editing && <GetStarted />}
       <BoardTabs board={board} />
