@@ -633,11 +633,11 @@ they observe, loop over machines that are `on`:
 
 | Method and path | Does |
 | --- | --- |
-| `GET /v1/health` | `{"ok": true, "version": "<git describe>", "protocol": 1, "booted_at": …}` |
+| `GET /v1/health` | `{"ok": true, "version": "<git describe>", "protocol": 1, "booted_at": …, "lan": {…}}` (`lan` as in facts: home follows an address the router changed) |
 | `GET /v1/facts` | `MachineFacts` (7.1) and `lan` (`ip`, `mac`, `iface`, `cidr`, read from `ip -j addr` and `ip -j route` for the default route's interface) and `tailnet_ip`, `dns_name`, `ssh_user`, `ssh_host_key` (the ed25519 public key) |
 | `GET /v1/system` | The same shape as `observe_system()` for this machine (memory, CPU, disks, GPU, container memory, drives), without backup, Tailscale Serve and the worker |
 | `GET /v1/idle` | `{"connections": n, "cpu_percent_5m": x, "since_activity_seconds": s, "busy_reasons": []}` (Phase 6) |
-| `PUT /v1/projects/<app>` | Body: tar.gz of the project folder; header `X-Mu3Lab-Sha256`. Checks the hash and unpacks to `projects/<app>.incoming`, refusing absolute paths, `..`, links pointing outside and device files. It sets modes (dirs 0750, `.env` 0600) and swaps atomically with `projects/<app>`, keeping `.previous` until the next successful sync. |
+| `PUT /v1/projects/<app>` | Body: tar.gz of the project folder; header `X-Mu3Lab-Sha256`. Checks the hash and unpacks to `projects/<app>.incoming`, refusing absolute paths, `..`, links pointing outside and device files. It sets modes (dirs 0750, `.env` 0600) and swaps atomically with `projects/<app>`, keeping `.previous` until the next successful sync. A folder that already holds the same is left alone, so running containers keep their mounts; the answer's `replaced` says which. |
 | `DELETE /v1/projects/<app>` | Removes the project folder (not data). |
 | `POST /v1/power/sleep` | Answers `{"ok": true}`, then after 2 s runs `systemctl suspend` (8.3). |
 | `POST /v1/update` | `{"tag": "v0.2.0"}`. Runs `git fetch --tags` and `git checkout <tag>` in the checkout, then `tools/toolchain.sh` sync in the agent's venv, then restarts itself (`systemctl --user restart mu3lab-agent`). The response returns before the restart. |

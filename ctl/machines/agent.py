@@ -70,6 +70,7 @@ SLEEP_DELAY = 2.0  # the answer goes out before the computer suspends
 RESTART_DELAY = 2.0  # the answer to an update goes out before the agent restarts itself
 # What home may ask this machine to run: a release tag, or the exact commit of a checkout that has none.
 UPDATE_REF = re.compile(r"v\d+\.\d+\.\d+|[0-9a-f]{7,40}")
+LOGS = "logs"  # a folder in a project that its containers write to (the link's), so its content is theirs
 PLACED = ".placed.json"  # in each app's project folder: the ports home says that app answers on
 HOST_KEY = Path("/etc/ssh/ssh_host_ed25519_key.pub")
 ROOT = Path(__file__).resolve().parents[2]
@@ -165,6 +166,7 @@ class Agent:
             "version": versions.home_version(),
             "protocol": PROTOCOL,
             "booted_at": self.booted_at,
+            "lan": _lan(),  # the router may change it at any time
             # Plan 16.7: the home generation it follows, and the state a step-down kept aside ("" if none).
             "generation": home_guard.read(self.paths.state),
             "diverged": home_guard.diverged(self.paths.root),
@@ -314,8 +316,12 @@ class Agent:
 
     # ------------------------------------------------------------ project folders
 
-    def put_project(self, app_id: str, archive: Path, sha256: str) -> None:
-        """Replace ``projects/<app>`` with the folder in ``archive``, keeping the old one as ``.previous``."""
+    def put_project(self, app_id: str, archive: Path, sha256: str) -> bool:
+        """Replace ``projects/<app>`` with the folder in ``archive``, keeping the old one as ``.previous``.
+
+        False when it held the same already. It is left alone then: running containers have its files and
+        folders mounted, and would keep the ones of a folder that is moved aside now and deleted next time.
+        """
         _check_project(app_id)
         self._refuse_while_taking_over()
         if not hmac.compare_digest(_sha256(archive), sha256.lower()):
@@ -327,10 +333,13 @@ class Agent:
             try:
                 _unpack(archive, incoming)
                 target, previous = projects / app_id, projects / f"{app_id}.previous"
+                if target.is_dir() and _same(incoming, target):
+                    return False
                 if target.exists():
                     shutil.rmtree(previous, ignore_errors=True)
                     os.rename(target, previous)
                 os.rename(incoming, target)
+                return True
             finally:
                 shutil.rmtree(incoming, ignore_errors=True)
 
@@ -709,6 +718,29 @@ def _sha256(path: Path) -> str:
     return digest.hexdigest()
 
 
+def _same(new: Path, old: Path) -> bool:
+    """Whether two project folders hold the same, what containers wrote to ``LOGS`` aside."""
+    try:
+        return _content(new) == _content(old)
+    except OSError:  # a file only a container's user may read: home never sent that one
+        return False
+
+
+def _content(folder: Path) -> dict[str, str]:
+    found = {}
+    for path in folder.rglob("*"):
+        name = path.relative_to(folder)
+        if name.parts[0] == LOGS and len(name.parts) > 1:
+            continue
+        if path.is_symlink():
+            found[str(name)] = f"link {os.readlink(path)}"
+        elif path.is_file():
+            found[str(name)] = f"file {path.stat().st_mode:o} {_sha256(path)}"
+        else:
+            found[str(name)] = "folder" if path.is_dir() else "other"
+    return found
+
+
 def _unpack(archive: Path, destination: Path) -> None:
     """Unpack a project tarball, refusing anything that could write outside ``destination``.
 
@@ -937,8 +969,8 @@ def handler(agent: Agent) -> type[BaseHTTPRequestHandler]:
                         upload.write(block)
                         remaining -= len(block)
                     upload.flush()
-                    agent.put_project(app_id, Path(upload.name), self.headers.get(HASH_HEADER, ""))
-                return {"ok": True}
+                    replaced = agent.put_project(app_id, Path(upload.name), self.headers.get(HASH_HEADER, ""))
+                return {"ok": True, "replaced": replaced}
 
             # A move that failed is told back from the address home had before, so this call allows it.
             self._run(route, previous_ok=self.path.split("?", 1)[0] == "/v1/home")

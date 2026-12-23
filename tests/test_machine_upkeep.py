@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from typing import ClassVar
@@ -22,13 +24,14 @@ class FakeAgent:
         self.machine, self.up, self.asked = machine, up, asked
 
     booted = ""
+    lan: ClassVar[dict] = {}
     facts_seen: ClassVar[dict] = {}
 
     def health(self) -> dict:
         self.asked.append(f"health:{self.machine.id}")
         if not self.up.get(self.machine.id, True):
             raise MachineUnreachable(self.machine.name, "timed out")
-        return {"ok": True, "booted_at": FakeAgent.booted}
+        return {"ok": True, "booted_at": FakeAgent.booted, "lan": FakeAgent.lan}
 
     def facts(self) -> dict:
         self.asked.append(f"facts:{self.machine.id}")
@@ -99,6 +102,58 @@ class UpkeepTests(unittest.TestCase):
         self.assertEqual(home.node_id, "nHOME")
         self.assertEqual((home.facts.cpu_model, home.facts.cores), ("Ryzen", 8))
         self.assertNotIn("ssh_host_key", home.facts_json)
+
+    def addresses(self, machine_id: str) -> tuple[str, str, str, str]:
+        machine = registry.get(machine_id, self.paths)
+        return machine.lan_ip, machine.lan_mac, machine.lan_iface, machine.lan_cidr
+
+    def test_homes_address_follows_the_router_and_stays_while_the_network_is_down(self) -> None:
+        old = {"ip": "192.168.68.71", "mac": "02:00:00:00:00:01", "iface": "eth0", "cidr": "192.168.68.0/24"}
+        new = {"ip": "192.168.68.72", "mac": "02:00:00:00:00:02", "iface": "wlan0", "cidr": "192.168.68.0/22"}
+        upkeep.record_home_address(self.paths, lambda: old)
+        self.assertEqual(self.addresses("home"), ("", "", "", ""))  # one machine: nobody looks for home
+        self.add("box", "on")
+        upkeep.record_home_address(self.paths, lambda: old)
+        self.assertEqual(self.addresses("home"), tuple(old.values()))
+        upkeep.record_home_address(self.paths, lambda: new)
+        self.assertEqual(self.addresses("home"), tuple(new.values()))
+        upkeep.record_home_address(self.paths, lambda: dict.fromkeys(new, ""))
+        self.assertEqual(self.addresses("home"), tuple(new.values()))
+
+    def test_the_worker_looks_at_homes_address_on_every_pass(self) -> None:
+        self.add("box", "on")
+        passes: list[int] = []
+
+        class Stopping(threading.Event):
+            def wait(self, timeout: float | None = None) -> bool:
+                passes.append(1)
+                if len(passes) == 3:
+                    self.set()
+                return self.is_set()
+
+        quiet = ("send_links", "record_home_facts", "keep_link_right", "wake_for_backups", "run_once")
+        with contextlib.ExitStack() as stack:
+            for name in quiet:
+                stack.enter_context(patch.object(upkeep, name))
+            for module, name in ((standby, "tick"), (upkeep.hand_back, "tick"), (upkeep.turn_off, "carry_out_pending")):
+                stack.enter_context(patch.object(module, name))
+            stack.enter_context(patch.object(upkeep.readdress, "due", return_value=False))
+            stack.enter_context(patch.object(upkeep, "RuntimePaths", lambda: self.paths))
+            looked = stack.enter_context(patch.object(upkeep, "record_home_address"))
+            upkeep.start(Stopping()).join(10)
+        self.assertEqual(looked.call_count, 3)
+
+    def test_another_machines_address_follows_the_router_too(self) -> None:
+        self.add("box", "on")
+        self.state.set_machine("box", lan_ip="192.168.68.50", lan_mac="02:00:00:00:00:03", lan_cidr="192.168.68.0/24")
+        self.addCleanup(setattr, FakeAgent, "lan", {})
+        FakeAgent.lan = {"ip": "192.168.68.51", "mac": "02:00:00:00:00:03", "iface": "eth0", "cidr": "192.168.68.0/24"}
+        self.look()
+        self.assertEqual(self.addresses("box"), tuple(FakeAgent.lan.values()))
+        for nothing in (dict.fromkeys(FakeAgent.lan, ""), None):  # no network yet; an agent that doesn't say
+            before, FakeAgent.lan = self.addresses("box"), nothing
+            self.look()
+            self.assertEqual(self.addresses("box"), before)
 
     def test_its_hardware_is_read_again_after_each_start(self) -> None:
         # A graphics driver installed and the machine restarted: its card now shows (Jellyfin, Ollama).

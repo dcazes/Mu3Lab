@@ -84,7 +84,9 @@ _NOISY_TABLES = frozenset(
 )
 # Only these columns of these tables count: the rest is a machine's or connection's live state.
 _COLUMNS = {
-    "machines": "id, name, icon, role, power, idle_minutes, wake_for_backups, preferred_home, can_stand_in",
+    # Home's address on the home network counts: the stand-in reads it from the copy, to see whether home is off.
+    "machines": "id, name, icon, role, power, idle_minutes, wake_for_backups, preferred_home, can_stand_in, "
+    "CASE role WHEN 'home' THEN lan_ip END",
     "service_installations": "service_id, state, manifest_version, config_revision",
     "mcp_servers": "server_id, service_id, enabled",
     "provider_connections": "provider_id, label, enabled, config_revision",
