@@ -435,6 +435,8 @@ class HomeWidgetSpec(Model):
     # How the dashboard draws it: figures and a list (the usual), or a view of its own, whose data
     # the reader returns under ``view`` (ctl/home/app_widgets.py).
     view: Literal["figures", "notes", "slideshow", "journal", "dreams", "budget", "player"] = "figures"
+    # The ready-made pages it is on (ctl/home/home_board.py); left out: the one for its app's category.
+    pages: tuple[Literal["today", "household", "media", "system"], ...] | None = None
 
 
 class Chat(Model):

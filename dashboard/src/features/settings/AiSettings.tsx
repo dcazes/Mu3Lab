@@ -6,6 +6,7 @@ import { useIsAdmin } from '../../state/dashboard';
 import { AdminChoices } from './AdminChoices';
 import { AiModelsCard, whereChatRuns } from './AiModelsCard';
 import { ChatAppChoice } from './ChatAppCard';
+import { ChatTabs } from './ChatTabs';
 import { ComputeCard } from './ComputeCard';
 
 /** Settings > AI: where answers come from. The outside providers' keys are on AI providers. */
@@ -19,8 +20,7 @@ export function AiSettings() {
   return (
     <>
       <PageHeader
-        title="AI: where answers come from"
-        description="Choose whether chat answers on this server, through outside providers, or both."
+        title="Chat & AI"
         help={
           <>
             <p>
@@ -35,6 +35,7 @@ export function AiSettings() {
           </>
         }
       />
+      <ChatTabs />
       {/* The chat app everyone sees is part of the picture: its first step. */}
       <AiModelsCard models={models} chatApp={<ChatAppChoice />} />
       <ComputeCard />
@@ -50,10 +51,8 @@ function AiChoices({ models }: { models: AiModels | null }) {
   const list = providers.data?.providers ?? [];
   return (
     <>
-      <PageHeader
-        title="AI: where answers come from"
-        description="Where chat and the voice assistant get their answers."
-      />
+      <PageHeader title="Chat & AI" />
+      <ChatTabs />
       <AdminChoices
         items={[
           { label: 'Where AI runs', value: models ? whereChatRuns(models) : '—' },

@@ -82,6 +82,7 @@ export function Routes() {
   const asleep = path.match(/^\/asleep\/([^/]+)$/);
   if (asleep) return <AsleepPage id={decodeURIComponent(asleep[1])} />;
   if (MOVED[path]) return <Moved to={MOVED[path]} />;
+  if (path === '/settings') return <SettingsPage />;
   const settings = path.match(/^\/settings\/([^/]+)(?:\/([^/]+))?$/);
   if (settings && (!settings[2] || settings[1] === 'machine'))
     return <SettingsPage section={settings[1]} id={settings[2]} />;

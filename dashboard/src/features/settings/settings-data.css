@@ -49,12 +49,6 @@
   outline-offset: -2px;
 }
 
-/* Backups: the three-step flow, and the one panel open under it */
-.backup-panel {
-  display: grid;
-  gap: var(--space-3, 12px);
-  margin-top: var(--space-4, 16px);
-}
 .backup-runs {
   display: grid;
   gap: var(--space-2, 8px);

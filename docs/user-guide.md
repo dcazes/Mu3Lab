@@ -102,13 +102,13 @@ Mu3Lab saves generated app logins automatically, but it can take a little time f
 
 ### Choose how AI should work
 
-In **Settings → AI**, an administrator chooses the household's AI setup.
+In **Settings → Chat & AI**, an administrator chooses the household's AI setup.
 
 For an outside provider, follow a provider link, create an account there, complete its verification steps and copy the access key it gives you into Mu3Lab. An access key is a private code that lets Mu3Lab use your account. Mu3Lab checks the key before reporting the connection as working. It does not finish the provider's registration for you. Some providers require payment details or offer only a limited trial. Free allowances, availability and any charges are controlled by that provider; do not assume unlimited free use.
 
-During setup, Mu3Lab measures this computer's memory and graphics card, leaves room for the apps you have installed (and the ones that use the graphics card), and suggests the largest reviewed local model that still fits. If you accept, it downloads after setup and chat answers on your computer first, with outside providers as a choice in chat for harder questions. If no local model fits, setup suggests connecting an outside provider instead. You can always change this in Settings, then AI.
+During setup, Mu3Lab measures this computer's memory and graphics card, leaves room for the apps you have installed (and the ones that use the graphics card), and suggests the largest reviewed local model that still fits. If you accept, it downloads after setup and chat answers on your computer first, with outside providers as a choice in chat for harder questions. If no local model fits, setup suggests connecting an outside provider instead. You can always change this in Settings, then Chat & AI.
 
-In Settings, then AI, turn on **Local models**, **Outside providers** or both, under "Where chat runs":
+In Settings, then Chat & AI, turn on **Local models**, **Outside providers** or both, under "Where chat runs":
 
 - **Local models** answer privately on this server with the chat model you choose.
 - **Outside providers** answer through the providers you connect. Messages and any app information included in a conversation may be sent to that company. Being on your private home cloud does not prevent that.
@@ -121,7 +121,7 @@ Turning outside providers off does not stop web searches, app downloads, map dow
 
 ### Install personal apps
 
-Open **Apps → Discover**, choose what you want, fill any required settings and review the installation plan. It shows downloads and space estimates. Programs can download together, while setup work is handled in order. Keep enough extra room for your content and backups.
+Open **Apps → Add apps**, choose what you want, fill any required settings and review the installation plan. It shows downloads and space estimates. Programs can download together, while setup work is handled in order. Keep enough extra room for your content and backups.
 
 You can leave the dashboard and return to see progress. An app may need a first visit, an account step or attention before it is usable. Open its page and follow its setup and device instructions. “Installed” does not mean your own files or records have been added.
 
@@ -155,7 +155,7 @@ You can leave the dashboard and return to see progress. An app may need a first 
 | Speech | Local speech recognition and spoken answers. Wait for its downloads, choose a voice and allow microphone access in chat. It has no standalone screen. Without this app, browser voice behavior can differ and should not be assumed to use the server's private speech service. |
 | Kopia backups | Scheduled backups on this computer. Install it, choose a schedule, save the recovery sheet and arrange your own off-computer copy. Details below. |
 
-Apps discussed in planning documents, but absent from Discover, are not currently available to install through Mu3Lab.
+Apps discussed in planning documents, but absent from Add apps, are not currently available to install through Mu3Lab.
 
 ## 9. Connect phones and other computers
 
@@ -221,9 +221,17 @@ When their time is up (checked every hour), or when an administrator removes the
 
 ## 11. Use chat, calendars and voice
 
-**Home:** each person arranges their own Home. Choose **Edit** at the top of Home: drag a widget by its handle to move it, drag its corner to resize it, use the gear to change its settings (the weather's town, the stocks you follow, how many days of calendar), and **Add widget** for more. **Done** saves; **Cancel** drops the changes. On a phone the widgets stack in one column in the same order. **Ask** answers quick questions about the household's apps right there; anything about your own data in an app goes on in **Chat** (Continue in Chat copies your question). Weather comes from Open-Meteo and stock prices from Yahoo Finance; the server fetches them, so only the town's coordinates and the ticker symbols leave the house, and prices may be delayed. The **Thermostat** widget shows the temperature to everyone and lets administrators change it, once an administrator pairs the thermostat under **Settings → Home devices** with the HomeKit code it shows (a HomeKit thermostat can be in one home at a time, so not also in Apple Home).
+**Apps:** click an app to open it. The **⋯** on its corner shows its details, with Start and Stop, and the row of buttons at the top shows only the apps that need you, have an update or are stopped. The apps that work behind the scenes are in **AI & system** at the bottom. An app's own page has its updates and backups.
 
-**Chat:** select the app assistant you need. Only apps with a working connection have useful app tools. An administrator controls those tools under **Settings → Chat integrations**, which links to **ContextForge**, the tool-management app. **Tools that are enabled can make changes without a separate confirmation screen.** An assistant's promise to ask first is not an enforced safeguard. Turn off tools you do not want it to use. Check important results in the app itself; AI answers can be wrong.
+**Settings:** the front page shows how everything is now; search it, or click a row. On a phone, Settings is under your picture at the top.
+
+**Home:** Home has pages of widgets. The ready-made ones (**Today**, **Household**, **Media**, and **Computers** for administrators) fill themselves from the apps you have until you change them. **Add** shows every widget as it would look: choose one, its size and its settings. A widget's **⋯** menu changes its size and settings, refreshes it, moves it to another page or removes it, with **Undo** if you change your mind. **Arrange** is for moving: drag a widget, or pull its corner for a size of your own, then **Done**. A phone keeps its own order: choose Arrange there and drag widgets by their handles.
+
+Each widget says how old its figures are. Home opens on the figures from last time and refreshes only what is out of date. These figures, private ones too, stay in that browser until you choose **Log out**, so log out on a device other people use. With several computers, each widget names the one it runs on, and ready-made pages group them by computer. While a computer sleeps its widgets keep their last figures, and its heading has the button to wake it.
+
+**Ask** answers quick questions about the household's apps right there; anything about your own data in an app goes on in **Chat** (Continue in Chat copies your question). Weather comes from Open-Meteo and stock prices from Yahoo Finance; the server fetches them, so only the town's coordinates and the ticker symbols leave the house, and prices may be delayed. The **Thermostat** widget shows the temperature to everyone and lets administrators change it, once an administrator pairs the thermostat under **Settings → Home devices** with the HomeKit code it shows (a HomeKit thermostat can be in one home at a time, so not also in Apple Home).
+
+**Chat:** select the app assistant you need. Only apps with a working connection have useful app tools. An administrator controls those tools under **Settings → Chat & AI → Apps in chat**, which links to **ContextForge**, the tool-management app. **Tools that are enabled can make changes without a separate confirmation screen.** An assistant's promise to ask first is not an enforced safeguard. Turn off tools you do not want it to use. Check important results in the app itself; AI answers can be wrong.
 
 **Calendar:** you can create and edit personal events in Mu3Lab before installing Nextcloud. Those events appear in Mu3Lab on your connected devices, but do not automatically appear in your phone's calendar app. To use Nextcloud, install and open it, then use **Connect calendar** in the Calendar settings, approve the new browser page and choose the calendar to display. Use the offered sync action to send locally kept events; if the same event changed in both places, choose which version to keep. Disconnecting tries to keep a local copy. If Nextcloud is unavailable, the connection can still be removed without copying its events or confirming that its access code was withdrawn; those events remain in Nextcloud. Check that your events are present before relying on the disconnected calendar. A temporary connection failure is not permission to assume that all recent events have synced.
 
@@ -231,18 +239,18 @@ When their time is up (checked every hour), or when an administrator removes the
 
 **Voice on another device or program:** after Speech is installed, **Settings → Voice key** lets you create your own private access code. Copy it when shown; it is shown only once. Enter it and the displayed address in a compatible program, following that program's setup. Keep it private, and replace or remove it if lost. This does not automatically configure a microphone or another home-automation product.
 
-### Move in: photos and files from Google or Dropbox
+### Bring in photos and files from Google or Dropbox
 
-**Settings → Move in** brings your own data over. Mu3Lab never signs in to Google or Dropbox: you make an export there, and it brings the export into your apps here.
+**Settings → Bring in photos & files** brings your own data over. Mu3Lab never signs in to Google or Dropbox: you make an export there, and it brings the export into your apps here.
 
 - **Google Photos → Immich:** make a Google Takeout of Google Photos only, as .zip files. It keeps each photo's date, place and albums, and everything lands in your own Immich library. Sign in to Immich once first.
 - **Google Drive or Dropbox → Nextcloud:** make a Google Takeout of Drive, or download everything from Dropbox, as .zip files. The files arrive in a new folder, Imported, in your Nextcloud, with their folders as they were.
 
-Put the zip files in your Nextcloud (or upload them on the Move in page), choose them, and press Import. A large export takes hours; the page shows how it goes, and Mu3Lab tells you (in the bell, and on your phone if notifications are on) when it is done. Delete the zip files afterwards to free the space. Each import is yours alone: nobody else's files are read, and nothing lands in anyone else's library.
+Put the zip files in your Nextcloud (or upload them on that page), choose them, and press Import. A large export takes hours; the page shows how it goes, and Mu3Lab tells you (in the bell, and on your phone if notifications are on) when it is done. Delete the zip files afterwards to free the space. Each import is yours alone: nobody else's files are read, and nothing lands in anyone else's library.
 
 ## 12. Protect your information
 
-Install **Kopia backups** from Discover to get scheduled backups. In **Settings → Security & backups**, choose a schedule: off, every six or twelve hours, daily or weekly. The default is Sunday at 03:30 in the server's local time. Confirm that the server clock and time zone are correct.
+Install **Kopia backups** from Apps → Add apps to get scheduled backups. In **Settings → Backups**, choose a schedule: off, every six or twelve hours, daily or weekly. The default is Sunday at 03:30 in the server's local time. Confirm that the server clock and time zone are correct.
 
 Apps keep running while they are backed up. Just before each app's backup, Mu3Lab takes a consistent copy of its databases, and the backup saves that copy rather than the database files being written to. While an app shows **Backing up…**, starting, stopping, updating or restoring it waits until the backup is done. A busy app may be skipped and reported. If the server was off, the backup service can catch up when it returns. Check the backup status rather than assuming that a missed or skipped run succeeded.
 
@@ -250,7 +258,7 @@ Backups include Mu3Lab's settings and passwords needed for recovery, the support
 
 Open the **recovery sheet**, save or print it, and keep it away from the server. Its backup password is different from your sign-in password. A copy is also saved to administrator vaults, but a vault available only on the failed server will not help after that server is lost.
 
-The encrypted backup folder starts as `/srv/mu3lab/backups/kopia`, **on the same drive as your data**. If the computer has a second internal drive formatted as ext4 and mounted when it starts (for example in `/etc/fstab`), choose it under **Backup drive** in **Settings → Security & backups** and press **Move backups**. Backups pause while Mu3Lab copies them, compares every file, and checks each backup in the new place; only then is the old copy removed. If that drive is later missing, Home says so and nothing is backed up until it is back: Mu3Lab never starts a new, empty backup in its place. Backups moved to another drive are kept when Mu3Lab is uninstalled. A second drive in the same computer still does not protect against losing the computer: copy the backup folder to another device as well and refresh that copy regularly. The recovery sheet alone contains no backup data; a copied backup folder without its password cannot be opened. The project does not currently automate off-device backups.
+The encrypted backup folder starts as `/srv/mu3lab/backups/kopia`, **on the same drive as your data**. If the computer has a second internal drive formatted as ext4 and mounted when it starts (for example in `/etc/fstab`), choose it under **Backup drive** in **Settings → Backups** and press **Move backups**. Backups pause while Mu3Lab copies them, compares every file, and checks each backup in the new place; only then is the old copy removed. If that drive is later missing, Home says so and nothing is backed up until it is back: Mu3Lab never starts a new, empty backup in its place. Backups moved to another drive are kept when Mu3Lab is uninstalled. A second drive in the same computer still does not protect against losing the computer: copy the backup folder to another device as well and refresh that copy regularly. The recovery sheet alone contains no backup data; a copied backup folder without its password cannot be opened. The project does not currently automate off-device backups.
 
 ### Drives and shared folders
 
@@ -270,7 +278,7 @@ Older backups are eventually removed according to the backup service's retention
 
 **App updates:** an administrator applies the approved version offered on the app's page. Mu3Lab downloads it, stops the app, backs up its data, then starts the new version. That pre-update backup happens even without the scheduled backup app, but is not a replacement for regular full backups. If startup fails, Mu3Lab attempts to restore the previous version and data. Leave time for downtime, and check the app afterwards. **Update all** downloads several apps' new versions at once and updates unrelated apps side by side; **Cancel updates** stops any that are still waiting or downloading, without changing those apps. After a Mu3Lab update, an app may offer **Mu3Lab's changes to how it is set up** instead of a new version: the app keeps its version and gets Mu3Lab's newer setup the same safe way.
 
-**Mu3Lab updates:** use **Settings → System → Mu3Lab updates** when available. Automatic updates require an eligible release installation without local edits. A development copy, or an update needing computer-administrator permission, requires updating the project in the terminal and running `./install.sh`. Follow the displayed instructions; simply re-running the installer uses the source already on disk. The dashboard restarts during a platform update. Installed optional apps keep their versions until you update them separately.
+**Mu3Lab updates:** use **Settings → Updates & power** when available. Automatic updates require an eligible release installation without local edits. A development copy, or an update needing computer-administrator permission, requires updating the project in the terminal and running `./install.sh`. Follow the displayed instructions; simply re-running the installer uses the source already on disk. The dashboard restarts during a platform update. Installed optional apps keep their versions until you update them separately.
 
 **Restore one app:** on its Backups card, choose **Restore**, select the saved copy and type the requested app name. Restoring replaces the app's current information with that older copy, so later changes can be lost. It may restore the older app version too. Extra free disk space is needed while the saved copy is unpacked beside the current one. Mu3Lab stops the app for the change and attempts to put the original data back if the restore fails.
 
@@ -291,11 +299,11 @@ Home shows whether apps need attention and how much memory and disk the server i
 | The dashboard will not open | Check that the server is awake and connected, Tailscale is connected on your device, and you copied the whole address. |
 | Setup is waiting for a dashboard login | Open its printed address, sign in and let Home finish loading. |
 | An app asks for another password | Read that app's instructions and check Bitwarden. Some apps and phone clients have their own login. |
-| Chat opens but cannot answer | Check the selected local model or provider connection in Settings → AI. Installation alone does not provide an outside account. |
+| Chat opens but cannot answer | Check the selected local model or provider connection in Settings → Chat & AI. Installation alone does not provide an outside account. |
 | An app assistant is missing or cannot work | Check that the app and its chat connection are running and the tools are enabled. Open LibreChat once and wait for the next hourly check. |
-| You need an app's address or port | Administrators: **Settings → Ports** lists every installed app's ports, grouped like the Apps page, with the port inside its container. The top of the page shows the address to put in front of each kind: tailnet, home network, or local port (the server itself only). |
+| You need an app's address or port | Administrators: **Settings → Updates & power → Ports** lists every installed app's ports, grouped like the Apps page, with the port inside its container. The top of the page shows the address to put in front of each kind: tailnet, home network, or local port (the server itself only). |
 | A phone is not uploading photos or recording locations | Check the phone app's server address, sign-in, selected content, permissions and Tailscale connection. |
-| Disk space is low | Home warns administrators when a drive Mu3Lab uses has under 10% (or 20 GB) free. **Free up space** under the disk chart removes old app versions, files left over from building apps, and downloads of features Mu3Lab no longer has; running apps aren't affected. **Settings → System** shows each drive as its own chart, since free space on one can't be used by the other: the main drive, plus the backup drive once backups are moved there; an app with data on that drive shows it under its size ("77.2 GB on Storage"). Review the cleanup choices there. Account for your library and backups as well as programs; recovery needs spare room. |
+| Disk space is low | Home warns administrators when a drive Mu3Lab uses has under 10% (or 20 GB) free. **Free up space** under the disk chart removes old app versions, files left over from building apps, and downloads of features Mu3Lab no longer has; running apps aren't affected. **Settings → Updates & power → Memory and disk** shows each drive as its own chart, since free space on one can't be used by the other: the main drive, plus the backup drive once backups are moved there; an app with data on that drive shows it under its size ("77.2 GB on Storage"). Review the cleanup choices there. Account for your library and backups as well as programs; recovery needs spare room. |
 | A job fails | Open its details, read the suggested next step and save the error before retrying. A retry is not proof that the earlier action made no changes. |
 
 ## 15. Removing an app or removing everything

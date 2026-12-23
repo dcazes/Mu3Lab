@@ -1,7 +1,8 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { accentTokens, ACCENTS, contrast } from '../lib/themes';
+import { readFileSync } from 'node:fs';
+import { accentTokens, ACCENTS, contrast, surfaceTokens, THEMES } from '../lib/themes';
 import { ConfirmProvider, useConfirm } from './Dialog';
 import { Picker } from './Picker';
 import { SaveBar } from './SaveBar';
@@ -112,7 +113,27 @@ describe('accent colours', () => {
     for (const dark of [false, true]) {
       const tokens = accentTokens(accent, dark);
       expect(contrast(tokens['--on-accent'], tokens['--accent'])).toBeGreaterThanOrEqual(4.5);
-      expect(contrast(tokens['--accent-text'], dark ? '#18191e' : '#f7f7f9')).toBeGreaterThanOrEqual(4.5);
+      for (const surface of Object.values(surfaceTokens(accent, dark)).filter((_, index) => index < 3))
+        expect(contrast(tokens['--accent-text'], surface)).toBeGreaterThanOrEqual(4.5);
     }
   });
+});
+
+describe('page colours', () => {
+  // The words' colours are fixed; the page and cards behind them are tinted with the accent.
+  const css = readFileSync('src/styles/tokens.css', 'utf8');
+  const [light, dark] = css.split(":root[data-theme='dark'] {");
+  const word = (sheet: string, name: string) => sheet.match(new RegExp(`${name}: (#[0-9a-f]{6});`))![1];
+  it.each([...new Set([...ACCENTS, ...THEMES.map((theme) => theme.accent)])])(
+    '%s leaves every shade of text readable on the page, cards and a hovered row',
+    (accent) => {
+      for (const [sheet, isDark] of [
+        [light, false],
+        [dark, true],
+      ] as const)
+        for (const surface of Object.values(surfaceTokens(accent, isDark)))
+          for (const name of ['--text', '--text-2', '--text-3'])
+            expect(contrast(word(sheet, name), surface)).toBeGreaterThanOrEqual(4.5);
+    },
+  );
 });

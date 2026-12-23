@@ -11,6 +11,7 @@ import {
 import { errorText } from '../../../lib/format';
 import { Link } from '../../../lib/router';
 import { useApi } from '../../../lib/useApi';
+import { useReport } from './boardData';
 import { useBox } from './size';
 import type { WidgetProps } from './widgets';
 
@@ -20,7 +21,8 @@ import type { WidgetProps } from './widgets';
  */
 export function AutomationsWidget(_props: WidgetProps) {
   const { height } = useBox();
-  const { data, reload } = useApi<AutomationsResponse>('/api/v1/automations', { interval: 120_000 });
+  const { data, at, reload } = useApi<AutomationsResponse>('/api/v1/automations', { interval: 120_000 });
+  useReport({ at: data ? at : 0, refreshing: false, refresh: reload });
   const [sending, setSending] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const pending = data?.pending ?? [];

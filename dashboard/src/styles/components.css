@@ -2,15 +2,15 @@
 .page {
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 22px;
 }
 
 .page-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 4px;
+  margin-bottom: 2px;
 }
 
 .page-header-text {
@@ -18,10 +18,10 @@
 }
 
 .page-header h1 {
-  font-size: var(--text-2xl);
-  font-weight: 600;
-  letter-spacing: -0.015em;
-  line-height: 1.3;
+  font-size: var(--text-3xl);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
 }
 
 .page-header p {
@@ -104,8 +104,8 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: var(--text-md);
-  font-weight: 600;
+  font-size: var(--text-lg);
+  font-weight: 650;
 }
 
 .section-title h2 svg {
@@ -132,9 +132,9 @@
 
 .group-title {
   /* The same quiet sentence-case label as Home's app groups and the Settings menu. */
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--text-2);
+  font-size: var(--text-lg);
+  font-weight: 650;
+  color: var(--text);
 }
 
 /* ---------- Buttons ---------- */
@@ -142,10 +142,10 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  gap: 7px;
   border: 1px solid transparent;
-  border-radius: var(--radius-sm);
-  font-weight: 500;
+  border-radius: var(--radius-pill);
+  font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
   transition:
@@ -157,19 +157,19 @@
 }
 
 .btn svg {
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
 }
 
 .btn-md {
-  height: 32px;
-  padding: 0 12px;
+  height: 38px;
+  padding: 0 16px;
   font-size: var(--text-sm);
 }
 
 .btn-sm {
-  height: 28px;
-  padding: 0 10px;
+  height: 32px;
+  padding: 0 13px;
   font-size: var(--text-sm);
 }
 
@@ -189,6 +189,7 @@
   box-shadow:
     0 1px 2px rgba(0, 0, 0, 0.12),
     inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  box-shadow: none;
 }
 
 .btn-primary:hover {
@@ -199,7 +200,7 @@
   background: var(--surface);
   border-color: var(--border-strong);
   color: var(--text);
-  box-shadow: var(--shadow-sm);
+  box-shadow: none;
 }
 
 .btn-secondary:hover {
@@ -290,11 +291,11 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 11px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 12px;
   font-size: var(--text-xs);
-  font-weight: 500;
+  font-weight: 550;
   white-space: nowrap;
   text-transform: none;
 }
@@ -339,10 +340,10 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  height: 24px;
-  padding: 0 8px;
+  height: 28px;
+  padding: 0 11px;
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: 14px;
   font-size: var(--text-xs);
   color: var(--text-2);
   background: var(--surface-2);
@@ -361,15 +362,17 @@ a.chip:hover {
 }
 
 /* ---------- App icons ---------- */
+/* A solid tile in the app's own colour with a white symbol, like a phone's home screen. */
 .app-icon {
   --icon-color: var(--text);
+  --icon-tile: #30333f;
   display: grid;
   place-items: center;
   flex-shrink: 0;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--icon-color) 12%, var(--surface));
-  border: 1px solid color-mix(in srgb, var(--icon-color) 18%, var(--border));
-  color: var(--icon-color);
+  border-radius: 28%;
+  background: var(--icon-tile);
+  border: 0;
+  color: #fff;
 }
 
 .app-icon svg {
@@ -381,55 +384,52 @@ a.chip:hover {
 }
 
 .app-icon-sm {
-  width: 22px;
-  height: 22px;
-  border-radius: 6px;
+  width: 24px;
+  height: 24px;
 }
 
 .app-icon-sm svg {
-  width: 13px;
-  height: 13px;
+  width: 14px;
+  height: 14px;
 }
 
 .app-icon-md {
-  width: 32px;
-  height: 32px;
+  width: 38px;
+  height: 38px;
 }
 
 .app-icon-md svg {
-  width: 17px;
-  height: 17px;
+  width: 20px;
+  height: 20px;
 }
 
 .app-icon-lg {
-  width: 44px;
-  height: 44px;
-  border-radius: 11px;
+  width: 60px;
+  height: 60px;
 }
 
 .app-icon-lg svg {
-  width: 22px;
-  height: 22px;
+  width: 31px;
+  height: 31px;
 }
 
 .app-icon-xl {
-  width: 52px;
-  height: 52px;
-  border-radius: 13px;
+  width: 76px;
+  height: 76px;
 }
 
 .app-icon-xl svg {
-  width: 26px;
-  height: 26px;
+  width: 38px;
+  height: 38px;
 }
 
 /* ---------- Cards & rows ---------- */
 .card {
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--card-border);
   border-radius: var(--radius-lg);
-  padding: 18px 20px;
-  box-shadow: var(--shadow-sm);
+  padding: 20px 22px;
+  box-shadow: var(--shadow-card);
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -442,7 +442,7 @@ a.chip:hover {
 }
 
 .card-flush > .card-header {
-  padding: 16px 20px 12px;
+  padding: 20px 22px 14px;
 }
 
 .card-pad {
@@ -476,8 +476,8 @@ a.chip:hover {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: var(--text-md);
-  font-weight: 600;
+  font-size: var(--text-lg);
+  font-weight: 650;
 }
 
 .card-header p {
@@ -521,9 +521,9 @@ a.chip:hover {
 .row {
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 52px;
-  padding: 10px 20px;
+  gap: 14px;
+  min-height: 58px;
+  padding: 12px 22px;
   border-bottom: 1px solid var(--border);
 }
 
@@ -595,14 +595,14 @@ a.chip:hover {
 }
 
 .row-text b {
-  font-weight: 500;
+  font-weight: 550;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .row-text small {
-  color: var(--text-3);
+  color: var(--text-2);
   font-size: var(--text-sm);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -695,7 +695,7 @@ a.row-main:hover b,
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  padding: 12px 14px;
+  padding: 14px 18px;
   border-radius: var(--radius);
   border: 1px solid var(--border);
   background: var(--surface-2);
@@ -722,9 +722,10 @@ a.row-main:hover b,
   align-self: center;
 }
 
+/* Tints lie over a solid card, so a callout reads the same on the tinted page and on a theme's backdrop. */
 .callout-info {
-  background: var(--accent-soft);
-  border-color: color-mix(in srgb, var(--accent) 25%, transparent);
+  background: linear-gradient(var(--accent-soft), var(--accent-soft)), var(--surface);
+  border-color: transparent;
 }
 
 .callout-info .callout-icon {
@@ -732,8 +733,8 @@ a.row-main:hover b,
 }
 
 .callout-warning {
-  background: var(--amber-soft);
-  border-color: color-mix(in srgb, var(--amber) 25%, transparent);
+  background: linear-gradient(var(--amber-soft), var(--amber-soft)), var(--surface);
+  border-color: transparent;
 }
 
 .callout-warning .callout-icon {
@@ -741,8 +742,8 @@ a.row-main:hover b,
 }
 
 .callout-danger {
-  background: var(--red-soft);
-  border-color: color-mix(in srgb, var(--red) 25%, transparent);
+  background: linear-gradient(var(--red-soft), var(--red-soft)), var(--surface);
+  border-color: transparent;
 }
 
 .callout-danger .callout-icon {
@@ -750,8 +751,8 @@ a.row-main:hover b,
 }
 
 .callout-success {
-  background: var(--green-soft);
-  border-color: color-mix(in srgb, var(--green) 25%, transparent);
+  background: linear-gradient(var(--green-soft), var(--green-soft)), var(--surface);
+  border-color: transparent;
 }
 
 .callout-success .callout-icon {
@@ -796,19 +797,20 @@ a.row-main:hover b,
 }
 
 .collapsible {
-  border: 1px solid var(--border);
+  border: 1px solid var(--card-border);
   border-radius: var(--radius-lg);
   background: var(--surface);
+  box-shadow: var(--shadow-card);
 }
 
 .collapsible > summary {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 12px 16px;
+  padding: 15px 20px;
   cursor: pointer;
-  font-weight: 500;
-  color: var(--text-2);
+  font-weight: 550;
+  color: var(--text);
   list-style: none;
 }
 
@@ -831,7 +833,7 @@ a.row-main:hover b,
 }
 
 .collapsible-body {
-  padding: 0 16px 16px;
+  padding: 0 20px 20px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -900,12 +902,12 @@ a.row-main:hover b,
   display: flex;
   align-items: center;
   gap: 8px;
-  height: 32px;
+  height: 38px;
   width: 240px;
-  padding: 0 10px;
-  margin-bottom: 8px;
+  padding: 0 13px;
+  margin-bottom: 0;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius);
   background: var(--surface);
   color: var(--text-3);
 }
@@ -958,8 +960,8 @@ a.row-main:hover b,
 .field select,
 .field textarea,
 .select-sm {
-  height: 34px;
-  padding: 0 10px;
+  height: 40px;
+  padding: 0 12px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--surface);
@@ -975,7 +977,7 @@ a.row-main:hover b,
 }
 
 .select-sm {
-  height: 28px;
+  height: 32px;
   padding: 0 8px;
   font-size: var(--text-sm);
 }
@@ -1002,7 +1004,7 @@ a.row-main:hover b,
 
 .key-paste-row input,
 .key-paste-choice select {
-  height: 34px;
+  height: 40px;
   padding: 0 10px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
@@ -1190,47 +1192,49 @@ a.row-main:hover b,
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 12px;
+  padding: 10px 14px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
+  background: var(--surface);
 }
 
-.switch-field input[role='switch'] {
+input[role='switch'] {
   appearance: none;
-  width: 34px;
-  height: 20px;
-  border-radius: 10px;
-  background: var(--border-strong);
+  width: 44px;
+  height: 26px;
+  border-radius: 13px;
+  background: var(--gray);
   position: relative;
   cursor: pointer;
   transition: background 0.15s;
+  flex: none;
 }
 
-.switch-field input[role='switch']::after {
+input[role='switch']::after {
   content: '';
   position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 16px;
-  height: 16px;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
   border-radius: 50%;
   background: #fff;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
   transition: transform 0.15s;
 }
 
-.switch-field input[role='switch']:checked {
+input[role='switch']:checked {
   background: var(--accent);
 }
 
 /* Cannot be changed now, which must not look like simply off. */
-.switch-field input[role='switch']:disabled {
+input[role='switch']:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 
-.switch-field input[role='switch']:checked::after {
-  transform: translateX(14px);
+input[role='switch']:checked::after {
+  transform: translateX(18px);
 }
 
 .form-footer {
@@ -1242,10 +1246,8 @@ a.row-main:hover b,
 
 .hint {
   display: flex;
-  gap: 8px;
-  padding: 10px 12px;
-  border-radius: var(--radius);
-  background: var(--surface-2);
+  gap: 10px;
+  padding: 0 4px;
   color: var(--text-2);
   font-size: var(--text-sm);
 }
@@ -1285,22 +1287,22 @@ a.row-main:hover b,
   scrollbar-width: none;
   padding: 3px;
   gap: 2px;
-  border-radius: var(--radius);
-  background: var(--surface-2);
-  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-hover);
+  border: 0;
   align-self: flex-start;
 }
 
 .segmented button {
   flex: none;
   white-space: nowrap;
-  height: 28px;
+  height: 30px;
   padding: 0 14px;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--text-2);
-  font-weight: 500;
+  font-weight: 550;
   cursor: pointer;
 }
 
@@ -1316,7 +1318,7 @@ a.row-main:hover b,
 .segmented button[aria-checked='true'] {
   background: var(--surface);
   color: var(--text);
-  box-shadow: var(--shadow-md);
+  box-shadow: var(--shadow-sm);
 }
 
 .segmented button:disabled {
@@ -1461,7 +1463,7 @@ a.row-main:hover b,
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding: 18px 20px 0;
+  padding: 22px 24px 0;
 }
 
 .dialog-header.has-icon {
@@ -1474,8 +1476,8 @@ a.row-main:hover b,
 }
 
 .dialog-header h2 {
-  font-size: var(--text-lg);
-  font-weight: 600;
+  font-size: var(--text-xl);
+  font-weight: 650;
 }
 
 .dialog-header p {
@@ -1489,7 +1491,7 @@ a.row-main:hover b,
 }
 
 .dialog-body {
-  padding: 16px 20px 20px;
+  padding: 16px 24px 24px;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -1499,9 +1501,7 @@ a.row-main:hover b,
   display: flex;
   justify-content: flex-end;
   gap: 8px;
-  padding: 14px 20px;
-  border-top: 1px solid var(--border);
-  background: var(--surface-2);
+  padding: 14px 24px 20px;
   border-radius: 0 0 var(--radius-lg) var(--radius-lg);
 }
 
@@ -1523,7 +1523,7 @@ a.row-main:hover b,
   width: max-content;
   min-width: 180px;
   max-width: min(340px, calc(100vw - 24px));
-  padding: 4px;
+  padding: 6px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
   background: var(--surface);
@@ -1576,8 +1576,8 @@ a.row-main:hover b,
   align-items: center;
   gap: 10px;
   width: 100%;
-  min-height: 32px;
-  padding: 4px 10px;
+  min-height: 38px;
+  padding: 6px 12px;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -1692,7 +1692,7 @@ a.row-main:hover b,
   display: flex;
   align-items: center;
   gap: 10px;
-  height: 38px;
+  height: 44px;
   padding: 0 10px;
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -2012,8 +2012,8 @@ main:focus {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  min-height: 32px;
-  padding: 4px 10px;
+  min-height: 38px;
+  padding: 6px 12px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
   background: var(--surface);
@@ -2074,7 +2074,7 @@ main:focus {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-height: 32px;
+  min-height: 36px;
   padding: 4px 10px;
   border-radius: var(--radius-sm);
   cursor: pointer;
@@ -2138,8 +2138,11 @@ main:focus {
   border-top: 1px solid var(--border);
 }
 
-.automation .switch-field {
-  padding: 10px 0;
+.automation > .switch-field {
+  background: none;
+  padding: 14px 0;
+  border: 0;
+  border-radius: 0;
 }
 
 .automation-tag {
@@ -2160,8 +2163,16 @@ main:focus {
   display: grid;
   justify-items: start;
   gap: 10px;
-  padding: 0 0 12px 12px;
-  border-left: 2px solid var(--accent-soft);
+  margin-bottom: 14px;
+  padding: 12px 16px 14px;
+  border-radius: var(--radius);
+  background: var(--surface-2);
+}
+
+.automation-more .switch-field {
+  background: none;
+  padding: 0;
+  border: 0;
 }
 
 .automation-more > * {
@@ -2234,13 +2245,12 @@ main:focus {
 
 /* App icons (Settings > Appearance): the glyph alone, or one quiet colour. */
 [data-icons='plain'] .app-icon {
-  border-color: transparent;
   background: none;
+  color: var(--icon-color);
 }
 
 [data-icons='mono'] .app-icon {
-  border-color: var(--border);
-  background: var(--surface-2);
+  background: var(--surface-hover);
   color: var(--text-2);
 }
 
@@ -2257,19 +2267,191 @@ main:focus {
   opacity: 0.45;
 }
 
-:root[data-backdrop] .main:not(.main-wide, .main-full) :is(.card, .collapsible) {
+:root[data-backdrop]
+  .main:not(.main-wide, .main-full)
+  :is(.card, .collapsible, .viz-summary-picture, .person-card, .discover-card) {
   background: color-mix(in srgb, var(--surface) calc(100% - var(--see-through, 0%)), transparent);
 }
 
-:root[data-backdrop][data-tile='outlined'] .main:not(.main-wide, .main-full) :is(.card, .collapsible) {
+:root[data-backdrop][data-tile='outlined']
+  .main:not(.main-wide, .main-full)
+  :is(.card, .collapsible, .viz-summary-picture, .person-card, .discover-card) {
   border-color: var(--border-strong);
   background: color-mix(in srgb, var(--surface) calc(60% - var(--see-through, 0%) * 0.6), transparent);
   box-shadow: none;
 }
 
-:root[data-backdrop][data-tile='frosted'] .main:not(.main-wide, .main-full) :is(.card, .collapsible) {
+:root[data-backdrop][data-tile='frosted']
+  .main:not(.main-wide, .main-full)
+  :is(.card, .collapsible, .viz-summary-picture, .person-card, .discover-card) {
   border-color: color-mix(in srgb, var(--border-strong) 60%, transparent);
   background: color-mix(in srgb, var(--surface) calc(72% - var(--see-through, 0%) * 0.7), transparent);
   -webkit-backdrop-filter: blur(16px) saturate(1.3);
   backdrop-filter: blur(16px) saturate(1.3);
+}
+
+/* ---------- Setting rows (components/SettingRow.tsx): name left, how it is now right ---------- */
+.row-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.row-group > h2 {
+  padding: 0 4px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.row-group .rows {
+  border-top: 0;
+}
+
+.row-group-note {
+  padding: 0 4px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+}
+
+.setting-row {
+  position: relative;
+  width: 100%;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+button.setting-row {
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: none;
+  cursor: pointer;
+}
+
+.setting-fold {
+  border-bottom: 1px solid var(--border);
+}
+
+.setting-fold > button.setting-row {
+  border-bottom: 0;
+}
+
+.setting-row.is-link:hover {
+  background: var(--surface-2);
+}
+
+/* Inside a card that clips its corners, the ring sits within the row. */
+.setting-row:focus-visible {
+  outline-offset: -3px;
+  border-radius: var(--radius);
+}
+
+.setting-row .row-text b,
+.setting-row .row-text small {
+  overflow: visible;
+  white-space: normal;
+}
+
+.setting-value {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.setting-value .dot {
+  box-shadow: none;
+}
+
+.setting-action {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.setting-chevron {
+  width: 17px;
+  height: 17px;
+  margin-left: -6px;
+  color: var(--text-3);
+  transition: transform 0.15s;
+}
+
+button[aria-expanded='true'] > .setting-chevron {
+  transform: rotate(180deg);
+}
+
+.setting-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 4px 22px 22px;
+}
+
+/* A plain icon in front of a row on a page. */
+.row-icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--text-2);
+}
+
+/* A coloured tile for a setting's icon, as on a phone's settings. */
+.setting-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 28%;
+  background: var(--tile, var(--accent));
+  color: #fff;
+}
+
+.setting-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+@media (max-width: 560px) {
+  .setting-row {
+    padding: 12px 16px;
+  }
+
+  .setting-value {
+    max-width: 46%;
+  }
+
+  .setting-panel {
+    padding: 4px 16px 18px;
+  }
+
+  /* Buttons beside a row's words go under them. */
+  .setting-row:has(> .setting-action) {
+    flex-wrap: wrap;
+  }
+
+  .setting-row:has(> .setting-action) > .row-text {
+    flex: 1 1 60%;
+  }
+}
+
+/* A form opened inside a setting's row: the row names it, so its own heading is for screen readers. */
+.setting-panel > .card-section {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.setting-panel > .card-section > h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }

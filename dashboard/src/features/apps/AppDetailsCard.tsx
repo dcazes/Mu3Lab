@@ -6,15 +6,15 @@ import { Button, ExternalButton, LinkButton } from '../../components/Button';
 import { Callout } from '../../components/Layout';
 import { Badge, StatusBadge } from '../../components/Status';
 import { bytes } from '../../lib/format';
-import { isRunning, isWorking, launchTarget, needsAttention } from '../../lib/services';
+import { isRunning, isWorking, launchTarget } from '../../lib/services';
 import { useDashboard } from '../../state/dashboard';
 import { ACTIONS, type ServiceAction, useServiceActions } from './useServiceActions';
 
 const CONTROLS: ServiceAction[] = ['start', 'stop', 'restart'];
 
 /**
- * The picked app's status and everyday controls, beside the tiles (at the bottom on a phone).
- * Nothing is dimmed: picking another tile swaps what it shows.
+ * The picked app's status and everyday controls, over the page's right edge (at the bottom on a phone).
+ * Nothing is dimmed or moved: another tile's "⋯" swaps what it shows.
  */
 export function AppDetailsCard({ service, onClose }: { service: Service; onClose: () => void }) {
   const { data } = useDashboard();
@@ -103,37 +103,6 @@ export function AppDetailsCard({ service, onClose }: { service: Service; onClose
         All details
         <ArrowRight />
       </LinkButton>
-    </aside>
-  );
-}
-
-/** Before an app is picked: the apps that need a look (the page's picture above has the counts). */
-export function AppsSummaryCard({ services, onPick }: { services: Service[]; onPick: (id: string) => void }) {
-  const updates = services.filter((service) => service.update?.update_available);
-  const broken = services.filter(needsAttention);
-  const busy = services.filter((service) => isWorking(service) || service.backing_up);
-  const flagged = [
-    ...broken.map((service) => ({ service, note: 'Needs attention', tone: 'red' as const })),
-    ...busy.map((service) => ({ service, note: 'Busy', tone: 'blue' as const })),
-    ...updates.map((service) => ({ service, note: 'Update ready', tone: 'blue' as const })),
-  ];
-  return (
-    <aside className="details-card details-summary" aria-label="Apps that need a look">
-      {flagged.length ? (
-        <ul className="details-summary-list">
-          {flagged.map(({ service, note, tone }) => (
-            <li key={`${service.id}-${note}`}>
-              <button type="button" onClick={() => onPick(service.id)}>
-                <AppIcon id={service.id} />
-                <span>{service.name}</span>
-                <Badge tone={tone}>{note}</Badge>
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="muted">Pick an app to see its details and start, stop or open it.</p>
-      )}
     </aside>
   );
 }

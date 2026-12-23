@@ -1,8 +1,10 @@
 import { KeyRound, ShieldAlert } from 'lucide-react';
+import { useState } from 'react';
 import type { Service, VaultStatus } from '../../api';
 import { AppIcon } from '../../components/AppIcon';
 import { ExternalButton } from '../../components/Button';
-import { Callout, Card, EmptyState, PageHeader } from '../../components/Layout';
+import { Callout, EmptyState, PageHeader } from '../../components/Layout';
+import { RowGroup, SettingRow } from '../../components/SettingRow';
 import { Summary } from '../../components/Viz';
 import { Badge, Dot } from '../../components/Status';
 import { humanize } from '../../lib/format';
@@ -24,13 +26,6 @@ export function signInKind(service: Service): SignInKind {
   return ['native_oidc', 'trusted_header'].includes(mode) ? 'mu3lab' : 'own';
 }
 
-/** The same three groups in the picture and the lists below it, so the numbers match. */
-const KINDS: { kind: SignInKind; label: string }[] = [
-  { kind: 'mu3lab', label: 'Mu3Lab sign-in' },
-  { kind: 'own', label: 'Own login' },
-  { kind: 'unavailable', label: 'Unavailable' },
-];
-
 const STATE_WORD: Record<string, string> = {
   ready: 'Working',
   off: 'Stopped',
@@ -48,28 +43,6 @@ export function signInSentence(count: Record<SignInKind, number>, vaultTrouble =
   if (count.unavailable)
     parts.push(`${count.unavailable} ${count.unavailable === 1 ? 'is' : 'are'} unavailable right now.`);
   return parts.join(' ');
-}
-
-function SignInBar({ count }: { count: Record<SignInKind, number> }) {
-  const total = KINDS.reduce((sum, { kind }) => sum + count[kind], 0) || 1;
-  const text = KINDS.map(({ kind, label }) => `${count[kind]} ${label}`).join(', ');
-  return (
-    <div className="you-stack">
-      <div className="you-stack-bar" role="img" aria-label={`How apps sign you in: ${text}`}>
-        {KINDS.filter(({ kind }) => count[kind] > 0).map(({ kind }) => (
-          <i key={kind} className={`is-${kind}`} style={{ flexGrow: count[kind] / total }} />
-        ))}
-      </div>
-      <ul className="you-legend">
-        {KINDS.map(({ kind, label }) => (
-          <li key={kind}>
-            <i className={`is-${kind}`} aria-hidden="true" />
-            {label} <b>{count[kind]}</b>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
 }
 
 function SignInRow({ service }: { service: Service }) {
@@ -123,6 +96,10 @@ export function SignInSettings() {
     count.unavailable || !data.identity.writes_enabled || vaultTrouble || services.some((service) => !settled(service))
       ? 'amber'
       : 'green';
+  // Groups opened or closed by hand. Untouched, a group opens by itself only when something in it needs a look.
+  const [flipped, setFlipped] = useState<SignInKind[]>([]);
+  const toggle = (kind: SignInKind) =>
+    setFlipped((all) => (all.includes(kind) ? all.filter((item) => item !== kind) : [...all, kind]));
   const rows = (list: Service[]) => (
     <div className="rows">
       {list.map((service) => (
@@ -134,7 +111,6 @@ export function SignInSettings() {
     <>
       <PageHeader
         title="Sign-in & passwords"
-        description="How you sign in to your apps. Most use your Mu3Lab login; the rest keep their own, saved to your vault so Bitwarden fills it in."
         help={
           <>
             <p>Apps that support it open with your Mu3Lab login, so there is nothing extra to remember.</p>
@@ -150,11 +126,7 @@ export function SignInSettings() {
           authentikTarget && <ExternalButton href={authentikTarget.url}>Manage users in Authentik</ExternalButton>
         }
       />
-      {services.length > 0 && (
-        <Summary tone={tone} picture={<SignInBar count={count} />}>
-          {signInSentence(count, Boolean(vaultTrouble))}
-        </Summary>
-      )}
+      {services.length > 0 && <Summary tone={tone}>{signInSentence(count, Boolean(vaultTrouble))}</Summary>}
       {/* Only when Mu3Lab cannot confirm who is signed in: then nothing can be changed. */}
       {!data.identity.writes_enabled && (
         <Callout tone="warning" icon={ShieldAlert} title="Sign-in protection is not verified">
@@ -165,42 +137,41 @@ export function SignInSettings() {
       {!services.length ? (
         <EmptyState icon={KeyRound} title="No apps with sign-in yet" />
       ) : (
-        <>
+        <RowGroup title="Your apps">
           {unavailable.length > 0 && (
-            <Card
-              title={`Unavailable (${unavailable.length})`}
-              description="These apps can’t sign anyone in right now. Each line says why."
-              flush
-              collapsible
+            <SettingRow
+              label={`Unavailable (${unavailable.length})`}
+              hint="These apps can’t sign anyone in right now. Each line says why."
+              tone="amber"
+              open={!flipped.includes('unavailable')}
+              onToggle={() => toggle('unavailable')}
             >
               {rows(unavailable)}
-            </Card>
+            </SettingRow>
           )}
           {sso.length > 0 && (
-            <Card
-              title={`Mu3Lab sign-in (${sso.length})`}
-              description={`They open with your Mu3Lab login: ${working} working now${
+            <SettingRow
+              label={`Mu3Lab sign-in (${sso.length})`}
+              hint={`They open with your Mu3Lab login: ${working} working now${
                 off ? `, ${off} stopped until ${off === 1 ? 'it starts' : 'they start'}` : ''
               }.`}
-              flush
-              collapsible
-              defaultOpen={!sso.every(settled)}
+              open={sso.every(settled) === flipped.includes('mu3lab')}
+              onToggle={() => toggle('mu3lab')}
             >
               {rows(sso)}
-            </Card>
+            </SettingRow>
           )}
           {own.length > 0 && (
-            <Card
-              title={`Own login (${own.length})`}
-              description="Mu3Lab saves each login to your vault, so Bitwarden fills it in when you open the app."
-              flush
-              collapsible
-              defaultOpen={!own.every(settled)}
+            <SettingRow
+              label={`Own login (${own.length})`}
+              hint="Mu3Lab saves each login to your vault, so Bitwarden fills it in when you open the app."
+              open={own.every(settled) === flipped.includes('own')}
+              onToggle={() => toggle('own')}
             >
               {rows(own)}
-            </Card>
+            </SettingRow>
           )}
-        </>
+        </RowGroup>
       )}
     </>
   );

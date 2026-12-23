@@ -180,7 +180,6 @@ export function AppearanceSettings() {
     <>
       <PageHeader
         title="Appearance"
-        description="How Mu3Lab looks for you. It follows you to every device you sign in on, unless this one keeps its own."
         help={
           <>
             <p>

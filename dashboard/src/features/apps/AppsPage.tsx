@@ -1,13 +1,12 @@
 import { Menu } from '../../components/Menu';
-import { Segmented } from '../../components/Segmented';
 import { Summary } from '../../components/Viz';
 import { useSectionStyle, useSectionWidth } from '../../lib/theme';
-import { ArrowUpCircle, Check, ChevronRight, LayoutGrid, List, PackageSearch, Plus, Search } from 'lucide-react';
+import { ArrowUpCircle, Check, CheckSquare, ChevronRight, PackageSearch, Plus, Search } from 'lucide-react';
 import { type MouseEvent, useEffect, useMemo, useState } from 'react';
 import type { AppSize, AppSizesResponse, MachineSummary, Service } from '../../api';
 import { AppIcon } from '../../components/AppIcon';
-import { Button, ExternalButton } from '../../components/Button';
-import { EmptyState, PageHeader, Tabs } from '../../components/Layout';
+import { Button, ExternalButton, LinkButton } from '../../components/Button';
+import { EmptyState, PageHeader } from '../../components/Layout';
 import { Badge, Dot, StatusBadge } from '../../components/Status';
 import { bytes } from '../../lib/format';
 import { Link } from '../../lib/router';
@@ -31,7 +30,7 @@ import { runsOn, useDashboard, useIsAdmin, useMachine } from '../../state/dashbo
 import { MachineBanner } from '../machines/MachineBanner';
 import { useWakeApp } from '../machines/wake';
 import { useApplyUpdate } from './AdvancedTab';
-import { AppStacks, SelectToggle, useAppSelection } from './AppStacks';
+import { AppStacks, pickable, useAppSelection } from './AppStacks';
 import { InstallPlanDialog, sizeLabel } from './InstallPlanDialog';
 import { InstallProgress } from './InstallProgress';
 import { AppsJobQueue } from './JobQueue';
@@ -63,32 +62,7 @@ function useInstalledView() {
   return [view, choose] as const;
 }
 
-function ViewSwitch({ view, onChange }: { view: InstalledView; onChange: (view: InstalledView) => void }) {
-  const choices = [
-    { value: 'tiles', label: 'Tiles', icon: LayoutGrid },
-    { value: 'list', label: 'List', icon: List },
-  ] as const;
-  return (
-    <Segmented
-      label="Show installed apps as"
-      className="view-switch"
-      value={view}
-      options={choices.map(({ value, label, icon: Icon }) => ({
-        value,
-        title: label,
-        label: (
-          <>
-            <Icon aria-hidden="true" />
-            <span className="sr-only">{label}</span>
-          </>
-        ),
-      }))}
-      onChange={onChange}
-    />
-  );
-}
-
-/** The picture's groups, in the order they are drawn; each app is in the first that fits it. */
+/** The filters above the list, in order; each app is in the first that fits it. */
 const GROUPS: { label: string; tone: Tone; fits: (service: Service) => boolean }[] = [
   { label: 'Running', tone: 'green', fits: (service) => isRunning(service) && !service.backing_up },
   { label: 'Need you', tone: 'red', fits: needsAttention },
@@ -102,53 +76,53 @@ const GROUPS: { label: string; tone: Tone; fits: (service: Service) => boolean }
   { label: 'Stopped', tone: 'gray', fits: () => true },
 ];
 
-/** The Apps page's sentence and picture: the selected machine's apps by state, and any other machine that is away. */
+/** The selected machine's apps by state (the filters), and what the filters can't say: a machine that is away, chat cut off. */
 export function appsStatus(services: Service[], others: MachineSummary[], chatCut = false) {
   const groups = GROUPS.map((group) => ({ ...group, apps: [] as Service[] }));
   for (const service of services) groups.find((group) => group.fits(service))!.apps.push(service);
-  const count = (label: string) => groups.find((group) => group.label === label)!.apps.length;
-  const broken = count('Need you');
-  const setup = count('Need setup');
   const away = others.filter((machine) => ['offline', 'asleep'].includes(machine.state));
   const lines = [
-    services.length ? `${count('Running')} of ${services.length} apps running.` : 'No apps installed here yet.',
-    broken > 0 && `${broken} ${broken === 1 ? 'needs' : 'need'} you.`,
-    setup > 0 && `${setup} ${setup === 1 ? 'needs' : 'need'} setting up.`,
     ...away.map((machine) => `${machine.name} ${machine.state === 'asleep' ? 'is asleep' : 'isn’t answering'}.`),
     // Said once here rather than on every tile.
     chatCut && 'Chat can’t use apps while the tool gateway is stopped.',
   ];
-  const tone: Tone = broken
-    ? 'red'
-    : setup || away.some((machine) => machine.state === 'offline')
-      ? 'amber'
-      : count('Running')
-        ? 'green'
-        : 'gray';
-  return { tone, sentence: lines.filter(Boolean).join(' '), groups: groups.filter((group) => group.apps.length) };
+  return {
+    tone: (away.some((machine) => machine.state === 'offline') ? 'amber' : 'gray') as Tone,
+    sentence: lines.filter(Boolean).join(' '),
+    groups: groups.filter((group) => group.apps.length),
+  };
 }
 
-/** App icons grouped by state: what runs, what needs someone, what is stopped. */
-function AppsPicture({ groups }: { groups: ReturnType<typeof appsStatus>['groups'] }) {
+const ALL = 'All';
+const UPDATES = 'Updates';
+const updatable = (service: Service) => service.stage !== 'foundation' && Boolean(service.update?.update_available);
+
+/** One row of buttons that narrow the list below: every state that has an app, with how many. */
+function Filters({
+  items,
+  value,
+  onChange,
+}: {
+  items: { label: string; count: number; tone?: Tone }[];
+  value: string;
+  onChange: (value: string) => void;
+}) {
   return (
-    <ul className="apps-picture">
-      {groups.map(({ label, tone, apps }) => (
-        <li key={label}>
-          <span className="apps-picture-label">
-            <Dot tone={tone} />
-            {label} <b>{apps.length}</b>
-          </span>
-          <span
-            className={`apps-picture-icons${tone === 'gray' ? ' is-off' : ''}`}
-            title={apps.map((service) => service.name).join(', ')}
-          >
-            {apps.map((service) => (
-              <AppIcon key={service.id} id={service.id} size="sm" />
-            ))}
-          </span>
-        </li>
+    <div className="filters" role="group" aria-label="Show">
+      {items.map(({ label, count, tone }) => (
+        <button
+          key={label}
+          type="button"
+          className="filter"
+          aria-pressed={value === label}
+          // A second press on a filter goes back to everything.
+          onClick={() => onChange(value === label ? ALL : label)}
+        >
+          {tone && <Dot tone={tone} />}
+          {label} <span>{count}</span>
+        </button>
       ))}
-    </ul>
+    </div>
   );
 }
 
@@ -184,7 +158,7 @@ function InstalledRow({ service, summary }: { service: Service; summary: string 
   const wakeApp = useWakeApp();
   const mode = service.identity?.mode;
   const sso = mode === 'native_oidc' || mode === 'trusted_header';
-  const updatable = isAdmin && service.stage !== 'foundation' && service.update?.update_available;
+  const offered = isAdmin && updatable(service);
   return (
     <div className="row installed-row">
       <Link to={`/apps/${service.id}`} className="row-main">
@@ -202,7 +176,7 @@ function InstalledRow({ service, summary }: { service: Service; summary: string 
         {mode && mode !== 'none' && !sso && <Badge tone="gray">{signInSummary(service).label}</Badge>}
       </span>
       <span className="installed-cell installed-actions">
-        {updatable && (
+        {offered && (
           <Button
             size="sm"
             icon={ArrowUpCircle}
@@ -298,16 +272,33 @@ function DiscoverCard({
   );
 }
 
-/** How this device draws the Apps page's sections: framed or open, full rows or compact. */
-function DisplayMenu() {
+/** Selecting several apps, and how this device draws the list: tiles or rows, framed or open, full rows or compact. */
+function DisplayMenu({
+  view,
+  setView,
+  select,
+}: {
+  view: InstalledView;
+  setView: (view: InstalledView) => void;
+  /** Starts select mode; left out when no app can be picked. */
+  select?: () => void;
+}) {
   const { style, setStyle } = useSectionStyle();
   const { width, setWidth } = useSectionWidth();
   return (
     <Menu
-      label="Display options"
+      label="More about this list"
       items={[
-        { label: 'Sections in frames', checked: style === 'framed', onSelect: () => setStyle('framed') },
-        { label: 'Sections open on the page', checked: style === 'open', onSelect: () => setStyle('open') },
+        ...(select ? [{ label: 'Select several apps', icon: CheckSquare, onSelect: select }] : []),
+        { label: 'Show as icons', checked: view === 'tiles', onSelect: () => setView('tiles'), divider: true },
+        { label: 'Show as a list', checked: view === 'list', onSelect: () => setView('list') },
+        {
+          label: 'On a card',
+          checked: style === 'framed',
+          onSelect: () => setStyle('framed'),
+          divider: true,
+        },
+        { label: 'Open on the page', checked: style === 'open', onSelect: () => setStyle('open') },
         {
           label: 'Every section a full row',
           checked: width === 'full',
@@ -331,6 +322,7 @@ export function AppsPage({ discover }: { discover: boolean }) {
   const installBatch = useInstallBatch();
   const term = query.trim().toLowerCase();
 
+  const isAdmin = useIsAdmin();
   const { current, machines, select, many } = useMachine();
   // The installed apps are the selected machine's; the rest are one click away (below).
   const everywhere = useMemo(() => services.filter(isInstalled), [services]);
@@ -380,48 +372,72 @@ export function AppsPage({ discover }: { discover: boolean }) {
     // The worker measures sizes in the background; ask again only until it has.
     { interval: (data) => (data && data.measured ? 0 : 10000) },
   ).data;
-  const shown = (discover ? available : installed).filter((service) =>
+  const found = (discover ? available : installed).filter((service) =>
     matches(service, term, catalog[service.id]?.summary),
   );
-  const sections = appSections(shown);
+  // Installed apps are filtered by state, apps to add by category; a filter that emptied goes back to all.
+  const [wanted, setFilter] = useState(ALL);
+  const updates = found.filter(updatable);
+  const choices: { label: string; tone?: Tone; apps: Service[] }[] = discover
+    ? appSections(found).map(({ label, apps }) => ({ label, apps }))
+    : [
+        ...appsStatus(found, []).groups.filter((group) => group.label !== 'Running'),
+        ...(isAdmin && updates.length ? [{ label: UPDATES, tone: 'blue' as const, apps: updates }] : []),
+      ];
+  const chosen = choices.find((item) => item.label === wanted);
+  const filter = chosen ? wanted : ALL;
+  const shown = chosen ? chosen.apps : found;
   const picking = useAppSelection(shown);
   const names = (ids: string[]) => ids.map((id) => services.find((service) => service.id === id)?.name || id);
   const toggle = (id: string) =>
     setSelected(selected.includes(id) ? selected.filter((value) => value !== id) : [...selected, id]);
 
   return (
-    <div className="page">
-      <PageHeader title="Apps" />
-      <Summary tone={status.tone} picture={status.groups.length > 0 && <AppsPicture groups={status.groups} />}>
-        {status.sentence}
-      </Summary>
-      <div className="toolbar">
-        <Tabs
-          label="Apps"
+    <div className="page apps-page">
+      <PageHeader
+        breadcrumb={discover ? { label: 'Apps', to: '/apps' } : undefined}
+        title={discover ? 'Add apps' : 'Apps'}
+        actions={
+          <>
+            <label className="search-input">
+              <Search />
+              <input
+                type="search"
+                aria-label="Search apps"
+                placeholder="Search apps"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
+            </label>
+            {!discover && (
+              <>
+                <UpdateAll />
+                {available.some(canInstall) && (
+                  <LinkButton variant="primary" icon={Plus} to="/apps/discover">
+                    Add apps
+                  </LinkButton>
+                )}
+                <DisplayMenu
+                  view={view}
+                  setView={setView}
+                  select={isAdmin && !picking.selecting && shown.some(pickable) ? picking.start : undefined}
+                />
+              </>
+            )}
+          </>
+        }
+      />
+      {!discover && status.sentence && <Summary tone={status.tone}>{status.sentence}</Summary>}
+      {choices.length > (discover ? 1 : 0) && (
+        <Filters
+          value={filter}
+          onChange={setFilter}
           items={[
-            { label: 'Installed', to: '/apps', count: installed.length },
-            { label: 'Discover', to: '/apps/discover', count: available.filter(canInstall).length },
+            { label: ALL, count: found.length },
+            ...choices.map(({ label, tone, apps }) => ({ label, tone, count: apps.length })),
           ]}
         />
-        {!discover && (
-          <div className="toolbar-actions">
-            <SelectToggle selection={picking} services={shown} />
-            <ViewSwitch view={view} onChange={setView} />
-            <DisplayMenu />
-            <UpdateAll />
-          </div>
-        )}
-        <label className="search-input">
-          <Search />
-          <input
-            type="search"
-            aria-label="Search apps"
-            placeholder="Search apps"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-          />
-        </label>
-      </div>
+      )}
       <MachineBanner />
       {installBatch.batch && (
         <InstallProgress
@@ -442,43 +458,28 @@ export function AppsPage({ discover }: { discover: boolean }) {
             ? 'Try a different search.'
             : discover
               ? 'No additional apps are currently available to install.'
-              : 'Open Discover to choose apps to install.'}
+              : 'Choose Add apps to install your first one.'}
         </EmptyState>
       ) : discover ? (
-        <>
-          {sections.length > 1 && (
-            <nav className="category-chips" aria-label="Categories">
-              {sections.map(({ id, label, apps }) => (
-                <a key={id} href={`#category-${id}`} className="category-chip">
-                  {label}
-                  <span>{apps.length}</span>
-                </a>
-              ))}
-            </nav>
-          )}
-          {sections.map(({ id, label, apps }) => (
-            <section key={id} className="group" id={`category-${id}`} aria-label={label}>
-              {sections.length > 1 && <h2 className="group-title">{label}</h2>}
-              <div className="discover-grid">
-                {apps.map((service) => (
-                  <DiscoverCard
-                    key={service.id}
-                    service={service}
-                    summary={catalog[service.id]?.tagline || catalog[service.id]?.summary || service.detail}
-                    size={sizes?.apps?.[service.id]}
-                    selected={selected.includes(service.id)}
-                    installing={queued.get(service.id)}
-                    toggle={() => toggle(service.id)}
-                  />
-                ))}
-              </div>
-            </section>
+        <div className="discover-grid">
+          {shown.map((service) => (
+            <DiscoverCard
+              key={service.id}
+              service={service}
+              summary={catalog[service.id]?.tagline || catalog[service.id]?.summary || service.detail}
+              size={sizes?.apps?.[service.id]}
+              selected={selected.includes(service.id)}
+              installing={queued.get(service.id)}
+              toggle={() => toggle(service.id)}
+            />
           ))}
-        </>
+        </div>
       ) : (
         <AppStacks
           services={shown}
           selection={picking}
+          // A search or a filter shows what it found, wherever it sits.
+          unfold={Boolean(term) || filter !== ALL}
           listRow={
             view === 'list'
               ? (service) => (

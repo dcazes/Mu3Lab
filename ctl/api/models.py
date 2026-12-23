@@ -119,6 +119,9 @@ class HomeWidget(ApiModel):
     h: int
     # Left out of the one-column board a phone shows.
     hide_on_phone: bool = False
+    # A phone keeps its own order (null: where the computer's order puts it), and may show it half as wide.
+    phone_order: int | None = None
+    phone_half: bool | None = None
     # The person's own name for the widget ("" = its kind's name), and no title bar outside edit mode.
     title: str = ""
     hide_title: bool = False
@@ -183,6 +186,8 @@ class HomeWidgetKind(ApiModel):
     refresh_seconds: int | None = None
     # Shows each person's own figures.
     personal: bool | None = None
+    # The app one of Mu3Lab's own widgets works through (the calendar's), which says where it runs.
+    uses_app: str | None = None
     # A key the person pastes in the widget's settings, when Mu3Lab cannot make one.
     key_label: str | None = None
     key_help: str | None = None
@@ -235,8 +240,11 @@ class HomeWidgetData(ApiModel):
     """An app widget's figures, or why there are none (ctl/home/app_widgets.py)."""
 
     ok: bool = True
-    state: Literal["ok", "not_installed", "starting", "stopped", "setup", "error"]
+    # loading: nothing is known yet; it is being read for the first time.
+    state: Literal["ok", "loading", "not_installed", "starting", "stopped", "setup", "error"]
     detail: str = ""
+    # It is out of date and being read again now: ask once more in a moment.
+    refreshing: bool = False
     app_id: str
     app_name: str
     # When the figures were read (seconds since 1970); 0 when there are none.
@@ -262,11 +270,18 @@ class HomeBoardData(ApiModel):
     widgets: dict[str, HomeWidgetData] = {}
 
 
+class HomeWidgetsKnown(ApiModel):
+    """The last figures of every app widget this person may add, by kind, without asking any app."""
+
+    ok: bool = True
+    widgets: dict[str, HomeWidgetData] = {}
+
+
 class HomeBoardTab(ApiModel):
     # Empty in a request: a new board.
     id: str = Field(default="", max_length=40)
     name: str = Field(max_length=60)
-    # A ready-made board (media, money, focus, household, system); in a request with no id, it is added back.
+    # A ready-made board (household, media, system); in a request with no id, it is added back.
     preset: str = Field(default="", max_length=20)
     # It fills itself (a ready-made board) or follows the household board, until changed by hand.
     auto: bool = False
@@ -311,6 +326,15 @@ class HomeBoard(ApiModel):
     tabs: list[HomeBoardTab] = []
     # Ready-made boards "+" can add (removed earlier, or no room).
     addable: list[HomeBoardPreset] = []
+    # The person arranged this board before today's ready-made layout: they can look at the new one.
+    new_layout: bool = False
+
+
+class HomeBoardLayoutRequest(ApiModel):
+    """Take the new ready-made layout for a board the person had arranged, or keep theirs."""
+
+    tab: str = Field(default="", max_length=40)
+    use: bool
 
 
 class HomeBoardRequest(ApiModel):

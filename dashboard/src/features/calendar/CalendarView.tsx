@@ -91,7 +91,7 @@ const UPCOMING = 8;
 const VIEW_KEY = 'mu3lab.calendar.view';
 type CalendarLayout = 'month' | 'list';
 
-/** The next few events from now, by day: what most people open a calendar to see. */
+/** The next few events from now, a column per day above the month: what most people open a calendar to see. */
 function ComingUp({
   events,
   ready,
@@ -362,9 +362,24 @@ export function CalendarView({
     content = (
       <div className="calendar-frame">
         <div className="calendar-layout">
+          <ComingUp events={result?.events || []} ready={ready} open={openEvent} />
           <div className="card calendar-card" onKeyDown={dayKeys}>
             <div className="calendar-toolbar">
               <h2>{title}</h2>
+              <Button
+                size="sm"
+                icon={ChevronLeft}
+                className="btn-icon"
+                aria-label="Previous month"
+                onClick={() => api()?.prev()}
+              />
+              <Button
+                size="sm"
+                icon={ChevronRight}
+                className="btn-icon"
+                aria-label="Next month"
+                onClick={() => api()?.next()}
+              />
               <div className="button-row">
                 <Segmented
                   label="Show as"
@@ -378,20 +393,6 @@ export function CalendarView({
                 <Button size="sm" onClick={() => api()?.today()}>
                   Today
                 </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  icon={ChevronLeft}
-                  aria-label="Previous month"
-                  onClick={() => api()?.prev()}
-                />
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  icon={ChevronRight}
-                  aria-label="Next month"
-                  onClick={() => api()?.next()}
-                />
               </div>
             </div>
             {stale && (
@@ -416,6 +417,8 @@ export function CalendarView({
               events={events}
               // Events open with Enter as well as a click.
               eventInteractive
+              // A soft bar with the time and the name, wide enough to read now the month has the whole page.
+              eventDisplay="block"
               dayCellDidMount={({ el, date, isToday, isOther }) => {
                 // The tab stop is today, or the 1st when another month is shown.
                 const shown = new Date();
@@ -433,7 +436,6 @@ export function CalendarView({
               }}
             />
           </div>
-          <ComingUp events={result?.events || []} ready={ready} open={openEvent} />
         </div>
       </div>
     );

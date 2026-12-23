@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { dashboardData, renderWithDashboard, service, stubFetch } from '../../test/fixtures';
-import { AdvancedTab } from './AdvancedTab';
+import { UpkeepCards } from './AdvancedTab';
 
 afterEach(() => {
   cleanup();
@@ -62,13 +62,13 @@ function setup(update = release(), app = mealie, jobs: unknown[] = [], others = 
     return undefined;
   });
   renderWithDashboard(
-    <AdvancedTab service={app} />,
+    <UpkeepCards service={app} />,
     dashboardData([app, ...others], { jobs: { ok: true, available: true, jobs } } as never),
   );
   return posts;
 }
 
-describe('AdvancedTab updates', () => {
+describe('App page updates', () => {
   it('updates after confirming', async () => {
     const posts = setup();
     fireEvent.click(await screen.findByRole('button', { name: 'Update to v3.23.0' }));
@@ -189,7 +189,7 @@ describe('AdvancedTab updates', () => {
   });
 });
 
-describe('AdvancedTab backups', () => {
+describe('App page backups', () => {
   it('restores only after the app name is typed', async () => {
     const posts = setup();
     expect(await screen.findByText('Before an update (v3.22.0)')).toBeInTheDocument();

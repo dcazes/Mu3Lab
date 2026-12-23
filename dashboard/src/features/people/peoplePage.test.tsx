@@ -54,7 +54,31 @@ describe('People page', () => {
     expect(screen.queryByText('Files you’ve sent')).not.toBeInTheDocument();
     // The Tailscale key can be changed before anyone outside is added.
     expect(screen.getByRole('button', { name: 'Tailscale connection' })).toBeInTheDocument();
-    const picture = screen.getByRole('list', { name: 'Who can use what' });
-    expect(within(picture).getAllByRole('listitem')).toHaveLength(2);
+  });
+
+  it('opens a person’s card on everything that can be changed about them', async () => {
+    stubFetch((path) =>
+      path === '/api/v1/people'
+        ? { ok: true, people: [{ ...person('owner', true), role: 'admin' }, person('sam', true)] }
+        : undefined,
+    );
+    renderWithDashboard(<PeoplePage />, dashboardData([]));
+    fireEvent.click(await screen.findByRole('button', { name: /^S?\s*sam/ }));
+    let panel = screen.getByRole('dialog', { name: 'sam' });
+    for (const name of [
+      'Make administrator',
+      'Make a new invite',
+      'Choose shared folders',
+      'Choose what chat may change',
+      'Export their data',
+      'Remove',
+    ])
+      expect(within(panel).getByRole('button', { name })).toBeInTheDocument();
+    fireEvent.click(within(panel).getByRole('button', { name: 'Close' }));
+    // Nobody can demote or remove themselves.
+    fireEvent.click(screen.getByRole('button', { name: /owner/ }));
+    panel = screen.getByRole('dialog', { name: 'owner' });
+    expect(within(panel).queryByRole('button', { name: 'Make household member' })).not.toBeInTheDocument();
+    expect(within(panel).queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument();
   });
 });

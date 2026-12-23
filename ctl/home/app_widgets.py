@@ -7,8 +7,10 @@ widget's id (dashes as underscores), taking a ``WidgetContext`` and returning a 
 * who may add a widget: everyone, or administrators for server-wide figures and administrators-only apps;
 * whether the app can answer now: not installed, starting, stopped (with why), or reachable;
 * how long an answer is kept (the widget's ``refresh_seconds``), so several screens ask the app once;
-* the last figures read, kept in the database, shown (marked, with their age) while the app is stopped
-  or cannot answer, so a widget still says something useful;
+* the last figures read, kept in the database, shown (with their age) while the app is stopped, its
+  computer sleeps or it cannot answer, so a widget still says something useful;
+* a board that never waits for an app: it gets what is known at once (``wait=False``), and what is due
+  is read in the background, so one slow app holds nothing else back;
 * trimming what comes back to the shape the dashboard draws, so one app's mistake cannot break the
   board, and never passing on an error's details, which could hold an address or a key.
 
@@ -32,6 +34,8 @@ import json
 import logging
 import threading
 import time
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -59,7 +63,8 @@ MAX_ITEMS = 50
 # A view's data as JSON, at most this long (a note's text, a slideshow's photo list).
 MAX_VIEW = 400_000
 
-State = Literal["ok", "not_installed", "starting", "stopped", "setup", "error"]
+# loading: nothing is known yet, and it is being read for the first time.
+State = Literal["ok", "loading", "not_installed", "starting", "stopped", "setup", "error"]
 # Keys people paste into a widget's settings (manifest ``key``), per app and person.
 KEYS = "widget-keys"
 # The last figures each widget read (records scope), per widget and whose figures they are.
@@ -389,6 +394,53 @@ def own_settings(kind: str, given: dict[str, Any]) -> dict[str, Any]:
 _modules: dict[str, tuple[float, ModuleType]] = {}
 _cache: dict[tuple[str, str], tuple[float, float, dict[str, Any]]] = {}
 _lock = threading.Lock()
+# Reads a board asked for without waiting. A few at once, so a board full of apps does not ask them all together.
+_background = ThreadPoolExecutor(max_workers=6, thread_name_prefix="home-widget")
+_reading: set[tuple[str, str]] = set()
+# When each kind was last told to read again: figures from before then no longer count as fresh.
+_forgotten: dict[str, float] = {}
+
+
+def _keep_seconds(refresh_seconds: int) -> float:
+    return max(5.0, refresh_seconds * 0.8)
+
+
+def _at_once(
+    key: tuple[str, str],
+    load: Callable[[], dict[str, Any]],
+    reply: dict[str, Any],
+    keep: float,
+    paths: RuntimePaths | None,
+) -> dict[str, Any]:
+    """What is known now, without waiting. Kept figures still young enough count as fresh (after a restart
+    too); anything older is read again in the background, and says so (``refreshing``)."""
+    known = _with_saved(reply | {"state": "ok", "detail": ""}, key, paths)
+    now = time.time()
+    if known.pop("saved", False):
+        due = float(known["updated_at"]) + keep
+        if now < due <= now + keep and float(known["updated_at"]) > _forgotten.get(key[0], 0.0):
+            with _lock:
+                _cache.setdefault(key, (now, due, known))
+            return known
+    else:
+        known = reply | figures({}) | {"state": "loading", "detail": ""}
+    with _lock:
+        last = _cache.get(key)
+        start = key not in _reading
+        if start:
+            _reading.add(key)
+    if start:
+
+        def refresh() -> None:
+            try:
+                load()
+            finally:
+                with _lock:
+                    _reading.discard(key)
+
+        _background.submit(refresh)
+    # An answer that ran out (figures, or why there were none) beats the older one in the database.
+    return (last[2] if last else known) | {"refreshing": True}
 
 
 def _reader(app: App, spec: HomeWidgetSpec, suffix: str = ""):
@@ -418,6 +470,8 @@ def _reachable(widget: Offered, service_state: str) -> tuple[State, str]:
         return "ok", ""
     if service_state == "starting":
         return "starting", f"{name} is starting."
+    if service_state == "asleep":
+        return "stopped", f"The computer {name} runs on is asleep."
     if service_state == "needs_setup":
         return "stopped", f"{name} needs attention before it can show its figures."
     return "stopped", f"{name} is stopped."
@@ -458,8 +512,10 @@ def read(
     email: str = "",
     paths: RuntimePaths | None = None,
     settings: dict[str, Any] | None = None,
+    wait: bool = True,
 ) -> dict[str, Any]:
-    """One widget's figures and state, from the cache while they are fresh."""
+    """One widget's figures and state, from the cache while they are fresh. ``wait`` false: what is known
+    now, while anything out of date is read in the background."""
     app = widget.app
     reply: dict[str, Any] = {"app_id": app.id, "app_name": app.manifest.name, "updated_at": 0.0}
     state, detail = _reachable(widget, service_state)
@@ -469,32 +525,51 @@ def read(
         return _with_saved(reply | {"state": state, "detail": detail}, key, paths)
     if state != "ok":
         return reply | {"state": state, "detail": detail}
-    now = time.time()
+    fresh = _fresh(key)
+    if fresh is not None:
+        return fresh
+    keep = _keep_seconds(widget.spec.refresh_seconds)
+
+    def load() -> dict[str, Any]:
+        now = time.time()
+        kept = keep
+        try:
+            raw = _reader(app, widget.spec)(
+                _context(widget, is_admin=is_admin, uid=uid, email=email, paths=paths, settings=own)
+            )
+            result = reply | {"state": "ok", "detail": "", "updated_at": now} | figures(raw)
+            _remember(key, result, paths)
+        except NeedsSetup as exc:
+            result = reply | {"state": "setup", "detail": str(exc), "updated_at": now}
+            kept = ERROR_SECONDS
+        except WidgetError as exc:
+            result = _with_saved(reply | {"state": "error", "detail": str(exc), "updated_at": now}, key, paths)
+            kept = ERROR_SECONDS
+        except Exception:  # a reader's own bug: logged here, never shown with its details
+            LOG.exception("Home widget %s failed", widget.kind)
+            detail = f"Mu3Lab could not read {app.manifest.name}'s figures."
+            result = _with_saved(reply | {"state": "error", "detail": detail}, key, paths)
+            kept = ERROR_SECONDS
+        with _lock:
+            _cache[key] = (now, time.time() + kept, result)
+        return result
+
+    return load() if wait else _at_once(key, load, reply, keep, paths)
+
+
+def _fresh(key: tuple[str, str]) -> dict[str, Any] | None:
+    """The cached answer, while it is not due to be read again."""
     with _lock:
         hit = _cache.get(key)
-        if hit and now < hit[1]:
-            return hit[2]
-    try:
-        raw = _reader(app, widget.spec)(
-            _context(widget, is_admin=is_admin, uid=uid, email=email, paths=paths, settings=own)
-        )
-        result = reply | {"state": "ok", "detail": "", "updated_at": now} | figures(raw)
-        keep = max(5.0, widget.spec.refresh_seconds * 0.8)
-        _remember(key, result, paths)
-    except NeedsSetup as exc:
-        result = reply | {"state": "setup", "detail": str(exc), "updated_at": now}
-        keep = ERROR_SECONDS
-    except WidgetError as exc:
-        result = _with_saved(reply | {"state": "error", "detail": str(exc), "updated_at": now}, key, paths)
-        keep = ERROR_SECONDS
-    except Exception:  # a reader's own bug: logged here, never shown with its details
-        LOG.exception("Home widget %s failed", widget.kind)
-        detail = f"Mu3Lab could not read {app.manifest.name}'s figures."
-        result = _with_saved(reply | {"state": "error", "detail": detail}, key, paths)
-        keep = ERROR_SECONDS
-    with _lock:
-        _cache[key] = (now, now + keep, result)
-    return result
+        return hit[2] if hit and time.time() < hit[1] else None
+
+
+def known(widget: Offered, *, is_admin: bool, uid: str = "", paths: RuntimePaths | None = None) -> dict[str, Any]:
+    """The last figures read for this person, however old, without asking the app (the Add gallery's
+    previews); empty when there are none."""
+    reply: dict[str, Any] = {"app_id": widget.app.id, "app_name": widget.app.manifest.name, "state": "ok", "detail": ""}
+    found = _with_saved(reply, _key(widget, is_admin=is_admin, uid=uid), paths)
+    return found if found.pop("saved", False) else {}
 
 
 OWN = "mu3lab"
@@ -507,6 +582,7 @@ def read_own(
     refresh_seconds: int,
     settings: dict[str, Any] | None = None,
     paths: RuntimePaths | None = None,
+    wait: bool = True,
 ) -> dict[str, Any]:
     """One of Mu3Lab's own widgets (weather, stocks, news), read the way an app's is: kept while fresh,
     a setup state for what the person has still to choose, and the last answer shown when a service fails.
@@ -517,33 +593,37 @@ def read_own(
     if chosen:
         owner += "#" + hashlib.sha256(json.dumps(chosen, sort_keys=True).encode()).hexdigest()[:16]
     key = (kind, owner)
-    now = time.time()
-    with _lock:
-        hit = _cache.get(key)
-        if hit and now < hit[1]:
-            return hit[2]
-    try:
-        own = reader(chosen)
-        result = reply | {"state": "ok", "detail": "", "updated_at": now} | figures({"own": own})
-        keep = max(5.0, refresh_seconds * 0.8)
-        _remember(key, result, paths)
-    except NeedsSetup as exc:
-        result = reply | figures({}) | {"state": "setup", "detail": str(exc), "updated_at": now}
-        keep = ERROR_SECONDS
-    except WidgetError as exc:
-        result = _with_saved(
-            reply | figures({}) | {"state": "error", "detail": str(exc), "updated_at": now}, key, paths
-        )
-        keep = ERROR_SECONDS
-    except Exception:  # a bug of Mu3Lab's own: logged, never shown with its details
-        LOG.exception("Home widget %s failed", kind)
-        result = _with_saved(
-            reply | figures({}) | {"state": "error", "detail": "Mu3Lab could not read this."}, key, paths
-        )
-        keep = ERROR_SECONDS
-    with _lock:
-        _cache[key] = (now, now + keep, result)
-    return result
+    fresh = _fresh(key)
+    if fresh is not None:
+        return fresh
+    keep = _keep_seconds(refresh_seconds)
+
+    def load() -> dict[str, Any]:
+        now = time.time()
+        kept = keep
+        try:
+            own = reader(chosen)
+            result = reply | {"state": "ok", "detail": "", "updated_at": now} | figures({"own": own})
+            _remember(key, result, paths)
+        except NeedsSetup as exc:
+            result = reply | figures({}) | {"state": "setup", "detail": str(exc), "updated_at": now}
+            kept = ERROR_SECONDS
+        except WidgetError as exc:
+            result = _with_saved(
+                reply | figures({}) | {"state": "error", "detail": str(exc), "updated_at": now}, key, paths
+            )
+            kept = ERROR_SECONDS
+        except Exception:  # a bug of Mu3Lab's own: logged, never shown with its details
+            LOG.exception("Home widget %s failed", kind)
+            result = _with_saved(
+                reply | figures({}) | {"state": "error", "detail": "Mu3Lab could not read this."}, key, paths
+            )
+            kept = ERROR_SECONDS
+        with _lock:
+            _cache[key] = (now, time.time() + kept, result)
+        return result
+
+    return load() if wait else _at_once(key, load, reply, keep, paths)
 
 
 def _key(widget: Offered, *, is_admin: bool, uid: str, settings: dict[str, Any] | None = None) -> tuple[str, str]:
@@ -615,6 +695,7 @@ def drop_saved(app_id: str, paths: RuntimePaths | None = None) -> None:
 def forget(kind: str) -> None:
     """Drop kept figures, so the next read asks the app (the widget's Refresh)."""
     with _lock:
+        _forgotten[kind] = time.time()
         for key in [key for key in _cache if key[0] == kind]:
             _cache.pop(key, None)
 

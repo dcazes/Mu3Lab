@@ -157,7 +157,7 @@ export function CommandPalette({
             <LayoutGrid /> Apps
           </Command.Item>
           <Command.Item onSelect={() => go('/apps/discover')}>
-            <PackagePlus /> Discover apps
+            <PackagePlus /> Add apps
           </Command.Item>
           <Command.Item onSelect={() => go('/chat')}>
             <MessageSquare /> Chat

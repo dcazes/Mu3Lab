@@ -150,9 +150,9 @@ export function LookPanel({ board }: { board: Board }) {
         Look
       </Button>
       {open && (
-        <section className="look-panel" role="dialog" aria-label="This board's look">
+        <section className="look-panel" role="dialog" aria-label="This page's look">
           <header className="board-popover-head">
-            <h3>This board’s look</h3>
+            <h3>This page’s look</h3>
             <button type="button" className="widget-tool" aria-label="Close" onClick={() => setOpen(false)}>
               <X />
             </button>
@@ -206,7 +206,7 @@ export function LookPanel({ board }: { board: Board }) {
                 >
                   {look.picture ? 'Choose another picture' : 'Choose a picture'}
                 </Button>
-                <p className="muted widget-setting-hint">Kept on this server, for your boards only.</p>
+                <p className="muted widget-setting-hint">Kept on this server, for your pages only.</p>
               </div>
             )}
             {look.background === 'album' && slideshow && (

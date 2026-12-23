@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { toast } from 'sonner';
 import type { DismissedResponse, Metric } from '../../api';
 import { postJsonApi } from '../../api/client';
-import { needsAttention, stateLabel } from '../../lib/services';
+import { needsAttention } from '../../lib/services';
 import { driveFree, driveTone } from '../../components/Viz';
 import { bytes } from '../../lib/format';
 import { useDashboard, useIsAdmin, useMachine } from '../../state/dashboard';
@@ -15,8 +15,13 @@ export interface HomeNotice {
   /** What dismissing it records; empty for progress, which clears by itself. */
   warnings: string[];
   icon: LucideIcon;
-  tone: 'warning';
-  text: string;
+  /** Red when something failed, amber when someone should look (the Tone Rule). */
+  tone: 'amber' | 'red';
+  title: string;
+  /** Why, or what happens if it is left. */
+  detail: string;
+  /** The button: where it leads, in words. */
+  action: string;
   /** Further warnings folded into this row, such as a second backup warning. */
   more: number;
   to: string;
@@ -68,15 +73,16 @@ export function useHomeNotices() {
   const setupFailed = setupIncomplete && (data.provisioning.blocked || data.core.current_job?.state === 'failed');
   const worker = data.system.worker_state || '';
   const workerDown = data.system.ok && !['', 'active', 'activating', 'unknown'].includes(worker);
-  const warning = (key: string, id: string, text: string, to: string, icon: LucideIcon = AlertTriangle) => ({
-    key,
-    warnings: [id],
-    icon,
-    tone: 'warning' as const,
-    text,
-    more: 0,
-    to,
-  });
+  const warning = (
+    key: string,
+    id: string,
+    title: string,
+    detail: string,
+    to: string,
+    action: string,
+    tone: HomeNotice['tone'] = 'amber',
+    icon: LucideIcon = AlertTriangle,
+  ): HomeNotice => ({ key, warnings: [id], icon, tone, title, detail, action, more: 0, to });
   const notices: HomeNotice[] = [
     // Nothing runs without these two, so they lead.
     ...(data.system.ok && !data.system.docker_ready
@@ -84,8 +90,11 @@ export function useHomeNotices() {
           warning(
             'docker',
             'docker|down',
-            'Docker isn’t reachable, so apps can’t start or run. Open System settings for details.',
+            'Docker isn’t reachable',
+            'Apps can’t start or run until it is.',
             '/settings/system',
+            'See details',
+            'red',
           ),
         ]
       : []),
@@ -94,8 +103,11 @@ export function useHomeNotices() {
           warning(
             'worker',
             `worker|${worker}`,
-            `Mu3Lab’s background worker is ${worker}, so installs, backups and repairs wait until it runs again.`,
+            `Mu3Lab’s background worker is ${worker}`,
+            'Installs, backups and repairs wait until it runs again.',
             '/settings/system',
+            'See details',
+            'red',
           ),
         ]
       : []),
@@ -105,8 +117,11 @@ export function useHomeNotices() {
           warning(
             'setup-failed',
             `setup-failed|${data.core.current_job?.id || ''}`,
-            'A setup step didn’t finish. Open System settings to try again.',
+            'A setup step didn’t finish',
+            'Some apps wait for it.',
             '/settings/system',
+            'Try again',
+            'red',
           ),
         ]
       : []),
@@ -119,10 +134,12 @@ export function useHomeNotices() {
             return warning(
               `disk-${drive.mount}`,
               `disk|${drive.mount}|${driveTone(drive.percent)}`,
-              drive.role === 'backups'
-                ? `${drive.name}, the backup drive, has ${free} left. Backups stop once it is full.`
-                : `${drive.name} has ${free} left. Installs and updates fail once it is full; Settings, System shows what uses it.`,
-              '/settings/system',
+              `${drive.name}${drive.role === 'backups' ? ', the backup drive,' : ''} is ${Math.round(drive.percent)}% full`,
+              `${free} left. ${drive.role === 'backups' ? 'Backups stop' : 'Installs and updates fail'} once it is full.`,
+              // The main drive holds the apps, which System lists one by one; Storage lists the rest.
+              drive.mount === 'main' ? '/settings/system' : '/settings/storage',
+              'See what uses it',
+              driveTone(drive.percent) === 'red' ? 'red' : 'amber',
               HardDrive,
             );
           })
@@ -136,8 +153,11 @@ export function useHomeNotices() {
         return warning(
           `machine-${machine.id}`,
           `machine|${machine.id}|${machine.state_since}`,
-          `${displayName(machine.name)} isn’t answering, so ${which} can’t be opened.`,
+          `${displayName(machine.name)} isn’t answering`,
+          `${which.charAt(0).toUpperCase()}${which.slice(1)} can’t be opened.`,
           `/settings/machine/${encodeURIComponent(machine.id)}`,
+          'See details',
+          'amber',
           Server,
         );
       }),
@@ -148,10 +168,11 @@ export function useHomeNotices() {
           service.id,
           // An app that recovered in between has a newer last success, so a new failure shows again.
           `app|${service.id}|${service.display_state}|${service.reason}|${service.checks?.process?.last_success_at || ''}`,
-          service.reason
-            ? `${service.name} needs attention: ${service.reason}`
-            : `${service.name}: ${stateLabel[service.display_state].toLowerCase()}`,
+          `${service.name} needs attention`,
+          service.reason ?? '',
           `/apps/${service.id}`,
+          'See what’s wrong',
+          'red',
         ),
       ),
   ].filter((item) => !dismissed.includes(item.warnings[0]));
@@ -165,8 +186,10 @@ export function useHomeNotices() {
       key: 'backups',
       warnings: backups.map((item) => item.warning),
       icon: DatabaseBackup,
-      tone: 'warning',
-      text: backups[0].message,
+      tone: 'amber',
+      title: 'Backups need a look',
+      detail: backups[0].message,
+      action: 'Open Backups',
       more: backups.length - 1,
       to: '/settings/backups',
     });
@@ -179,8 +202,10 @@ export function useHomeNotices() {
       key: 'storage',
       warnings: storage.map((item) => item.warning),
       icon: HardDrive,
-      tone: 'warning',
-      text: storage[0].message,
+      tone: 'amber',
+      title: 'Storage needs a look',
+      detail: storage[0].message,
+      action: 'Open Storage',
       more: storage.length - 1,
       to: '/settings/storage',
     });

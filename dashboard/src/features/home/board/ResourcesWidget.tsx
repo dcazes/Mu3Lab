@@ -3,6 +3,8 @@ import { driveFree, driveTone, meterTone } from '../../../components/Viz';
 import { Link } from '../../../lib/router';
 import { bytes } from '../../../lib/format';
 import { useMachineSystem } from '../../machines/useMachineSystem';
+import { useReport } from './boardData';
+import { isAwake } from './computers';
 import { FitList } from './size';
 import type { WidgetProps } from './widgets';
 
@@ -19,7 +21,8 @@ interface Meter {
  * report a machine sent, so it adds no checks of its own.
  */
 export function ResourcesWidget({ widget }: WidgetProps) {
-  const { system, error } = useMachineSystem((widget.settings as { machine?: string }).machine);
+  const { machine, system, error, at } = useMachineSystem((widget.settings as { machine?: string }).machine);
+  useReport({ at: system?.ok ? (isAwake(machine) ? at : Date.parse(machine.state_since) || 0) : 0, refreshing: false });
   if (!system?.ok) return <p className="muted">{error || 'Loading…'}</p>;
   return <Meters system={system} />;
 }

@@ -101,8 +101,8 @@ export interface LauncherSection {
   apps: Service[];
   /** A stack: its apps work only together, so a stopped one leaves it incomplete. */
   stack: boolean;
-  /** Backups and system apps most people never open: folded until someone opens them. */
-  foldedByDefault: boolean;
+  /** The plumbing behind the everyday apps: chat, voice, AI, automation and backups, in one closed group on the Apps page. */
+  backstage: boolean;
 }
 
 /** A stack's apps that people open come first, the helpers others need after (qBittorrent, LiteLLM). */
@@ -121,14 +121,12 @@ function frontFirst(apps: Service[]): Service[] {
   );
 }
 
-/** Categories that come after the stacks: tools behind the everyday apps. */
-const BACKSTAGE = ['automation', 'ai', 'system'];
-/** Folded until someone opens it. */
-const FOLDED_BY_DEFAULT = ['system'];
+/** What most people never open: the apps other apps, chat and Mu3Lab itself run on. */
+const BACKSTAGE = ['stack-chat', 'stack-voice', 'automation', 'ai', 'system'];
 
 /**
- * Installed apps as the launcher shows them: everyday apps by category, then each stack, then
- * Automation, AI and Backups & system. An unknown stack still shows, after the known ones.
+ * Installed apps as the launcher shows them: everyday apps by category, then the media stacks, then
+ * the backstage ones: Chat, Voice, Automation, AI and Backups & system. An unknown stack still shows, after the known ones.
  */
 export function launcherSections(services: Service[]): LauncherSection[] {
   const loose = services.filter((service) => !service.stack);
@@ -142,18 +140,19 @@ export function launcherSections(services: Service[]): LauncherSection[] {
       label: STACKS.find((item) => item.id === id)?.label || categoryLabel(id.replaceAll('-', ' ')),
       apps: frontFirst(services.filter((service) => service.stack === id)),
       stack: true,
-      foldedByDefault: false,
+      backstage: BACKSTAGE.includes(`stack-${id}`),
     }))
     .filter((section) => section.apps.length > 0);
   const categories = appSections(loose).map((section) => ({
     ...section,
     stack: false,
-    foldedByDefault: FOLDED_BY_DEFAULT.includes(section.id),
+    backstage: BACKSTAGE.includes(section.id),
   }));
   return [
-    ...categories.filter((section) => !BACKSTAGE.includes(section.id)),
-    ...stacks,
-    ...categories.filter((section) => BACKSTAGE.includes(section.id)),
+    ...categories.filter((section) => !section.backstage),
+    ...stacks.filter((section) => !section.backstage),
+    ...stacks.filter((section) => section.backstage),
+    ...categories.filter((section) => section.backstage),
   ];
 }
 

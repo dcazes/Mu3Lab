@@ -119,7 +119,6 @@ export function MachinesSettings() {
     <>
       <PageHeader
         title="Machines"
-        description="The computers Mu3Lab runs on. The home machine keeps sign-in, passwords and this dashboard; other machines run apps and can sleep when idle."
         actions={add}
         help={
           <>

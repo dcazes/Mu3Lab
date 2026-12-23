@@ -1,11 +1,12 @@
 import { FolderSearch } from 'lucide-react';
 import { useState } from 'react';
 import type { BackupProtection, BackupSchedule, PlatformBackupStatus } from '../../api';
-import { Button, ExternalButton, LinkButton } from '../../components/Button';
-import { Card, Facts, PageHeader } from '../../components/Layout';
+import { ExternalButton, LinkButton } from '../../components/Button';
+import { Card, PageHeader } from '../../components/Layout';
+import { RowGroup, SettingRow } from '../../components/SettingRow';
 import { Badge } from '../../components/Status';
 import { bytes, relativeTime } from '../../lib/format';
-import { Flow, type Run, Summary } from '../../components/Viz';
+import { type Run, Summary } from '../../components/Viz';
 import { BACKUP_APP_ID, backupsOn, launchTarget } from '../../lib/services';
 import { useDashboard } from '../../state/dashboard';
 import { useApi } from '../../lib/useApi';
@@ -13,7 +14,7 @@ import { displayName } from '../machines/machineText';
 import { BackupCopySection, useBackupCopy } from './BackupCopy';
 import { BackupLocationSection, useBackupLocation } from './BackupLocation';
 import { BackupScheduleSection, describe, formatWhen, SCHEDULE_PATH } from './BackupSchedule';
-import { RecoverySheetSection } from './RecoverySheet';
+import { RecoverySheetRow } from './RecoverySheet';
 import { driveLabel } from './StorageLibraries';
 
 function protection(value: BackupProtection | null | undefined) {
@@ -102,7 +103,7 @@ function DatedRuns({ label, runs }: { label: string; runs: (Run & { when?: strin
   );
 }
 
-/** The admin view: the sentence, the runs, where backups live (each step with its Change), then the rest. */
+/** The admin view: the sentence and the runs, how backups are set up (each row opens its form), then the way back. */
 function BackupsAdmin() {
   const { data } = useDashboard();
   const backup = data.system.backup;
@@ -171,16 +172,11 @@ function BackupsAdmin() {
   const copyTrouble = copyOn && (other?.behind || other?.last_ok === false);
   const tone =
     !verified || !scheduled || sched?.service_running === false || problems.length || copyTrouble ? 'amber' : 'green';
-  const toggle = (name: Panel, what: string) => (
-    <Button
-      size="sm"
-      aria-expanded={panel === name}
-      aria-label={panel === name ? undefined : `Change ${what}`}
-      onClick={() => setPanel(panel === name ? null : name)}
-    >
-      {panel === name ? 'Done' : 'Change'}
-    </Button>
-  );
+  const fold = (name: Panel) => ({
+    open: panel === name,
+    onToggle: () => setPanel(panel === name ? null : name),
+  });
+  const driveText = where ? `${driveLabel(where.id, where.name)}, ${bytes(where.free_bytes)} free` : '…';
   return (
     <>
       <Summary
@@ -189,68 +185,78 @@ function BackupsAdmin() {
           !loading && (
             <div className="backup-runs">
               <DatedRuns label="Backups on this machine" runs={backupRuns} />
-              <DatedRuns label={copyOn ? `Copy on ${copyName}` : 'Copy on another machine'} runs={copyRuns} />
+              {copyOn && <DatedRuns label={`Copy on ${copyName}`} runs={copyRuns} />}
             </div>
           )
         }
       >
         {loading && verified ? 'Looking up the last backup…' : sentence}
       </Summary>
-      <Flow
-        label="Where backups live"
-        steps={[
-          {
-            key: 'apps',
-            title: 'Apps on this machine',
-            detail: sched ? describe(sched) : '…',
-            tone: !sched ? 'gray' : scheduled ? 'green' : 'amber',
-            control: toggle('schedule', 'schedule'),
-          },
-          {
-            key: 'drive',
-            title: where ? <span title={where.detail}>{driveLabel(where.id, where.name)}</span> : 'Backup drive',
-            detail: place && where ? `${bytes(place.used_bytes)} of backups · ${bytes(where.free_bytes)} free` : '…',
-            tone: place?.problem ? 'red' : where?.same_drive_as_data ? 'amber' : 'green',
-            tag: where?.same_drive_as_data ? 'Same drive as your apps’ data' : undefined,
-            control: toggle('drive', 'drive'),
-          },
-          {
-            key: 'copy',
-            title: copyOn ? `Copy on ${copyName}` : 'Copy on another machine',
-            detail: copyOn ? (other?.behind ? 'Behind' : 'On') : 'Off',
-            tone: copyOn ? (other?.behind || other?.last_ok === false ? 'amber' : 'green') : 'gray',
-            control: toggle('copy', 'copy'),
-          },
-        ]}
-      />
-      {panel && (
-        <div className="backup-panel">
-          {panel === 'schedule' && <BackupScheduleSection source={schedule} />}
-          {panel === 'drive' && <BackupLocationSection source={location} />}
-          {panel === 'copy' && <BackupCopySection source={copy} />}
-        </div>
-      )}
-      <Facts
-        items={[
-          { label: 'Settings & passwords backup', value: core.data ? protection(core.data.platform) : '—' },
-          { label: 'Integrity check', value: backup.integrity_verified ? 'Passed' : 'Not verified' },
-        ]}
-      />
-      {browserUrl && (
-        <div className="button-row">
-          <ExternalButton size="sm" icon={FolderSearch} href={browserUrl}>
-            Open backups
-          </ExternalButton>
-          <span className="muted">
-            Look inside any backup and restore single files into the{' '}
-            <span title={(backup.repository_path ?? '/srv/mu3lab/backups/kopia').replace(/\/kopia$/, '/restores')}>
-              Restores folder
-            </span>{' '}
-            on the backup drive. To roll back a whole app, use that app’s Backups card.
-          </span>
-        </div>
-      )}
-      <RecoverySheetSection status={core.data?.recovery_sheet} onOpened={() => void core.reload()} />
+      <RowGroup title="How it’s set up">
+        <SettingRow
+          label="When"
+          value={sched ? describe(sched) : '…'}
+          tone={sched && !scheduled ? 'amber' : undefined}
+          {...fold('schedule')}
+        >
+          <BackupScheduleSection source={schedule} />
+        </SettingRow>
+        <SettingRow
+          label="Kept on"
+          hint={
+            place?.problem
+              ? 'The backup drive is missing.'
+              : where?.same_drive_as_data
+                ? 'The same drive as your apps’ data, so one failing drive takes both.'
+                : place && `${bytes(place.used_bytes)} of backups`
+          }
+          value={driveText}
+          tone={place?.problem ? 'red' : where?.same_drive_as_data ? 'amber' : undefined}
+          {...fold('drive')}
+        >
+          <BackupLocationSection source={location} />
+        </SettingRow>
+        <SettingRow
+          label="Second copy"
+          hint="On another machine, in case this one breaks."
+          value={copyOn ? (other?.behind ? `On ${copyName}, behind` : `On ${copyName}`) : 'Off'}
+          tone={copyTrouble ? 'amber' : undefined}
+          {...fold('copy')}
+        >
+          <BackupCopySection source={copy} />
+        </SettingRow>
+      </RowGroup>
+      <RowGroup title="Checks">
+        <SettingRow label="Settings & passwords" value={core.data ? protection(core.data.platform) : '—'} />
+        <SettingRow
+          label="Integrity check"
+          hint="The backup app’s own check that its copies can be read."
+          value={backup.integrity_verified ? 'Passed' : 'Not verified'}
+          tone={backup.integrity_verified ? 'green' : 'amber'}
+        />
+      </RowGroup>
+      <RowGroup title="If something goes wrong">
+        {browserUrl && (
+          <SettingRow
+            label="Get files back"
+            hint={
+              <>
+                Look inside any backup and restore single files into the{' '}
+                <span title={(backup.repository_path ?? '/srv/mu3lab/backups/kopia').replace(/\/kopia$/, '/restores')}>
+                  Restores folder
+                </span>{' '}
+                on the backup drive. To roll back a whole app, use Restore on that app’s page.
+              </>
+            }
+            action={
+              <ExternalButton size="sm" icon={FolderSearch} href={browserUrl}>
+                Open backups
+              </ExternalButton>
+            }
+          />
+        )}
+        <RecoverySheetRow status={core.data?.recovery_sheet} onOpened={() => void core.reload()} />
+      </RowGroup>
     </>
   );
 }
@@ -274,7 +280,7 @@ export function BackupsSettings() {
           <>
             <p>Mu3Lab backs up its settings and every app on the schedule you choose, to the backup drive.</p>
             <p>A copy on another machine is made after each backup, so losing one computer never loses the backups.</p>
-            <p>Change a step to move it: the picture above updates once you save.</p>
+            <p>Click a row to change it: the sentence at the top follows once you save.</p>
           </>
         }
       />

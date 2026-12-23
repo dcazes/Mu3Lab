@@ -4,7 +4,8 @@ import type { McpServer } from '../../api';
 import { dashboardData, renderWithDashboard, service, stubFetch } from '../../test/fixtures';
 import { IntegrationsSettings } from './IntegrationsSettings';
 import { highlights, WhatsNew } from './WhatsNew';
-import { menuState } from './sections';
+import { matches, settingsSectionsFor } from './sections';
+import { knownValues } from './settingValues';
 
 afterEach(() => {
   cleanup();
@@ -145,12 +146,20 @@ describe('Chat integrations', () => {
   });
 });
 
-describe('Settings menu', () => {
-  it('shows a short state only where there is one to know', () => {
+describe('Settings front page values', () => {
+  it('says how each setting is now, amber only where someone should look', () => {
     const data = dashboardData([service('livekit', 'LiveKit', 'optional', { display_state: 'stopped' })]);
     data.backup_attention = [{} as never];
-    expect(menuState('backups', data)).toEqual({ tone: 'amber', text: 'Needs you' });
-    expect(menuState('voice', data)).toEqual({ tone: 'gray', text: 'Stopped' });
-    expect(menuState('appearance', data)).toBeNull();
+    const values = knownValues(data);
+    expect(values.backups).toEqual({ tone: 'amber', text: 'Needs you' });
+    expect(values.voice).toEqual({ tone: 'gray', text: 'Stopped' });
+    expect(values.machines).toEqual({ text: 'This computer' });
+  });
+
+  it('finds a setting by other words people use for it', () => {
+    const found = (search: string) => settingsSectionsFor(true).filter((item) => matches(item, search));
+    expect(found('dark').map((item) => item.id)).toEqual(['appearance']);
+    expect(found('api key').map((item) => item.id)).toEqual(['ai-providers']);
+    expect(found('zebra')).toEqual([]);
   });
 });

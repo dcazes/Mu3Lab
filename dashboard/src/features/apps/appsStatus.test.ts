@@ -18,10 +18,8 @@ describe('appsStatus', () => {
       [{ id: 'small', name: 'Small PC', state: 'offline' } as MachineSummary],
       true,
     );
-    expect(status.sentence).toBe(
-      '1 of 4 apps running. 1 needs you. Small PC isn’t answering. Chat can’t use apps while the tool gateway is stopped.',
-    );
-    expect(status.tone).toBe('red');
+    expect(status.sentence).toBe('Small PC isn’t answering. Chat can’t use apps while the tool gateway is stopped.');
+    expect(status.tone).toBe('amber');
     expect(status.groups.map((group) => `${group.label} ${group.apps.length}`)).toEqual([
       'Running 1',
       'Need you 1',
@@ -30,18 +28,16 @@ describe('appsStatus', () => {
     ]);
   });
 
-  it('is grey when everything is stopped on purpose', () => {
-    expect(appsStatus([service('b', 'B', 'optional', { display_state: 'stopped' })], []).tone).toBe('gray');
+  it('says nothing when the filters say it all', () => {
+    const status = appsStatus([service('b', 'B', 'optional', { display_state: 'stopped' })], []);
+    expect(status.sentence).toBe('');
+    expect(status.tone).toBe('gray');
   });
 });
 
 describe('startsFolded', () => {
   it('folds a section only while none of its apps runs or needs someone', () => {
     const section = (state: 'stopped' | 'running' | 'needs_attention') => ({
-      id: 'x',
-      label: 'X',
-      stack: false,
-      foldedByDefault: false,
       apps: [
         service('b', 'B', 'optional', { display_state: 'stopped' }),
         service('c', 'C', 'optional', { display_state: state }),

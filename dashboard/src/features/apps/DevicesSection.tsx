@@ -125,6 +125,9 @@ export function DevicesSection({ service, address }: { service: Service; address
       Number(a.fallback) - Number(b.fallback) ||
       Number(b.id === service.mobile?.primary) - Number(a.id === service.mobile?.primary),
   );
+  const card = (client: MobileClient) => <ClientCard key={client.id} client={client} platform={platform} />;
+  // Unless they are all there is.
+  const others = clients.some((client) => !client.fallback) ? clients.filter((client) => client.fallback) : [];
   const asksForAddress = clients.some((client) => client.setup === 'server_url');
   // An app on the home network that is on the tailnet too (Seerr): ``address`` is its tailnet
   // address, and its home one gets a card of its own.
@@ -134,7 +137,7 @@ export function DevicesSection({ service, address }: { service: Service; address
   return (
     <>
       <Card
-        title={atHome ? 'Home address' : 'Server address'}
+        title={atHome ? 'Home address' : asksForAddress ? 'Server address' : 'Open it on another device'}
         description={
           asksForAddress
             ? `This is the server address the ${service.name} app asks for. Copy it, or scan the QR code with your phone.`
@@ -183,7 +186,13 @@ export function DevicesSection({ service, address }: { service: Service; address
         </Card>
       )}
       {clients.length ? (
-        clients.map((client) => <ClientCard key={client.id} client={client} platform={platform} />)
+        <>
+          {clients.filter((client) => !others.includes(client)).map(card)}
+          {/* The second-best ones wait behind one line. */}
+          {others.length > 0 && (
+            <Collapsible title={`Other ways to use it (${others.length})`}>{others.map(card)}</Collapsible>
+          )}
+        </>
       ) : (
         <BrowserShortcuts service={service} />
       )}

@@ -1,11 +1,11 @@
-import { FileKey, Printer, ShieldAlert } from 'lucide-react';
+import { FileKey, Printer } from 'lucide-react';
 import QRCode from 'qrcode';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { postJsonApi, type RecoverySheet, type RecoverySheetStatus } from '../../api';
 import { Button } from '../../components/Button';
 import { Dialog, useConfirm } from '../../components/Dialog';
-import { Callout } from '../../components/Layout';
+import { SettingRow } from '../../components/SettingRow';
 import { relativeTime } from '../../lib/format';
 import { useAction } from '../../lib/useAction';
 
@@ -103,15 +103,9 @@ function SheetBody({ sheet }: { sheet: Opened }) {
 
 /**
  * The backup password on paper and in administrators' vaults: what rebuilding on a new computer needs.
- * A section of the Backups card.
+ * A row on the Backups page.
  */
-export function RecoverySheetSection({
-  status,
-  onOpened,
-}: {
-  status?: RecoverySheetStatus | null;
-  onOpened: () => void;
-}) {
+export function RecoverySheetRow({ status, onOpened }: { status?: RecoverySheetStatus | null; onOpened: () => void }) {
   const confirm = useConfirm();
   const { pending, run } = useAction();
   const [sheet, setSheet] = useState<Opened | null>(null);
@@ -153,25 +147,21 @@ export function RecoverySheetSection({
   const close = () => setSheet(null);
 
   return (
-    <section className="card-section" aria-labelledby="recovery-sheet">
-      <h2 id="recovery-sheet">Recovery sheet</h2>
-      {status ? (
-        <p className="muted">
-          The backup password and where the backups are; a new computer needs both. Last opened{' '}
-          {relativeTime(status.opened_at)} by {status.opened_by}. Every administrator’s Bitwarden also keeps it as
-          “Mu3Lab backup password”.
-        </p>
-      ) : (
-        <Callout tone="warning" icon={ShieldAlert} title="Print your recovery sheet">
-          Mu3Lab keeps the backup password on this server. If the server is lost, you need the printed sheet or your
-          Bitwarden copy to open the backups.
-        </Callout>
-      )}
-      <div className="button-row">
-        <Button size="sm" icon={FileKey} loading={pending === 'sheet'} onClick={() => void open()}>
-          Open recovery sheet
-        </Button>
-      </div>
+    <>
+      <SettingRow
+        label="Recovery sheet"
+        hint={
+          status
+            ? `The backup password and where the backups are; a new computer needs both. Last opened ${relativeTime(status.opened_at)} by ${status.opened_by}. Every administrator’s Bitwarden also keeps it as “Mu3Lab backup password”.`
+            : 'Not printed yet. If this server is lost, you need the printed sheet or your Bitwarden copy to open the backups.'
+        }
+        tone={status ? undefined : 'amber'}
+        action={
+          <Button size="sm" icon={FileKey} loading={pending === 'sheet'} onClick={() => void open()}>
+            Open recovery sheet
+          </Button>
+        }
+      />
       <Dialog
         open={Boolean(sheet)}
         onClose={close}
@@ -191,6 +181,6 @@ export function RecoverySheetSection({
         {sheet && <SheetBody sheet={sheet} />}
       </Dialog>
       {sheet && printing && createPortal(<SheetBody sheet={sheet} />, document.body)}
-    </section>
+    </>
   );
 }

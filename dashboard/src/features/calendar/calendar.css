@@ -1,5 +1,5 @@
 /* ---------- Calendar ---------- */
-/* The month and what's coming up side by side; stacked when there isn't room for both. */
+/* What's coming up as one strip, then the month across the whole page, so event names fit. */
 .calendar-frame {
   container-type: inline-size;
 }
@@ -11,22 +11,17 @@
   align-items: start;
 }
 
-@container (min-width: 900px) {
-  .calendar-layout {
-    grid-template-columns: minmax(0, 1fr) 260px;
-  }
-}
-
 .calendar-card {
   min-width: 0;
-  padding: 14px 16px 16px;
+  padding: 18px 20px 20px;
   --fc-border-color: var(--border);
   --fc-page-bg-color: var(--surface);
   --fc-neutral-bg-color: var(--surface-2);
   /* Today is marked by its circled date, not a tinted cell. */
   --fc-today-bg-color: transparent;
-  --fc-event-bg-color: var(--accent);
-  --fc-event-border-color: var(--accent);
+  --fc-event-bg-color: var(--accent-soft);
+  --fc-event-border-color: transparent;
+  --fc-event-text-color: var(--text);
   --fc-button-bg-color: var(--surface);
   --fc-button-border-color: var(--border-strong);
   --fc-button-text-color: var(--text);
@@ -40,19 +35,19 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  margin-bottom: 12px;
+  gap: 8px;
+  margin-bottom: 16px;
 }
 
 .calendar-toolbar h2 {
+  margin-right: 6px;
   font-size: var(--text-xl);
-  font-weight: 600;
+  font-weight: 650;
   letter-spacing: -0.01em;
 }
 
 .calendar-toolbar .button-row {
-  gap: 2px;
+  margin-left: auto;
 }
 
 .calendar-card .fc-theme-standard .fc-scrollgrid,
@@ -113,31 +108,48 @@
 }
 
 .calendar-card .fc .fc-daygrid-day-frame {
-  min-height: 92px;
+  min-height: 108px;
   cursor: pointer;
 }
 
 .calendar-card .fc .fc-daygrid-event {
-  border-radius: 4px;
-  padding: 1px 4px;
+  margin: 2px 5px 0;
+  padding: 2px 7px;
+  border-radius: var(--radius-sm);
   font-size: var(--text-xs);
 }
 
-.calendar-card .fc .fc-daygrid-dot-event {
-  color: var(--text);
-}
-
-.calendar-card .fc .fc-daygrid-dot-event:hover {
-  background: var(--surface-hover);
+.calendar-card .fc .fc-daygrid-event:hover {
+  background: color-mix(in srgb, var(--accent) 26%, var(--surface));
 }
 
 .calendar-card .fc-event-time {
-  color: var(--text-3);
+  color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
 
+/* The name leads and the time follows; when both can't fit, the time gives way whole, never cut. */
+.calendar-card .fc .fc-daygrid-event .fc-event-main-frame {
+  flex-wrap: wrap;
+  gap: 0 6px;
+  height: 1.55em;
+  overflow: hidden;
+}
+
+.calendar-card .fc .fc-daygrid-event .fc-event-time {
+  order: 1;
+  font-weight: 400;
+}
+
+.calendar-card .fc .fc-daygrid-event .fc-event-title-container {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+
 .calendar-card .fc .fc-event-title {
-  font-weight: 500;
+  overflow: hidden;
+  font-weight: 550;
+  text-overflow: ellipsis;
 }
 
 .calendar-card > .callout {
@@ -146,22 +158,32 @@
 
 /* ---------- Coming up ---------- */
 .coming-up {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding: 16px;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px 20px;
+  padding: 16px 20px;
+}
+
+.coming-up > h2,
+.coming-up > p {
+  grid-column: 1 / -1;
 }
 
 .coming-up > h2 {
-  font-size: var(--text-md);
-  font-weight: 600;
+  font-size: var(--text-lg);
+  font-weight: 650;
+}
+
+/* One row: the next five days with something on; List shows the rest. */
+.coming-up-day:nth-of-type(n + 6) {
+  display: none;
 }
 
 .coming-up-day h3 {
-  margin: 0 0 4px;
-  color: var(--text-3);
-  font-size: var(--text-xs);
-  font-weight: 500;
+  margin: 0 0 2px;
+  color: var(--text-2);
+  font-size: var(--text-sm);
+  font-weight: 550;
 }
 
 .coming-up-day ul {
@@ -172,7 +194,7 @@
 
 .coming-up-day button {
   display: flex;
-  gap: 10px;
+  flex-direction: column;
   width: 100%;
   padding: 6px 8px;
   margin: 0 -8px;
@@ -192,21 +214,53 @@
 }
 
 .coming-up-time {
-  flex-shrink: 0;
-  width: 64px;
+  order: 1;
   color: var(--text-2);
   font-variant-numeric: tabular-nums;
 }
 
 .coming-up-title {
-  min-width: 0;
+  max-width: 100%;
+  font-size: var(--text-md);
+  font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* Phones: a compact month (titles as short bars) with the list below carrying the detail. */
+@media (max-width: 1000px) {
+  .coming-up {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .coming-up-day:nth-of-type(n + 4) {
+    display: none;
+  }
+}
+
+/* Phones: a compact month (events as short bars) with Coming up above it carrying the detail. */
 @media (max-width: 640px) {
+  .coming-up {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .coming-up-day:nth-of-type(n) {
+    display: block;
+  }
+
+  /* Day and time beside the name, so eight events stay short. */
+  .coming-up-day button {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 10px;
+  }
+
+  .coming-up-day .coming-up-time {
+    order: -1;
+    flex: none;
+    width: 58px;
+  }
+
   .calendar-card {
     padding: 10px 8px 8px;
   }
@@ -224,33 +278,19 @@
     font-size: var(--text-xs);
   }
 
-  /* Too narrow for titles: each event is a dot (an all-day one a thin bar), and Coming up,
-     shown first, names them. */
-  .calendar-layout > .coming-up {
-    order: -1;
-  }
-
   /* Nothing coming: the month alone, so it fits one screen. */
   .calendar-layout > .coming-up.is-empty {
     display: none;
   }
 
-  .calendar-card .fc .fc-daygrid-event-harness {
-    display: inline-block;
-  }
-
-  .calendar-card .fc .fc-daygrid-dot-event {
-    padding: 2px;
-  }
-
-  .calendar-card .fc-event-time,
-  .calendar-card .fc-daygrid-dot-event .fc-event-title {
-    display: none;
-  }
-
-  .calendar-card .fc .fc-daygrid-block-event .fc-event-main {
-    height: 4px;
+  /* Too narrow for names: each event is a short bar, and Coming up names them. */
+  .calendar-card .fc .fc-daygrid-event {
+    height: 5px;
+    margin: 2px 4px 0;
+    padding: 0;
     overflow: hidden;
+    border-radius: 3px;
+    background: var(--accent);
     font-size: 0;
   }
 }

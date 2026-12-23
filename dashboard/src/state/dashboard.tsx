@@ -12,7 +12,8 @@ import { setDriveWarning } from '../components/Viz';
 import { jobActive } from '../lib/jobs';
 import { resolvePath, usePath } from '../lib/router';
 import { isWorking } from '../lib/services';
-import { forgetApiAnswers } from '../lib/useApi';
+import { hasMemory } from '../lib/memory';
+import { forgetApiAnswers, recalled, remember, restoreApiAnswers } from '../lib/useApi';
 import {
   api,
   ApiError,
@@ -134,6 +135,8 @@ export function nextRefresh(data: DashboardData, retrying: boolean, statusPage: 
   const old = Number.isFinite(observed) && Date.now() - observed > SETTLE_AFTER_MS;
   return old && settleTries < SETTLE_TRIES ? SETTLE_MS : STATUS_POLL_MS;
 }
+// Where the last snapshot is remembered, whichever way it was asked for.
+const SNAPSHOT = '/api/v1/snapshot';
 const DashboardContext = createContext<DashboardValue | null>(null);
 
 export function DashboardProvider({ value, children }: { value: DashboardValue; children: ReactNode }) {
@@ -294,6 +297,9 @@ export function useDashboardLoader(): DashboardValue {
         const snapshot = await api<SnapshotResponse>(path, undefined, POLL_TIMEOUT_MS);
         setDriveWarning(snapshot.system.drive_warning);
         setData(snapshot);
+        // Whose answers this device keeps from now on; anyone else's are erased.
+        if (!loaded.current && snapshot.identity.subject_id) await restoreApiAnswers(snapshot.identity.subject_id);
+        remember(SNAPSHOT, snapshot);
         setFailedSources([]);
       } catch (error) {
         if (isSignedOut(error)) {
@@ -317,6 +323,25 @@ export function useDashboardLoader(): DashboardValue {
     inFlight.current = run;
     return run;
   }, [failed]);
+
+  // Opening the dashboard again draws it at once from the last visit, while the fresh answers are on
+  // their way. The server says who is signed in first, so nobody is shown another person's.
+  useEffect(() => {
+    if (!hasMemory()) return;
+    void api<IdentityResponse>('/api/v1/identity', undefined, POLL_TIMEOUT_MS)
+      .then(async (person) => {
+        if (!person.subject_id) return;
+        await restoreApiAnswers(person.subject_id);
+        const last = recalled<SnapshotResponse>(SNAPSHOT);
+        if (!last || loaded.current) return;
+        // From here a failed refresh is a page out of date, as on any other, before it is the error screen.
+        loaded.current = true;
+        setDriveWarning(last.system.drive_warning);
+        setData({ ...last, identity: person });
+        setConnection((now) => (now === 'connecting' ? 'online' : now));
+      })
+      .catch(() => undefined); // the usual load says what is wrong
+  }, []);
 
   // Whoever signs in next never sees answers remembered for the person before.
   useEffect(() => {

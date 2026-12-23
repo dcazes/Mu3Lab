@@ -15,13 +15,14 @@ const member = () => {
 };
 
 describe('household member', () => {
-  it('does not see the System or People settings', () => {
+  it('does not see the server’s own settings', () => {
     stubFetch(() => ({ ok: true, providers: [] }));
+    renderWithDashboard(<SettingsPage />, member());
+    expect(screen.queryByRole('link', { name: /Updates & power/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /People/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Chat & AI/ })).toBeInTheDocument();
+    cleanup();
     renderWithDashboard(<SettingsPage section="system" />, member());
-    const nav = screen.getByRole('navigation', { name: 'Settings' });
-    expect(nav).not.toHaveTextContent('System');
-    expect(nav).not.toHaveTextContent('People');
-    expect(nav).toHaveTextContent('AI');
     expect(screen.getByText('Settings page not found')).toBeInTheDocument();
   });
 

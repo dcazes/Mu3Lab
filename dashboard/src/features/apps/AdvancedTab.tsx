@@ -258,6 +258,17 @@ function Updates({ service }: { service: Service }) {
   );
 }
 
+/** What keeps the app current and safe, on its first page: its update and its backups (administrators). */
+export function UpkeepCards({ service }: { service: Service }) {
+  return (
+    <>
+      <Updates service={service} />
+      {service.stage === 'optional' && <BackupsCard service={service} />}
+    </>
+  );
+}
+
+/** For looking under the hood: logs, the chat connection and the containers. */
 export function AdvancedTab({
   service,
   mcp,
@@ -271,8 +282,6 @@ export function AdvancedTab({
     <div className="stack">
       {service.compose_present && <Logs service={service} />}
       {mcp && <McpConnectionCard server={mcp} reload={reloadMcp || (() => undefined)} />}
-      <Updates service={service} />
-      {service.stage === 'optional' && <BackupsCard service={service} />}
       {Boolean(service.containers?.length) && (
         <Card title="Containers">
           <div className="rows compact">

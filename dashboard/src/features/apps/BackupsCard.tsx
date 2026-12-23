@@ -214,9 +214,9 @@ export function BackupsCard({ service }: { service: Service }) {
   };
   const on = backupsOn(data.services.services);
   const away = awayReason(service);
-  // Newest first: the latest three, the rest folded.
-  const recent = backups?.slice(0, 3) ?? [];
-  const older = backups?.slice(3) ?? [];
+  // Newest first: the latest, the rest folded.
+  const recent = backups?.slice(0, 1) ?? [];
+  const older = backups?.slice(1) ?? [];
   const row = (backup: BackupSnapshot) => (
     <div className="row" key={backup.id}>
       <span className="row-text">
@@ -237,7 +237,7 @@ export function BackupsCard({ service }: { service: Service }) {
   return (
     <Card
       title="Backups"
-      description="Encrypted copies of this app's data, kept on this server by Kopia on your backup schedule. Mu3Lab also saves one before every update."
+      description="Encrypted copies of this app’s data, made on your backup schedule and before every update."
       actions={
         on && (
           <Button

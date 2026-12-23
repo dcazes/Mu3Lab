@@ -18,17 +18,10 @@ import { useLifecycle } from '../../apps/lifecycle';
 import { useWakeApp } from '../../machines/wake';
 import { refreshWidget, useWidgetData } from './boardData';
 import { FitList, useBox } from './size';
+import { ageText } from './age';
 import type { SettingsProps, WidgetProps } from './widgets';
 
-export { dataPath, refreshWidget } from './boardData';
-
-/** "2 min ago", for when the figures were read. */
-export function since(seconds: number) {
-  const age = Math.max(0, Date.now() / 1000 - seconds);
-  if (age < 60) return 'just now';
-  if (age < 3600) return `${Math.floor(age / 60)} min ago`;
-  return `${Math.floor(age / 3600)} h ago`;
-}
+export { dataPath } from './boardData';
 
 /** Placeholders shaped like the figures, while the first ones load. */
 function Skeleton() {
@@ -68,6 +61,19 @@ export function Unavailable({
   const lifecycle = useLifecycle();
   const service = useDashboard().data.services.services.find((item) => item.id === data.app_id);
   const open = service ? launchTarget(service) : null;
+  const wakeApp = useWakeApp();
+  // Its computer sleeps and there is nothing from before to show: the one thing to do is wake it (or ask).
+  if (service && isAsleep(service))
+    return (
+      <div className={`appw-state appw-stopped${tiny ? ' is-tiny' : ''}`}>
+        <p title={asleepTitle(service)}>
+          <Moon aria-hidden /> {asleepTitle(service)}
+        </p>
+        <Button variant="secondary" size="sm" onClick={() => void wakeApp(service)}>
+          {isAdmin ? 'Wake' : 'Ask to wake'}
+        </Button>
+      </div>
+    );
   return (
     <div className={`appw-state appw-${data.state}${tiny ? ' is-tiny' : ''}`}>
       <p title={data.detail}>{data.detail}</p>
@@ -104,12 +110,14 @@ export function Unavailable({
 
 /**
  * Above the last known figures while the app cannot give new ones: why, how old they are, and the
- * fix. Grey for a stopped or starting app, amber when it is running but did not answer.
+ * fix. Grey for a stopped or starting app, amber when it is running but did not answer. An app whose
+ * computer sleeps needs none: the card's foot says so, and its computer's heading wakes it.
  */
 export function SavedBanner({ data, onRetry, tiny }: { data: HomeWidgetData; onRetry: () => void; tiny: boolean }) {
   const isAdmin = useIsAdmin();
   const lifecycle = useLifecycle();
   const service = useDashboard().data.services.services.find((item) => item.id === data.app_id);
+  if (service && isAsleep(service)) return null;
   // A short widget: a few words, so the figures still fit beneath.
   const why =
     data.state === 'starting'
@@ -129,7 +137,7 @@ export function SavedBanner({ data, onRetry, tiny }: { data: HomeWidgetData; onR
       <Icon aria-hidden />
       <span>
         {why} · {tiny ? '' : 'figures from '}
-        {since(data.updated_at ?? 0)}
+        {ageText((data.updated_at ?? 0) * 1000)}
       </span>
       {data.state === 'stopped' && isAdmin && service && (
         <button type="button" onClick={() => void lifecycle('start', [service])}>
@@ -204,23 +212,18 @@ function Item({ item, onAct }: { item: HomeWidgetItem; onAct?: (action: string, 
 
 /**
  * Every app's widget, drawn the same way: headline figures on top, then a list, and a plain
- * sentence with the fix whenever the app cannot answer. Figures refresh on the widget's own clock,
- * pause while the tab is hidden, and stay on screen (marked) when a refresh fails.
+ * sentence with the fix whenever the app cannot answer. Figures show at once from the last visit,
+ * refresh on the widget's own clock, and stay on screen when the app stops or its computer sleeps.
  */
 export function AppWidget({ widget, kind, onConfigure }: WidgetProps & { kind?: HomeWidgetKind }) {
   const { width, height } = useBox();
-  const isAdmin = useIsAdmin();
   const measured = width > 0;
   const tiny = measured && height < 110;
   const service = useDashboard().data.services.services.find((item) => item.id === kind?.app_id);
   const open = service ? launchTarget(service) : null;
   const seconds = kind?.refresh_seconds ?? 300;
   const { data, error, reload } = useWidgetData(widget, seconds);
-  const wakeApp = useWakeApp();
-  const retry = () =>
-    void refreshWidget(widget.kind)
-      .catch(() => undefined)
-      .then(() => reload());
+  const retry = () => void reload();
   const act = async (action: string, done: boolean) => {
     try {
       await postJsonApi(`/api/v1/home/widgets/${encodeURIComponent(widget.kind)}/action`, { action });
@@ -229,18 +232,6 @@ export function AppWidget({ widget, kind, onConfigure }: WidgetProps & { kind?: 
       toast.error(`${done ? 'Not ticked' : 'Not unticked'}: ${errorText(cause)}`);
     }
   };
-  // Its machine sleeps: no figures to fetch from it; the one thing to do is wake it (or ask).
-  if (service && isAsleep(service))
-    return (
-      <div className={`appw-state appw-stopped${tiny ? ' is-tiny' : ''}`}>
-        <p title={asleepTitle(service)}>
-          <Moon aria-hidden /> {asleepTitle(service)}
-        </p>
-        <Button variant="secondary" size="sm" onClick={() => void wakeApp(service)}>
-          {isAdmin ? 'Wake' : 'Ask to wake'}
-        </Button>
-      </div>
-    );
   if (!data) return error ? <p className="appw-state appw-error">{error}</p> : <Skeleton />;
   // The app cannot answer now; when Mu3Lab kept its last figures, they show (greyed, with their age).
   const saved = data.state !== 'ok' && Boolean(data.saved);
@@ -289,12 +280,12 @@ export function AppWidget({ widget, kind, onConfigure }: WidgetProps & { kind?: 
   return (
     <div
       className={`appw${side ? ' is-side' : ''}${tiny ? ' is-tiny' : ''}${compact ? ' is-compact' : ''}${showList ? '' : ' is-figures'}${saved ? ' is-saved' : ''}`}
-      title={updated ? `Updated ${since(updated)}` : undefined}
+      title={updated ? `Updated ${ageText(updated * 1000)}` : undefined}
     >
       {saved && <SavedBanner data={data} onRetry={retry} tiny={tiny} />}
       {error && !saved && !tiny && (
         <p className="appw-stale" role="status">
-          <AlertTriangle aria-hidden /> Couldn’t refresh: showing figures from {since(updated)}.{' '}
+          <AlertTriangle aria-hidden /> Couldn’t refresh: showing figures from {ageText(updated * 1000)}.{' '}
           <span className="sr-only">{errorText(error)}</span>
         </p>
       )}
@@ -352,7 +343,7 @@ export function KeySettings({ widget, kind }: SettingsProps & { kind?: HomeWidge
       await putJsonApi<HomeWidgetKeyStatus>(path, { key });
       setValue('');
       await reload();
-      await refreshWidget(widget.kind).catch(() => undefined);
+      await refreshWidget(widget).catch(() => undefined);
       toast.success(key ? 'Key saved. The widget shows your figures within a moment.' : 'Key removed.');
     } catch (cause) {
       toast.error(`The key was not saved: ${errorText(cause)}`);
