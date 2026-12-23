@@ -1,0 +1,276 @@
+schema_version: 1
+data_scope: operator_only
+delegation: none
+server: mealie-community
+revision: 4728c5c68810105fa54f6ff2482a0414430f6f65
+reviewed_at: '2026-12-23'
+guidance: |
+  Find a recipe with recipe_crud_get_all (its search takes a few words) and read it with recipe_crud_get_one
+  before quoting quantities or steps; recipes are named by their slug. recipe_crud_suggest_recipes finds
+  recipes for ingredients already in the house and needs food IDs from recipes_foods_get_all. Give meal
+  plans a start and end date. To put a recipe on a shopping list, use add_recipe_ingredients_to_list with
+  the recipe's ID, and say which list. To save a recipe from a website, use parse_recipe_url with its
+  address. When changing a recipe use patch_one with only what changes. When changing a list item, read it
+  first and send it back whole. A deleted meal or list item cannot be brought back.
+
+categories:
+  - id: recipes
+    title: Recipes
+    summary: Search and read recipes, suggest some for what is in the house, save one from a website, and edit them.
+  - id: meal_plans
+    title: Meal plans
+    summary: Read the meal plan, and add, change or remove meals.
+  - id: shopping
+    title: Shopping lists
+    summary: Read shopping lists, add items or a recipe's ingredients, and tick off, change or remove items.
+  - id: organizers
+    title: Categories and foods
+    summary: Look up categories, tags, kitchen tools, cookbooks, foods, units and shopping labels.
+  # Off at first: setup work, rarely asked for, and each extra tool makes a small model choose worse.
+  - id: organizing
+    title: Organizing
+    summary: Create or rename categories, tags, kitchen tools, cookbooks, foods, units, labels and meal plan rules.
+    default_on: false
+  # Off at first: Mealie cannot undo any of this.
+  - id: removing
+    title: Deleting and merging
+    summary: Delete recipes, lists, comments, categories and foods for good, merge duplicates, or change many recipes at once.
+    default_on: false
+
+tools:
+  recipe_crud_get_all: {category: recipes, access: read, core: true}
+  recipe_crud_get_one: {category: recipes, access: read, core: true}
+  recipe_crud_suggest_recipes: {category: recipes, access: read, core: true}
+  get_recipe_comments: {category: recipes, access: read}
+  recipe_timeline_get_all: {category: recipes, access: read}
+  parse_ingredients: {category: recipes, access: read}
+  parse_recipe_url: {category: recipes, access: write}
+  create_recipe_from_html_or_json: {category: recipes, access: write}
+  recipe_crud_create_one: {category: recipes, access: write}
+  duplicate_one: {category: recipes, access: write}
+  patch_one: {category: recipes, access: write}
+  update_last_made: {category: recipes, access: write}
+  scrape_image_url: {category: recipes, access: write}
+  recipe_comments_create_one: {category: recipes, access: write}
+  recipe_comments_update_one: {category: recipes, access: write}
+  recipe_timeline_create_one: {category: recipes, access: write}
+  recipe_timeline_update_one: {category: recipes, access: write}
+  get_todays_meals: {category: meal_plans, access: read, core: true}
+  households_meal_plans_get_all: {category: meal_plans, access: read, core: true}
+  households_meal_plans_get_one: {category: meal_plans, access: read}
+  households_meal_plan_rules_get_all: {category: meal_plans, access: read}
+  households_meal_plans_create_one: {category: meal_plans, access: write}
+  create_random_meal: {category: meal_plans, access: write}
+  households_meal_plans_update_one: {category: meal_plans, access: write}
+  households_meal_plans_delete_one: {category: meal_plans, access: write}
+  households_shopping_lists_get_all: {category: shopping, access: read}
+  households_shopping_lists_get_one: {category: shopping, access: read, core: true}
+  households_shopping_list_items_get_all: {category: shopping, access: read}
+  households_shopping_list_items_get_one: {category: shopping, access: read}
+  households_shopping_lists_create_one: {category: shopping, access: write}
+  households_shopping_lists_update_one: {category: shopping, access: write}
+  add_recipe_ingredients_to_list: {category: shopping, access: write}
+  remove_recipe_ingredients_from_list: {category: shopping, access: write}
+  households_shopping_list_items_create_one: {category: shopping, access: write}
+  create_many: {category: shopping, access: write}
+  households_shopping_list_items_update_one: {category: shopping, access: write}
+  households_shopping_list_items_update_many: {category: shopping, access: write}
+  households_shopping_list_items_delete_one: {category: shopping, access: write}
+  delete_many: {category: shopping, access: write}
+  organizer_categories_get_all: {category: organizers, access: read}
+  organizer_tags_get_all: {category: organizers, access: read}
+  organizer_tools_get_all: {category: organizers, access: read}
+  households_cookbooks_get_all: {category: organizers, access: read}
+  recipes_foods_get_all: {category: organizers, access: read}
+  recipes_units_get_all: {category: organizers, access: read}
+  groups_multi_purpose_labels_get_all: {category: organizers, access: read}
+  organizer_categories_create_one: {category: organizing, access: write}
+  organizer_categories_update_one: {category: organizing, access: write}
+  organizer_tags_create_one: {category: organizing, access: write}
+  organizer_tags_update_one: {category: organizing, access: write}
+  organizer_tools_create_one: {category: organizing, access: write}
+  organizer_tools_update_one: {category: organizing, access: write}
+  households_cookbooks_create_one: {category: organizing, access: write}
+  households_cookbooks_update_one: {category: organizing, access: write}
+  recipes_foods_create_one: {category: organizing, access: write}
+  recipes_foods_update_one: {category: organizing, access: write}
+  recipes_units_create_one: {category: organizing, access: write}
+  recipes_units_update_one: {category: organizing, access: write}
+  groups_multi_purpose_labels_create_one: {category: organizing, access: write}
+  groups_multi_purpose_labels_update_one: {category: organizing, access: write}
+  update_label_settings: {category: organizing, access: write}
+  households_meal_plan_rules_create_one: {category: organizing, access: write}
+  households_meal_plan_rules_update_one: {category: organizing, access: write}
+  recipe_crud_delete_one: {category: removing, access: write}
+  bulk_delete_recipes: {category: removing, access: write}
+  recipe_crud_update_one: {category: removing, access: write}
+  recipe_crud_update_many: {category: removing, access: write}
+  patch_many: {category: removing, access: write}
+  bulk_categorize_recipes: {category: removing, access: write}
+  bulk_tag_recipes: {category: removing, access: write}
+  bulk_settings_recipes: {category: removing, access: write}
+  parse_recipe_url_bulk: {category: removing, access: write}
+  households_shopping_lists_delete_one: {category: removing, access: write}
+  recipe_comments_delete_one: {category: removing, access: write}
+  recipe_timeline_delete_one: {category: removing, access: write}
+  households_meal_plan_rules_delete_one: {category: removing, access: write}
+  organizer_categories_delete_one: {category: removing, access: write}
+  delete_recipe_tag: {category: removing, access: write}
+  organizer_tools_delete_one: {category: removing, access: write}
+  households_cookbooks_delete_one: {category: removing, access: write}
+  households_cookbooks_update_many: {category: removing, access: write}
+  recipes_foods_delete_one: {category: removing, access: write}
+  recipes_units_delete_one: {category: removing, access: write}
+  groups_multi_purpose_labels_delete_one: {category: removing, access: write}
+  merge_categories: {category: removing, access: write}
+  merge_tags: {category: removing, access: write}
+  merge_tools: {category: removing, access: write}
+  merge_labels: {category: removing, access: write}
+  recipes_foods_merge_one: {category: removing, access: write}
+  recipes_units_merge_one: {category: removing, access: write}
+  delete_recipe_image: {category: removing, access: write}
+
+blocked:
+  get_ical_token: It returns or makes a secret (a link, token or invitation).
+  create_ical_token: It returns or makes a secret (a link, token or invitation).
+  delete_ical_token: It returns or makes a secret (a link, token or invitation).
+  get_mealplan_ical_feed: It returns or makes a secret (a link, token or invitation).
+  get_invite_tokens: It returns or makes a secret (a link, token or invitation).
+  create_invite_token: It returns or makes a secret (a link, token or invitation).
+  email_invitation: It returns or makes a secret (a link, token or invitation).
+  create_api_token: It returns or makes a secret (a link, token or invitation).
+  delete_api_token: It returns or makes a secret (a link, token or invitation).
+  get_token: It returns or makes a secret (a link, token or invitation).
+  refresh_token: It returns or makes a secret (a link, token or invitation).
+  logout: It returns or makes a secret (a link, token or invitation).
+  oauth_login: It returns or makes a secret (a link, token or invitation).
+  oauth_callback: It returns or makes a secret (a link, token or invitation).
+  oauth_native_config: It returns or makes a secret (a link, token or invitation).
+  oauth_native_token: It returns or makes a secret (a link, token or invitation).
+  reverse_proxy_login: It returns or makes a secret (a link, token or invitation).
+  shared_recipes_get_all: It returns or makes a secret (a link, token or invitation).
+  shared_recipes_get_one: It returns or makes a secret (a link, token or invitation).
+  shared_recipes_create_one: It returns or makes a secret (a link, token or invitation).
+  shared_recipes_delete_one: It returns or makes a secret (a link, token or invitation).
+  get_shared_recipe: It returns or makes a secret (a link, token or invitation).
+  get_logged_in_user: It reaches the administrator account the connector uses, not the person asking.
+  get_logged_in_user_favorites: It reaches the administrator account the connector uses, not the person asking.
+  get_logged_in_user_rating_for_recipe: It reaches the administrator account the connector uses, not the person asking.
+  get_logged_in_user_ratings: It reaches the administrator account the connector uses, not the person asking.
+  update_password: It reaches the administrator account the connector uses, not the person asking.
+  update_user: It reaches the administrator account the connector uses, not the person asking.
+  update_user_image: It reaches the administrator account the connector uses, not the person asking.
+  add_favorite: It reaches the administrator account the connector uses, not the person asking.
+  remove_favorite: It reaches the administrator account the connector uses, not the person asking.
+  get_favorites: It reaches the administrator account the connector uses, not the person asking.
+  get_ratings: It reaches the administrator account the connector uses, not the person asking.
+  set_rating: It reaches the administrator account the connector uses, not the person asking.
+  get_group_member: Household identities are not needed for recipes and meals.
+  get_group_members: Household identities are not needed for recipes and meals.
+  get_household_members: Household identities are not needed for recipes and meals.
+  get_all_households: Household identities are not needed for recipes and meals.
+  get_one_household: Household identities are not needed for recipes and meals.
+  explore_households_get_all: Household identities are not needed for recipes and meals.
+  get_household: Household identities are not needed for recipes and meals.
+  groups_ai_prompts_delete_ai_prompt: Server settings are an administrator's, in Mealie itself.
+  groups_ai_prompts_get_ai_prompts: Server settings are an administrator's, in Mealie itself.
+  groups_ai_prompts_update_ai_prompt: Server settings are an administrator's, in Mealie itself.
+  groups_ai_providers_delete_ai_provider: Server settings are an administrator's, in Mealie itself.
+  get_ai_provider_settings: Server settings are an administrator's, in Mealie itself.
+  update_ai_provider_settings: Server settings are an administrator's, in Mealie itself.
+  groups_ai_providers_get_ai_provider: Server settings are an administrator's, in Mealie itself.
+  groups_ai_providers_create_ai_provider: Server settings are an administrator's, in Mealie itself.
+  test_ai_provider: Server settings are an administrator's, in Mealie itself.
+  test_saved_ai_provider: Server settings are an administrator's, in Mealie itself.
+  groups_ai_providers_update_ai_provider: Server settings are an administrator's, in Mealie itself.
+  start_data_migration: Server settings are an administrator's, in Mealie itself.
+  groups_reports_delete_one: Server settings are an administrator's, in Mealie itself.
+  groups_reports_get_all: Server settings are an administrator's, in Mealie itself.
+  groups_reports_get_one: Server settings are an administrator's, in Mealie itself.
+  seed_foods: Server settings are an administrator's, in Mealie itself.
+  seed_units: Server settings are an administrator's, in Mealie itself.
+  get_group_preferences: Server settings are an administrator's, in Mealie itself.
+  get_logged_in_user_group: Server settings are an administrator's, in Mealie itself.
+  get_storage: Server settings are an administrator's, in Mealie itself.
+  update_group_preferences: Server settings are an administrator's, in Mealie itself.
+  households_event_notifications_delete_one: Server settings are an administrator's, in Mealie itself.
+  households_event_notifications_get_all: Server settings are an administrator's, in Mealie itself.
+  households_event_notifications_get_one: Server settings are an administrator's, in Mealie itself.
+  households_event_notifications_create_one: Server settings are an administrator's, in Mealie itself.
+  test_notification: Server settings are an administrator's, in Mealie itself.
+  households_event_notifications_update_one: Server settings are an administrator's, in Mealie itself.
+  get_household_preferences: Server settings are an administrator's, in Mealie itself.
+  get_logged_in_user_household: Server settings are an administrator's, in Mealie itself.
+  get_statistics: Server settings are an administrator's, in Mealie itself.
+  set_member_permissions: Server settings are an administrator's, in Mealie itself.
+  update_household_preferences: Server settings are an administrator's, in Mealie itself.
+  households_webhooks_delete_one: Server settings are an administrator's, in Mealie itself.
+  households_webhooks_get_all: Server settings are an administrator's, in Mealie itself.
+  households_webhooks_get_one: Server settings are an administrator's, in Mealie itself.
+  households_webhooks_create_one: Server settings are an administrator's, in Mealie itself.
+  rerun_webhooks: Server settings are an administrator's, in Mealie itself.
+  test_one: Server settings are an administrator's, in Mealie itself.
+  households_webhooks_update_one: Server settings are an administrator's, in Mealie itself.
+  app_about_get_app_info: Server settings are an administrator's, in Mealie itself.
+  get_app_theme: Server settings are an administrator's, in Mealie itself.
+  get_startup_info: Server settings are an administrator's, in Mealie itself.
+  households_recipe_actions_delete_one: A recipe action calls an outside address the administrator set up.
+  households_recipe_actions_get_all: A recipe action calls an outside address the administrator set up.
+  households_recipe_actions_get_one: A recipe action calls an outside address the administrator set up.
+  households_recipe_actions_create_one: A recipe action calls an outside address the administrator set up.
+  trigger_action: A recipe action calls an outside address the administrator set up.
+  households_recipe_actions_update_one: A recipe action calls an outside address the administrator set up.
+  get_app_branding_logo: Images, files and exports cannot be used in chat.
+  get_one_as_pdf: Images, files and exports cannot be used in chat.
+  purge_export_data: Images, files and exports cannot be used in chat.
+  bulk_export_recipes: Images, files and exports cannot be used in chat.
+  create_recipe_asset_from_url: Images, files and exports cannot be used in chat.
+  create_recipe_from_zip: Images, files and exports cannot be used in chat.
+  upload_recipe_asset: Images, files and exports cannot be used in chat.
+  update_recipe_image: Images, files and exports cannot be used in chat.
+  update_event_image: Images, files and exports cannot be used in chat.
+  get_recipe_as_format: Images, files and exports cannot be used in chat.
+  get_recipe_as_pdf: Images, files and exports cannot be used in chat.
+  get_recipe_formats_and_templates: Images, files and exports cannot be used in chat.
+  get_recipe_asset: Images, files and exports cannot be used in chat.
+  get_recipe_img: Images, files and exports cannot be used in chat.
+  get_recipe_timeline_event_img: Images, files and exports cannot be used in chat.
+  get_user_image: Images, files and exports cannot be used in chat.
+  create_recipe_with_ai: It needs an AI provider set up inside Mealie; the assistant can write the recipe itself.
+  create_recipe_with_ai_stream: It needs an AI provider set up inside Mealie; the assistant can write the recipe itself.
+  explore_categories_get_all: Another tool already gives the same answer.
+  explore_categories_get_one: Another tool already gives the same answer.
+  explore_cookbooks_get_all: Another tool already gives the same answer.
+  explore_cookbooks_get_one: Another tool already gives the same answer.
+  explore_foods_get_all: Another tool already gives the same answer.
+  explore_foods_get_one: Another tool already gives the same answer.
+  explore_recipes_get_all: Another tool already gives the same answer.
+  explore_recipes_suggest_recipes: Another tool already gives the same answer.
+  get_recipe: Another tool already gives the same answer.
+  explore_tags_get_all: Another tool already gives the same answer.
+  explore_tags_get_one: Another tool already gives the same answer.
+  explore_tools_get_all: Another tool already gives the same answer.
+  explore_tools_get_one: Another tool already gives the same answer.
+  get_household_recipe: Another tool already gives the same answer.
+  households_cookbooks_get_one: Another tool already gives the same answer.
+  organizer_categories_get_all_empty: Another tool already gives the same answer.
+  organizer_categories_get_one: Another tool already gives the same answer.
+  organizer_categories_get_one_by_slug: Another tool already gives the same answer.
+  get_empty_tags: Another tool already gives the same answer.
+  organizer_tags_get_one: Another tool already gives the same answer.
+  organizer_tags_get_one_by_slug: Another tool already gives the same answer.
+  organizer_tools_get_all_empty: Another tool already gives the same answer.
+  organizer_tools_get_one: Another tool already gives the same answer.
+  organizer_tools_get_one_by_slug: Another tool already gives the same answer.
+  recipes_foods_get_all_empty: Another tool already gives the same answer.
+  recipes_foods_get_one: Another tool already gives the same answer.
+  recipes_units_get_one: Another tool already gives the same answer.
+  groups_multi_purpose_labels_get_all_empty: Another tool already gives the same answer.
+  groups_multi_purpose_labels_get_one: Another tool already gives the same answer.
+  recipe_comments_get_all: Another tool already gives the same answer.
+  recipe_comments_get_one: Another tool already gives the same answer.
+  recipe_timeline_get_one: Another tool already gives the same answer.
+  parse_ingredient: Another tool already gives the same answer.
+  add_single_recipe_ingredients_to_list: Another tool already gives the same answer.
+  households_meal_plan_rules_get_one: Another tool already gives the same answer.
+  test_parse_recipe_url: It only tests whether Mealie can read a website.

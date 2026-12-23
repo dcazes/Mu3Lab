@@ -1,0 +1,20 @@
+schema_version: 1
+data_scope: operator_only
+delegation: none
+server: beaver-adapter
+revision: v0.10.0-api
+reviewed_at: '2026-12-23'
+guidance: |
+  List the habits first and use the ID of the one the person means; ask when two are close. Say the habit
+  and the date before marking it. Work out streaks from the days list_completions returns, asking for enough
+  days, and count today as still open when it is not marked yet.
+
+categories:
+  - id: habits
+    title: Habits
+    summary: List your habits and the days each was done, and mark a day done or not done.
+
+tools:
+  list_habits: {category: habits, access: read, core: true}
+  list_completions: {category: habits, access: read, core: true}
+  mark_habit: {category: habits, access: write, core: true}

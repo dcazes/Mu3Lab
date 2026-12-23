@@ -82,3 +82,29 @@ mobile:
     - Connect your phone to the Mu3Lab tailnet.
     - Open the private Radarr address; Authentik signs you in as an administrator.
     - Search for a film under Movies, Add New, and choose the Mu3Lab quality profile.
+chat:
+  assistant:
+    title: Radarr (admins)
+    description: See what's coming, what's missing and why, and search again for films.
+    # Suggested first questions, shown on a new chat with this assistant.
+    starters:
+    - "Which films are coming out soon?"
+    - "Which films are still missing?"
+    - "Search again for a missing film"
+    - "Why hasn't this film arrived?"
+    instructions: Help administrators with the films Radarr follows. Look things up before answering, and find out why
+      something has not arrived before searching again. Leave downloads in qBittorrent to Radarr, which files them and
+      clears them up. To ask for something as a household member, point to Seerr. Use only Radarr tools assigned to this
+      agent.
+    audience: operators
+    faq:
+    - question: "What is Radarr for?"
+      answer: "It follows the household's films: it finds each film on the sites in Prowlarr, downloads it with qBittorrent and files it in Movies for Jellyfin."
+    - question: "Why is something still missing?"
+      answer: "Usually it is not out yet, no site in Prowlarr has a good copy, or a download is stuck. The assistant can look into it and search again."
+    - question: "Which quality does it choose?"
+      answer: "4K when there is a good copy, otherwise 1080p, 720p or DVD. It keeps the first good copy and does not replace it later."
+    - question: "How do I add a film?"
+      answer: "Ask for it in Seerr, or ask this assistant. Radarr's own page works too."
+  connectors:
+  - radarr-community

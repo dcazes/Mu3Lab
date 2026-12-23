@@ -11,7 +11,7 @@ redirects the registration page away, so nobody registers by hand.
 Wallos gives every account made at sign-in euros as its main currency.
 ``periodic`` switches each new account to the household's currency once,
 while it still has no subscriptions (``scripts/household-currency.php``).
-Checked against Wallos v5.11.2: registration.php, includes/oidc/.
+Checked against Wallos v6.2.0: registration.php, includes/oidc/.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from pathlib import Path
 from ctl.engine.hooks import AppHooks, HookContext, NotYet
 from ctl.store.control_state import ControlState
 
-# The currencies Wallos v5.11.2 gives every account (registration.php); others fall back to US dollars.
+# The currencies Wallos v6.2.0 gives every account (register_user.php); others fall back to US dollars.
 CURRENCIES = frozenset(
     {
         *("EUR", "USD", "JPY", "BGN", "CZK", "DKK", "GBP", "HUF", "PLN", "RON", "SEK", "CHF", "ISK", "NOK"),

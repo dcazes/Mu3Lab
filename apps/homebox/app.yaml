@@ -89,3 +89,27 @@ mobile:
 resource_guidance: Light; one container with a SQLite database. Photos, receipts and manuals use disk space and are
   backed up.
 setup_action: Install HomeBox to keep track of what the household owns, where it is, and its receipts.
+chat:
+  assistant:
+    title: HomeBox
+    description: Find what the household owns and where it is, and keep the inventory up to date.
+    # Suggested first questions, shown on a new chat with this assistant.
+    starters:
+    - "Where is the cordless drill?"
+    - "Which warranties end in the next three months?"
+    - "What's in the garage?"
+    - "Add a new coffee machine to the kitchen"
+    instructions: Help with the household's HomeBox inventory. Search before answering where something is, and give the
+      whole place, such as Garage, then Shelf 2. Before adding or changing something, say what and where, and check it is
+      not there already. Use only HomeBox tools assigned to this agent.
+    faq:
+    - question: "What is HomeBox for?"
+      answer: "Keeping track of what the household owns, where it is kept, what it cost, and its receipts, manuals and warranties."
+    - question: "Who sees the inventory?"
+      answer: "Everyone in the household shares one inventory."
+    - question: "How do I add a photo or receipt?"
+      answer: "In HomeBox itself: open the thing and add it under Attachments. The assistant cannot send files."
+    - question: "What are the QR labels for?"
+      answer: "Print one in HomeBox and stick it on a box or a thing. Scanning it with a phone opens its page."
+  connectors:
+  - homebox-community

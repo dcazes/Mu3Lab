@@ -1,0 +1,19 @@
+# arr-mcp's settings for Sonarr alone (https://github.com/bardesss/arr-mcp). No secrets: its key is this
+# connector's own token, which the gate swaps for Sonarr's (platform/mcp-gate).
+services:
+  sonarr:
+    url: http://gate:8081
+    api_key: ${SONARR_API_KEY}
+    # Which of these start on for chat is review.yaml's to say.
+    permissions:
+      safe_write: true
+      destructive: true
+auth:
+  # Its settings page is never served: the gate passes on /mcp only.
+  tokens:
+  - name: gate
+    tier: destructive
+    # Of the word docker-compose.yml gives as SERVER_AUTH; not a secret, nothing else can reach this server.
+    hash: sha256:6c7f1e80b4ed7ce21a2ee96abec8f55ea10f533da11f7f2af913361b2d68f13a
+tools:
+  hide_unusable: true

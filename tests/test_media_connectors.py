@@ -23,6 +23,8 @@ MODES = {
     "navidrome-adapter": "navidrome",
     "romm-adapter": "romm",
     "qbittorrent-adapter": "qbittorrent",
+    "beaver-adapter": "beaver",
+    "wallos-adapter": "wallos",
 }
 
 
@@ -164,6 +166,38 @@ class NavidromeAdapterTests(AdapterTest):
     def test_song_ids_must_be_a_list(self):
         with self.assertRaises(ValueError):
             self.adapter._navidrome("create_playlist", {"name": "x", "song_ids": "s1"})
+
+
+class WallosAdapterTests(AdapterTest):
+    mode = "wallos"
+
+    def test_details_become_wallos_own_words_and_only_the_given_ones(self):
+        self.assertEqual(
+            self.adapter._wallos_values({"price": 9.5, "every": 2, "unit": "week", "active": False}, new=False),
+            {"price": 9.5, "cycle": 2, "frequency": 2, "inactive": 1},
+        )
+        self.assertEqual(
+            self.adapter._wallos_values({"category_ids": [2, 5], "ends_on": "2027-01-31"}, new=False),
+            {"category_id": "2,5", "cancellation_date": "2027-01-31"},
+        )
+
+    def test_what_wallos_would_misread_is_refused(self):
+        for args in (
+            {"every": 1},
+            {"every": 1, "unit": "fortnight"},
+            {"next_payment": "2027-02-30"},
+            {"price": -1},
+            {"price": True},
+            {"category_ids": ["2; DROP"]},
+            {"active": "no"},
+        ):
+            with self.subTest(args=args), self.assertRaises(ValueError):
+                self.adapter._wallos_values(args, new=False)
+
+    def test_nobody_elses_subscriptions_can_be_asked_for(self):
+        """Wallos gives its administrator everyone's private lists when asked; this adapter never asks."""
+        code = [line for line in (ROOT / "platform/mcp-adapter/server.py").read_text().splitlines() if "#" not in line]
+        self.assertFalse([line for line in code if "all-user" in line])
 
 
 class RommAdapterTests(AdapterTest):

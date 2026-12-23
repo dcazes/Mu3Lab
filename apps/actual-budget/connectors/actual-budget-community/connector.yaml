@@ -22,6 +22,9 @@ credentials:
   label: Budget Sync ID
   required: true
 provision_note: Actual's server password and selected Budget Sync ID cannot be recovered or inferred safely.
+review_note: actual-mcp-server (community), 85 tools for the one budget the owner chose. Changing accounts, categories and
+  rules, and importing or deleting transactions, start switched off.
 secrets:
 - env: MCP_AUTH_TOKEN
   length: 40
+reviewed: true

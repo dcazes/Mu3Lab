@@ -7,7 +7,7 @@ preferred: true
 per_person: true
 provenance: official
 repository: https://github.com/outline/outline
-revision: v1.10.1
+revision: v1.13.0
 builtin: true
 transport: streamable-http
 endpoint: http://outline:3000/mcp
@@ -31,3 +31,4 @@ provision_note: Creates a dedicated Mu3Lab chat API key for each person's Outlin
   for the workspace.
 review_note: Outline's own MCP server, built into the pinned release. Each person's tools act as them, so they reach
   the shared collections and that person's own documents.
+reviewed: true
