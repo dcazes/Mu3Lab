@@ -11,6 +11,7 @@ from ctl.home import home_board
 from ctl.machines import jobs as machine_jobs
 from ctl.machines import registry
 from ctl.store import records
+from ctl.store.control_state import ControlState
 from ctl.tasks.jobs import JobStore
 from tests.test_app_security import OPERATOR
 from tests.test_machine_api import WRITE, MachineRoutesCase
@@ -34,6 +35,8 @@ class BoardCase(MachineRoutesCase):
                 "ctl.home.home_board.records.delete", lambda scope, name, paths=None: DELETE(scope, name, self.paths)
             ),
             patch("ctl.home.home_board._thermostat", return_value=[]),
+            # Which apps are installed: this test's own, not what another test left in the shared state.
+            patch.object(ControlState, "runtime", lambda paths=None: self.state),
             patch("ctl.api.runtime.job_store", lambda: JobStore.runtime(self.paths)),
             patch("ctl.api.routes.machines.service_snapshot", lambda person: self.snapshot),
             patch("ctl.api.service_view.service_snapshot", lambda person: self.snapshot),
