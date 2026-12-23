@@ -433,7 +433,7 @@ def _write_kit(paths: RuntimePaths, own_id: str, stand_in_id: str, log: Log) -> 
 
     try:
         standby.write_kit(paths, registry.get(own_id, paths), registry.get(stand_in_id, paths))
-    except (standby.StandbyError, OSError, LookupError) as exc:
+    except Exception as exc:  # whatever it was, this machine serves already and its agent is stopping
         log(f"Standing in back for this machine needs a fresh copy first: {exc}")
 
 
@@ -772,8 +772,6 @@ def verify(run: Run) -> None:
 def finish(run: Run) -> None:
     for name in (COPY_DATABASE, RENAMED):
         (run.paths.state / name).unlink(missing_ok=True)
-    if run.data.get("old_stands_in"):
-        run.fx.write_kit(run.paths, run.own_id, run.data["old_home"]["id"], run.log)
     name = registry.get(run.own_id, run.paths).name
     if run.data.get("stand_in"):
         from ctl.alerts import checks
@@ -782,6 +780,9 @@ def finish(run: Run) -> None:
     else:
         run.fx.alert(run.own_id, name, run.paths)
     run.fx.stop_agent_later(run.paths, run.log)
+    if run.data.get("old_stands_in"):
+        # After the old home's key is dropped: the kit lets it in again, as the machine that stands in now.
+        run.fx.write_kit(run.paths, run.own_id, run.data["old_home"]["id"], run.log)
 
 
 # (id, words shown to people, function): the order is the plan's steps 0 to 7.
