@@ -44,6 +44,13 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+      # As ctl/chat/mcp_ops.py does on a server: a connector's shared files go next to its Dockerfile.
+      - name: Add shared files
+        env:
+          CONTEXT: ${{ matrix.context }}
+          SHARED: ${{ matrix.shared }}
+        run: |
+          for file in $SHARED; do cp "$file" "$CONTEXT/"; done
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         id: build
         with:
