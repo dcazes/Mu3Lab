@@ -12,7 +12,8 @@ services:
       IMMICH_KEY: ${IMMICH_KEY:?IMMICH_KEY is required}
       # immich-go keeps a cache in its home; the only writable place is /tmp.
       HOME: /tmp
-    entrypoint: ["sh", "-c", 'exec /usr/local/bin/immich-go upload from-google-photos --server=http://immich-server:2283 --api-key="$$IMMICH_KEY" --no-ui --on-errors=continue --log-level=INFO "$$@"', "immich-go"]
+    # Only an Immich administrator may pause Immich's jobs; without the flag anyone else's import stops (403).
+    entrypoint: ["sh", "-c", 'exec /usr/local/bin/immich-go upload from-google-photos --server=http://immich-server:2283 --api-key="$$IMMICH_KEY" --no-ui --on-errors=continue --pause-immich-jobs=FALSE --log-level=INFO "$$@"', "immich-go"]
     volumes:
       - ${MU3LAB_IMPORT_FOLDER:?MU3LAB_IMPORT_FOLDER is required}:/takeout:ro
     read_only: true

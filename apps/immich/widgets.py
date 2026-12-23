@@ -162,8 +162,10 @@ def slideshow(ctx: WidgetContext) -> dict[str, Any]:
     albums = ctx.get("/api/albums", headers=headers) or []
     found: list[dict[str, Any]] = []
     if source == "album" and ctx.settings.get("album_id"):
-        album = ctx.get(f"/api/albums/{ctx.settings['album_id']}", headers=headers) or {}
-        found = list(album.get("assets") or [])
+        # Immich no longer lists an album's photos with the album; its search does, shared albums too.
+        album = {"albumIds": [ctx.settings["album_id"]], "type": "IMAGE", "size": MAX_SLIDES, "withExif": True}
+        reply = ctx.request("POST", "/api/search/metadata", json=album, headers=headers)
+        found = list(((reply or {}).get("assets") or {}).get("items") or [])
     elif source == "favorites":
         reply = ctx.request(
             "POST", "/api/search/metadata", json={"isFavorite": True, "type": "IMAGE", "size": 200}, headers=headers

@@ -229,6 +229,8 @@ def connect(
 
 def _ensure_seeker(api: Cleanuparr, ids: dict[str, str], *, rules: bool) -> None:
     """Seeker searches each connected app; ``rules`` also puts back Mu3Lab's search settings."""
+    if not ids:  # nothing to search, and Cleanuparr refuses to search without an app
+        return
     current = api.get("configuration/seeker") or {}
     instances = list(current.get("instances") or [])
     wanted_ids = set(ids.values())
@@ -288,5 +290,6 @@ class Hooks(AppHooks):
     def periodic(self, ctx: HookContext) -> str:
         api = _api(ctx)
         changed, ids = connect(api, ctx.env(), ctx.set_env)
-        _ensure_seeker(api, ids, rules=False)
+        # Cleanuparr adds a newly connected app to Seeker switched off.
+        _ensure_seeker(api, ids, rules=bool(changed))
         return f"Cleanuparr: {', '.join(changed)}." if changed else ""
