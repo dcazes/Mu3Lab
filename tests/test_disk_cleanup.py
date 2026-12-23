@@ -67,6 +67,9 @@ class CleanupTests(unittest.TestCase):
         # Going back downloads the earlier release again, so it is not kept.
         self.assertIn("sha256:previous", found)
         self.assertNotIn(disk_cleanup.identity(KOPIA_IMAGE), found)
+        # Built here and run one step at a time: removed, Move home and photo imports couldn't get them back.
+        self.assertNotIn("ghcr.io/dcazes/mu3lab-file-mover:development", found)
+        self.assertNotIn("ghcr.io/dcazes/mu3lab-photo-import:development", found)
 
     def test_only_unused_reclaimable_images_are_removed_and_never_the_owners_own(self):
         images = (
