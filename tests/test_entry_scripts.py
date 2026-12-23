@@ -8,7 +8,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ctl.host import toolchain
 from ctl.install import join as install_join
 from ctl.machines import KEY_MARKER
 from ctl.machines import join as machine_join
@@ -38,11 +37,6 @@ class EntryScriptTests(unittest.TestCase):
         self.assertIn("sync --frozen --no-dev", toolchain)
         self.assertIn("sha256sum", toolchain)
         self.assertRegex(toolchain, r'\[x86_64\]="[0-9a-f]{64}"')
-
-    def test_a_machine_without_the_bitwarden_tool_is_not_given_one_by_an_update(self):
-        with tempfile.TemporaryDirectory() as folder:  # a joined machine: the vault is at home
-            self.assertEqual(toolchain.ensure_bw(Path(folder)), (0, ""))
-            self.assertEqual(list(Path(folder).iterdir()), [])
 
     def test_install_runs_the_terminal_installer(self):
         text = (ROOT / "install.sh").read_text(encoding="utf-8")

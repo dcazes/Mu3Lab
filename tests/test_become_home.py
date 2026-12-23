@@ -59,7 +59,7 @@ class Fakes(Effects):
         self.calls: list[str] = []
         self.machines: list[registry.Machine] = []
         self.alerted: tuple[str, str] | None = None
-        for name in ("prepare_units", "build_dashboard", "download_images"):
+        for name in ("prepare_units", "build_dashboard", "install_vault_tool", "download_images"):
             setattr(self, name, self.note(name, fail))
         for name in (
             "render_core",
@@ -133,6 +133,19 @@ class BecomeHomeCase(unittest.TestCase):
 
     def start(self, fx: Effects | None = None) -> None:
         become_home.start(self.paths, json.loads(json.dumps(DATA)), lambda _line: None, fx or self.fx)
+
+
+class PrepareTests(BecomeHomeCase):
+    def test_a_stand_in_gets_the_bitwarden_tool_of_the_version_it_would_serve(self) -> None:
+        become_home.prepare(self.paths, lambda _line: None, self.fx)
+        self.assertEqual(self.fx.calls, ["prepare_units", "build_dashboard", "install_vault_tool", "download_images"])
+
+    def test_a_tool_that_cannot_be_installed_stops_getting_ready(self) -> None:
+        with (
+            patch("ctl.host.toolchain.ensure_bw", return_value=(1, "no internet")),
+            self.assertRaisesRegex(BecomeHomeError, "Bitwarden tool couldn't be installed here: no internet"),
+        ):
+            become_home._install_vault_tool(self.paths, lambda _line: None)
 
 
 class StartTests(BecomeHomeCase):
