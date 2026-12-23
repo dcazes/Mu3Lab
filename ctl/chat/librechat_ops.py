@@ -16,6 +16,13 @@ While an app's tools are out of reach its assistant stays in the menu, named for
 
 After every change Mu3Lab reads back what LibreChat serves each person, and asks
 ContextForge whether each assistant's tools are switched on; the dashboard shows that.
+
+Two more things follow what runs and who asks:
+
+* web search (SearXNG, with Firecrawl reading the pages) is allowed, and speech (Speaches) is in the
+  Base profile, only while their app runs;
+* chat shows an approval card before every app tool, except the ones known to only read
+  (``_approvals``; the rest of the policy is in ``apps/librechat/librechat.yaml``).
 """
 
 from __future__ import annotations
@@ -58,17 +65,35 @@ PICK = (
     "menu at the top of the chat. When its app is out of reach, say so first, with how to fix it."
 )
 # The main assistant calls each person's app agents itself (LibreChat subagents).
+# Changes wait for the approval card the called assistant's tool shows, so neither asks in words too.
 DELEGATE = (
     "When a request needs one of these apps, hand it to that app's assistant with your subagent tool, and tell "
     "the person which app you are using. The assistant cannot see this conversation: give it the whole task with "
     "every detail it needs from the conversation (names, dates, amounts, what was decided). For a request that "
     "spans apps, call each assistant in turn and pass on what the earlier ones found, then answer with the "
-    "combined result. If an assistant asks for a confirmation or a missing detail, ask the person, then call it "
-    "again with their answer. When an app is out of reach, say so first, with how to fix it. People can also "
+    "combined result. If an assistant asks for a missing detail, ask the person, then call it again with their "
+    "answer. Chat itself shows the person a card to approve or reject each change an assistant makes, so do not "
+    "ask for a yes first; if they reject one, it was not done, so say so and do not try it again. When an app is "
+    "out of reach, say so first, with how to fix it. People can also "
     "choose an app's assistant from the menu at the top of the chat to talk to it directly."
 )
 # LibreChat's name for "every tool on this MCP server" in an agent's tool list.
 ALL_TOOLS = "sys__all__sys_mcp_"
+# LibreChat's own tools that change nothing in an app; every other tool that is not known to only read asks.
+OWN_TOOLS = [
+    "subagent",
+    "web_search",
+    "set_memory",
+    "delete_memory",
+    "tool_search",
+    "file_search",
+    "skill",
+    "read_file",
+    "calculator",
+    "lc_transfer_to_*",
+]
+# Speech needs no key on the private network, but LibreChat wants one written down.
+NO_KEY = "not-needed"
 MAIN_STARTERS = [
     "What can you help me with?",
     "What's on my calendar this week?",
@@ -216,6 +241,63 @@ def _ensure_agents(
             api.delete_agent(str(record["id"]))
 
 
+def _running(capability: str) -> App | None:
+    """The app with this capability while it runs on a machine that is awake."""
+    state = ControlState.runtime()
+    app = next((app for app in cached().apps if capability in app.manifest.capabilities), None)
+    record = state.app_installation(app.id) if state and app else None
+    if not state or not app or not record or record["state"] not in {"running", "degraded"}:
+        return None
+    return None if app.id in chat_ops.asleep_apps(state) else app
+
+
+def _speech() -> dict[str, Any]:
+    """LibreChat's dictation and read-aloud settings, only while the speech app runs."""
+    from ctl.catalog import service_config
+
+    app = _running("speech")
+    if not app:
+        return {}
+    chosen = {
+        str(field["key"]): str(field["value"] or "") for field in service_config.read(load_registry().get(app.id))
+    }
+    url = str(app.manifest.env["MU3LAB_SPEECH_URL"])
+    stt = {"url": f"{url}/audio/transcriptions", "apiKey": NO_KEY, "model": chosen["stt_model"]}
+    tts = {
+        "url": f"{url}/audio/speech",
+        "apiKey": NO_KEY,
+        "model": chosen["tts_model"],
+        "voices": [chosen["tts_voice"]],
+    }
+    # LibreChat calls no private address it was not told about.
+    allowed = [url.split("//", 1)[1].split("/", 1)[0]]
+    return {
+        "speech": {
+            "stt": {"openai": stt, "allowedAddresses": allowed},
+            "tts": {"openai": tts, "allowedAddresses": allowed},
+            # Ours instead of the browser's own, which can send what is said to its maker.
+            "speechTab": {
+                "speechToText": {"engineSTT": "external"},
+                "textToSpeech": {"engineTTS": "external", "voice": chosen["tts_voice"]},
+            },
+        }
+    }
+
+
+def _approvals(items: list[dict[str, Any]], look_ups: dict[str, list[str]]) -> dict[str, Any]:
+    """The tools that run without an approval card for one person (or the household's Base menu).
+
+    ``look_ups``: per ContextForge virtual server, its tools known to only read (``_prepare_servers``).
+    """
+    allow = OWN_TOOLS + [
+        f"mcp:{connection_id(str(item['id']))}:{name}"
+        for item in items
+        if item.get("active", True)
+        for name in look_ups.get(_server_id(str(item["url"])), [])
+    ]
+    return {"endpoints": {"agents": {"toolApproval": {"allow": allow}}}}
+
+
 def _choices() -> list[dict[str, Any]]:
     """The second-ranked source, offered beside the main assistant."""
     from ctl.ai import local_models
@@ -248,12 +330,18 @@ def _choices() -> list[dict[str, Any]]:
 
 
 def _menu(
-    items: list[dict[str, Any]], apps_guide: str, gateway_down: str, agents: dict[str, dict[str, Any]] | None = None
+    items: list[dict[str, Any]],
+    apps_guide: str,
+    gateway_down: str,
+    agents: dict[str, dict[str, Any]] | None = None,
+    *,
+    search: str = "",
 ) -> tuple[list[dict], dict[str, dict]]:
     """One person's (or the household's) menu and app tools from ``chat_ops.desired_assistants``.
 
     ``agents`` (one person's, from ``_ensure_agents``): the app assistants become those agents, and the main
-    assistant calls the ones that can reach their app as subagents.
+    assistant calls the ones that can reach their app as subagents. ``search``: how far web search reaches
+    now ("pages", "previews" or "" for none).
     """
     agents = agents or {}
     servers = {connection_id(str(item["id"])): _server(item) for item in items if item.get("active", True)}
@@ -278,6 +366,7 @@ def _menu(
         now=NOW,
         pick=DELEGATE if callable_ids else PICK,
         delegates=bool(callable_ids),
+        search=search,
     )
     specs = [
         {
@@ -288,6 +377,8 @@ def _menu(
             if callable_ids
             else "General help, your calendar, and directions to the right app assistant.",
             "conversation_starters": MAIN_STARTERS,
+            "memory": True,
+            **({"webSearch": True} if search else {}),
             **({"mcpServers": [connection_id(str(item["id"])) for item in calendar]} if calendar else {}),
             **({"subagents": {"enabled": True, "allowSelf": False, "agent_ids": callable_ids}} if callable_ids else {}),
             "preset": {
@@ -305,7 +396,7 @@ def _menu(
 
 def _desired(uid: str = "", *, operator: bool = False, gateway: bool) -> list[dict[str, Any]]:
     """The household's assistants (``uid`` empty) or one person's, worded for LibreChat."""
-    items = chat_ops.desired_assistants(uid, operator=operator, gateway=gateway, now=NOW, person_view=True)
+    items = chat_ops.desired_assistants(uid, operator=operator, gateway=gateway, now=NOW, person_view=True, cards=True)
     if uid:
         return items
     # The Base profile: shared assistants only; administrators and private apps come per person.
@@ -329,15 +420,25 @@ def _sync(log: Log) -> tuple[bool, str]:
         apps_guide = guide({str(item["id"]).split("--")[0] for item in everyone})
         if any(item["active"] for item in everyone):
             _ensure_accounts(log, people)
-        base_specs, base_servers = _menu(household, apps_guide, gateway_down)
+        search = ("pages" if _running("web_fetch") else "previews") if _running("web_search") else ""
+        base_specs, base_servers = _menu(household, apps_guide, gateway_down, search=search)
+        wanted = {_server_id(str(item["url"])): str(item["connector"]) for item in everyone if item.get("url")}
+        tools, look_ups = _prepare_servers(log, wanted) if up else ({}, {})
         with client() as api:
-            api.save_profile(*BASE, {"modelSpecs": {"list": base_specs}, "mcpServers": base_servers})
+            api.save_profile(
+                *BASE,
+                {
+                    "modelSpecs": {"list": base_specs},
+                    "mcpServers": base_servers,
+                    **_speech(),
+                    **_approvals(household, look_ups),
+                },
+            )
             # Nobody browses or publishes agents: Mu3Lab's assistants are the menu (administrators included).
+            # Web search's button shows only while it works; without SearXNG it would ask people for keys.
             for role in ("ADMIN", "USER"):
-                api.set_role_permissions(role, {"MARKETPLACE": {"USE": False}})
+                api.set_role_permissions(role, {"MARKETPLACE": {"USE": False}, "WEB_SEARCH": {"USE": bool(search)}})
             accounts = {str(user.get("email") or "").lower(): user for user in api.users() if user.get("id")}
-            wanted = {_server_id(str(item["url"])) for item in everyone if item.get("url")}
-            tools = _prepare_servers(log, wanted) if up else {}
             menus = {
                 uid: _desired(uid, operator=bool(person.get("operator")), gateway=up) for uid, person in people.items()
             }
@@ -360,9 +461,13 @@ def _sync(log: Log) -> tuple[bool, str]:
                 agents: dict[str, dict[str, Any]] = {}
                 try:
                     _ensure_agents(api, str(account["id"]), items, previous.get("agents") or {}, agents)
-                    specs, servers = _menu(items, apps_guide, gateway_down, agents)
+                    specs, servers = _menu(items, apps_guide, gateway_down, agents, search=search)
                     own = {name: server for name, server in servers.items() if base_servers.get(name) != server}
-                    api.save_profile("user", str(account["id"]), {"modelSpecs": {"list": specs}, "mcpServers": own})
+                    api.save_profile(
+                        "user",
+                        str(account["id"]),
+                        {"modelSpecs": {"list": specs}, "mcpServers": own, **_approvals(items, look_ups)},
+                    )
                     checks = _check(items, api.effective(str(account["id"])), tools, gateway, agents)
                     records.put(
                         SCOPE,
@@ -415,29 +520,49 @@ def _server_id(url: str) -> str:
     return url.split("/servers/", 1)[-1].split("/", 1)[0]
 
 
-def _prepare_servers(log: Log, server_ids: set[str]) -> dict[str, int]:
-    """Make sure each assistant's virtual server takes LibreChat's sign-ins, and count its switched-on tools.
+def _prepare_servers(log: Log, wanted: dict[str, str]) -> tuple[dict[str, int], dict[str, list[str]]]:
+    """Make sure each assistant's virtual server takes LibreChat's sign-ins, and see which tools it has.
 
-    Servers made while there was another chat app trust its sign-ins; this corrects them. Returns tool counts by
-    server ID; empty when ContextForge did not answer.
+    ``wanted``: each server's ID and its connector's. Servers made while there was another chat app trust its
+    sign-ins; this corrects them. Returns, by server ID, how many tools are switched on and the names of those
+    known to only read; both empty when ContextForge did not answer.
     """
     from ctl.engine.service_state import tailnet_dns_name
+
+    connectors = {connector.id: connector for connector in load_connectors(load_registry())}
 
     dns_name = tailnet_dns_name()
     try:
         with contextforge.client() as api:
-            counts = {}
+            counts: dict[str, int] = {}
+            look_ups: dict[str, list[str]] = {}
+            tools = api.tools()
             for server in api.servers():
                 server_id = str(server.get("id"))
-                if server_id not in server_ids:
+                if server_id not in wanted:
                     continue
                 if dns_name:
                     api.accept_chat_sign_ins(server, dns_name)
                 counts[server_id] = len(contextforge._field(server, "associated_tools") or [])
-            return counts
+                chosen = contextforge.chosen_tools(server, tools)
+                look_ups[server_id] = _reads(connectors.get(wanted[server_id]), chosen, log)
+            return counts, look_ups
     except ContextForgeError as exc:
         log(f"LibreChat's tool check could not reach ContextForge: {exc}")
-        return {}
+        return {}, {}
+
+
+def _reads(connector: Any, tools: list[dict[str, Any]], log: Log) -> list[str]:
+    """ContextForge's names for the ``tools`` known to only read; the rest ask in chat (none when in doubt)."""
+    from ctl.ai.voice_tools import CALENDAR_READS
+
+    try:
+        # Without a connector it is the calendar, whose tools have no review.
+        known = contextforge_ops.read_tools(connector, tools) if connector else set(CALENDAR_READS)
+    except (OSError, ValueError) as exc:
+        log(f"{connector.name}'s tool review could not be read, so chat asks before each of its tools: {exc}")
+        return []
+    return sorted(str(tool["name"]) for tool in tools if contextforge.own_name(tool) in known)
 
 
 def _check(

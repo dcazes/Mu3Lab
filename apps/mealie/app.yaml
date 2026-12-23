@@ -83,6 +83,7 @@ chat:
     - "Suggest a quick dinner from our recipes"
     - "Add tonight's recipe to the shopping list"
     - "Find a vegetarian recipe we have"
+    first_for: recipes and meal plans
     instructions: Help with Mealie recipes, meal plans, and shopping lists. Ask before changing recipes or lists.
       Use only Mealie tools assigned to this agent.
     faq:

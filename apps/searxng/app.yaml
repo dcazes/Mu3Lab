@@ -1,5 +1,5 @@
 # SearXNG — see ctl/manifest/models.py for every field.
-# The household's private web search. The voice assistant asks it when someone wants current facts;
+# The household's private web search. Chat and the voice assistant ask it when someone wants current facts;
 # searches leave this server without an account or key, and nobody's searches are kept.
 id: searxng
 capabilities: [web_search]
@@ -9,7 +9,8 @@ group: ai
 category: knowledge
 tagline: Private web search for your assistants
 summary: Searches the web for Mu3Lab's assistants without an account or key, by asking several search engines at
-  once. The voice assistant uses it for news, weather, opening hours and other current facts. It keeps no history.
+  once. Chat and the voice assistant use it for news, weather, opening hours and other current facts. It keeps no
+  history.
 version: "2026.11.23-a7163d091"
 upstream: searxng/searxng
 service:
@@ -18,10 +19,10 @@ service:
     path: /healthz
 sign_in:
   method: none
-  note: Internal search service; the voice assistant reaches it on Mu3Lab's private network.
+  note: Internal search service; chat and the voice assistant reach it on Mu3Lab's private network.
 ui:
   available: false
-  unavailable_reason: SearXNG has no page of its own here; the voice assistant searches with it.
+  unavailable_reason: SearXNG has no page of its own here; chat and the voice assistant search with it.
 backup:
   include: false
   reason: It keeps no data of its own; its settings are generated again on install.
@@ -30,4 +31,4 @@ secrets:
   kind: hex
   length: 32
 resource_guidance: Light, about 150 MB of memory and no graphics card.
-setup_action: Install SearXNG so the voice assistant can search the web privately.
+setup_action: Install SearXNG so chat and the voice assistant can search the web privately.
