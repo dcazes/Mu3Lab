@@ -54,6 +54,12 @@ done
 if [[ -n "$JOIN" && -f "${MU3LAB_RUNTIME_ROOT:-/srv/mu3lab}/state/mu3lab.db" ]]; then
   fail "This computer already runs a Mu3Lab home." "Use a fresh computer, or uninstall first."
 fi
+# On a computer that joined another one, run its own steps again and never set up a second home
+# (ctl/install/join.py: AGAIN). A home has no enabled agent.
+if [[ -z "$JOIN" && "$RESTORE" -eq 0 && -f "${MU3LAB_RUNTIME_ROOT:-/srv/mu3lab}/state/agent.json" ]] \
+  && systemctl --user is-enabled --quiet mu3lab-agent.service 2>/dev/null; then
+  JOIN="again"
+fi
 
 bold "Mu3Lab setup"
 

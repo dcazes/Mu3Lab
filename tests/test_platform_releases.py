@@ -15,7 +15,7 @@ import yaml
 
 from ctl.bootstrap import stamps
 from ctl.updates import dashboard_build, platform_releases
-from tools.release_artifacts import inventory
+from tools.release_artifacts import ROOT, inventory
 
 
 class ReleaseAssetsTests(unittest.TestCase):
@@ -97,3 +97,15 @@ class ReleaseAssetsTests(unittest.TestCase):
         self.assertEqual(len({item["name"] for item in entries}), 21)
         # The library mover and the Google Photos importer are Mu3Lab's own small tool images.
         self.assertTrue({"file-mover", "photo-import"} <= {item["name"] for item in entries})
+
+    def test_a_release_build_has_every_file_its_dockerfile_copies(self):
+        for item in inventory():
+            context = ROOT / item["context"]
+            shared = {Path(name).name for name in item["shared"].split()}
+            for line in (ROOT / item["dockerfile"]).read_text().splitlines():
+                words = [word for word in line.split() if not word.startswith("--")]
+                if words[:1] != ["COPY"] or "--from=" in line:
+                    continue
+                for name in words[1:-1]:
+                    with self.subTest(image=item["name"], file=name):
+                        self.assertTrue(name in shared or list(context.glob(name)))

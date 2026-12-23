@@ -171,6 +171,36 @@ class ScriptTests(unittest.TestCase):
         self.assertIn("This computer already runs a Mu3Lab home.", done.stderr)
         self.assertIn("Use a fresh computer, or uninstall first.", done.stderr)
 
+    def test_on_a_joined_computer_only_its_own_setup_runs_again(self) -> None:
+        """The guide and the wake switches ask for plain ./install.sh there: it must never set up a second home."""
+        with tempfile.TemporaryDirectory() as folder:
+            runtime, tools = Path(folder) / "runtime", Path(folder) / "bin"
+            tools.mkdir()
+            (runtime / "state").mkdir(parents=True)
+
+            def mode(agent_enabled: bool, *args: str) -> str:
+                """What the script decided, read where it would first ask for something ("root" stops it)."""
+                for name, code in (("systemctl", 0 if agent_enabled else 1), ("id", 0)):
+                    (tools / name).write_text(f"#!/bin/sh\necho 0\nexit {code}\n")
+                    (tools / name).chmod(0o755)
+                env = {**os.environ, "MU3LAB_RUNTIME_ROOT": str(runtime), "PATH": f"{tools}:{os.environ['PATH']}"}
+                done = subprocess.run(
+                    ["bash", "-x", str(ROOT / "install.sh"), *args],
+                    capture_output=True, text=True, env=env, timeout=60, check=False,
+                )  # fmt: skip
+                self.assertIn("not as root", done.stderr)
+                return "joined" if "+ JOIN=again" in done.stderr else "home"
+
+            self.assertEqual(mode(agent_enabled=True), "home")  # never joined
+            (runtime / "state" / "agent.json").write_text("{}")
+            self.assertEqual(mode(agent_enabled=True), "joined")
+            self.assertEqual(mode(agent_enabled=False), "home")  # it became home: its agent is off
+            self.assertEqual(mode(True, "--restore"), "home")
+        with patch.dict(os.environ, {"MU3LAB_JOIN": joining.AGAIN}):
+            self.assertIs(steps.active_steps(), steps.JOIN_STEPS)
+            self.assertEqual(joining.check_join_home({})["state"], "ready")
+            self.assertEqual(joining.result(), joining.SET_UP_AGAIN)
+
     def test_unknown_options_are_still_refused(self) -> None:
         self.assertIn("Unknown option", self.run_script("--nope").stderr)
 

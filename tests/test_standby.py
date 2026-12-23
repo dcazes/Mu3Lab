@@ -251,7 +251,7 @@ class SetupAndSwitchOff(Case):
             patch.object(standby.machine_layout, "gather", return_value=layout),
         ):
             standby.copy(
-                self.stand_in(),
+                self.stand_in(agent_version="v1"),
                 lambda _line: None,
                 self.paths,
                 send=lambda *_a, **_k: calls.append("send"),
@@ -259,9 +259,46 @@ class SetupAndSwitchOff(Case):
                 open_root=lambda _paths, machines, _log: calls.append("open " + " ".join(m.id for m in machines)),
                 taking_over=lambda _machine, _paths: False,
                 combine=lambda machine, _paths, _log: calls.append("combine " + machine.id) or False,
+                prepare=lambda machine, _paths, _log: calls.append("prepare " + machine.id),
             )
-        self.assertEqual(calls, ["combine box", "open home box", "send"])
+        self.assertEqual(calls, ["combine box", "open home box", "send", "prepare box"])
         self.assertEqual(self.box().standby_copy_fingerprint, "now")
+
+    def test_after_an_update_the_stand_in_is_made_ready_for_the_new_version(self) -> None:
+        """Its dashboard is built from its own checkout: a takeover would otherwise serve the old one."""
+        prepared: list[str] = []
+
+        def copy() -> None:
+            with (
+                patch.object(standby, "items", return_value=[]),
+                patch.object(standby.machine_layout, "gather", return_value=MagicMock(installed=())),
+            ):
+                standby.copy(
+                    self.box(),
+                    lambda _line: None,
+                    self.paths,
+                    send=lambda *_a, **_k: None,
+                    fingerprint_of=lambda *_a, **_k: "same",
+                    open_root=lambda *_a: None,
+                    taking_over=lambda _machine, _paths: False,
+                    combine=lambda *_a: False,
+                    prepare=lambda machine, _paths, _log: prepared.append(machine.agent_version),
+                )
+
+        def queued(moment: datetime) -> list[str]:
+            with patch.object(standby.join, "queue"):
+                return standby.tick(self.paths, now=moment, store=MagicMock(), fingerprint_of=lambda *_a, **_k: "same")
+
+        self.stand_in(agent_version="v1")
+        copy()
+        copy()
+        self.assertEqual(prepared, ["v1"])
+        later = datetime.now(UTC) + timedelta(hours=1)
+        self.assertEqual(queued(later), [])  # nothing changed
+        self.state.set_machine("box", agent_version="v2")
+        self.assertEqual(queued(later + timedelta(hours=1)), ["box"])
+        copy()
+        self.assertEqual(prepared, ["v1", "v2"])
 
     def test_a_machine_that_is_home_or_taking_over_is_never_copied_to(self) -> None:
         home = registry.home(self.paths)
