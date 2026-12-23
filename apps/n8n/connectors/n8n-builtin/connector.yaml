@@ -1,0 +1,30 @@
+# Reviewed chat connector — see Connector in ctl/manifest/models.py.
+# n8n serves MCP itself at /mcp-server/http, in the free Community Edition too (checked on 3.7.5).
+id: n8n-builtin
+name: n8n MCP
+preferred: true
+provenance: official
+repository: https://github.com/n8n-io/n8n
+revision: 3.7.5
+builtin: true
+transport: streamable-http
+endpoint: http://n8n:5678/mcp-server/http
+local_health: http://127.0.0.1:5678/healthz
+credentials:
+- key: api_key
+  env: MCP_AUTH_TOKEN
+  type: secret
+  label: n8n MCP key
+  required: true
+provision:
+  service: n8n
+  script: provision.js
+  interpreter:
+  - node
+  - '-'
+  owner_email: true
+  # No revoke script: n8n keeps one such key per person, and another program of theirs may use it.
+provision_note: Uses the owner's own n8n key for MCP, creating it if there is none.
+review_note: n8n's own MCP server, 72 tools. Finding, running and building workflows start on; n8n's own AI agents and skills
+  start switched off. It opens only workflows someone made available in MCP. Only administrators see its assistant.
+reviewed: true

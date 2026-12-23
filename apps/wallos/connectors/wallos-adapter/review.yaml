@@ -1,0 +1,46 @@
+schema_version: 1
+data_scope: operator_only
+delegation: none
+server: wallos-adapter
+revision: v6.2.0-api
+reviewed_at: '2026-12-23'
+guidance: |
+  List the subscriptions first and use the IDs returned; when a name fits several, ask which one. For what
+  renews next, use upcoming_renewals. For what it all costs in a month, use monthly_cost rather than adding
+  up prices, because it counts yearly ones in the month they fall and converts currencies. Give prices with
+  their currency. Before adding one, ask for whatever is missing: the price, how often it renews and the
+  next payment date. Use list_choices for category, payment method and member IDs. Deleting or pausing one
+  here does not cancel it with the company: say so.
+
+categories:
+  - id: subscriptions
+    title: Subscriptions
+    summary: List your subscriptions, see what renews next, add or change one, and mark a payment as paid.
+  - id: costs
+    title: Costs and budget
+    summary: See what a month costs and how it compares with your budget, and set the budget.
+  - id: choices
+    title: Categories and payment methods
+    summary: List, add and rename your categories, folders, payment methods and household members.
+  # Off at first: Wallos cannot undo these; one that ended can be marked inactive instead.
+  - id: removing
+    title: Deleting
+    summary: Delete a subscription, category, folder, payment method or household member for good.
+    default_on: false
+
+tools:
+  list_subscriptions: {category: subscriptions, access: read, core: true}
+  get_subscription: {category: subscriptions, access: read}
+  upcoming_renewals: {category: subscriptions, access: read, core: true}
+  add_subscription: {category: subscriptions, access: write, core: true}
+  update_subscription: {category: subscriptions, access: write, core: true}
+  mark_paid: {category: subscriptions, access: write}
+  renew_subscription: {category: subscriptions, access: write}
+  monthly_cost: {category: costs, access: read, core: true}
+  budget_status: {category: costs, access: read}
+  set_monthly_budget: {category: costs, access: write}
+  list_choices: {category: choices, access: read}
+  add_choice: {category: choices, access: write}
+  rename_choice: {category: choices, access: write}
+  delete_subscription: {category: removing, access: write}
+  delete_choice: {category: removing, access: write}

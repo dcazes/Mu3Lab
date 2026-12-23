@@ -1,0 +1,29 @@
+schema_version: 1
+data_scope: operator_only
+delegation: none
+server: seerr-community
+revision: v2.3.2
+reviewed_at: '2026-12-23'
+guidance: |
+  Find the film or show with search_media and use the ID it returns; when several fit, ask which one, giving
+  the year. Check whether it is already there or already asked for before requesting it. For a show, ask
+  which seasons unless the person said. A request is made in the person's own name: say plainly when it is
+  waiting for an administrator to approve it. Only an administrator can approve or decline; when Seerr
+  refuses, say so. Leave the server, quality profile and folder alone unless an administrator asks.
+
+categories:
+  - id: finding
+    title: Finding films and shows
+    summary: Search films and shows, see their details, and whether each is in the library, on its way or not asked for yet.
+  - id: requests
+    title: Requests
+    summary: See requests and where each one is, ask for a film or show, and withdraw one. Administrators also approve and decline.
+
+tools:
+  search_media: {category: finding, access: read, core: true}
+  get_media_details: {category: finding, access: read, core: true}
+  get_services: {category: finding, access: read}
+  get_service_details: {category: finding, access: read}
+  list_media_requests: {category: requests, access: read, core: true}
+  request_media: {category: requests, access: write, core: true}
+  manage_media_requests: {category: requests, access: write}

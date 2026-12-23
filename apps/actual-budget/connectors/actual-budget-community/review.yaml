@@ -1,0 +1,134 @@
+schema_version: 1
+data_scope: operator_only
+delegation: none
+server: actual-budget-community
+revision: 2bf09879f31b5f1c4e0ac6f6e7ca5d9baaaba509
+reviewed_at: '2026-12-23'
+guidance: |
+  Amounts are whole cents: 5000 means 50.00, and spending is negative. Always turn them into money before
+  showing them, and check the size with the person before writing one. Start with actual_get_context for
+  account, category and payee IDs; never guess an ID. For how much was spent, prefer the summary tools over
+  adding up transactions yourself, and say which dates you used. Transfers between accounts are not
+  spending. After changing a budget, read the month back with actual_budgets_getMonth. If a change times
+  out, look before trying again: it may have gone through.
+
+categories:
+  - id: overview
+    title: Accounts and categories
+    summary: List accounts, balances, categories, payees and tags, and find one by name.
+  - id: transactions
+    title: Transactions
+    summary: Find transactions, and add, correct, categorize or split them; move money between accounts.
+  - id: spending
+    title: Spending
+    summary: Totals by category, payee or month, repeating costs, and how account balances changed.
+  - id: budget
+    title: Monthly budget
+    summary: Read a month's budget, set or move amounts, and carry money over.
+  - id: upcoming
+    title: Schedules and rules
+    summary: Read scheduled payments and the rules that sort transactions.
+  # Off at first: a rule goes on changing transactions by itself.
+  - id: automation
+    title: Changing schedules and rules
+    summary: Create, change or delete scheduled payments and rules.
+    default_on: false
+  # Off at first: closing or deleting an account or category reaches every month of the budget.
+  - id: structure
+    title: Changing accounts and categories
+    summary: Create, rename, close, merge or delete accounts, categories, payees and tags.
+    default_on: false
+  # Off at first: chat cannot undo these.
+  - id: import_delete
+    title: Importing and deleting
+    summary: Fetch from a linked bank, import many transactions, and merge or delete transactions for good.
+    default_on: false
+
+tools:
+  actual_get_context: {category: overview, access: read, core: true}
+  actual_accounts_list: {category: overview, access: read}
+  actual_accounts_get_balance: {category: overview, access: read}
+  actual_account_groups_list: {category: overview, access: read}
+  actual_categories_get: {category: overview, access: read}
+  actual_category_groups_get: {category: overview, access: read}
+  actual_payees_get: {category: overview, access: read}
+  actual_payees_common_list: {category: overview, access: read}
+  actual_tags_list: {category: overview, access: read}
+  actual_entities_search: {category: overview, access: read}
+  actual_get_id_by_name: {category: overview, access: read}
+  actual_notes_get: {category: overview, access: read}
+  actual_preferences_get: {category: overview, access: read}
+  actual_transactions_get: {category: transactions, access: read}
+  actual_transactions_filter: {category: transactions, access: read, core: true}
+  actual_transactions_search_by_amount: {category: transactions, access: read}
+  actual_transactions_search_by_category: {category: transactions, access: read}
+  actual_transactions_search_by_month: {category: transactions, access: read}
+  actual_transactions_search_by_payee: {category: transactions, access: read}
+  actual_transactions_uncategorized: {category: transactions, access: read}
+  actual_transactions_create: {category: transactions, access: write, core: true}
+  actual_transactions_update: {category: transactions, access: write}
+  actual_transactions_update_batch: {category: transactions, access: write}
+  actual_transfers_create: {category: transactions, access: write}
+  actual_transactions_summary_by_category: {category: spending, access: read, core: true}
+  actual_transactions_summary_by_payee: {category: spending, access: read}
+  actual_transactions_aggregate: {category: spending, access: read}
+  actual_recurring_expenses_summary: {category: spending, access: read}
+  actual_account_flow_summary: {category: spending, access: read}
+  actual_query_run: {category: spending, access: read}
+  actual_budgets_getMonth: {category: budget, access: read, core: true}
+  actual_budgets_getMonths: {category: budget, access: read}
+  actual_budgets_setAmount: {category: budget, access: write}
+  actual_budgets_setCarryover: {category: budget, access: write}
+  actual_budgets_holdForNextMonth: {category: budget, access: write}
+  actual_budgets_resetHold: {category: budget, access: write}
+  actual_budgets_transfer: {category: budget, access: write, core: true}
+  actual_budget_updates_batch: {category: budget, access: write}
+  actual_notes_update: {category: budget, access: write}
+  actual_schedules_get: {category: upcoming, access: read}
+  actual_schedules_dates: {category: upcoming, access: read}
+  actual_rules_get: {category: upcoming, access: read}
+  actual_payee_rules_get: {category: upcoming, access: read}
+  actual_schedules_create: {category: automation, access: write}
+  actual_schedules_update: {category: automation, access: write}
+  actual_schedules_delete: {category: automation, access: write}
+  actual_rules_create: {category: automation, access: write}
+  actual_rules_create_batch: {category: automation, access: write}
+  actual_rules_create_or_update: {category: automation, access: write}
+  actual_rules_update: {category: automation, access: write}
+  actual_rules_delete: {category: automation, access: write}
+  actual_accounts_create: {category: structure, access: write}
+  actual_accounts_update: {category: structure, access: write}
+  actual_accounts_close: {category: structure, access: write}
+  actual_accounts_reopen: {category: structure, access: write}
+  actual_accounts_delete: {category: structure, access: write}
+  actual_account_groups_create: {category: structure, access: write}
+  actual_account_groups_update: {category: structure, access: write}
+  actual_account_groups_delete: {category: structure, access: write}
+  actual_categories_create: {category: structure, access: write}
+  actual_categories_update: {category: structure, access: write}
+  actual_categories_delete: {category: structure, access: write}
+  actual_category_groups_create: {category: structure, access: write}
+  actual_category_groups_update: {category: structure, access: write}
+  actual_category_groups_delete: {category: structure, access: write}
+  actual_payees_create: {category: structure, access: write}
+  actual_payees_update: {category: structure, access: write}
+  actual_payees_merge: {category: structure, access: write}
+  actual_payees_delete: {category: structure, access: write}
+  actual_tags_create: {category: structure, access: write}
+  actual_tags_update: {category: structure, access: write}
+  actual_tags_delete: {category: structure, access: write}
+  actual_bank_sync: {category: import_delete, access: write}
+  actual_transactions_import: {category: import_delete, access: write}
+  actual_transactions_merge: {category: import_delete, access: write}
+  actual_transactions_delete: {category: import_delete, access: write}
+
+blocked:
+  actual_budgets_get_all: The connection is set to one budget.
+  actual_budgets_list_available: The connection is set to one budget.
+  actual_budgets_switch: The connection is set to one budget.
+  actual_budgets_export: A whole budget is exported and imported in Actual itself.
+  actual_budgets_import: A whole budget is exported and imported in Actual itself.
+  actual_server_info: It is about the connector, not the budget.
+  actual_server_get_version: It is about the connector, not the budget.
+  actual_session_list: It is about the connector, not the budget.
+  actual_session_close: It is about the connector, not the budget.

@@ -22,7 +22,7 @@ widgets:
     help: In n8n, open Settings, then n8n API, and create an API key (no expiry, or a long one). Copy it here.
   largest: [12, 10]
   start: [4, 4]
-version: "n8n@2.49.7"
+version: "n8n@3.7.5"
 upstream: n8n-io/n8n
 service:
   local_port: 5678
@@ -81,3 +81,28 @@ mobile:
     - Open the private n8n address on a computer connected to the Mu3Lab tailnet.
     - Authentik admits you as an administrator; Bitwarden fills in n8n's login.
     - Webhook addresses n8n shows work from any device on the tailnet, with the authentication you give each one.
+chat:
+  assistant:
+    title: n8n (admins)
+    description: Find, run, fix and build the household's automations.
+    # Suggested first questions, shown on a new chat with this assistant.
+    starters:
+    - "Which workflows failed this week, and why?"
+    - "What does my backup workflow do?"
+    - "Run a workflow now"
+    - "Build a workflow that messages me every Monday"
+    instructions: Help administrators with n8n workflows. Before running or changing one, read it and say in plain words
+      what it does and which apps it touches. Leave a new or changed workflow unpublished until the person has checked it in
+      n8n. Use only n8n tools assigned to this agent.
+    audience: operators
+    faq:
+    - question: "What is n8n for?"
+      answer: "Automations that connect apps: something happens or a time comes, and n8n carries out the steps you laid out."
+    - question: "Why can't the assistant open one of my workflows?"
+      answer: "It can open and run only workflows you made available. In n8n, open the workflow's settings and turn on Available in MCP."
+    - question: "Can it build a workflow for me?"
+      answer: "Yes. Say what should start it and what should happen. It saves the workflow unpublished, so you can check it in n8n first."
+    - question: "Where do passwords and keys go?"
+      answer: "In n8n, under Credentials. Never put them in a workflow or in chat."
+  connectors:
+  - n8n-builtin

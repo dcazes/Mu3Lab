@@ -1,0 +1,29 @@
+# Reviewed chat connector — see Connector in ctl/manifest/models.py.
+# The most used community server for HomeBox, behind Mu3Lab's gate (platform/mcp-gate): it has no internet access
+# and never sees HomeBox's key.
+id: homebox-community
+name: HomeBox MCP
+preferred: true
+provenance: community
+repository: https://github.com/dgahagan/homebox-mcp
+revision: b2c3c341b5ffcaef81bd3c6384fc8fc46615dac9
+package: homebox-mcp@1.5.1
+transport: streamable-http
+endpoint: http://homebox-mcp:8080/mcp
+local_health: http://127.0.0.1:8837/mcp
+credentials:
+- key: api_key
+  env: HOMEBOX_API_KEY
+  type: secret
+  label: HomeBox API key
+  required: true
+provision_hook: true
+provision_note: Uses Mu3Lab's own HomeBox key, the one named Mu3Lab in the owner's HomeBox settings.
+review_note: homebox-mcp 1.5.1 (community, MIT), 39 tools for the household's shared inventory. Finding, adding and moving
+  things start on; deleting and bulk import start switched off; tools that use files on the connector's own disk are blocked.
+secrets:
+- env: MCP_AUTH_TOKEN
+  length: 40
+include:
+- platform/mcp-gate/Caddyfile
+reviewed: true

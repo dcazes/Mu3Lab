@@ -30,9 +30,12 @@ from typing import TYPE_CHECKING, Any
 from ctl.engine.hooks import AppHooks, HookContext
 from ctl.engine.loopback import LoopbackError
 from ctl.engine.project import provider
+from ctl.store import onboarding as onboarding_state
 from ctl.store import person_logins
+from ctl.store.env_secrets import read_runtime_env
 
 if TYPE_CHECKING:
+    from ctl.host.runtime import RuntimePaths
     from ctl.manifest.catalog import App
 
 KEY_ENV = "SEERR_API_KEY"
@@ -69,6 +72,7 @@ SERVERS: tuple[tuple[str, str, str, dict[str, Any], str, dict[str, Any]], ...] =
     ),
 )
 PROFILE = "Mu3Lab"
+OWNER_ID = 1  # Seerr's first account, Jellyfin's hidden Mu3Lab administrator
 
 
 def _reason(exc: urllib.error.HTTPError) -> str:
@@ -293,6 +297,19 @@ def _seerr_user(api: Seerr, username: str) -> dict[str, Any] | None:
     )
 
 
+def _chat_identity(app: App, username: str, paths: RuntimePaths) -> dict[str, str]:
+    """Seerr's key and whom to use it as. Seerr has no keys of people's own, so the connector's gate
+    holds this one and names the person on every call; Seerr then applies that person's rights."""
+    key = read_runtime_env(paths.projects / app.id / ".env").get(KEY_ENV, "")
+    if not key:
+        raise RuntimeError("Seerr's key is not known yet; it is kept when Seerr is set up.")
+    user = _seerr_user(Seerr(app.manifest.service.local_port, key), username)
+    # Never Seerr's own first account: its requests skip every approval.
+    if user is None or int(user["id"]) == OWNER_ID:
+        raise RuntimeError(f"{username} is not in Seerr yet; Mu3Lab adds them shortly.")
+    return {"api_key": key, "user_id": str(user["id"])}
+
+
 class Hooks(AppHooks):
     # Restoring requests would make Radarr and Sonarr download them again, so they are kept for the
     # record only; the films and shows themselves stay in the household's libraries.
@@ -359,6 +376,18 @@ class Hooks(AppHooks):
     def periodic(self, ctx: HookContext) -> str:
         changed, _ = configure(_api(ctx), ctx.env(), *_addresses(ctx))
         return f"Seerr: {', '.join(changed)}." if changed else ""
+
+    def connector_credentials(self, app: App, connector_id: str, paths: RuntimePaths) -> dict[str, str]:
+        """The installing owner's own chat (everyone else gets theirs per person)."""
+        owner = (onboarding_state.read(app.id, paths).get("owner") or {}).get("username")
+        if not owner:
+            raise RuntimeError("Seerr's owner is not known yet; reinstall Seerr to record it.")
+        return _chat_identity(app, str(owner), paths)
+
+    def person_connector_credentials(
+        self, app: App, connector_id: str, person: dict[str, str], paths: RuntimePaths
+    ) -> dict[str, str]:
+        return _chat_identity(app, person["username"], paths)
 
     def sync_people(self, ctx: HookContext, people: list[dict[str, Any]]) -> None:
         api = _api(ctx)

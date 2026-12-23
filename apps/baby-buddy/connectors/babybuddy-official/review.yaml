@@ -1,0 +1,107 @@
+schema_version: 1
+data_scope: operator_only
+delegation: none
+server: babybuddy-official
+revision: 9f32d446241c323602b23160d05e926161184d9f
+reviewed_at: '2026-12-23'
+guidance: |
+  List the children first and use the ID it returns; with more than one child, ask which one. Give times in
+  the household's time zone, with the date when it is not today. Before logging, say the child, the time and
+  the details back. For something still going on, start a timer and use its ID when it ends. To correct an
+  entry, find it and update it rather than adding another; a deleted entry cannot be brought back. Report
+  what was logged, and leave medical advice to a doctor.
+
+categories:
+  - id: children
+    title: Children
+    summary: List the children the household tracks.
+  - id: feeding
+    title: Feeding and pumping
+    summary: Look up, log, correct and delete feedings and pumping.
+  - id: sleep
+    title: Sleep and tummy time
+    summary: Look up, log, correct and delete sleep and tummy time.
+  - id: diapers
+    title: Diapers
+    summary: Look up, log, correct and delete diaper changes.
+  - id: health
+    title: Growth and health
+    summary: Look up, log, correct and delete temperature, weight, height, head size, BMI and medication.
+  - id: timers
+    title: Timers
+    summary: Start, restart, rename and stop timers for something still going on.
+  - id: notes
+    title: Notes
+    summary: Read, write, correct and delete notes about a child.
+  # Off at first: done once, in Baby Buddy itself.
+  - id: setup
+    title: Children and tags setup
+    summary: Add a child or change their details, and create, change or delete tags.
+    default_on: false
+
+tools:
+  children_list_children: {category: children, access: read, core: true}
+  children_get_child: {category: children, access: read}
+  feedings_list_feedings: {category: feeding, access: read, core: true}
+  pumping_list_pumping: {category: feeding, access: read}
+  feedings_create_feeding: {category: feeding, access: write, core: true}
+  feedings_update_feeding: {category: feeding, access: write}
+  feedings_delete_feeding: {category: feeding, access: write}
+  pumping_create_pumping: {category: feeding, access: write}
+  pumping_update_pumping: {category: feeding, access: write}
+  pumping_delete_pumping: {category: feeding, access: write}
+  sleep_list_sleep: {category: sleep, access: read, core: true}
+  tummy_times_list_tummy_times: {category: sleep, access: read}
+  sleep_create_sleep: {category: sleep, access: write, core: true}
+  sleep_update_sleep: {category: sleep, access: write}
+  sleep_delete_sleep: {category: sleep, access: write}
+  tummy_times_create_tummy_time: {category: sleep, access: write}
+  tummy_times_update_tummy_time: {category: sleep, access: write}
+  tummy_times_delete_tummy_time: {category: sleep, access: write}
+  diapers_list_diaper_changes: {category: diapers, access: read}
+  diapers_create_diaper_change: {category: diapers, access: write, core: true}
+  diapers_update_diaper_change: {category: diapers, access: write}
+  diapers_delete_diaper_change: {category: diapers, access: write}
+  medications_list_medications: {category: health, access: read}
+  measurements_list_temperature: {category: health, access: read}
+  measurements_list_weight: {category: health, access: read}
+  measurements_list_height: {category: health, access: read}
+  measurements_list_head_circumference: {category: health, access: read}
+  measurements_list_bmi: {category: health, access: read}
+  medications_create_medication: {category: health, access: write}
+  medications_update_medication: {category: health, access: write}
+  medications_delete_medication: {category: health, access: write}
+  measurements_create_temperature: {category: health, access: write}
+  measurements_update_temperature: {category: health, access: write}
+  measurements_delete_temperature: {category: health, access: write}
+  measurements_create_weight: {category: health, access: write}
+  measurements_update_weight: {category: health, access: write}
+  measurements_delete_weight: {category: health, access: write}
+  measurements_create_height: {category: health, access: write}
+  measurements_update_height: {category: health, access: write}
+  measurements_delete_height: {category: health, access: write}
+  measurements_create_head_circumference: {category: health, access: write}
+  measurements_update_head_circumference: {category: health, access: write}
+  measurements_delete_head_circumference: {category: health, access: write}
+  measurements_create_bmi: {category: health, access: write}
+  measurements_update_bmi: {category: health, access: write}
+  measurements_delete_bmi: {category: health, access: write}
+  timers_list_timers: {category: timers, access: read}
+  timers_get_timer: {category: timers, access: read}
+  timers_create_timer: {category: timers, access: write}
+  timers_update_timer: {category: timers, access: write}
+  timers_restart_timer: {category: timers, access: write}
+  timers_delete_timer: {category: timers, access: write}
+  notes_list_notes: {category: notes, access: read}
+  notes_list_tags: {category: notes, access: read}
+  notes_create_note: {category: notes, access: write}
+  notes_update_note: {category: notes, access: write}
+  notes_delete_note: {category: notes, access: write}
+  children_create_child: {category: setup, access: write}
+  children_update_child: {category: setup, access: write}
+  notes_create_tag: {category: setup, access: write}
+  notes_update_tag: {category: setup, access: write}
+  notes_delete_tag: {category: setup, access: write}
+
+blocked:
+  profile_get_profile: It returns the owner's own Baby Buddy API key.

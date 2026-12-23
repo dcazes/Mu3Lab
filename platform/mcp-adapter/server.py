@@ -8,6 +8,7 @@ import json
 import os
 import secrets
 from datetime import date, timedelta
+from html import unescape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlencode
@@ -309,6 +310,101 @@ elif MODE == "jellyfin":
             "next_up", "List the next episode to watch in each show this person is following", schema({"limit": LIMIT})
         ),
     ]
+elif MODE == "wallos":
+    WHOLE = {"type": "integer", "minimum": 1}
+    DAY = {"type": "string", "pattern": r"^\d{4}-\d{2}-\d{2}$", "description": "A date as YYYY-MM-DD"}
+    KIND = {"type": "string", "enum": ["category", "folder", "payment_method", "household_member"]}
+    SUBSCRIPTION = {
+        "name": TEXT,
+        "price": {"type": "number", "minimum": 0, "description": "What one payment costs, not a monthly share"},
+        "currency": {"type": "string", "description": "A code such as CAD; the person's main currency when left out"},
+        "every": WHOLE | {"maximum": 366, "description": "With unit: every 1 month, every 2 weeks"},
+        "unit": {"type": "string", "enum": ["day", "week", "month", "year", "once"]},
+        "next_payment": DAY,
+        "start_date": DAY,
+        "renews_by_itself": {"type": "boolean"},
+        "category_ids": {"type": "array", "items": WHOLE, "minItems": 1, "maxItems": 20},
+        "payment_method_id": WHOLE,
+        "paid_by_ids": {"type": "array", "items": WHOLE, "minItems": 1, "maxItems": 20},
+        "folder_id": WHOLE,
+        "notes": {"type": "string", "maxLength": 5000},
+        "website": {"type": "string", "maxLength": 500},
+        "remind": {"type": "boolean", "description": "Whether Wallos sends a reminder before it renews"},
+        "remind_days_before": {"type": "integer", "minimum": 0, "maximum": 366},
+        "active": {"type": "boolean", "description": "false for one that was cancelled or paused"},
+        "ends_on": DAY | {"description": "The day a cancelled subscription ends, as YYYY-MM-DD"},
+    }
+    TOOLS = [
+        tool(
+            "list_subscriptions",
+            "List this person's subscriptions with their price, how often they renew and when next",
+            schema({"show": {"type": "string", "enum": ["active", "inactive", "all"], "default": "active"}}),
+        ),
+        tool("get_subscription", "Everything about one subscription, notes included", schema({"id": WHOLE}, ["id"])),
+        tool(
+            "upcoming_renewals",
+            "List the active subscriptions that renew in the next days, soonest first",
+            schema({"days": {"type": "integer", "minimum": 1, "maximum": 366, "default": 30}}),
+        ),
+        tool(
+            "monthly_cost",
+            "What the subscriptions cost in one month, in the main currency",
+            schema({"month": WHOLE | {"maximum": 12}, "year": WHOLE | {"minimum": 2000}}, ["month", "year"]),
+        ),
+        tool(
+            "budget_status", "The budget for the current period, what is still due in it and what is left", schema({})
+        ),
+        tool(
+            "list_choices",
+            "List the categories, folders, payment methods, household members and currencies, with their IDs",
+            schema({}),
+        ),
+        tool(
+            "add_subscription",
+            "Add a subscription",
+            schema(SUBSCRIPTION, ["name", "price", "every", "unit", "next_payment"]),
+        ),
+        tool(
+            "update_subscription",
+            "Change a subscription; whatever is left out stays as it is",
+            schema({"id": WHOLE} | SUBSCRIPTION, ["id"]),
+        ),
+        tool(
+            "delete_subscription",
+            "Delete a subscription from Wallos for good; it does not cancel it with the company",
+            schema({"id": WHOLE}, ["id"]),
+        ),
+        tool(
+            "mark_paid",
+            "Mark a subscription's current payment as paid, or not paid",
+            schema({"id": WHOLE, "paid": {"type": "boolean"}}, ["id", "paid"]),
+        ),
+        tool(
+            "renew_subscription",
+            "Move a subscription that is renewed by hand on to its next payment date",
+            schema({"id": WHOLE}, ["id"]),
+        ),
+        tool(
+            "add_choice",
+            "Add a category, folder, payment method or household member",
+            schema({"kind": KIND, "name": TEXT}, ["kind", "name"]),
+        ),
+        tool(
+            "rename_choice",
+            "Rename a category, folder, payment method or household member",
+            schema({"kind": KIND, "id": WHOLE, "name": TEXT}, ["kind", "id", "name"]),
+        ),
+        tool(
+            "delete_choice",
+            "Delete a category, folder, payment method or household member; Wallos refuses one still in use",
+            schema({"kind": KIND, "id": WHOLE}, ["kind", "id"]),
+        ),
+        tool(
+            "set_monthly_budget",
+            "Set the monthly budget for subscriptions; 0 removes it",
+            schema({"amount": {"type": "number", "minimum": 0}}, ["amount"]),
+        ),
+    ]
 else:
     raise SystemExit("unsupported adapter mode")
 
@@ -341,6 +437,8 @@ def _auth() -> str:
         return "Bearer " + token
     if MODE == "navidrome":
         return ""  # the Subsonic API signs each request in its query (_subsonic)
+    if MODE == "wallos":
+        return ""  # Wallos reads the person's key from each request's form (_wallos_call)
     if MODE == "qbittorrent":
         return ""  # qBittorrent skips its login for this computer; Authentik guards it for people
     if MODE == "jellyfin":
@@ -963,6 +1061,217 @@ def _jellyfin(name: str, args: dict):
     raise ValueError("unknown tool")
 
 
+# Wallos's words for how often a subscription renews (its "cycle"), and per kind of choice: its
+# endpoint, the list in the reply and the parameter that names one.
+WALLOS_UNITS = {"day": 1, "week": 2, "month": 3, "year": 4, "once": 5}
+WALLOS_KINDS = {
+    "category": ("categories", "categories", "categoryId"),
+    "folder": ("folders", "folders", "folderId"),
+    "payment_method": ("payment_methods", "payment_methods", "paymentId"),
+    "household_member": ("household", "household", "memberId"),
+}
+
+
+def _wallos_call(endpoint: str, values: dict | None = None) -> dict:
+    """One Wallos API call as this person. Their key goes in the form, never in an address or a log."""
+    key = os.environ.get("WALLOS_API_KEY", "")
+    if not key:
+        raise ValueError("Wallos API key is not configured")
+    reply = json.loads(_post_form(f"/api/{endpoint}.php", (values or {}) | {"api_key": key}))
+    if not isinstance(reply, dict) or reply.get("success") is not True:
+        reason = (reply.get("message") or reply.get("title")) if isinstance(reply, dict) else ""
+        raise ValueError(f"Wallos refused: {str(reason or 'no reason given')[:160]}")
+    return reply
+
+
+def _whole(args: dict, key: str, low: int = 1, high: int = 2**31) -> int:
+    value = args.get(key)
+    if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
+        raise ValueError(f"{key} must be a whole number from {low} to {high}")
+    return value
+
+
+def _day(args: dict, key: str) -> str:
+    return date.fromisoformat(_text(args, key)).isoformat()
+
+
+def _amount(args: dict, key: str) -> float:
+    value = args.get(key)
+    if not isinstance(value, (int, float)) or isinstance(value, bool) or not 0 <= value < 1e9:
+        raise ValueError(f"{key} must be a number, 0 or more")
+    return value
+
+
+def _switch(args: dict, key: str) -> bool:
+    if not isinstance(args.get(key), bool):
+        raise ValueError(f"{key} must be true or false")
+    return args[key]
+
+
+def _ids(args: dict, key: str) -> str:
+    values = args.get(key)
+    if not isinstance(values, list) or not 1 <= len(values) <= 20:
+        raise ValueError(f"{key} must list 1 to 20 IDs")
+    return ",".join(str(_whole({key: value}, key)) for value in values)
+
+
+def _wallos_currencies() -> dict:
+    return _wallos_call("currencies/get_currencies")
+
+
+def _wallos_values(args: dict, new: bool) -> dict:
+    """A subscription's details in Wallos's own words, only those that were given."""
+    values: dict = {}
+    for key, theirs, read in (
+        ("name", "name", _text),
+        ("price", "price", _amount),
+        ("next_payment", "next_payment", _day),
+        ("start_date", "start_date", _day),
+        ("ends_on", "cancellation_date", _day),
+        ("category_ids", "category_id", _ids),
+        ("paid_by_ids", "payer_user_id", _ids),
+        ("payment_method_id", "payment_method_id", _whole),
+        ("folder_id", "folder_id", _whole),
+        ("website", "url", _text),
+        ("notes", "notes", _text),
+    ):
+        if key in args:
+            values[theirs] = read(args, key)
+    for key, theirs in (("renews_by_itself", "auto_renew"), ("remind", "notify")):
+        if key in args:
+            values[theirs] = int(_switch(args, key))
+    if "active" in args:
+        values["inactive"] = int(not _switch(args, "active"))
+    if "remind_days_before" in args:
+        values["notify_days_before"] = _whole(args, "remind_days_before", 0, 366)
+    if ("every" in args) != ("unit" in args):
+        raise ValueError("give every and unit together, such as every 1 month")
+    if "unit" in args:
+        if args["unit"] not in WALLOS_UNITS:
+            raise ValueError("unit must be day, week, month, year or once")
+        values |= {"cycle": WALLOS_UNITS[args["unit"]], "frequency": _whole(args, "every", 1, 366)}
+    if new or "currency" in args:
+        known = _wallos_currencies()
+        wanted = _text(args, "currency").upper() if "currency" in args else None
+        values["currency_id"] = next(
+            (item["id"] for item in _dicts(known.get("currencies")) if item.get("code") == wanted),
+            None if wanted else known.get("main_currency"),
+        )
+        if not values["currency_id"]:
+            raise ValueError(f"Wallos has no currency {wanted}; list_choices shows the ones it has")
+    return values
+
+
+def _subscription(item: dict, codes: dict, full: bool = False) -> dict:
+    units = {number: unit for unit, number in WALLOS_UNITS.items()}
+    shown = {
+        "id": item.get("id"),
+        # Wallos stores names already escaped for a web page.
+        "name": unescape(str(item.get("name") or "")),
+        "price": item.get("price"),
+        "currency": item.get("currency_code") or codes.get(item.get("currency_id")),
+        "every": item.get("frequency"),
+        "unit": units.get(item.get("cycle")),
+        "next_payment": item.get("next_payment"),
+        "active": not item.get("inactive"),
+        "renews_by_itself": bool(item.get("auto_renew")),
+        "categories": [unescape(str(name)) for name in item.get("category_names") or []],
+    }
+    if full:
+        shown |= {
+            "start_date": item.get("start_date"),
+            "ends_on": item.get("cancellation_date") or None,
+            "paid_by": [unescape(str(name)) for name in item.get("payer_user_names") or []],
+            "payment_method": item.get("payment_method_name"),
+            "folder_id": item.get("folder_id"),
+            "remind": bool(item.get("notify")),
+            "remind_days_before": item.get("notify_days_before"),
+            "website": item.get("url"),
+            "notes": _short(item.get("notes"), 5000),
+        }
+    return shown
+
+
+def _wallos(name: str, args: dict):
+    if name in {"list_subscriptions", "upcoming_renewals", "get_subscription"}:
+        codes = {item.get("id"): item.get("code") for item in _dicts(_wallos_currencies().get("currencies"))}
+        if name == "get_subscription":
+            found = _wallos_call("subscriptions/get_subscription", {"id": _whole(args, "id")})
+            return _subscription(found.get("subscription") or {}, codes, full=True)
+        show = args.get("show", "active")
+        if show not in {"active", "inactive", "all"}:
+            raise ValueError("show must be active, inactive or all")
+        # Never "all-user-subscription": Wallos's administrator would then see everyone's private lists.
+        values = {"sort": "next_payment"} | ({} if show == "all" else {"state": int(show == "inactive")})
+        rows = _dicts(_wallos_call("subscriptions/get_subscriptions", values).get("subscriptions"))
+        if name == "list_subscriptions":
+            return [_subscription(item, codes) for item in rows]
+        until = date.today() + timedelta(days=_whole({"days": 30} | args, "days", 1, 366))
+        window = (date.today().isoformat(), until.isoformat())
+        return [
+            _subscription(item, codes)
+            for item in rows
+            if window[0] <= str(item.get("next_payment") or "")[:10] <= window[1]
+        ]
+    if name == "monthly_cost":
+        values = {"month": _whole(args, "month", 1, 12), "year": _whole(args, "year", 2000, 2200)}
+        found = _wallos_call("subscriptions/get_monthly_cost", values)
+        return {key: found.get(key) for key in ("title", "monthly_cost", "currency_code", "notes")}
+    if name == "budget_status":
+        found = _wallos_call("subscriptions/get_period_budget")
+        shown = {key: value for key, value in found.items() if key not in {"success", "title"}}
+        # Wallos keeps the calendar month's budget apart from the period's.
+        return shown | {"monthly_budget": (_wallos_call("users/get_user").get("user") or {}).get("budget")}
+    if name == "list_choices":
+        known = _wallos_currencies()
+        choices = {
+            kind: [
+                {"id": item.get("id"), "name": unescape(str(item.get("name") or "")), "in_use": item.get("in_use")}
+                for item in _dicts(_wallos_call(f"{endpoint}/get_{endpoint}").get(listed))
+            ]
+            for kind, (endpoint, listed, _parameter) in WALLOS_KINDS.items()
+        }
+        currencies = _dicts(known.get("currencies"))
+        main = next((item.get("code") for item in currencies if item.get("id") == known.get("main_currency")), None)
+        return choices | {"currencies": [item.get("code") for item in currencies], "main_currency": main}
+    if name == "add_subscription":
+        _text(args, "name"), _amount(args, "price"), _day(args, "next_payment"), _text(args, "unit")
+        made = _wallos_call("subscriptions/set_subscriptions", _wallos_values(args, new=True) | {"action": "add"})
+        return {"added": args["name"], "id": made.get("subscriptionId")}
+    if name == "update_subscription":
+        values = _wallos_values(args, new=False)
+        if not values:
+            raise ValueError("say what to change")
+        number = _whole(args, "id")
+        _wallos_call("subscriptions/set_subscriptions", values | {"action": "edit", "id": number})
+        return {"updated": number}
+    if name == "delete_subscription":
+        number = _whole(args, "id")
+        _wallos_call("subscriptions/set_subscriptions", {"action": "delete", "id": number})
+        return {"deleted": number}
+    if name == "mark_paid":
+        paid = _switch(args, "paid")
+        _wallos_call(f"subscriptions/{'mark_paid' if paid else 'unmark_paid'}", {"id": _whole(args, "id")})
+        return {"id": args["id"], "paid": paid}
+    if name == "renew_subscription":
+        _wallos_call("subscriptions/renew", {"id": _whole(args, "id")})
+        return {"renewed": args["id"]}
+    if name == "set_monthly_budget":
+        amount = _amount(args, "amount")
+        _wallos_call("users/set_budget", {"monthly_budget": amount})
+        return {"monthly_budget": amount}
+    if args.get("kind") not in WALLOS_KINDS:
+        raise ValueError("kind must be category, folder, payment_method or household_member")
+    endpoint, _listed, parameter = WALLOS_KINDS[args["kind"]]
+    values = {"action": {"add_choice": "add", "rename_choice": "edit", "delete_choice": "delete"}[name]}
+    if name != "add_choice":
+        values[parameter] = _whole(args, "id")
+    if name != "delete_choice":
+        values["name"] = _text(args, "name")
+    made = _wallos_call(f"{endpoint}/set_{endpoint}", values)
+    return {"kind": args["kind"], "id": made.get(parameter) or args.get("id"), "done": name.split("_")[0]}
+
+
 HANDLERS = {
     "nextcloud": _nextcloud,
     "adventurelog": _adventurelog,
@@ -975,6 +1284,7 @@ HANDLERS = {
     "calendar": _calendar,
     "qbittorrent": _qbittorrent,
     "jellyfin": _jellyfin,
+    "wallos": _wallos,
 }
 
 

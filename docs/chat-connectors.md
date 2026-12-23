@@ -25,9 +25,21 @@ When a connector goes live, Mu3Lab (`ctl/chat/contextforge_ops.py`):
 
 1. registers it in ContextForge as a gateway named after the connector, with its bearer token;
 2. the first time only, creates its virtual server, "<App> (<Connector>)", visible to everyone signed
-   in. It starts with:
-   - the tools in its `review.yaml`, in categories that start on (blocked tools are never added); or
-   - for a connector without a review, every tool it offers.
+   in. It starts with the tools in its `review.yaml`, in categories that start on (blocked tools are
+   never added).
+
+Every connector has a review; a test refuses one without it, because all its tools would start on and,
+in a shared app, members would get no assistant (Mu3Lab could not tell which tools only read). A review
+sorts each tool the connector offers at its pinned version:
+
+- **on**: everyday reading and changing;
+- **off** (`default_on: false`): setup work, and what cannot be undone, such as deleting a recipe or a
+  bank transaction;
+- **blocked**: anything that hands out a key or a link, reaches the connector's own account, or changes
+  the app's settings, and tools that repeat another one.
+
+Mealie's connector shows why: it turns every Mealie API route into a tool, 234 of them, among them making
+API tokens and changing permissions. 46 start on.
 
 After that, the virtual server belongs to the operators: Mu3Lab never changes its tools. Tools a
 connector adds later appear in ContextForge (Mu3Lab asks it to re-read a connector's tools whenever
@@ -81,25 +93,47 @@ tools or the household change:
 | Kind | Example | What runs |
 |---|---|---|
 | Upstream package in a pinned container | `mealie-community`, `babybuddy-official` | Our Compose project, built from a pinned release or commit |
-| Built into the app (`builtin: true`) | `outline-builtin`, `dawarich-builtin` | Nothing extra: the app joins `mu3lab_mcp_upstream` and ContextForge calls its own MCP endpoint |
-| Mu3Lab adapter | `adventurelog`, `beaver-adapter`, `audiobookshelf-adapter`, `navidrome-adapter`, `romm-adapter`, `qbittorrent-adapter`, `jellyfin-adapter` | `platform/mcp-adapter/server.py`, a few fixed tools over the app's REST API |
+| Community server behind Mu3Lab's gate | `homebox-community`, `sonarr-community`, `radarr-community`, `seerr-community` | The makers' own release, pinned, with `platform/mcp-gate` in front (below) |
+| Built into the app (`builtin: true`) | `outline-builtin`, `dawarich-builtin`, `n8n-builtin` | Nothing extra: the app joins `mu3lab_mcp_upstream` and ContextForge calls its own MCP endpoint |
+| Mu3Lab adapter | `adventurelog`, `beaver-adapter`, `audiobookshelf-adapter`, `navidrome-adapter`, `romm-adapter`, `qbittorrent-adapter`, `jellyfin-adapter`, `wallos-adapter` | `platform/mcp-adapter/server.py`, a few fixed tools over the app's REST API |
 
 A connector can also declare fixed `headers` that ContextForge sends with its credential (Dawarich
 needs `X-Forwarded-Proto: https`). A credential script can ask for the owner's username
 (`owner_username`) or email (`owner_email`).
 
 When no script inside the app can make the credential, `provision_hook: true` has Mu3Lab make it
-instead, through `connector_credentials` in the app's `hooks.py`. Navidrome uses this: its connector
+instead, through `connector_credentials` in the app's `hooks.py` (Seerr, HomeBox, Sonarr and Radarr too). Navidrome uses this: its connector
 signs in as Mu3Lab's own administrator (`mu3lab-service`), so no person's login is shared.
 
 Apps that sign people in through Authentik only (Audiobookshelf, RomM) have no password Mu3Lab could
 use, so their scripts run inside the app and make a dedicated "Mu3Lab MCP" key with the app's own code.
 RomM's token can only read the library.
 
+## The gate in front of community servers
+
+A community server is code Mu3Lab runs but did not write, so newer connectors keep it in a box
+(`platform/mcp-gate/Caddyfile`, a small Caddy beside it):
+
+- **It is alone.** The server shares a network with its gate only. Nothing else can call it, and it has
+  no internet access.
+- **It never holds the app's key.** It gets the connector's own token, which works only at the gate. The
+  gate swaps it for the real key on the way to the app.
+- **It cannot choose whom it acts for.** Seerr has one key for everything and takes the person as a header.
+  The gate writes that header itself, so a member's request waits for approval as it would in Seerr, and
+  their chat cannot approve anything. Seerr's own first account is never used.
+- **Only its tools are reachable.** The gate passes on `/mcp` and refuses the rest, such as a settings page.
+
+A connector uses it with `include: [platform/mcp-gate/Caddyfile]` and two services: the gate, named in
+`endpoint`, and `server`. Both have fixed names on the `inside` network, because a person's own copy renames
+its services. `tests/test_mcp_gate.py` holds these rules.
+
+Seerr's server mixes looking and changing in two tools. `read-only.js` separates them while the image is
+built, and stops the build when a new version no longer fits.
+
 ## Private apps: one set of tools per person
 
 Some apps keep each person's data private: Paperless-ngx, Immich, Nextcloud, Outline, AdventureLog,
-Actual Budget, Dawarich, Beaver Habits and Jellyfin (watch history). One connector holding the owner's key would show
+Actual Budget, Dawarich, Beaver Habits, Jellyfin (watch history), Wallos and Seerr (requests in their own name). One connector holding the owner's key would show
 the owner's data to anyone who asked chat. Their connectors say `per_person: true`, and
 `ctl/chat/person_connectors.py` gives everyone their own:
 
@@ -142,6 +176,13 @@ Nextcloud and their phone show (`ctl/calendars/calendar_tools.py`).
 
 Tools: list events (by default the next 30 days, optionally by title), add, change and delete one.
 
+## n8n
+
+n8n's own MCP server works in the free Community Edition. The app's Compose file switches it on, and
+`provision.js` makes or reuses the owner's MCP key inside n8n, so nothing is pasted. It lists every workflow
+but opens and runs only those someone set to **Available in MCP** in the workflow's settings. Only
+administrators have its assistant.
+
 ## Platform services: read-only, administrators only
 
 Infrastructure apps (`group: infrastructure`) may have a connector only if its assistant is
@@ -170,8 +211,11 @@ Where only some tools touch one person's data, the connector is on but those too
 ## Adding a connector for an app without one
 
 1. If the app has its own MCP server, use it: built in (`builtin: true`) or as a pinned container.
-2. Otherwise, if a few REST calls cover it, add a mode to `platform/mcp-adapter/server.py`.
-3. Otherwise add a small MCP server under `apps/<app>/connectors/<id>/` (see `immich-control`).
+2. Otherwise use a community server that people really use and that is kept up, behind the gate. Try it
+   against a throwaway copy of the app at the pinned version first.
+3. Otherwise add a mode to `platform/mcp-adapter/server.py`, on the app's own documented API. Wallos's is one:
+   on 2026-12-23 no community server for it was both used and kept up.
+4. Otherwise add a small MCP server under `apps/<app>/connectors/<id>/` (see `immich-control`).
 
 ## Later
 

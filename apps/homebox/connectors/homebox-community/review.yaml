@@ -1,0 +1,80 @@
+schema_version: 1
+data_scope: operator_only
+delegation: none
+server: homebox-community
+revision: b2c3c341b5ffcaef81bd3c6384fc8fc46615dac9
+reviewed_at: '2026-12-23'
+guidance: |
+  Answer where something is with search_items or get_item, and what is in a box or room with
+  location_contents. Things are named by their name or asset ID; when a name fits several, ask which one.
+  Dates are YYYY-MM-DD, and warranties_expiring needs a date to look up to. Before adding something, search
+  for it, and use a place list_locations returns; ask before making a new place. Say what will change and
+  where before changing it, because the whole household sees it. To add maintenance give the day it was
+  done, or the day it is planned for.
+
+categories:
+  - id: finding
+    title: Finding things
+    summary: Find what the household owns, where it is kept, its warranty, tags, papers and upkeep, and what it is all worth.
+  - id: things
+    title: Adding and changing things
+    summary: Add something, move it, copy it, tag it, record that it was sold, and change its details or warranty.
+  - id: places
+    title: Places and tags
+    summary: Add or rename a room, shelf or box, and create or change a tag.
+  - id: upkeep
+    title: Maintenance
+    summary: Record maintenance that was done or is planned, and correct it.
+  # Off at first: HomeBox cannot undo these.
+  - id: removing
+    title: Deleting
+    summary: Delete a thing, place, tag, paper or maintenance entry for good.
+    default_on: false
+  # Off at first: one import can add hundreds of things, and barcodes need a lookup service set up in HomeBox.
+  - id: bulk
+    title: Bulk import and barcodes
+    summary: Import many things from a spreadsheet file's text, and look up a product by its barcode.
+    default_on: false
+
+tools:
+  search_items: {category: finding, access: read, core: true}
+  get_item: {category: finding, access: read, core: true}
+  list_locations: {category: finding, access: read}
+  location_contents: {category: finding, access: read, core: true}
+  list_tags: {category: finding, access: read}
+  warranties_expiring: {category: finding, access: read, core: true}
+  list_attachments: {category: finding, access: read}
+  list_maintenance: {category: finding, access: read}
+  inventory_stats: {category: finding, access: read}
+  list_custom_fields: {category: finding, access: read}
+  create_item: {category: things, access: write, core: true}
+  set_item: {category: things, access: write}
+  move_item: {category: things, access: write, core: true}
+  set_warranty: {category: things, access: write}
+  set_identity: {category: things, access: write}
+  set_fields: {category: things, access: write}
+  set_tags: {category: things, access: write}
+  mark_sold: {category: things, access: write}
+  duplicate_item: {category: things, access: write}
+  rename_attachment: {category: things, access: write}
+  create_location: {category: places, access: write}
+  set_location: {category: places, access: write}
+  set_tag: {category: places, access: write}
+  log_maintenance: {category: upkeep, access: write}
+  set_maintenance: {category: upkeep, access: write}
+  delete_item: {category: removing, access: write}
+  delete_location: {category: removing, access: write}
+  delete_tag: {category: removing, access: write}
+  delete_attachment: {category: removing, access: write}
+  delete_maintenance: {category: removing, access: write}
+  field_index: {category: bulk, access: read}
+  barcode_lookup: {category: bulk, access: read}
+  import_csv: {category: bulk, access: write}
+
+blocked:
+  attach_document: It reads a file from the connector's own disk or the internet, and chat can put nothing there.
+  get_attachment: It saves a file on the connector's own disk, where nobody can open it.
+  generate_label: It saves a file on the connector's own disk, where nobody can open it.
+  qrcode: It saves a file on the connector's own disk, where nobody can open it.
+  export_csv: It saves a file on the connector's own disk, where nobody can open it.
+  finalize_photos: It tidies up after a bulk photo import, which chat cannot do.

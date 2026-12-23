@@ -1,0 +1,29 @@
+# Reviewed chat connector — see Connector in ctl/manifest/models.py.
+# arr-mcp set up for Radarr alone (config.yaml), behind Mu3Lab's gate (platform/mcp-gate): it has no internet access
+# and never sees Radarr's key.
+id: radarr-community
+name: Radarr MCP
+preferred: true
+provenance: community
+repository: https://github.com/bardesss/arr-mcp
+revision: 53260dac9a00f061eaba1360edaad5ea30592d8c
+package: arr-mcp@2.11.0
+transport: streamable-http
+endpoint: http://radarr-mcp:8080/mcp
+local_health: http://127.0.0.1:8836/mcp
+credentials:
+- key: api_key
+  env: RADARR_API_KEY
+  type: secret
+  label: Radarr API key
+  required: true
+provision_hook: true
+provision_note: Uses the API key Mu3Lab made for Radarr. Only the connector's gate holds it.
+review_note: arr-mcp 2.11.0 (community, MIT), 25 tools for Radarr. It shows every change before making it. Deleting films
+  starts switched off, and it cannot change the quality profiles Mu3Lab keeps. Only administrators see its assistant.
+secrets:
+- env: MCP_AUTH_TOKEN
+  length: 40
+include:
+- platform/mcp-gate/Caddyfile
+reviewed: true
