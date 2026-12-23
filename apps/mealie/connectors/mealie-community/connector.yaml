@@ -21,7 +21,8 @@ provision:
   interpreter:
   - /opt/mealie/bin/python
   - '-'
-provision_note: Creates a five-year Mu3Lab MCP token for the single Mealie administrator.
+  owner_email: true
+provision_note: Creates a five-year Mu3Lab MCP token for the Mealie administrator who installed it.
 review_note: mealie-mcp (community) turns every Mealie API route into a tool, 234 at Mealie v3.31.0. Recipes, meal plans
   and shopping lists start on; accounts, tokens, invitations, webhooks and server settings are blocked.
 reviewed: true

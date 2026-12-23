@@ -6,7 +6,7 @@ You restore an app from its **Backups** card in the dashboard. This page is for 
 
 ## When backups run
 
-**Security & backups → Backup schedule** sets how often Kopia backs up everything: off, every 6 hours, every 12 hours, daily, or weekly (the default, Sunday at 03:30), in this server's local time. Mu3Lab writes the choice into Kopia's policy within a minute.
+**Settings → Backups → Backup schedule** sets how often Kopia backs up everything: off, every 6 hours, every 12 hours, daily, or weekly (the default, Sunday at 03:30), in this server's local time. Mu3Lab writes the choice into Kopia's policy within a minute.
 
 A run backs up one source at a time: Mu3Lab's own settings and secrets, each core app (sign-in, the password vault, chat) and each installed app. While an app is being backed up it shows **Backing up…** and keeps working; only starting, stopping, updating or restoring it waits until the backup is done. An app that is busy with another task, whose databases could not be copied, or whose last restore or update was interrupted, is skipped that time and listed under the schedule. Mu3Lab also backs up an app itself just before every update.
 
@@ -37,13 +37,13 @@ If the computer loses power or crashes in the middle, nothing continues by itsel
 
 ## Browsing backups and restoring single files
 
-Administrators can open **Security & backups → Open backups** (Kopia's own web page, behind Authentik; Mu3Lab signs in to Kopia for you). It shows every backup. Restore a single file or folder into `/srv/mu3lab/backups/restores/`, then copy it where you need it. This is the same Kopia server that makes the backups, so an administrator can also delete a backup there; only do that on purpose. To roll back a whole app, use that app's **Backups** card instead; it stops the app first.
+Administrators can open **Settings → Backups → Open backups** (Kopia's own web page, behind Authentik; Mu3Lab signs in to Kopia for you). It shows every backup. Restore a single file or folder into `/srv/mu3lab/backups/restores/`, then copy it where you need it. This is the same Kopia server that makes the backups, so an administrator can also delete a backup there; only do that on purpose. To roll back a whole app, use that app's **Backups** card instead; it stops the app first.
 
 ## The backup password and the recovery sheet
 
 Every backup is encrypted with one password, which Mu3Lab created when it first needed it and never changes. Mu3Lab keeps it in its encrypted store on this server, so if the server is lost, that copy is lost too. Two other copies exist:
 
-- **The recovery sheet.** An administrator opens it from **Security & backups → Recovery sheet** and prints it. It shows the password in eight groups of eight characters, as a QR code, and with a check code. Each opening is recorded in the audit log (who and when, never the password).
+- **The recovery sheet.** An administrator opens it from **Settings → Backups → Recovery sheet** and prints it. It shows the password in eight groups of eight characters, as a QR code, and with a check code. Each opening is recorded in the audit log (who and when, never the password).
 - **Each administrator's vault.** Mu3Lab saves it to every administrator's Bitwarden as **Mu3Lab backup password**, under *Mu3Lab app logins*. Bitwarden keeps a copy on each signed-in phone and computer, so it is still there when this server is off.
 
 To confirm a password you typed back from paper is right, compare its check code with the one on the sheet:

@@ -301,12 +301,14 @@ def copy(
         agent_client.AgentClient(m, p).health().get("taking_over")
     ),
     combine: Callable[[Machine, RuntimePaths, Log], bool] | None = None,
+    prepare: Callable[[Machine, RuntimePaths, Log], None] | None = None,
 ) -> str:
     """Refresh the machine's standby copy while everything keeps running; returns the fingerprint copied.
 
     A copy replaces what the machine holds, so its own version, if it has one, is combined first (16.16).
 
-    The fingerprint is read first, so a change made during the copy is seen the next time.
+    The fingerprint is read first, so a change made during the copy is seen the next time. After an update of
+    Mu3Lab the machine is made ready to serve that version too: its dashboard is otherwise still the old one.
     """
     if machine.state != "on":
         raise StandbyError(f"{machine.name} isn't on, so its copy can't be refreshed now.")
@@ -337,7 +339,20 @@ def copy(
         standby_copy_generation=int(state.home_epoch()["generation"]),
     )
     log(f"{machine.name}'s copy of the core is up to date.")
+    if not is_ready(machine, paths):  # last: a copy without this is still better than none
+        (prepare or _prepare)(machine, paths, log)
+        _note_ready(machine, paths)
     return seen
+
+
+def is_ready(machine: Machine, paths: RuntimePaths) -> bool:
+    """Whether the machine was made ready (``_prepare``) to serve the Mu3Lab version it runs now (as last reported)."""
+    ready = records.get("machines", f"ready:{machine.id}", paths).get("version")
+    return not machine.agent_version or ready == machine.agent_version
+
+
+def _note_ready(machine: Machine, paths: RuntimePaths) -> None:
+    records.put("machines", f"ready:{machine.id}", {"version": machine.agent_version}, paths)
 
 
 def copy_lost(machine: Machine, paths: RuntimePaths) -> None:
@@ -393,7 +408,7 @@ def tick(
         seen = seen if seen is not None else fingerprint_of(paths, log=log)
         at[machine.id] = now.isoformat(timespec="seconds")
         records.put(*LOOKED, {"at": at, "fingerprint": seen}, paths)
-        if not due(copy_every, machine, seen, now):
+        if not due(copy_every, machine, seen, now) and is_ready(machine, paths):
             continue
         jobs = store or JobStore.runtime(paths)
         if jobs is None:
@@ -521,7 +536,7 @@ def blockers(machine: Machine, paths: RuntimePaths, log: Log) -> list[str]:
     return found
 
 
-def _prepare(machine: Machine, paths: RuntimePaths, log: Log, sleep: Callable[[float], None]) -> None:
+def _prepare(machine: Machine, paths: RuntimePaths, log: Log, sleep: Callable[[float], None] = time.sleep) -> None:
     """The stand-in's units, dashboard and core images (Move home's ``prepare``), followed to the end."""
     client = agent_client.AgentClient(machine, paths)
     before = client.become_home_record().get("updated_at")
@@ -567,6 +582,7 @@ def setup(
     ready_ssh(log)
     log(f"Getting {machine.name} ready to serve Mu3Lab.")
     prepare(machine, paths, log, sleep)
+    _note_ready(machine, paths)
     send_hash(machine, passphrase.hash_text(secret), paths)
     kit(paths, home, machine)
     state.set_machine(machine.id, can_stand_in=1)

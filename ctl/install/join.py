@@ -40,6 +40,9 @@ POLKIT_RULE = Path("/etc/polkit-1/rules.d/50-mu3lab-suspend.rules")
 KEY_OPTIONS = 'restrict,from="{home_ip}",command="docker system dial-stdio"'
 NO_WAKE = "This computer can't be woken over the network, so it can only be Always on."
 JOINED = "Joined. Finish in the dashboard: Settings → Machines."
+# MU3LAB_JOIN when plain ./install.sh runs on a computer that joined earlier: the same steps, no new code.
+AGAIN = "again"
+SET_UP_AGAIN = "This computer is set up again. It still belongs to the Mu3Lab on your other computer."
 JOIN_TIMEOUT = 60
 
 Log = Callable[[str], None]
@@ -56,6 +59,11 @@ def _paths() -> RuntimePaths:
 def target() -> str:
     """The ``HOME/CODE`` the person typed, from ``MU3LAB_JOIN``."""
     return os.environ.get("MU3LAB_JOIN", "")
+
+
+def result() -> str:
+    """What the finished run says: joined now, or set up again."""
+    return SET_UP_AGAIN if target() == AGAIN else JOINED
 
 
 def split_target(value: str) -> tuple[str, str]:
@@ -547,8 +555,11 @@ def check_join_home(ctx: dict) -> dict:
     """Done only once home said yes during this run.
 
     Never done from an earlier run: home may have forgotten this computer since, so every run asks
-    again. Home answers a computer it already holds with a sentence, which is shown as it is.
+    again. Home answers a computer it already holds with a sentence, which is shown as it is. Plain
+    ./install.sh on a computer that belongs to a home (``AGAIN``) asks nothing.
     """
+    if target() == AGAIN:
+        return _row("join_home", True, "This computer already belongs to your Mu3Lab.")
     return _row("join_home", bool(ctx.get("joined_home")), "This computer hasn't been accepted by home yet.")
 
 
