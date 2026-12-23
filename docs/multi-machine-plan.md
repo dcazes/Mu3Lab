@@ -2527,7 +2527,7 @@ a deliberate Move home.
   generation, this machine **steps down**: `state/` → `state.diverged-<stamp>/`, `state/helper-kit/`
   → a fresh `state/`, stop its core containers and Tailscale Serve, disable ctl and worker, enable the
   agent. The serving home raises "{usual} came back after {stand-in} stood in. Its changes from
-  {copy time} to {time} were kept aside, not merged." Nothing answering: start normally.
+  {copy time} to {time} were kept aside, not merged." (Since 16.16 they are combined instead.) Nothing answering: start normally.
 
 ### 16.8 The address without rename permission
 
@@ -2728,7 +2728,7 @@ People keep their one address: it opens from the stand-in some minutes after the
   cleared. An ordinary machine can have an empty `mu3lab.db`, so a home's state is known by the home it names.
   A machine that hands home over is due a fresh copy at once, because standing in starts from dumps.
 - **Copies.** Switching it on makes the copy run every 15 minutes when it ran less than hourly; still only
-  when something changed. What changed after the last copy stays on the old home, kept aside, not merged.
+  when something changed. What changed after the last copy is combined later (16.16).
 - **The home that comes back.** Its start-up guard now waits up to a minute for the network when it has a
   stand-in. A home that was only cut off, and so never restarted, asks its stand-in's generation whenever
   the stand-in's agent stops answering (`home_guard.give_way`). A computer that starts with Mu3Lab turned off
@@ -2736,6 +2736,39 @@ People keep their one address: it opens from the stand-in some minutes after the
   apps that were running when Mu3Lab was turned off (never the core).
 - **Not covered.** Backups wait while a stand-in serves, as before (Kopia stays with its repository), so the vault
   and sign-in it serves aren't backed up meanwhile. Nothing warns when copies have been failing for long.
+
+### 16.16 Separate versions, combined when the machines meet (2026-12-22)
+
+The owner's two computers are rarely on together. Found on them: after the small computer stood in, the usual
+home never took over again. Standing in worked one way only (`old_stands_in` was false), so the old home got no
+copy, no passphrase hash and no kit, and its agent said nothing. Rather than need a recent copy, each machine now
+keeps its own version of the core, whichever is on serves from what it has, and both are combined when they meet.
+
+- **Stepping down** (`home_guard.step_down`, `ctl/machines/own_version.py`). The databases are dumped, and the
+  whole state becomes `state.incoming/` with the newer home as its home: exactly what standing in starts from.
+  `own-version/` in it holds what the other machine reads: `mu3lab.db`, `vault.sqlite3`, `people.json` and
+  `about.json`. The names in Tailscale are read then, because they changed hands. If any of it fails, the state is
+  kept aside as `state.diverged-<time>`, as before.
+- **Both ways.** Standing in marks the old home as able to stand in (`old_stands_in`). A home that took over
+  before this is mended once by `upkeep._stand_in_too`. A machine keeps its agent token for good.
+- **The start both had.** A machine that takes over from a copy keeps it as `state/split-base/` with the two
+  machines it is about (`pair.json`). It is what tells a deletion from an addition. A new copy, or a sync, ends it.
+  Without it nothing counts as deleted.
+- **Combining** (`ctl/machines/sync.py`), before a standby copy and before Move home, since both replace what the
+  machine holds. The agent's health says `own_version`. Both versions are saved first in
+  `state.before-sync-<time>/{ours,theirs}` (the last two are kept). There is no undo button.
+  - **Vault** (`vault_merge.py`, run in the helper container while Vaultwarden is stopped): item by item, the newer
+    wins, a change beats a deletion. Attachments and Send files are added.
+  - **People** (`people_merge.py`, one Postgres transaction): field by field; the newer password; someone switched off
+    or removed on either side stays off; second factors and recovery codes travel along. Service accounts don't.
+  - **Settings and apps** (`settings_merge.py`): boards, look, settings and connections row by row. An app comes whole,
+    with its secrets, and stays on the machine it runs on. One set up on both keeps home's; the other's data stays
+    where it is. What a machine saw or did (status, history, jobs) is never combined.
+- **What is asked.** A vault password changed on both, or one person with an account on each: only a person can say
+  which one they know. Nothing is changed and nothing is copied until an administrator chooses under Home and
+  standby (`POST /machines/{id}/sync-answers`). Meanwhile each machine can still take over from its own version.
+- **Not combined.** An app's own data: it lives on one machine. Changes made to one item on both sides: the older
+  edit is only in the saved version.
 
 ---
 

@@ -2100,6 +2100,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/machines/{machine_id}/sync-answers': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Answer Sync
+     * @description Say whose vault password to keep for each person asked about, and combine the two machines with that.
+     */
+    post: operations['answer_sync_api_v1_machines__machine_id__sync_answers_post'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/machines/{machine_id}/system': {
     parameters: {
       query?: never;
@@ -9259,6 +9279,32 @@ export interface components {
       /** Machine */
       machine: string;
       /**
+       * Sync At
+       * @default
+       */
+      sync_at?: string;
+      /**
+       * Sync Error
+       * @default
+       */
+      sync_error?: string;
+      /**
+       * Sync People
+       * @default []
+       */
+      sync_people?: components['schemas']['SyncPerson'][];
+      /**
+       * Sync State
+       * @default
+       * @enum {string}
+       */
+      sync_state?: '' | 'done' | 'needs_answer' | 'failed';
+      /**
+       * Sync Told
+       * @default []
+       */
+      sync_told?: string[];
+      /**
        * Waiting
        * @default false
        */
@@ -9508,6 +9554,29 @@ export interface components {
       ok: boolean;
       /** People */
       people: components['schemas']['StoragePerson'][];
+    };
+    /**
+     * SyncAnswers
+     * @description For each person asked about, whose vault password (or account) to keep: this home's or the other machine's.
+     */
+    SyncAnswers: {
+      /** Answers */
+      answers: {
+        [key: string]: 'ours' | 'theirs';
+      };
+    };
+    /**
+     * SyncPerson
+     * @description Someone whose vault changed on both machines in a way only a person can settle (plan 16.16).
+     */
+    SyncPerson: {
+      /** Email */
+      email: string;
+      /**
+       * Reason
+       * @enum {string}
+       */
+      reason: 'password' | 'accounts';
     };
     /** SystemConfig */
     SystemConfig: {
@@ -21573,6 +21642,95 @@ export interface operations {
       cookie?: never;
     };
     requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['JobResponse'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  answer_sync_api_v1_machines__machine_id__sync_answers_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        machine_id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SyncAnswers'];
+      };
+    };
     responses: {
       /** @description Successful Response */
       200: {

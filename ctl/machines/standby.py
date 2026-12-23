@@ -40,6 +40,7 @@ from ctl.machines import agent_client, core_move, drive_list, join, passphrase, 
 from ctl.machines.registry import Machine
 from ctl.store import records
 from ctl.store.control_state import ControlState
+from ctl.store.secret_file import write_atomic
 from ctl.store.secrets import SecretStore
 from ctl.tasks.jobs import JobConflict, JobStore
 
@@ -90,33 +91,30 @@ _COLUMNS = {
     "calendar_connections": "owner_uid, selected_calendar_id",
     "push_subscriptions": "endpoint, person",
 }
+# Records Mu3Lab writes by itself: what it saw or did, never what a person chose.
+NOISY_SCOPES = (
+    "status",
+    "storage",
+    "backup",
+    "backup-apps",
+    "backup-results",
+    "backup-releases",
+    "vault",
+    "alerts",
+    "bootstrap",
+    "drives",
+    "app-releases",
+    "upstream-releases",
+    "image-manifests",
+    "image-sizes",
+    "sign_in_applied",
+    "librechat-chat",
+    "tool-gateway",
+    "machines",
+)
 _WHERE = {
     "secrets": "expires_at IS NULL",  # short-lived tokens renew by themselves
-    "records": "scope NOT IN ({})".format(
-        ", ".join(
-            f"'{scope}'"
-            for scope in (
-                "status",
-                "storage",
-                "backup",
-                "backup-apps",
-                "backup-results",
-                "backup-releases",
-                "vault",
-                "alerts",
-                "bootstrap",
-                "drives",
-                "app-releases",
-                "upstream-releases",
-                "image-manifests",
-                "image-sizes",
-                "sign_in_applied",
-                "librechat-chat",
-                "tool-gateway",
-                "machines",
-            )
-        )
-    ),
+    "records": "scope NOT IN ({})".format(", ".join(f"'{scope}'" for scope in NOISY_SCOPES)),
 }
 # Vaultwarden: every item, folder and membership with its change time, and each account's revision
 # time (``updated_at``) and security stamp (a new master password). Never devices or logins.
@@ -302,8 +300,11 @@ def copy(
     taking_over: Callable[[Machine, RuntimePaths], bool] = lambda m, p: bool(
         agent_client.AgentClient(m, p).health().get("taking_over")
     ),
+    combine: Callable[[Machine, RuntimePaths, Log], bool] | None = None,
 ) -> str:
     """Refresh the machine's standby copy while everything keeps running; returns the fingerprint copied.
+
+    A copy replaces what the machine holds, so its own version, if it has one, is combined first (16.16).
 
     The fingerprint is read first, so a change made during the copy is seen the next time.
     """
@@ -313,6 +314,10 @@ def copy(
         raise StandbyError(f"{machine.name} is the home machine, so it keeps no copy of itself.")
     if taking_over(machine, paths):
         raise StandbyError(f"{machine.name} is taking over as home, so its copy is left alone.")
+    from ctl.machines import own_version, sync
+
+    combine = combine or sync.combine
+    combine(machine, paths, log)
     seen = fingerprint_of(paths, root=root, log=log)
     installed = set(machine_layout.gather(paths).installed)
     for service in standby_services(load().services):
@@ -323,6 +328,7 @@ def copy(
                 raise StandbyError(str(exc)) from exc
     open_root(paths, (registry.home(paths), machine), log)
     send(items(paths, root=root, log=log), machine, log, final=False)
+    own_version.forget_base(paths, registry.home(paths).id, machine.id)
     state = _state(paths)
     state.set_machine(
         machine.id,
@@ -370,6 +376,8 @@ def tick(
     state = ControlState.runtime(paths)
     if state is None:
         return []
+    from ctl.machines import sync
+
     copy_every = state.home_settings()["copy_every"]
     try:
         machines = [m for m in registry.all_machines(paths) if m.can_stand_in and not m.is_home]
@@ -380,7 +388,7 @@ def tick(
     queued: list[str] = []
     seen: str | None = None
     for machine in machines:
-        if not should_look(copy_every, machine, at.get(machine.id), now):
+        if not should_look(copy_every, machine, at.get(machine.id), now) or sync.unanswered(machine, paths):
             continue
         seen = seen if seen is not None else fingerprint_of(paths, log=log)
         at[machine.id] = now.isoformat(timespec="seconds")
@@ -443,6 +451,10 @@ def write_kit(paths: RuntimePaths, home: Machine, stand_in: Machine) -> None:
     install_join.write_settings(
         kit, home_tailnet_ip=stand_in.tailnet_ip, home_dns_name=stand_in.dns_name, machine_id=home.id
     )
+    # A machine keeps one token for good: a machine that knew it before must still reach it after both changed apart.
+    known = paths.state / "agent.token"
+    if known.is_file():
+        write_atomic(folder / "agent.token", known.read_bytes())
     token = install_join.ensure_token(kit)
     store = SecretStore(paths)
     store.put(f"machine:{home.id}", agent_client.SECRET_NAME, token)
@@ -587,6 +599,8 @@ def switch_off(
 
 def status(paths: RuntimePaths = RuntimePaths()) -> list[dict[str, Any]]:
     """Each set-up machine: when its copy is from and whether changes wait for it (as of the last look)."""
+    from ctl.machines import sync
+
     state = ControlState.runtime(paths)
     if state is None:
         return []
@@ -595,11 +609,17 @@ def status(paths: RuntimePaths = RuntimePaths()) -> list[dict[str, Any]]:
     for machine in registry.all_machines(paths):
         if not machine.can_stand_in or machine.is_home:
             continue
+        synced = sync.status(machine.id, paths)
         found.append(
             {
                 "machine": machine.id,
                 "copy_at": machine.standby_copy_at or "",
                 "waiting": bool(last) and last != (machine.standby_copy_fingerprint or ""),
+                "sync_state": "" if synced.get("answers") and synced["state"] != "done" else synced.get("state", ""),
+                "sync_at": synced.get("at", ""),
+                "sync_people": synced.get("people") or [],
+                "sync_told": synced.get("told") or [],
+                "sync_error": synced.get("error", ""),
             }
         )
     return found

@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from ctl.api import create_app
 from ctl.engine import machine_layout
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import join, link, placement, registry
+from ctl.machines import join, link, placement, registry, sync
 from ctl.store import records
 from ctl.store.control_state import ControlState
 from ctl.tasks.jobs import JobStore
@@ -92,6 +92,27 @@ class JobsCase(MachineRoutesCase):
 
     def queued(self) -> list[dict]:
         return [job for job in self.jobs.jobs_for_service("system:machines") if job["state"] == "queued"]
+
+
+class SyncAnswerTests(JobsCase):
+    def answer(self, **answers: str):
+        path = "/api/v1/machines/box/sync-answers"
+        real = sync.answer
+        with patch.object(sync, "answer", lambda machine, chosen: real(machine, chosen, self.paths)):
+            return self.client.post(path, headers=WRITE, json={"answers": answers})
+
+    def test_the_choice_is_kept_and_the_two_are_combined_once_the_machine_is_on(self) -> None:
+        asked = {"state": "needs_answer", "people": [{"email": "a@example.test", "reason": "password"}]}
+        records.put("machines", "sync:box", asked, self.paths)
+        self.state.set_machine_state("box", "offline", now=registry.now())
+        self.assertEqual(self.answer(**{"a@example.test": "ours"}).status_code, 409)
+        self.state.set_machine_state("box", "on", now=registry.now())
+        self.assertEqual(self.answer().status_code, 409)
+        self.assertEqual(self.answer(**{"a@example.test": "both"}).status_code, 422)
+        response = self.answer(**{"a@example.test": "ours"})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual([job["action"] for job in self.queued()], ["stand-in-copy"])
+        self.assertEqual(records.get("machines", "sync:box", self.paths)["answers"], {"a@example.test": "ours"})
 
 
 class StandingInSettingsTests(JobsCase):

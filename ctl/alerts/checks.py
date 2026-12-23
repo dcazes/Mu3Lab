@@ -8,6 +8,7 @@ the facts come from Mu3Lab's own records, the drives, and ``tailscale status``.
 
 from __future__ import annotations
 
+import dataclasses
 import logging
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -362,13 +363,41 @@ def standing_in(machine_id: str, name: str, home_name: str, paths: RuntimePaths 
         "machines",
         "info",
         f"{name} is serving Mu3Lab while {home_name} is off",
-        f"Sign-in, the vault and the dashboard run on {name} from its last copy. When {home_name} is back, "
-        f"what changed meanwhile goes back to it.",
+        f"Sign-in, the vault and the dashboard run on {name} from what it last had. When both "
+        f"are on again, the changes on each are combined.",
         "/settings/machines",
     )
     fresh = [alert] if store.raise_alert(alert, paths) else []
     push.deliver(fresh, paths)
     store.resolve([alert.key], paths)
+
+
+def synced(machine_id: str, name: str, home_name: str, result: dict, paths: RuntimePaths | None = None) -> None:
+    """Two machines that served Mu3Lab apart met: say what was decided, or ask what only a person can (plan 16.16)."""
+    paths = paths or RuntimePaths()
+    asking, state = f"machines:sync-question:{machine_id}", result["state"]
+    told = " ".join(result.get("told") or [])
+    if state == "needs_answer":
+        people = ", ".join(person["email"] for person in result["people"])
+        body = f"The vault changed on both in a way only you can settle, for {people}. Until then {name} keeps its own."
+        alert = Alert(
+            asking, "machines", "problem", f"Choose which vault password to keep: {home_name} or {name}", body
+        )
+    elif state == "failed":
+        body = f"Nothing was lost: {name} keeps its own version, and it is tried again. {result.get('error', '')}"
+        alert = Alert(
+            f"machines:sync:{machine_id}", "machines", "problem", f"{name}'s changes aren't combined yet", body
+        )
+    else:
+        body = told or f"What changed on {name} while it served Mu3Lab by itself is on {home_name} too now."
+        alert = Alert(
+            f"machines:synced:{machine_id}", "machines", "info", f"{home_name} and {name} are in step again", body
+        )
+    alert = dataclasses.replace(alert, link="/settings/machines")
+    fresh = [alert] if store.raise_alert(alert, paths) else []
+    push.deliver(fresh, paths)
+    if state == "done":
+        store.resolve([asking, f"machines:sync:{machine_id}", alert.key], paths)
 
 
 def came_back_diverged(

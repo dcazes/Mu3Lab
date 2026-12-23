@@ -383,7 +383,7 @@ def _present(service: Service, name: str, paths: RuntimePaths, context: str | No
     ).get(service.id, [])
 
 
-def _helper(folder: Path, script: str, *args: str, context: str | None = None) -> list[str]:
+def _helper(folder: Path, script: str, *args: str, context: str | None = None, other: Path | None = None) -> list[str]:
     return [
         "docker",
         *(["--context", context] if context else []),
@@ -396,6 +396,7 @@ def _helper(folder: Path, script: str, *args: str, context: str | None = None) -
         "0:0",
         "-v",
         f"{folder}:/folder",
+        *(["-v", f"{other}:/other:ro"] if other else []),
         HELPER_IMAGE,
         "python",
         "-c",
@@ -404,13 +405,15 @@ def _helper(folder: Path, script: str, *args: str, context: str | None = None) -
     ]
 
 
-def helper_answer(folder: Path, script: str, *args: str, log: Log, context: str | None = None) -> dict:
+def helper_answer(
+    folder: Path, script: str, *args: str, log: Log, context: str | None = None, other: Path | None = None
+) -> dict:
     """Run a short Python ``script`` over ``folder`` (mounted at /folder, as root, no network); its last JSON line.
 
     For reading an app's SQLite files that belong to its container user (``ctl.machines.standby``).
-    Raises DumpFailed when it fails.
+    ``other`` is a second folder, mounted read-only at /other. Raises DumpFailed when it fails.
     """
-    rc, output = actions.docker_cmd(_helper(folder, script, *args, context=context), log, timeout=120)
+    rc, output = actions.docker_cmd(_helper(folder, script, *args, context=context, other=other), log, timeout=120)
     if rc:
         raise DumpFailed(f"Reading {folder.name} failed: {redact(output)[-300:]}")
     return _result(output)
@@ -636,3 +639,26 @@ def load(
                     f"{redact(chr(10).join(errors) or output)[-300:]}"
                 )
             log(f"Loaded {service.name}'s database ({database.service}) from its backup.")
+
+
+def run_sql(service: Service, root: Path, text: str, log: Log, paths: RuntimePaths | None = None) -> str:
+    """Run SQL in the app's own Postgres database and return what it printed; nothing of either is logged.
+
+    A stopped database is started alone for it and stopped again after. It stops at the first error,
+    so a transaction that fails leaves everything as it was. Raises DumpFailed.
+    """
+    chosen = [item for item in databases(service, root, paths) if item.engine == "postgres"]
+    if not chosen:
+        raise DumpFailed(f"{service.name} has no database that Mu3Lab can ask.")
+    command = (
+        'exec psql -X -q -tA -v ON_ERROR_STOP=1 --username="${POSTGRES_USER:-postgres}" '
+        '--dbname="${POSTGRES_DB:-postgres}"'
+    )
+    with _Containers(service, root, chosen[:1], log, keep=False) as containers:
+        argv = containers.compose("exec", "-T", chosen[0].service, "sh", "-c", command)
+        rc, output = actions.docker_cmd_stdin(argv, text, _quiet, timeout=300, env=containers.env)
+    if rc:
+        # The first line only: what follows can quote the statement, and with it a password's hash.
+        reason = next((line for line in output.splitlines() if "ERROR" in line), "it gave no reason")
+        raise DumpFailed(f"{service.name}'s database refused a change: {redact(reason)[:300]}")
+    return output

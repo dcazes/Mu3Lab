@@ -155,6 +155,7 @@ class Agent:
         from ctl.machines import (
             become_home,
             home_guard,
+            own_version,
             passphrase,
             versions,  # imported here: it reads the store, which this process rarely needs
         )
@@ -169,6 +170,8 @@ class Agent:
             "diverged": home_guard.diverged(self.paths.root),
             # Home's copy is still here to stand in from: a takeover that was undone used it up.
             "copy": (self.paths.root / INCOMING / "mu3lab.db").is_file(),
+            # It served Mu3Lab itself meanwhile: combined before anything replaces it (plan 16.16). "" when not.
+            "own_version": own_version.waiting(self.paths),
             # It may stand in (it holds the passphrase's hash), and whether it is doing so at this moment.
             "stand_in": (self.paths.state / passphrase.FILE).is_file(),
             "taking_over": become_home.starting(self.paths),
@@ -513,14 +516,14 @@ class Agent:
         self.auto_next = now + AUTO_EVERY
         facts, has_hash = self._stand_in_facts()
         if not facts.get("automatic"):
+            reason = "it waits for an administrator (Settings > Machines)." if facts else "it has no copy of the home."
+            self._say_why(reason)
             return False
         reason = stand_in_page.offer(facts, now - self.home_heard, has_hash, self._stand_in_busy())
         if not reason:
             reason = self._doubt(facts)
         if reason:
-            if reason != self.auto_reason:
-                print(f"Not standing in by itself: {reason}", file=sys.stderr, flush=True)
-            self.auto_reason = reason
+            self._say_why(reason)
             return False
         from ctl.machines import stand_in
 
@@ -534,6 +537,12 @@ class Agent:
             print(f"Standing in couldn't start: {exc}", file=sys.stderr, flush=True)
             return False
         return True
+
+    def _say_why(self, reason: str) -> None:
+        """Once for each reason: a takeover that never comes must not be silent in the log."""
+        if reason != self.auto_reason:
+            print(f"Not standing in by itself: {reason}", file=sys.stderr, flush=True)
+        self.auto_reason = reason
 
     def _doubt(self, facts: dict[str, Any]) -> str:
         """Why the home may not really be off, or couldn't be replaced now; "" when there is no doubt."""

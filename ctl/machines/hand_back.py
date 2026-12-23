@@ -12,7 +12,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import make_home, registry
+from ctl.machines import make_home, registry, sync
 from ctl.store import records
 from ctl.store.control_state import ControlState
 
@@ -81,6 +81,8 @@ def tick(
     back = _time(usual.state_since) if usual else None
     if usual is None or back is None or now - back < QUIET or busy(paths):
         return ""
+    if sync.unanswered(usual, paths):
+        return ""  # moving combines the two first (plan 16.16), and that waits for an administrator's choice
     tried = records.get(*TRIED, paths)
     last = _time(tried.get("at")) if tried.get("machine") == usual.id else None
     if last and now - last < RETRY:
