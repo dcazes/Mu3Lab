@@ -194,6 +194,19 @@ def rejoin(paths: Any, log: Log, seconds: float = REJOIN_WAIT, sleep: Callable[[
 # ---------------------------------------------------------------- stepping down
 
 
+def _let_newer_home_in(paths: Any, kit: Path, log: Log) -> None:
+    """Allow home's key in from the newer home. The kit did when it was written, but an undone move takes it out."""
+    from ctl.machines import join, make_home
+
+    try:
+        address = json.loads((kit / "agent.json").read_text(encoding="utf-8"))["home_tailnet_ip"]
+        # The saved key, never a new one: the newer home has this same pair.
+        key = (join.ssh_dir(paths) / "id_ed25519.pub").read_text(encoding="utf-8")
+        make_home.authorize_key(paths, address, key=key)
+    except (OSError, ValueError, KeyError) as exc:  # two homes are worse: step down anyway
+        log(f"The newer home couldn't be let in to this machine's apps: {exc}")
+
+
 def _stopped_apps(paths: Any) -> list[dict[str, Any]]:
     """This machine's own apps that were running when Mu3Lab was turned off here, with their chat connectors.
 
@@ -226,6 +239,7 @@ def step_down(paths: Any, generation: int, log: Log, *, finish: Callable[[Any, L
     if not (kit / "agent.json").is_file():
         raise RuntimeError("This machine can't become an ordinary machine: it has no kit from setting up standing in.")
     log("Another machine served Mu3Lab while this one was off: stepping down.")
+    _let_newer_home_in(paths, kit, log)
     apps = _stopped_apps(paths)
     core_move.stop_core(log, paths)
     staged = paths.root / "state.stepping-down"
