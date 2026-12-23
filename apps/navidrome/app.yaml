@@ -16,7 +16,7 @@ widgets:
   refresh_seconds: 900
   largest: [12, 10]
   start: [4, 4]
-version: v0.64.2
+version: "0.66.0"
 upstream: navidrome/navidrome
 # A big library Settings > Storage can move to another drive (ctl/drives/libraries.py).
 libraries:

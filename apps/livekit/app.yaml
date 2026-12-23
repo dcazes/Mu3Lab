@@ -23,7 +23,7 @@ widgets:
   needs_running: false
   largest: [12, 8]
   start: [4, 3]
-version: "v1.13.11"
+version: "1.14.1"
 upstream: livekit/livekit
 depends_on:
 - litellm

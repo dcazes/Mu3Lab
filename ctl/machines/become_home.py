@@ -164,6 +164,15 @@ def _build_dashboard(paths: RuntimePaths, log: Log) -> None:
         raise BecomeHomeError(f"The dashboard couldn't be built here: {result.get('error', '')}")
 
 
+def _install_vault_tool(paths: RuntimePaths, log: Log) -> None:
+    """The Bitwarden CLI this version pins: an older one can't open accounts a newer Vaultwarden makes."""
+    from ctl.host import toolchain
+
+    code, output = toolchain.ensure_bw(ROOT)
+    if code:
+        raise BecomeHomeError(f"The Bitwarden tool couldn't be installed here: {output[-300:]}")
+
+
 def _download_images(paths: RuntimePaths, log: Log) -> None:
     """Download the core apps' images, so starting them later waits for nothing."""
     from ctl.catalog.registry import load
@@ -462,6 +471,7 @@ class Effects:
 
     prepare_units: Callable[[RuntimePaths, Log], None] = _prepare_units
     build_dashboard: Callable[[RuntimePaths, Log], None] = _build_dashboard
+    install_vault_tool: Callable[[RuntimePaths, Log], None] = _install_vault_tool
     download_images: Callable[[RuntimePaths, Log], None] = _download_images
     connect: Callable[[RuntimePaths, list[registry.Machine], str, Log], None] = _connect
     render_core: Callable[[RuntimePaths, Log], None] = _render_core
@@ -833,11 +843,12 @@ def _run_steps(
 
 
 def prepare(paths: RuntimePaths, log: Log, fx: Effects | None = None) -> None:
-    """Get this machine ready while Mu3Lab still runs at home: the units (not started), the dashboard and the images."""
+    """Get this machine ready while Mu3Lab still runs at home: the units (not started), the dashboard, the Bitwarden tool and the images."""
     fx = fx or Effects()
     steps = (
         ("units", "Setting up the dashboard's services", lambda run: run.fx.prepare_units(run.paths, run.log)),
         ("dashboard", "Building the dashboard", lambda run: run.fx.build_dashboard(run.paths, run.log)),
+        ("vault_tool", "Installing the Bitwarden tool", lambda run: run.fx.install_vault_tool(run.paths, run.log)),
         ("images", "Downloading the apps", lambda run: run.fx.download_images(run.paths, run.log)),
     )
     _run_steps("prepare", steps, Run(paths, {}, log, fx))

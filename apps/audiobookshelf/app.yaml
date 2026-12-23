@@ -15,8 +15,8 @@ widgets:
   refresh_seconds: 1800
   largest: [12, 8]
   start: [4, 3]
-version: "v2.38.0"
-upstream: advplyr/audiobookshelf
+version: "3.0.1"
+upstream: audiobookshelf/audiobookshelf
 media:
 - name: audiobooks
   purpose: Your audiobook files, one folder per book (for example Author/Title/files).

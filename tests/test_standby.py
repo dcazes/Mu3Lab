@@ -185,6 +185,14 @@ class Fingerprint(Case):
         self.state.set_home_settings("dak", hand_back="auto")
         self.assertNotEqual(self.part(), again)
 
+    def test_homes_own_new_address_counts_and_another_machines_does_not(self) -> None:
+        # The stand-in looks for home at the address in its copy before it takes over.
+        before = self.part()
+        self.state.set_machine("box", lan_ip="192.168.68.50")
+        self.assertEqual(self.part(), before)
+        self.state.set_machine("home", lan_ip="192.168.68.72")
+        self.assertNotEqual(self.part(), before)
+
     def test_a_part_that_cannot_be_read_counts_as_changed(self) -> None:
         with (
             patch.object(standby, "_vault_part", side_effect=OSError("no docker")),

@@ -50,10 +50,10 @@ mu3lab_sync_python() {
   (cd "$ROOT" && "$MU3LAB_UV" sync --frozen --no-dev --quiet)
 }
 
-MU3LAB_BW_VERSION="2026.5.0"
+MU3LAB_BW_VERSION="2026.11.2"
 declare -A MU3LAB_BW_SHA256=(
-  [x86_64]="5ddbf5383bec9c71613d7b699ffa5249b5e7b68b2a3d15b4c75738ba8a8f9a19"
-  [aarch64]="5b744b976ab49400c8b4470b1db51c2911e66cdd7a8398ad36a5ab6a85568d27"
+  [x86_64]="977bd4e52e0164285cd0567fc1767d5ce768eb325ca3cf6fde07ae0782f480c1"
+  [aarch64]="194bb99a8c676440568a432d7411268e4cab5f8eed5a72facf21645f6f2e8730"
 )
 mu3lab_ensure_bw() {
   local arch expected archive work binary
@@ -64,8 +64,8 @@ mu3lab_ensure_bw() {
   fi
   expected="${MU3LAB_BW_SHA256[$arch]:-}"
   [[ -n "$expected" ]] || { echo "Bitwarden does not support this processor." >&2; return 1; }
-  archive="bw-linux-$MU3LAB_BW_VERSION.zip"
-  [[ "$arch" != aarch64 ]] || archive="bw-linux-arm64-$MU3LAB_BW_VERSION.zip"
+  archive="bw-bit-linux-$MU3LAB_BW_VERSION.zip"
+  [[ "$arch" != aarch64 ]] || archive="bw-bit-linux-arm64-$MU3LAB_BW_VERSION.zip"
   work="$(mktemp -d)"
   if ! curl -fsSL "https://github.com/bitwarden/clients/releases/download/cli-v$MU3LAB_BW_VERSION/$archive" -o "$work/bw.zip"; then
     rm -rf "$work"; return 1

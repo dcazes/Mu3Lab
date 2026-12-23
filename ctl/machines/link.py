@@ -728,12 +728,13 @@ def refresh_remote(
     # The remote Docker reads the compose file and the Caddyfiles from its own disk, at this same path.
     _copy_text(SOURCE / COMPOSE_FILE, folder / COMPOSE_FILE)
     try:
-        agent_client.sync_folder(machine, folder.name, paths, client=client)
+        # A folder that was replaced there took the running containers' mounts with it: they are made again.
+        replaced = agent_client.sync_folder(machine, folder.name, paths, client=client)
     except (agent_client.MachineUnreachable, agent_client.MachineAsleep):
         _forget_files(folder)
         raise
     code, output = actions.compose_up(
-        folder, log, timeout=600, env=plan.env, extra_files=[folder / PEERS], recreate=changed
+        folder, log, timeout=600, env=plan.env, extra_files=[folder / PEERS], recreate=changed or replaced
     )
     if code != 0:
         _forget_files(folder)

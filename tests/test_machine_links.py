@@ -44,6 +44,7 @@ class LinkCase(unittest.TestCase):
         SecretStore(self.paths).put("machine:power-pc", HOME_TOKEN_NAME, POWER_TOKEN)
         self.apps: list[App] = []
         self.sent: list[tuple[str, str]] = []
+        self.replaced = False  # whether the other machine replaces the folder it is sent
         self.up: list[dict[str, Any]] = []
         for target, value in (
             ("ctl.machines.link.join_token", lambda paths=None: "i" * 64),
@@ -61,6 +62,7 @@ class LinkCase(unittest.TestCase):
 
     def sync(self, machine, name, paths, **options):
         self.sent.append((machine.id, name))
+        return self.replaced
 
     def add(
         self, app_id: str, *, port: int, services: dict[str, dict] | None = None, where: str = "home", **fields: Any
@@ -414,6 +416,15 @@ class RefreshAllTests(LinkCase):
         )
         self.assertEqual([call["recreate"] for call in self.up], [False, False])
         self.assertEqual(self.sent, [("power-pc", "mu3lab-link-power-pc")])
+
+    def test_a_folder_replaced_on_the_other_machine_takes_its_containers_with_it(self) -> None:
+        # Their mounts are the old folder's: after the next resend it is deleted, and the logs can't be opened.
+        self.populate()
+        link.refresh_all(paths=self.paths, catalog=self.catalog)
+        self.up.clear()
+        self.replaced = True
+        link.refresh_all(paths=self.paths, catalog=self.catalog, resend=True)
+        self.assertEqual([call["recreate"] for call in self.up], [False, True])
 
     def test_a_machine_becoming_home_stops_its_own_link_and_can_start_it_again(self) -> None:
         ran: list[list[str]] = []

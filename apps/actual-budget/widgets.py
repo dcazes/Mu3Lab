@@ -19,8 +19,9 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
+import httpx
 from actual import Actual
-from actual.exceptions import ActualError, AuthorizationError
+from actual.exceptions import ActualError
 from actual.queries import create_transaction, get_accounts, get_budgets, get_categories, get_transactions
 
 from ctl.chat import person_connectors
@@ -143,7 +144,10 @@ def _with_budget(ctx: WidgetContext, work: Any) -> Any:
                     return work(actual)
                 finally:
                     actual.__exit__(None, None, None)
-        except AuthorizationError:
+        except httpx.HTTPStatusError as exc:
+            # actualpy passes on Actual's own "not signed in" (401), not its AuthorizationError.
+            if exc.response.status_code != 401:
+                raise WidgetError("Actual Budget did not give your budget.") from None
             if attempt:
                 break
             token = _mint(ctx)

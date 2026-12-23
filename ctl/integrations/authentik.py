@@ -13,6 +13,7 @@ import base64
 import hashlib
 import json
 import secrets
+import string
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -44,7 +45,8 @@ class AuthentikError(RuntimeError):
 
 def password_hash(password: str, *, salt: str | None = None, iterations: int = PBKDF2_ITERATIONS) -> str:
     """The ``pbkdf2_sha256`` hash Authentik accepts in ``AUTHENTIK_BOOTSTRAP_PASSWORD_HASH``."""
-    salt = salt or secrets.token_urlsafe(16).replace("-", "").replace("_", "")[:22]
+    # Django's own salt: 22 letters and digits. Authentik 2026.11 refuses to start with a shorter one.
+    salt = salt or "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(22))
     digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt.encode(), iterations)
     return f"pbkdf2_sha256${iterations}${salt}${base64.b64encode(digest).decode()}"
 
@@ -136,7 +138,8 @@ class Authentik:
         except httpx.HTTPError as exc:
             raise AuthentikError(f"Authentik could not be reached ({type(exc).__name__}).") from None
         result = response.json() if response.content else {}
-        if response.status_code >= 400 or not result.get("success"):
+        # Since 2026.11 "success" only means valid, and "imported" says it was applied.
+        if response.status_code >= 400 or not result.get("imported", result.get("success")):
             logs = [
                 log
                 for log in result.get("logs", [])

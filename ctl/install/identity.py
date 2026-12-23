@@ -272,8 +272,12 @@ def _authentik_check(ctx: dict) -> dict:
 
 def _authentik_compose_env(account: dict, log) -> dict[str, str]:
     """Generate first-start settings before starting Authentik; never log values."""
+    host = _tailscale_dns_name_for_install()
     env_file, added = ensure_authentik_env(
-        RuntimePaths().root, email=account["email"], password_hash=password_hash(account["password"])
+        RuntimePaths().root,
+        email=account["email"],
+        password_hash=password_hash(account["password"]),
+        base_url=common.tailnet_https_origin(host, common.AUTHENTIK_SERVE_PORT).rstrip("/") if host else "",
     )
     if added:
         log("generated Authentik runtime configuration: " + ", ".join(added))

@@ -2,10 +2,11 @@ schema_version: 1
 data_scope: operator_only
 delegation: none
 server: outline-builtin
-revision: v1.13.0
+revision: v1.14.1
 reviewed_at: '2026-12-23'
 guidance: |
-  Search with list_documents, then read a document with fetch before quoting or changing it. To change part
+  Search with list_documents, then read a document with fetch before quoting or changing it; a long document
+  comes in parts, so ask for the next one before saying something is not in it. To change part
   of a document use update_document in patch mode, which keeps the rest as it is; replacing the whole text
   can lose formatting. Do not repeat the title as a heading in the text. Ask which collection a new document
   goes in; the person's own collection is seen only by them, and most others by the household. A deleted
@@ -22,6 +23,9 @@ categories:
   - id: comments
     title: Comments
     summary: Read, write, change and delete comments, and find people to mention.
+  - id: notifications
+    title: Notifications
+    summary: Read your mentions, replies, page changes and access requests, and mark them read or archive them.
   # Off at first: it decides who can see a whole set of pages, and deleting one takes its pages with it.
   - id: collection_setup
     title: Changing collections
@@ -45,6 +49,8 @@ tools:
   create_comment: {category: comments, access: write}
   update_comment: {category: comments, access: write}
   delete_comment: {category: comments, access: write}
+  list_notifications: {category: notifications, access: read}
+  update_notifications: {category: notifications, access: write}
   create_collection: {category: collection_setup, access: write}
   update_collection: {category: collection_setup, access: write}
   delete_collection: {category: collection_setup, access: write}
