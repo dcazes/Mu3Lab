@@ -2793,6 +2793,11 @@ page, a minute after Authentik had started; it takes minutes, so the machine wit
 check now only says so. While it was being undone, the worker took the address back again: `take_back` now leaves
 the names alone until a takeover is certain. A core app's chat connectors stop and start with it.
 
+Also found then: opening the private addresses asked Docker about every app on the silent machine (6 minutes with
+28 apps); commands for a machine known to be off fail at once now. Turn off from the dashboard moved home but turned
+nothing off: the old home's worker dropped the waiting choices while the move was still copying. Every copy carried
+6 GB of Kopia's cache and logs, checked byte by byte while Mu3Lab was paused; those stay where they are.
+
 A computer turned off from the dashboard with no other one on still starts with the wake page: someone presses
 Turn on.
 

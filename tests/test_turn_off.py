@@ -9,7 +9,7 @@ import json
 import subprocess
 import tempfile
 import unittest
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -146,6 +146,30 @@ class Carrying(Case):
             done = turn_off.carry_out_pending(self.paths, client=lambda _m, _p: agent, now=late)
         self.assertEqual(done, "failed")
         self.assertEqual(records.get(*turn_off.PENDING, self.paths), {})
+
+    def test_the_old_home_leaves_them_alone_while_it_is_still_moving(self) -> None:
+        """Its worker runs through the first copy, for minutes: it dropped them, so nothing was turned off (2026-12-24)."""
+        from ctl.machines import make_home
+
+        asked = datetime(2026, 12, 24, 8, 22, tzinfo=UTC)
+        pending = {"choices": {"big": "stop"}, "after_home": "small", "from": "big", "at": asked.isoformat()}
+        records.put(*turn_off.PENDING, pending, self.paths)
+        moving, over = {"started_at": asked.isoformat()}, "rolled_back"
+        for active, record, minutes, done in (
+            (False, {}, 1, "waiting"),  # the move is only just being planned
+            (False, {"started_at": "2026-12-01T10:00:00+00:00", "state": over}, 1, "waiting"),  # an earlier move
+            (True, moving | {"state": "running"}, 40, "waiting"),
+            (False, moving | {"state": over}, 1, "cancelled"),
+        ):
+            with (
+                self.subTest(done=done, active=active),
+                patch.object(make_home, "_unit_active", return_value=active),
+                patch.object(make_home, "read_record", return_value=record),
+                patch("ctl.alerts.checks.turn_off_cancelled"),
+            ):
+                now = asked + timedelta(minutes=minutes)
+                self.assertEqual(turn_off.carry_out_pending(self.paths, now=now), done)
+                self.assertEqual(records.get(*turn_off.PENDING, self.paths) == {}, done == "cancelled")
 
     def test_a_home_the_choices_were_not_meant_for_drops_them_and_says_so(self) -> None:
         records.put(*turn_off.PENDING, {"choices": {"big": "stop"}, "after_home": "small"}, self.paths)

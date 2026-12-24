@@ -628,6 +628,13 @@ class StandingInTests(BecomeHomeCase):
         standing_in.assert_called_once()
         self.assertNotIn("alert", self.fx.calls)
 
+    def test_nothing_is_left_of_the_kept_copy_that_a_later_takeover_could_read(self) -> None:
+        """SQLite would apply a journal left beside the next copy's database to it."""
+        for ending in ("-wal", "-shm"):
+            (self.paths.root / "state.incoming" / f"{become_home.COPY_DATABASE}{ending}").write_bytes(b"old")
+        self.stand_in()
+        self.assertEqual([path.name for path in self.paths.state.glob(f"{become_home.COPY_DATABASE}*")], [])
+
     def copy_waits_as_it_came(self) -> None:
         """This machine is as it was, and the copy can be stood in from again."""
         self.assertEqual((self.paths.state / "own-only.txt").read_text(), "mine")
