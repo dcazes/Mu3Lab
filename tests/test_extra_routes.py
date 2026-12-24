@@ -16,6 +16,7 @@ from unittest import mock
 from pydantic import ValidationError
 
 from ctl.catalog.registry import load as load_registry
+from ctl.engine import routes
 from ctl.engine.project import Facts, lookup_for
 from ctl.engine.routes import _block, render, upstream_auth_name
 from ctl.engine.service_state import tailnet_ip, tailnet_online
@@ -23,6 +24,7 @@ from ctl.host.runtime import RuntimePaths
 from ctl.household.identity import gate_blueprint
 from ctl.manifest import catalog
 from ctl.manifest.models import AppManifest
+from ctl.store.control_state import ControlState
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -204,6 +206,31 @@ class FactTests(unittest.TestCase):
         for broken in (run("", 1), run("nonsense"), run("[]"), run('{"Self": null, "Peer": null}')):
             self.assertIsNone(tailnet_online(run=broken))
             self.assertIsNone(tailnet_online("n2", run=broken))
+
+
+class InstalledApps(unittest.TestCase):
+    def test_an_app_recorded_as_installed_is_not_asked_for_again(self) -> None:
+        """Asking takes seconds for each app on a machine that is off: a takeover lost six minutes to it (2026-12-24)."""
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        paths = RuntimePaths(Path(folder.name) / "mu3lab")
+        paths.state.mkdir(parents=True)
+        state = ControlState(paths.state / "mu3lab.db")
+        state.set_installation("immich", "running", manifest_version="1")
+        asked: list[str] = []
+
+        def look(service, _dns_name: str, _root: Path) -> dict[str, str]:
+            asked.append(service.id)
+            return {"state": "running" if service.id == "mealie" else "planned"}
+
+        with (
+            mock.patch.object(ControlState, "runtime", return_value=state),
+            mock.patch.object(routes, "service_status", look),
+            mock.patch.object(routes, "tailnet_dns_name", return_value="y"),
+        ):
+            found = {service.id for service in routes._generated_services(load_registry(), ROOT)}
+        self.assertEqual(found, {"immich", "mealie"})  # one that only runs, without a record, still counts
+        self.assertNotIn("immich", asked)
 
 
 if __name__ == "__main__":
