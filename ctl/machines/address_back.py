@@ -19,7 +19,7 @@ from dataclasses import replace
 from ctl.engine.service_state import tailnet_online
 from ctl.host import resource_locks
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import home_address, home_guard, readdress, registry, stand_in_page
+from ctl.machines import become_home, home_address, home_guard, readdress, registry, stand_in_page
 from ctl.sharing import tailscale_share
 from ctl.store import records
 from ctl.store.control_state import ControlState
@@ -64,6 +64,9 @@ def _take_back(wanted: str, paths: RuntimePaths, log: Log, serving: bool) -> str
     home, holder, mine = lost
     # Before this machine is connected itself, every other one looks off and can't be asked.
     if tailnet_online() is not True or home_guard.taking_over(paths) or home_guard.check(paths):
+        return "wait"
+    # This machine is taking over, and may still undo that: the names are that program's until it is done.
+    if become_home.starting(paths) or (paths.state / become_home.COPY_DATABASE).is_file():
         return "wait"
     off = tailnet_online(holder.node_id) is False and not stand_in_page.answers(holder.lan_ip, 22)
     if not off and not _serves_nothing(holder, wanted):

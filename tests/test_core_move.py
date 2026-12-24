@@ -228,6 +228,20 @@ class StopAndStartTests(StateCase):
         )
         self.assertFalse((self.paths.state / core_move.STOPPED).exists())
 
+    def test_a_core_apps_chat_connector_stops_and_starts_with_it(self) -> None:
+        connector = {"name": "reader", "project": "mu3lab-mcp-kopia-reader", "rank": power.CONNECTORS, "level": 0}
+        other = {"name": "photos-mcp", "project": "mu3lab-mcp-immich", "rank": power.CONNECTORS, "level": 0}
+
+        def call(services, events):
+            core_move.stop_core(lambda _line: None, self.paths, services=services)
+            core_move.start_core(lambda _line: None, self.paths, services=services)
+
+        with patch.object(StopAndStartTests, "CONTAINERS", [connector, other, *self.CONTAINERS]):
+            events = self.run_with_fakes(call)
+        self.assertLess(events.index("docker stop reader"), events.index("docker stop kopia"))
+        self.assertGreater(events.index("docker start reader"), events.index("docker start kopia"))
+        self.assertNotIn("photos-mcp", " ".join(events))
+
     def test_start_with_nothing_stopped_does_nothing(self) -> None:
         lines: list[str] = []
         core_move.start_core(lines.append, self.paths, services=[])

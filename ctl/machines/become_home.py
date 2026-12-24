@@ -54,6 +54,7 @@ RENAMED = "standing-in.names.json"
 # What the agent needs, carried into the state that replaces it.
 KEEP = ("agent.json", "agent.token", RECORD, RENAMED)
 BACKUPS_ON = ("machines", "backups-on")  # records: where Kopia is while it isn't on home (plan 16.6)
+SIGN_IN_WAIT = 180  # seconds sign-in gets to publish the vault's sign-in: it has only just started
 AGENT_STOP_DELAY = 15  # seconds: the answer to home goes out before the agent stops
 OLD_FIELDS = frozenset(
     [
@@ -308,6 +309,7 @@ def _refresh_links(paths: RuntimePaths, log: Log) -> None:
 
 def _verify(paths: RuntimePaths, log: Log) -> None:
     """The dashboard answers, and each core app here passes its health check and its sign-in check."""
+    from ctl.backup import backup_service
     from ctl.engine.service_state import tailnet_dns_name
     from ctl.install import tailscale
     from ctl.lifecycle.health import wait_healthy
@@ -324,9 +326,15 @@ def _verify(paths: RuntimePaths, log: Log) -> None:
         port = service.private_https_port
         if port and tailscale._serve_port_check(str(port))["status"] != "ok":
             raise BecomeHomeError(f"{service.name}'s private address isn't open.")
+        # Nobody needs the backups' page to use Mu3Lab, and Authentik can take minutes to guard it after a start:
+        # that never undoes a new home. Mu3Lab checks every app's sign-in again regularly.
+        backups = service.id == backup_service.service_id()
         try:
-            verify_sign_in(service.id, host, log, patience=0)
+            verify_sign_in(service.id, host, log, patience=0 if backups else SIGN_IN_WAIT)
         except SignInError as exc:
+            if backups:
+                log(f"Signing in to {service.name} isn't ready yet: {exc}")
+                continue
             raise BecomeHomeError(f"Signing in to {service.name} doesn't work yet: {exc}") from exc
 
 
