@@ -409,6 +409,8 @@ def tick(
     for machine in machines:
         if not should_look(copy_every, machine, at.get(machine.id), now) or sync.unanswered(machine, paths):
             continue
+        if join.machine_job_active(paths):
+            break  # a copy would be refused now: look at the next pass, not an interval later
         seen = seen if seen is not None else fingerprint_of(paths, log=log)
         at[machine.id] = now.isoformat(timespec="seconds")
         records.put(*LOOKED, {"at": at, "fingerprint": seen}, paths)
