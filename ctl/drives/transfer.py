@@ -15,6 +15,8 @@ to it:
 - the secret is made fresh for each copy and reaches each container through its environment into a
   file inside it, so it is never on a command line (``docker`` is given the variable's name only);
 - the receiver is always stopped when the copy ends, whether it worked or not.
+
+Starting and stopping one takes seconds each time: ``receiving`` keeps one open for several copies.
 """
 
 from __future__ import annotations
@@ -25,8 +27,9 @@ import secrets
 import shlex
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 from typing import NamedTuple
 
@@ -70,6 +73,17 @@ class Endpoint(NamedTuple):
     @property
     def context(self) -> str | None:
         return context_of(self.machine)
+
+
+class _Door(NamedTuple):
+    """A receiver that is open: where it listens, its secret, and the module of each place it takes."""
+
+    address: str
+    secret: str
+    modules: dict[tuple[str | None, Path | str], str]
+
+
+_open_door: ContextVar[_Door | None] = ContextVar("open_door", default=None)
 
 
 def context_of(machine: Machine | None) -> str | None:
@@ -227,7 +241,9 @@ def copy(source: Endpoint, target: Endpoint, log: Log, *, final: bool, exclude: 
     only has the changes left to send, and the wording of the log is the difference. ``exclude``
     names paths (rsync patterns, such as ``/marker``) that are never copied or deleted at the target.
     """
-    _prepare(target, log)
+    door = _open_door.get()
+    if door is None or (target.context, target.place) not in door.modules:  # an open receiver has the place already
+        _prepare(target, log)
     log("Copying what changed meanwhile." if final else "Copying while the apps keep working. This can take a while.")
     # The last copy compares times to the nanosecond: rsync's whole seconds miss a change made right after a copy.
     flags = [*_flags(exclude), *(["--modify-window=-1"] if final else [])]
@@ -425,11 +441,24 @@ def _rsync(
             name=name,
             accept=accept,
         )
-    secret = secrets.token_urlsafe(32)
+    door = _open_door.get()
+    if door and (module := door.modules.get((target.context, target.place))):
+        return _send(source, flags, door, module, log, timeout=timeout, name=name, first=listed, accept=accept)
     # The receiver stays writable even for the comparison: rsync's server refuses any push into a
     # read-only module, a dry run included, and a dry run writes nothing.
-    with _receiver(source, target, secret, log) as address:
-        return _send(source, flags, address, secret, log, timeout=timeout, name=name, first=listed, accept=accept)
+    with _receiver(source.machine, [target], log) as door:
+        return _send(source, flags, door, MODULE, log, timeout=timeout, name=name, first=listed, accept=accept)
+
+
+@contextmanager
+def receiving(source: Machine | None, targets: Iterable[Endpoint], log: Log) -> Iterator[None]:
+    """One receiver for every copy and comparison from ``source`` to these places on one other machine, until it ends."""
+    with _receiver(source, list(dict.fromkeys(targets)), log) as door:
+        token = _open_door.set(door)
+        try:
+            yield
+        finally:
+            _open_door.reset(token)
 
 
 def _address(machine: Machine | None) -> str:
@@ -444,41 +473,47 @@ def _address(machine: Machine | None) -> str:
 
 
 @contextmanager
-def _receiver(source: Endpoint, target: Endpoint, secret: str, log: Log) -> Iterator[str]:
-    """An rsync server on the target machine for this copy only; yields the address it listens on."""
-    listen, allowed = _address(target.machine), _address(source.machine)
+def _receiver(source: Machine | None, targets: list[Endpoint], log: Log) -> Iterator[_Door]:
+    """An rsync server on the targets' machine for this copy only, with a module for each place."""
+    listen, allowed, secret = _address(targets[0].machine), _address(source), secrets.token_urlsafe(32)
+    folders = {f"{MODULE}{number or ''}": f"/to{number or ''}" for number in range(len(targets))}
     name = f"mu3lab-move-{secrets.token_hex(4)}"
     # rsync's default chroot stays on: without it the server rewrites every symlink it receives.
     lines = [
         f"port = {RSYNC_PORT}",
         f"address = {listen}",
         "pid file = /tmp/rsyncd.pid",
-        f"[{MODULE}]",
-        "path = /to",
-        "read only = false",
-        "uid = 0",
-        "gid = 0",
-        f"auth users = {USER}",
-        "secrets file = /tmp/rsyncd.secrets",
-        f"hosts allow = {allowed}",
-        "hosts deny = *",
     ]
+    for module, folder in folders.items():
+        lines += [
+            f"[{module}]",
+            f"path = {folder}",
+            "read only = false",
+            "uid = 0",
+            "gid = 0",
+            f"auth users = {USER}",
+            "secrets file = /tmp/rsyncd.secrets",
+            f"hosts allow = {allowed}",
+            "hosts deny = *",
+        ]
     script = (
         "umask 077; "
         f'printf "%s:%s\\n" {USER} "${SECRET_ENV}" > /tmp/rsyncd.secrets; '
         f"printf '%s\\n' {' '.join(shlex.quote(line) for line in lines)} > /tmp/rsyncd.conf; "
         "exec rsync --daemon --no-detach --config=/tmp/rsyncd.conf"
     )
-    context = target.context
+    context = targets[0].context
+    mounts = [(target.place, folder, False) for target, folder in zip(targets, folders.values(), strict=True)]
     try:
         _have_image(context, log)
-        command = _run([(target.place, "/to", False)], network=True, env={SECRET_ENV: ""}, shell=True, detach=name)
+        command = _run(mounts, network=True, env={SECRET_ENV: ""}, shell=True, detach=name)
         rc, output = actions.docker_cmd_stream(
             [*command, "-c", script], log, timeout=300, env={SECRET_ENV: secret}, context=context
         )
         if rc:
             raise TransferError(f"The copy could not start on the other machine: {output.strip()[-400:]}")
-        yield listen
+        places = [(target.context, target.place) for target in targets]
+        yield _Door(listen, secret, dict(zip(places, folders, strict=True)))
     finally:
         # Even a cancelled job must close the door it opened.
         with job_guard.uncancellable():
@@ -488,8 +523,8 @@ def _receiver(source: Endpoint, target: Endpoint, secret: str, log: Log) -> Iter
 def _send(
     source: Endpoint,
     flags: list[str],
-    address: str,
-    secret: str,
+    door: _Door,
+    module: str,
     log: Log,
     *,
     timeout: int,
@@ -504,7 +539,7 @@ def _send(
             *flags,
             "--password-file=/tmp/rsync.pass",
             "/from/",
-            f"rsync://{USER}@{address}:{RSYNC_PORT}/{MODULE}/",
+            f"rsync://{USER}@{door.address}:{RSYNC_PORT}/{module}/",
         ]
     )
     script = (
@@ -523,7 +558,7 @@ def _send(
         timeout=timeout,
         context=source.context,
         network=True,
-        env={SECRET_ENV: secret},
+        env={SECRET_ENV: door.secret},
         name=name,
         accept=accept,
     )

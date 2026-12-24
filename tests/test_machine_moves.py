@@ -197,6 +197,26 @@ class TransferTests(Household):
         sender = next(entry[0][-1] for entry in self.commands if "--password-file=/tmp/rsync.pass" in entry[0][-1])
         self.assertIn("--dry-run --itemize-changes --omit-dir-times --checksum", sender)
 
+    def test_one_receiver_serves_several_copies_and_their_comparisons(self):
+        """Starting and stopping one for each folder made the pause of a move home minutes long (2026-12-24)."""
+        places = (Path("/srv/mu3lab/data/mealie"), "mealie_data")
+        targets = [transfer.Endpoint(self.power, place) for place in places]
+        with transfer.receiving(self.home, [*targets, targets[0]], no_log):
+            for target in targets:
+                source = transfer.Endpoint(self.home, target.place)
+                transfer.copy(source, target, no_log, final=True)
+                transfer.compare(source, target, no_log)
+        ((receiver, _env, _context),) = self.runs("-d")
+        for mount in ("/srv/mu3lab/data/mealie:/to", "mealie_data:/to1"):
+            self.assertEqual(receiver.count(mount), 1)
+        for line in ("[move]", "path = /to", "[move1]", "path = /to1"):
+            self.assertIn(f"'{line}'" if " " in line else line, receiver[-1])
+        sent = [entry[0][-1] for entry in self.commands if "--password-file=/tmp/rsync.pass" in entry[0][-1]]
+        self.assertEqual(["/move1/" in line for line in sent], [False, False, True, True])
+        self.assertEqual(len([entry for entry in self.commands if entry[0][:2] == ["docker", "stop"]]), 1)
+        self.assertFalse([entry for entry in self.commands if "mkdir" in entry[0][-1]])  # mounting makes them
+        self.assertEqual(self.commands[-1][0][:2], ["docker", "stop"])
+
     def test_the_receiver_is_stopped_when_the_copy_fails(self):
         self.answers["other"] = 0
         source = transfer.Endpoint(self.home, Path("/srv/mu3lab/data/mealie"))

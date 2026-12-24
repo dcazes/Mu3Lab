@@ -17,6 +17,7 @@ The decisions are small functions of plain data (``blockers``, ``stale_sources``
 
 from __future__ import annotations
 
+import contextlib
 import functools
 import json
 import math
@@ -880,6 +881,7 @@ class Effects:
     combine: Callable[[Machine, RuntimePaths, Log], bool] = _combine
     copy_core: Callable[..., None] = core_move.copy_core
     compare_core: Callable[..., list[str]] = core_move.compare_core
+    receiving: Callable[..., contextlib.AbstractContextManager[None]] = core_move.receiving
     stop_core: Callable[..., None] = core_move.stop_core
     start_core: Callable[..., None] = core_move.start_core
     jobs_busy: Callable[[RuntimePaths], int] = _active_jobs
@@ -1009,8 +1011,10 @@ def pause(job: Job) -> None:
 
 
 def final_copy(job: Job) -> None:
-    job.fx.copy_core(job.items, job.target, job.log, final=True)
-    if differences := job.fx.compare_core(job.items, job.target, job.log):
+    with job.fx.receiving(job.items, job.target, job.log):
+        job.fx.copy_core(job.items, job.target, job.log, final=True)
+        differences = job.fx.compare_core(job.items, job.target, job.log)
+    if differences:
         raise MakeHomeError(f"What was copied to {job.target.name} doesn't match the original: {differences[0]}")
 
 

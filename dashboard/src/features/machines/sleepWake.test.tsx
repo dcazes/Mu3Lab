@@ -136,7 +136,7 @@ describe('the Turn off dialog', () => {
   };
 
   const PLAN = {
-    steps: ['Move home to Power PC first (about a minute)', 'Stop Mu3Lab on Home server (the computer stays on)'],
+    steps: ['Move home to Power PC first (a few minutes)', 'Stop Mu3Lab on Home server (the computer stays on)'],
     warnings: ['Once Power PC is off, only its power button turns it on.'],
     choices: { home: 'stop', 'power-pc': 'keep' },
     move_to: 'power-pc',
@@ -148,7 +148,7 @@ describe('the Turn off dialog', () => {
       path === '/api/v1/power/plan' || path === '/api/v1/power/turn-off' ? PLAN : undefined,
     );
     open([HOME, { ...POWER, state: 'on' }]);
-    expect(await screen.findByText('Move home to Power PC first (about a minute)')).toBeInTheDocument();
+    expect(await screen.findByText('Move home to Power PC first (a few minutes)')).toBeInTheDocument();
     expect(screen.getByText('Once Power PC is off, only its power button turns it on.')).toBeInTheDocument();
     // Cancel is where focus starts; each machine's choice is a row of buttons.
     expect(document.activeElement).toHaveTextContent('Cancel');

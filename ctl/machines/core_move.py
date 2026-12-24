@@ -228,6 +228,11 @@ def copy_core(items: list[CoreItem], target: Machine, log: Log, *, final: bool) 
         transfer.copy(source, transfer.Endpoint(target, item.destination), log, final=final, exclude=exclude)
 
 
+def receiving(items: list[CoreItem], target: Machine, log: Log) -> contextlib.AbstractContextManager[None]:
+    """One receiver on the target for every item's last copy and comparison, so the pause stays short."""
+    return transfer.receiving(None, [transfer.Endpoint(target, item.destination) for item in items], log)
+
+
 def compare_core(items: list[CoreItem], target: Machine, log: Log) -> list[str]:
     """Every difference between what was copied and the original, as sentences (empty: identical).
 

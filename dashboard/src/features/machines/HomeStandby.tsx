@@ -371,7 +371,7 @@ export function HandBackBanner() {
     const ok = await confirm({
       title: `Move home back to ${name}?`,
       description:
-        'Sign-in, the vault and this dashboard pause for about a minute, for everyone, while what changed goes back.',
+        'Sign-in, the vault and this dashboard pause for a few minutes, for everyone, while what changed goes back.',
       confirmLabel: 'Move home back',
     });
     if (ok)
@@ -399,7 +399,7 @@ export function HandBackBanner() {
         </>
       }
     >
-      What changed meanwhile goes back with it. Mu3Lab pauses for about a minute.
+      What changed meanwhile goes back with it. Mu3Lab pauses for a few minutes.
       {error && <span className="error-text"> {error}</span>}
     </Callout>
   );
