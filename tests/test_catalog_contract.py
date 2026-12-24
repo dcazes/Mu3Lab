@@ -12,6 +12,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from ctl.manifest import catalog
 
@@ -90,6 +91,19 @@ class CatalogContractTests(unittest.TestCase):
         os.utime(self.apps / "speaches/docker-compose.yml", (later, later))
         with self.assertRaises(catalog.CatalogError):
             catalog.cached(self.apps)
+
+    def test_the_files_are_not_looked_at_for_every_question(self):
+        known = catalog.cached(self.apps)
+        with (
+            patch.object(catalog, "LOOK_AGAIN_SECONDS", 60),
+            patch.object(Path, "glob", side_effect=AssertionError("looked again")),
+        ):
+            self.assertIs(catalog.cached(self.apps), known)
+
+    def test_nobody_waits_while_another_thread_looks(self):
+        known = catalog.cached(self.apps)
+        with catalog._cache_lock:
+            self.assertIs(catalog.cached(self.apps), known)
 
 
 if __name__ == "__main__":

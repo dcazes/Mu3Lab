@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import tempfile
 import threading
 import unittest
@@ -11,6 +12,7 @@ from unittest.mock import patch
 from fastapi.testclient import TestClient
 
 from ctl.api import create_app
+from ctl.api.routes import system
 
 
 class DashboardServingTests(unittest.TestCase):
@@ -57,6 +59,9 @@ class DashboardServingTests(unittest.TestCase):
 
     def test_health_is_available_without_identity(self):
         self.assertTrue(self.client.get("/api/health").json()["ok"])
+
+    def test_health_answers_while_every_thread_is_busy(self):
+        self.assertTrue(inspect.iscoroutinefunction(system.health))
 
 
 class StartupTests(unittest.TestCase):

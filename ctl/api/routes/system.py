@@ -43,7 +43,7 @@ router = APIRouter(prefix="/api/v1", tags=["system"], route_class=ContractRoute)
 
 
 @health_router.get("/health", response_model=models.Health, response_model_exclude_none=True)
-def health() -> models.Health:
+async def health() -> models.Health:  # async: it needs no thread, so it answers while every one is busy
     """Liveness probe used by Caddy, systemd, and the installer."""
     return models.Health.model_validate({"ok": True, "version": __version__})
 
