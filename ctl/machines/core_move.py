@@ -58,6 +58,8 @@ VOLATILE = (
     "takeover.hash",  # a stand-in's own passphrase hash
     STOPPED,
 )
+# Kopia's cache and logs in the state folder: gigabytes that it makes again by itself.
+CACHES = ("/kopia/cache", "/kopia/logs", "/kopia-server/*")
 _SQLITE_HEADER = b"SQLite format 3\x00"
 Kind = Literal["state", "databases", "folder", "volume", "project", "repository"]
 
@@ -115,7 +117,7 @@ def core_items(
     given when the person chose to copy it (it sits on a drive of its own, and is large).
     """
     names = databases(paths.state)
-    volatile = tuple(_glob(name) for name in names) + tuple(f"/{pattern}" for pattern in VOLATILE)
+    volatile = tuple(_glob(name) for name in names) + tuple(f"/{pattern}" for pattern in VOLATILE) + CACHES
     destination = paths.root / INCOMING
     items = [
         CoreItem("state", "", "Mu3Lab's settings and accounts", paths.state, destination, volatile),

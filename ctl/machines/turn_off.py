@@ -33,6 +33,7 @@ CHOICES = ("keep", "stop", "sleep", "shutdown")
 PENDING = ("power", "pending")  # records: choices waiting for the home to have moved
 STOPPED = "power"  # records scope: ``stopped:<machine>`` lists what Stop Mu3Lab stopped there
 FINISH_WAIT = timedelta(minutes=30)  # how long the old home gets to finish handing over before it is turned off
+PLAN_WAIT = timedelta(minutes=5)  # how long the move home was asked to make may take to start
 CHOICES_FILE = "power-choices.json"  # in state/: what the turn-off unit carries out
 
 
@@ -220,6 +221,18 @@ def _handing_over(
         return True
 
 
+def _still_moving(pending: Mapping[str, Any], paths: RuntimePaths, now: datetime) -> bool:
+    """On the old home, whose worker runs until the last copy: whether the move this waits for may still happen."""
+    from ctl.machines import make_home
+
+    if make_home._unit_active():
+        return True
+    asked, record = str(pending.get("at") or ""), make_home.read_record(paths)
+    if not asked or (record.get("state") in {"failed", "rolled_back"} and str(record.get("started_at")) >= asked):
+        return False
+    return now - datetime.fromisoformat(asked) < PLAN_WAIT
+
+
 def carry_out_pending(
     paths: RuntimePaths = RuntimePaths(),
     log: Log = lambda _line: None,
@@ -228,7 +241,7 @@ def carry_out_pending(
     now: datetime | None = None,
 ) -> str:
     """On the home: choices a turn-off left for after its move. Returns what was done ("" for nothing,
-    "waiting" while the old home finishes the move: the next look tries again).
+    "waiting" while the move goes on or the old home finishes it: the next look tries again).
 
     Only the home they were meant for carries them out; any other home (the move failed and the old
     home is back) drops them and says so.
@@ -238,9 +251,9 @@ def carry_out_pending(
     pending = records.get(*PENDING, paths)
     if not pending:
         return ""
-    home, state = registry.home(paths), ControlState.runtime(paths)
+    home, state, now = registry.home(paths), ControlState.runtime(paths), now or datetime.now(UTC)
     meant = pending.get("after_home") == home.id
-    if meant and state and _handing_over(pending, state, paths, client, now or datetime.now(UTC)):
+    if _handing_over(pending, state, paths, client, now) if meant and state else _still_moving(pending, paths, now):
         return "waiting"
     records.delete(*PENDING, paths)
     if not meant:

@@ -611,7 +611,14 @@ def _copy_database(folder: Path) -> None:
     unfinished.chmod(0o600)
     with unfinished.open("rb") as handle:
         os.fsync(handle.fileno())
+    _drop_journal(folder)  # an earlier one's, which SQLite would apply to this one
     os.replace(unfinished, folder / COPY_DATABASE)
+
+
+def _drop_journal(folder: Path) -> None:
+    """What SQLite leaves beside ``COPY_DATABASE`` when it is only read."""
+    for ending in ("-wal", "-shm"):
+        (folder / f"{COPY_DATABASE}{ending}").unlink(missing_ok=True)
 
 
 def _restore_copy(folder: Path) -> None:
@@ -797,6 +804,7 @@ def verify(run: Run) -> None:
 def finish(run: Run) -> None:
     for name in (COPY_DATABASE, RENAMED):
         (run.paths.state / name).unlink(missing_ok=True)
+    _drop_journal(run.paths.state)
     name = registry.get(run.own_id, run.paths).name
     if run.data.get("stand_in"):
         from ctl.alerts import checks

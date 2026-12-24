@@ -106,6 +106,13 @@ class ItemTests(StateCase):
         for name in ("mu3lab.db", "worker.sock", "agent.json", "agent.token", "become-home.json"):
             self.assertIn(f"/{name}", state.exclude)
 
+    def test_the_backups_cache_and_logs_stay_and_their_settings_go(self) -> None:
+        """6 GB of them were copied and compared on every move, while Mu3Lab was paused (2026-12-24)."""
+        exclude = self.items()[0].exclude
+        for made_again in ("/kopia/cache", "/kopia/logs", "/kopia-server/*"):
+            self.assertIn(made_again, exclude)
+        self.assertFalse({"/kopia", "/kopia/repository.config"} & set(exclude))
+
     def test_the_repository_is_an_item_only_when_it_is_given(self) -> None:
         self.assertNotIn("repository", [item.kind for item in self.items()])
         here, there = self.paths.backups, Path("/mnt/b/mu3lab-backups")
