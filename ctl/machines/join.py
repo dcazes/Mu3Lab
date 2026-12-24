@@ -432,6 +432,7 @@ def _block(machine: Machine, folder: Path) -> str:
         "    IdentitiesOnly yes\n"
         f"    UserKnownHostsFile {folder / 'known_hosts'}\n"
         "    StrictHostKeyChecking yes\n"
+        "    ConnectTimeout 5\n"  # a machine that is off says nothing: without this, minutes for each command
         f"# END {machine.context}\n"
     )
 

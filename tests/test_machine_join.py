@@ -333,6 +333,7 @@ class SetupTests(HomeCase):
             f"IdentityFile {ssh / 'id_ed25519'}",
             f"UserKnownHostsFile {ssh / 'known_hosts'}",
             "StrictHostKeyChecking yes",
+            "ConnectTimeout 5",
         ):
             self.assertIn(line, config)
         commands = self.commands()
