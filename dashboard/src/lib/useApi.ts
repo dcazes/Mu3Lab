@@ -65,6 +65,10 @@ export async function apiRemembered<T>(path: string, changed: () => void): Promi
   return last;
 }
 
+// A timer leaves a request under way alone for this long. The server finishes work it was asked for even
+// when the page stops waiting, so asking again sooner than it can answer would only pile work up there.
+const STUCK_AFTER = 30_000;
+
 interface Loaded<T> {
   path: string | null;
   data: T | null;
@@ -76,7 +80,7 @@ interface Loaded<T> {
 /**
  * Fetch a JSON resource, and again whenever the tab comes back into view.
  *
- * ``interval`` re-polls while the tab is visible. Give a function to poll only
+ * ``interval`` re-polls while the tab is visible, once the last request was answered. Give a function to poll only
  * while something is in progress: it receives the latest data and returns the
  * delay, or 0 to stop until the data changes again.
  *
@@ -98,14 +102,14 @@ export function useApi<T>(
   });
   // Only the newest request may update state, so a slow old response never wins.
   const latest = useRef(0);
-  const running = useRef<AbortController | null>(null);
+  const running = useRef<{ controller: AbortController; since: number } | null>(null);
 
   const reload = useCallback(async () => {
     if (!path) return;
     const request = ++latest.current;
-    running.current?.abort();
+    running.current?.controller.abort();
     const controller = new AbortController();
-    running.current = controller;
+    running.current = { controller, since: Date.now() };
     try {
       const result = await api<T>(path, controller.signal);
       if (request !== latest.current) return;
@@ -121,6 +125,8 @@ export function useApi<T>(
           loading: false,
           at: previous.path === path ? previous.at : recalledAt(path),
         }));
+    } finally {
+      if (request === latest.current) running.current = null;
     }
   }, [path]);
 
@@ -137,7 +143,8 @@ export function useApi<T>(
       document.removeEventListener('visibilitychange', shown);
       // Whatever is still on its way belongs to a path no longer shown.
       latest.current += 1;
-      running.current?.abort();
+      running.current?.controller.abort();
+      running.current = null;
     };
   }, [path, reload, fresh]);
 
@@ -146,6 +153,7 @@ export function useApi<T>(
   useEffect(() => {
     if (!path || !delay) return;
     const timer = window.setInterval(() => {
+      if (running.current && Date.now() - running.current.since < STUCK_AFTER) return;
       if (document.visibilityState === 'visible') void reload();
     }, delay);
     return () => window.clearInterval(timer);

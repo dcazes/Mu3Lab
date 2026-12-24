@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import re
 import threading
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -490,12 +491,34 @@ def load(apps_dir: Path = APPS_DIR) -> Catalog:
     return Catalog(apps=tuple(apps))
 
 
-_cache: dict[Path, tuple[tuple[tuple[str, int, int], ...], Catalog]] = {}
+# Looking at every file takes milliseconds alone, but seconds when many threads do it at once, and one
+# page asks for the catalog hundreds of times: the files are looked at again only after this long.
+LOOK_AGAIN_SECONDS = 1.0
+# When the files were last looked at, what they were then, and the catalog they gave.
+_cache: dict[Path, tuple[float, tuple[tuple[str, int, int], ...], Catalog]] = {}
 _cache_lock = threading.Lock()
 
 
 def cached(apps_dir: Path = APPS_DIR) -> Catalog:
-    """``load`` once per process, again only when a manifest file changes."""
+    """``load`` once per process, again only when a manifest file changes (noticed within a second or so)."""
+    hit = _cache.get(apps_dir)
+    if hit and time.monotonic() - hit[0] < LOOK_AGAIN_SECONDS:
+        return hit[2]
+    # One thread looks; the others go on with the catalog they know, or wait when there is none yet.
+    if not _cache_lock.acquire(blocking=hit is None):
+        assert hit is not None
+        return hit[2]
+    try:
+        return _looked_at(apps_dir)
+    finally:
+        _cache_lock.release()
+
+
+def _looked_at(apps_dir: Path) -> Catalog:
+    """The catalog for the files as they are now; the caller holds ``_cache_lock``."""
+    hit = _cache.get(apps_dir)
+    if hit and time.monotonic() - hit[0] < LOOK_AGAIN_SECONDS:
+        return hit[2]  # another thread looked while this one waited
     # Every file load() reads, so a changed compose or review file is seen too (review R25).
     files = [
         path
@@ -503,10 +526,6 @@ def cached(apps_dir: Path = APPS_DIR) -> Catalog:
         for path in sorted(apps_dir.glob(pattern))
     ] + sorted((apps_dir.parent / "platform").glob(f"*/{COMPOSE_FILE}"))
     stamp = tuple((str(path), path.stat().st_mtime_ns, path.stat().st_size) for path in files)
-    with _cache_lock:
-        hit = _cache.get(apps_dir)
-        if hit and hit[0] == stamp:
-            return hit[1]
-        catalog = load(apps_dir)
-        _cache[apps_dir] = (stamp, catalog)
-        return catalog
+    catalog = hit[2] if hit and hit[1] == stamp else load(apps_dir)
+    _cache[apps_dir] = (time.monotonic(), stamp, catalog)
+    return catalog

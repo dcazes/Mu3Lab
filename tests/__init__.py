@@ -16,3 +16,8 @@ os.environ["MU3LAB_RUNTIME_ROOT"] = str(_TEST_HOME / "runtime-root")
 # person's own Docker folder: keep both inside the test directory, away from the live ones.
 tempfile.tempdir = str(_TEST_HOME)
 os.environ["DOCKER_CONFIG"] = str(_TEST_HOME / "docker-config")
+
+from ctl.manifest import catalog  # noqa: E402  (only now: ctl reads the settings above)
+
+# Tests edit an app's files and read them again at once.
+catalog.LOOK_AGAIN_SECONDS = 0

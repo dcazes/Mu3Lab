@@ -41,6 +41,32 @@ describe('useApi (review R22)', () => {
     expect(result.current).toMatchObject({ data: null, loading: false });
   });
 
+  it('polls again only once the last request was answered, or is stuck', async () => {
+    vi.useFakeTimers();
+    try {
+      const answers: (() => void)[] = [];
+      const fetched = vi.fn(
+        (_path: string, _init: RequestInit) =>
+          new Promise<Response>((resolve) => answers.push(() => resolve(new Response('{}', { status: 200 })))),
+      );
+      vi.stubGlobal('fetch', fetched);
+      renderHook(() => useApi('/api/v1/home/board/data?slow', { interval: 700 }));
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(fetched).toHaveBeenCalledTimes(1);
+
+      await act(async () => answers[0]());
+      await act(() => vi.advanceTimersByTimeAsync(700));
+      expect(fetched).toHaveBeenCalledTimes(2);
+
+      // No answer at all (the phone changed networks): given up on, and asked again.
+      await act(() => vi.advanceTimersByTimeAsync(31_000));
+      expect(fetched).toHaveBeenCalledTimes(3);
+      expect(fetched.mock.calls[1][1].signal?.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('opens a page again from its last answer, then shows the fresh one', async () => {
     let count = 0;
     vi.stubGlobal(
