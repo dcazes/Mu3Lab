@@ -180,13 +180,16 @@ def rejoin(paths: Any, log: Log, seconds: float = REJOIN_WAIT, sleep: Callable[[
     Waits for the network, and for a takeover that is under way; with no newer home, the wake page stays.
     """
     from ctl.engine.service_state import tailnet_online
+    from ctl.machines import address_back
 
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         if tailnet_online() and not taking_over(paths):
             if newer := check(paths):
                 step_down(paths, newer[2], log)
-            return bool(newer)
+                return True
+            if address_back.take_back(paths, log, serving=False) != "wait":
+                return False  # the wake page answers at the usual address
         sleep(5)
     return False
 
@@ -366,6 +369,12 @@ def main(argv: list[str]) -> int:
         log(f"{taking} is taking over Mu3Lab. This machine waits.")
         return 1
     if newer is None:
+        try:
+            from ctl.machines import address_back
+
+            address_back.take_back(paths, log)
+        except Exception as exc:  # the worker looks again
+            log(f"Mu3Lab's address couldn't be checked: {exc}")
         return 0
     log(f"Machine {newer[0]} serves Mu3Lab (generation {newer[2]}); this machine steps down instead of starting.")
     _launch_step_down(newer[2])

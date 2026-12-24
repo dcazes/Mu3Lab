@@ -26,12 +26,13 @@ class FakeAgent:
     booted = ""
     lan: ClassVar[dict] = {}
     facts_seen: ClassVar[dict] = {}
+    handing_over = False
 
     def health(self) -> dict:
         self.asked.append(f"health:{self.machine.id}")
         if not self.up.get(self.machine.id, True):
             raise MachineUnreachable(self.machine.name, "timed out")
-        return {"ok": True, "booted_at": FakeAgent.booted, "lan": FakeAgent.lan}
+        return {"ok": True, "booted_at": FakeAgent.booted, "lan": FakeAgent.lan, "handing_over": FakeAgent.handing_over}
 
     def facts(self) -> dict:
         self.asked.append(f"facts:{self.machine.id}")
@@ -142,6 +143,26 @@ class UpkeepTests(unittest.TestCase):
             looked = stack.enter_context(patch.object(upkeep, "record_home_address"))
             upkeep.start(Stopping()).join(10)
         self.assertEqual(looked.call_count, 3)
+
+    def test_nothing_is_copied_to_an_old_home_that_is_still_finishing_the_move(self) -> None:
+        """A copy would land in the folder it is putting its own in, and is for nothing when it is turned off next."""
+        self.add("box", "on")
+        self.addCleanup(setattr, FakeAgent, "handing_over", False)
+        FakeAgent.handing_over = True
+        self.look()
+        self.assertEqual(self.memory.handing_over, {"box"})
+        FakeAgent.handing_over = False
+        self.look()
+        self.assertEqual(self.memory.handing_over, set())
+        for turned_off, copies in (("waiting", 0), ("", 1)):
+            with (
+                patch.object(upkeep.turn_off, "carry_out_pending", return_value=turned_off),
+                patch.object(standby, "tick") as tick,
+                patch.object(upkeep.hand_back, "tick") as back,
+            ):
+                upkeep.after_a_move(upkeep.Memory(handing_over={"box"}))
+            self.assertEqual((tick.call_count, back.call_count), (copies, copies))
+        self.assertEqual(tick.call_args.kwargs["skip"], {"box"})
 
     def test_another_machines_address_follows_the_router_too(self) -> None:
         self.add("box", "on")

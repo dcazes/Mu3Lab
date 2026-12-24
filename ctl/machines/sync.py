@@ -166,7 +166,7 @@ def _apps(machine: Machine, came: list[str], removed: list[str], paths: RuntimeP
         raise SyncError(f"The apps' private addresses couldn't be opened: {detail}")
     # The dashboard sets up every app's sign-in when it starts: do that for the apps that came.
     log("Setting up sign-in for the apps that came from the other computer.")
-    power._systemctl("restart", *(unit for unit in power.DASHBOARD_UNITS if unit != power.WORKER_UNIT), log=log)
+    power.restart_dashboard(log)
 
 
 def _passphrase(machine: Machine, paths: RuntimePaths) -> None:

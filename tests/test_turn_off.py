@@ -9,9 +9,10 @@ import json
 import subprocess
 import tempfile
 import unittest
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from ctl.host.runtime import RuntimePaths
 from ctl.install import join as install_join
@@ -19,6 +20,7 @@ from ctl.machines import agent as agent_module
 from ctl.machines import power as machine_power
 from ctl.machines import readdress, registry, turn_off
 from ctl.machines.agent import Agent
+from ctl.machines.agent_client import MachineUnreachable
 from ctl.store import records
 from ctl.store.control_state import ControlState
 
@@ -120,6 +122,29 @@ class Carrying(Case):
         with patch.object(turn_off, "others", return_value=[]) as others:
             self.assertEqual(turn_off.carry_out_pending(self.paths), "done")
         self.assertEqual(others.call_args.args[0], {"box": "stop"})  # never its own
+        self.assertEqual(records.get(*turn_off.PENDING, self.paths), {})
+
+    def test_the_old_home_is_turned_off_only_once_it_has_finished_handing_over(self) -> None:
+        """Turned off in the middle, it would start again as neither home nor stand-in."""
+        choices = {"choices": {"small": "shutdown"}, "after_home": "big", "from": "small"}
+        records.put(*turn_off.PENDING, choices, self.paths)
+        self.state.set_home_epoch("big", "move")
+        answers: list[object] = [MachineUnreachable("Small", "no answer"), {"handing_over": True}, {}]
+        agent = SimpleNamespace(health=Mock(side_effect=answers))
+        with patch.object(turn_off, "others", return_value=[]) as others:
+            for expected in ("waiting", "waiting", "done"):
+                self.assertEqual(turn_off.carry_out_pending(self.paths, client=lambda _m, _p: agent), expected)
+                self.assertEqual(others.called, expected == "done")
+
+    def test_an_old_home_that_never_finishes_is_not_waited_for_for_ever(self) -> None:
+        choices = {"choices": {"small": "shutdown"}, "after_home": "big", "from": "small"}
+        records.put(*turn_off.PENDING, choices, self.paths)
+        self.state.set_home_epoch("big", "move")
+        agent = SimpleNamespace(health=Mock(return_value={"handing_over": True}))
+        late = datetime.now(UTC) + turn_off.FINISH_WAIT
+        with patch.object(turn_off, "others", return_value=["Small: no answer"]):
+            done = turn_off.carry_out_pending(self.paths, client=lambda _m, _p: agent, now=late)
+        self.assertEqual(done, "failed")
         self.assertEqual(records.get(*turn_off.PENDING, self.paths), {})
 
     def test_a_home_the_choices_were_not_meant_for_drops_them_and_says_so(self) -> None:

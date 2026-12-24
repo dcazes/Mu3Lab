@@ -44,20 +44,22 @@ def answers(host: str, port: int, seconds: float = 2.0) -> bool:
         return False
 
 
-def turned_off(dns_name: str, seconds: float = 5.0) -> bool:
-    """Whether the home's wake page answers and says Mu3Lab was turned off there and may be served elsewhere."""
+def power_status(dns_name: str, seconds: float = 5.0) -> dict[str, Any]:
+    """What the wake page or the dashboard at that name says about Mu3Lab being on or off; {} when neither answers."""
     from ctl.machines.home_address import dashboard_url
 
     try:
         with urllib.request.urlopen(f"{dashboard_url(dns_name)}/api/v1/power", timeout=seconds) as answer:
             said = json.loads(answer.read(4096))
     except (OSError, ValueError):
-        return False
-    return isinstance(said, dict) and (said.get("state"), said.get("wake"), said.get("replaceable")) == (
-        "off",
-        True,
-        True,
-    )
+        return {}
+    return said if isinstance(said, dict) else {}
+
+
+def turned_off(dns_name: str) -> bool:
+    """Whether the home's wake page answers and says Mu3Lab was turned off there and may be served elsewhere."""
+    said = power_status(dns_name)
+    return (said.get("state"), said.get("wake"), said.get("replaceable")) == ("off", True, True)
 
 
 @dataclass

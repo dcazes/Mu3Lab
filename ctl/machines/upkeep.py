@@ -25,12 +25,14 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
+from ctl import power as mu3lab_power
 from ctl.alerts import checks as alert_checks
 from ctl.backup import backup_service
 from ctl.engine import service_state
 from ctl.host import resource_locks
 from ctl.host.runtime import RuntimePaths
 from ctl.machines import (
+    address_back,
     hand_back,
     home_guard,
     join,
@@ -60,6 +62,7 @@ LINKS_WAIT = 600.0  # seconds for another process that is sending the links
 QUIET = frozenset({"asleep", "going_to_sleep"})
 # A machine that is asleep is woken this long before a scheduled backup, so it is up when Kopia starts.
 BACKUP_WAKE_BEFORE = timedelta(minutes=2)
+ADDRESS_TRIES = 20  # looks (5 to 20 minutes) at getting the usual address back before the apps follow the new one
 
 
 @dataclass
@@ -74,6 +77,9 @@ class Memory:
     booted: dict[str, str] = field(default_factory=dict)
     # A machine came back: another one may have been home meanwhile, so its link is sent again.
     returned: bool = False
+    # Machines that were home until a moment ago and are still finishing the move.
+    handing_over: set[str] = field(default_factory=set)
+    address_tries: int = 0
 
 
 def system_record(machine_id: str) -> str:
@@ -112,6 +118,7 @@ def look(
             alert_checks.machine_trouble("offline", machine.id, machine.name, paths)
         return
     memory.failures[machine.id] = 0
+    (memory.handing_over.add if reported.get("handing_over") else memory.handing_over.discard)(machine.id)
     now = registry.now()
     state.set_machine(machine.id, last_seen=now)
     if reported.get("taking_over"):
@@ -380,6 +387,33 @@ def queue_readdress(paths: RuntimePaths = RuntimePaths()) -> None:
         logging.getLogger(__name__).info("The apps' new address waits: %s", redact(str(exc)))
 
 
+def after_a_move(memory: Memory, log: Callable[[str], None] = lambda _line: None) -> None:
+    """Carry out a turn-off that waited for home to move; else refresh the copies and offer home back.
+
+    Not both: a machine about to be turned off needs no copy, and isn't back because it still answers.
+    """
+    if turn_off.carry_out_pending(log=log) == "waiting":
+        return
+    # Cheap unless a copy may be due: settings and machine rows (plan 16.5).
+    standby.tick(log=log, skip=memory.handing_over)
+    hand_back.tick()
+
+
+def follow_address(memory: Memory, paths: RuntimePaths = RuntimePaths()) -> None:
+    """The home serves at another address than its apps were set up for: get that one back, or set them up again."""
+    if not readdress.due(paths):
+        memory.address_tries = 0
+        return
+    found = address_back.take_back(paths, logging.getLogger(__name__).info)
+    if found == "back":
+        # It set sign-in up for the other address when it started.
+        mu3lab_power.restart_dashboard(logging.getLogger(__name__).info)
+    elif found == "wait" and memory.address_tries < ADDRESS_TRIES:
+        memory.address_tries += 1
+    else:
+        queue_readdress(paths)
+
+
 def start(stopping: threading.Event) -> threading.Thread:
     """Watch the other machines on a thread of their own, paced like the status checks."""
 
@@ -406,12 +440,8 @@ def start(stopping: threading.Event) -> threading.Thread:
                     keep_link_right()
                     wake_for_backups()
                     run_once(memory)
-                    # Cheap unless a copy may be due: settings and machine rows (plan 16.5).
-                    standby.tick(log=log.info)
-                    hand_back.tick()
-                    turn_off.carry_out_pending(log=log.info)
-                    if readdress.due():
-                        queue_readdress()
+                    after_a_move(memory, log.info)
+                    follow_address(memory)
                 except (OSError, sqlite3.Error, ValueError, RuntimeError) as exc:
                     log.warning("Machine check deferred: %s", redact(str(exc)))
             stopping.wait(signals.every(FAST, SLOW))

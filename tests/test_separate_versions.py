@@ -19,7 +19,20 @@ from unittest.mock import patch
 from cryptography.fernet import Fernet
 
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import home_guard, own_version, passphrase, registry, settings_merge, stand_in, standby, sync
+from ctl.machines import (
+    home_guard,
+    make_home,
+    own_version,
+    passphrase,
+    registry,
+    settings_merge,
+    stand_in,
+    standby,
+    sync,
+    turn_off,
+)
+from ctl.machines.agent import Agent, _PathsWithState
+from ctl.sharing import tailscale_share
 from ctl.store import records
 from ctl.store.control_state import ControlState
 from ctl.store.secrets import SecretStore
@@ -126,6 +139,45 @@ class StepDown(Case):
         kept = self.step_down()
         self.assertTrue(kept.startswith(home_guard.DIVERGED))
         self.assertEqual(ControlState(self.paths.root / kept / "mu3lab.db").home_machine()["id"], "big")
+
+
+class HandedOver(Case):
+    """Home moved on purpose, and this computer was turned off before the new home sent it a copy."""
+
+    def test_without_its_databases_saved_it_waits_for_a_copy(self) -> None:
+        paths = served_by(self.folder)
+        paths.state.rename(paths.root / make_home.PREVIOUS)
+        paths.state.mkdir()
+        (paths.state / "agent.json").write_text(json.dumps({"machine_id": "big"}))
+        make_home._keep_copy(paths, "", 2, lambda _line: None)
+        self.assertEqual(Agent(paths)._stand_in_facts()[0], {})
+
+    def test_the_old_home_can_take_over_again_by_itself(self) -> None:
+        paths = served_by(self.folder)
+        store = SecretStore(paths)
+        store.put("machine:small", "agent_token", "s" * 64)
+        store.put("machine:small", "ssh_host_key", "ssh-ed25519 " + "A" * 60)
+        store.put(tailscale_share.SCOPE, tailscale_share.NAME, {"renames": True})
+        # The turn-off home moved for: the new home carries it out, this one never must.
+        records.put(*turn_off.PENDING, {"choices": {"big": "shutdown"}, "after_home": "small"}, paths)
+        paths.state.rename(paths.root / make_home.PREVIOUS)
+        paths.state.mkdir()
+        (paths.state / "agent.json").write_text(json.dumps({"machine_id": "big", "home_tailnet_ip": "100.64.0.2"}))
+        (paths.state / passphrase.FILE).write_text(passphrase.hash_text("correct horse"))
+        swapped = {"n-big": "mu3lab-1", "n-small": "mu3lab"}
+        with (
+            patch("ctl.machines.home_address._status", return_value=""),
+            patch("ctl.machines.home_address.seen_labels", return_value=swapped),
+        ):
+            make_home._keep_copy(paths, "100.64.0.2", 2, lambda _line: None)
+        facts, ready = Agent(paths)._stand_in_facts()
+        self.assertEqual(
+            (facts["home_id"], facts["automatic"], facts["can_rename"], ready), ("small", True, True, True)
+        )
+        self.assertEqual(stand_in.build_input(paths)["generation"], 3)
+        copy = _PathsWithState(paths.root, paths.root / "state.incoming")
+        self.assertEqual(records.get(*turn_off.PENDING, copy), {})
+        self.assertEqual(own_version.waiting(paths), "")  # the two hold the same: nothing to combine
 
 
 class SettingsMerge(Case):
