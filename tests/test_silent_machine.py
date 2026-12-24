@@ -9,9 +9,11 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from ctl import worker
+from ctl.engine import install
 from ctl.host import actions
 from ctl.host.runtime import RuntimePaths
 from ctl.machines import registry
@@ -67,8 +69,24 @@ class SilentMachine(unittest.TestCase):
         self.assertIsNotNone(ctl.engine)
         self.assertIs(actions.machine_away, registry.away)
 
+    def test_an_app_there_is_not_kept_up(self) -> None:
+        """It was running when last seen: its upkeep waited minutes for an answer, and the worker with it."""
+        app = SimpleNamespace(id="demo")
+        self.state.set_installation("demo", "running", manifest_version="1")
+        self.assertTrue(install.running(app, self.paths))  # on this computer
+        self.state.place_app("demo", "box", None)
+        for state, running in (("on", True), ("offline", False)):
+            self.state.set_machine_state("box", state, now=NOW)
+            self.assertEqual(install.running(app, self.paths), running)
+
 
 class StoppingTheWorker(unittest.TestCase):
+    def test_it_stops_between_two_apps(self) -> None:
+        seen: list[str] = []
+        with patch.object(install, "installed", side_effect=lambda app, _paths: bool(seen.append(app.id))):
+            install.run_periodic(None, Path(), print, stopping=lambda: len(seen) == 2)  # type: ignore[arg-type]
+        self.assertEqual(len(seen), 2)
+
     def test_it_stops_between_two_pieces_of_upkeep(self) -> None:
         upkeep, done = worker.Upkeep(), []
         upkeep.stopping = lambda: len(done) == 2
