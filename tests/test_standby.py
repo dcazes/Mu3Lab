@@ -215,6 +215,11 @@ class Tick(Case):
         self.assertEqual(self.run_tick(), ["box"])
         self.assertEqual(self.queued[0].args[1:3], ("stand-in-copy", "box"))
 
+    def test_a_machine_that_can_not_take_one_now_is_asked_again_at_the_next_look(self) -> None:
+        self.stand_in(standby_copy_at=iso(NOW - timedelta(days=2)), standby_copy_fingerprint="old")
+        self.assertEqual(standby.tick(self.paths, now=NOW, store=MagicMock(), skip={"box"}), [])
+        self.assertEqual(self.run_tick(), ["box"])
+
     def test_nothing_is_copied_when_nothing_changed_and_the_look_waits_an_interval(self) -> None:
         self.state.set_home_settings("dak", copy_every="daily")
         self.stand_in(standby_copy_at=iso(NOW - timedelta(days=2)), standby_copy_fingerprint="same")

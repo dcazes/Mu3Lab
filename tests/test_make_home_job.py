@@ -203,7 +203,8 @@ class Fakes(Effects):
         self.finish_here = lambda paths_, log: self.note("finish_here")
         self.next_generation = lambda paths_: 2
         self.ready_stand_in = lambda paths_: self.note("ready_stand_in")
-        self.keep_copy = lambda paths_: self.note("keep_copy")
+        self.dump = lambda paths_, log: self.note("dump") or fail != "no dump"
+        self.keep_copy = lambda paths_, address, generation, log: self.note(f"keep_copy {address} {generation}")
         self.sleep = lambda seconds: setattr(self, "now", self.now + seconds)
         self.clock = lambda: self.now
 
@@ -676,9 +677,23 @@ class OldHomeStandsInTests(RunCase):
     def test_the_old_home_gets_its_page_and_keeps_its_core_as_the_copy(self) -> None:
         self.state.set_machine("small", can_stand_in=1)
         fx = self.go()
-        self.assertEqual(fx.calls[-4:], ["ready_stand_in", "swap_state", "finish_here", "keep_copy"])
+        # Its databases are saved while it still has its state: standing in starts from those.
+        self.assertEqual(
+            fx.calls[-5:], ["ready_stand_in", "dump", "swap_state", "finish_here", "keep_copy 100.64.0.2 2"]
+        )
         self.assertEqual(fx.sent["start"]["old_stands_in"], True)
         self.assertEqual(fx.sent["start"]["generation"], 2)
+
+    def test_a_core_whose_databases_could_not_be_saved_is_kept_but_never_served_from(self) -> None:
+        self.state.set_machine("small", can_stand_in=1)
+        fx = self.go(fail="no dump")
+        self.assertEqual(fx.calls[-1], "keep_copy  2")
+        self.assertEqual(self.record()["state"], "done")
+
+    def test_whatever_goes_wrong_saving_them_the_move_still_finishes(self) -> None:
+        """The new home serves already: stopping here would leave two."""
+        with patch.object(make_home.own_version, "write_dumps", side_effect=StopIteration):
+            self.assertFalse(make_home._dump(self.paths, lambda _line: None))
 
     def test_a_plain_move_leaves_neither(self) -> None:
         fx = self.go()
@@ -687,9 +702,16 @@ class OldHomeStandsInTests(RunCase):
 
     def test_the_kept_core_waits_where_a_copy_would_land(self) -> None:
         (self.paths.root / make_home.PREVIOUS).mkdir()
-        make_home._keep_copy(self.paths)
+        make_home._keep_copy(self.paths, "", 2, print)
         self.assertTrue((self.paths.root / "state.incoming").is_dir())
         self.assertFalse((self.paths.root / make_home.PREVIOUS).exists())
+
+    def test_a_kept_core_that_could_not_be_made_ready_is_not_left_half_changed(self) -> None:
+        (self.paths.root / make_home.PREVIOUS).mkdir()
+        with patch.object(make_home.own_version, "become_copy", side_effect=RuntimeError("no such machine")):
+            make_home._keep_copy(self.paths, "100.64.0.2", 2, lambda _line: None)
+        self.assertEqual(list(self.paths.root.glob("state.incoming*")), [])
+        self.assertFalse((self.paths.root / make_home.PREVIOUS).exists())  # nor in the next move's way
 
     def test_the_kept_core_replaces_an_older_copy_so_the_next_move_is_not_blocked(self) -> None:
         for name in (make_home.PREVIOUS, "state.incoming"):
@@ -707,7 +729,7 @@ class OldHomeStandsInTests(RunCase):
             self.assertEqual(mounts, [(self.paths.root, "/runtime", False)])
 
         with patch.object(make_home.core_move.transfer, "mover", mover):
-            make_home._keep_copy(self.paths)
+            make_home._keep_copy(self.paths, "", 2, print)
         self.assertFalse((self.paths.root / make_home.PREVIOUS).exists())
         self.assertEqual((self.paths.root / "state.incoming" / "from").read_text(), make_home.PREVIOUS)
         self.assertEqual(len(removed), 1)

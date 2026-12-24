@@ -156,6 +156,7 @@ class Agent:
         from ctl.machines import (
             become_home,
             home_guard,
+            make_home,
             own_version,
             passphrase,
             versions,  # imported here: it reads the store, which this process rarely needs
@@ -177,6 +178,8 @@ class Agent:
             # It may stand in (it holds the passphrase's hash), and whether it is doing so at this moment.
             "stand_in": (self.paths.state / passphrase.FILE).is_file(),
             "taking_over": become_home.starting(self.paths),
+            # It was home until a moment ago and is still becoming an ordinary machine (Move home's last step).
+            "handing_over": make_home._unit_active(),
         }
 
     def facts(self) -> dict[str, Any]:

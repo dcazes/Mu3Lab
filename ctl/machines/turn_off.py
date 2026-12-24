@@ -19,11 +19,12 @@ from __future__ import annotations
 import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from ctl.host.runtime import RuntimePaths
 from ctl.machines import registry
+from ctl.machines.agent_client import AgentClient, MachineUnreachable
 from ctl.store import records
 from ctl.store.control_state import ControlState
 
@@ -31,6 +32,7 @@ Log = Callable[[str], None]
 CHOICES = ("keep", "stop", "sleep", "shutdown")
 PENDING = ("power", "pending")  # records: choices waiting for the home to have moved
 STOPPED = "power"  # records scope: ``stopped:<machine>`` lists what Stop Mu3Lab stopped there
+FINISH_WAIT = timedelta(minutes=30)  # how long the old home gets to finish handing over before it is turned off
 CHOICES_FILE = "power-choices.json"  # in state/: what the turn-off unit carries out
 
 
@@ -196,8 +198,37 @@ def others(choices: Mapping[str, str], log: Log, paths: RuntimePaths = RuntimePa
     return failed
 
 
-def carry_out_pending(paths: RuntimePaths = RuntimePaths(), log: Log = lambda _line: None) -> str:
-    """On the home: choices a turn-off left for after its move. Returns what was done ("" for nothing).
+def _handing_over(
+    pending: Mapping[str, Any],
+    state: ControlState,
+    paths: RuntimePaths,
+    client: Callable[[registry.Machine, RuntimePaths], AgentClient],
+    now: datetime,
+) -> bool:
+    """Whether the old home, about to be turned off, is still finishing the move (or can't say yet).
+
+    Turned off in the middle, it would start again as neither a home nor a machine that can stand in.
+    """
+    old = str(pending.get("from") or "")
+    if (pending.get("choices") or {}).get(old, "keep") == "keep":
+        return False
+    if now - datetime.fromisoformat(state.home_epoch()["since"]) >= FINISH_WAIT:
+        return False
+    try:
+        return bool(client(registry.get(old, paths), paths).health().get("handing_over"))
+    except MachineUnreachable:
+        return True
+
+
+def carry_out_pending(
+    paths: RuntimePaths = RuntimePaths(),
+    log: Log = lambda _line: None,
+    *,
+    client: Callable[[registry.Machine, RuntimePaths], AgentClient] = AgentClient,
+    now: datetime | None = None,
+) -> str:
+    """On the home: choices a turn-off left for after its move. Returns what was done ("" for nothing,
+    "waiting" while the old home finishes the move: the next look tries again).
 
     Only the home they were meant for carries them out; any other home (the move failed and the old
     home is back) drops them and says so.
@@ -207,9 +238,12 @@ def carry_out_pending(paths: RuntimePaths = RuntimePaths(), log: Log = lambda _l
     pending = records.get(*PENDING, paths)
     if not pending:
         return ""
+    home, state = registry.home(paths), ControlState.runtime(paths)
+    meant = pending.get("after_home") == home.id
+    if meant and state and _handing_over(pending, state, paths, client, now or datetime.now(UTC)):
+        return "waiting"
     records.delete(*PENDING, paths)
-    home = registry.home(paths)
-    if pending.get("after_home") != home.id:
+    if not meant:
         checks.turn_off_cancelled(home.name, paths)
         return "cancelled"
     choices = {str(k): str(v) for k, v in (pending.get("choices") or {}).items() if v in CHOICES}

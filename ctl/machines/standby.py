@@ -23,7 +23,7 @@ import contextlib
 import hashlib
 import sqlite3
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Collection, Iterable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -384,9 +384,11 @@ def tick(
     store: JobStore | None = None,
     fingerprint_of: Callable[..., str] = fingerprint,
     log: Log = lambda _line: None,
+    skip: Collection[str] = (),
 ) -> list[str]:
     """Queue a ``stand-in-copy`` for each set-up machine that is due one; returns their ids.
 
+    ``skip``: machines that can't take one at this moment; the next look asks again.
     Cheap when nothing is due: the settings and machine rows only.
     """
     now = now or datetime.now(UTC)
@@ -397,7 +399,7 @@ def tick(
 
     copy_every = state.home_settings()["copy_every"]
     try:
-        machines = [m for m in registry.all_machines(paths) if m.can_stand_in and not m.is_home]
+        machines = [m for m in registry.all_machines(paths) if m.can_stand_in and not m.is_home and m.id not in skip]
     except LookupError:
         return []
     looked = records.get(*LOOKED, paths)

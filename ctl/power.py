@@ -339,6 +339,11 @@ def stop_batches(
             after(rank, names)
 
 
+def restart_dashboard(log: Log) -> None:
+    """Restart the dashboard alone, not the worker: its start sets every app's sign-in up."""
+    _systemctl("restart", *(unit for unit in DASHBOARD_UNITS if unit != WORKER_UNIT), log=log)
+
+
 def _prepare_wake(log: Log) -> None:
     """Install the wake page's unit for this checkout before anything stops. Without it nothing
     could turn Mu3Lab back on from a browser."""

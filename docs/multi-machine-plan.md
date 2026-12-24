@@ -2770,6 +2770,27 @@ keeps its own version of the core, whichever is on serves from what it has, and 
 - **Not combined.** An app's own data: it lives on one machine. Changes made to one item on both sides: the older
   edit is only in the saved version.
 
+### 16.17 Starting alone after a switch (2026-12-24)
+
+Two cases 16.16 left open, both when the computers never met after home changed hands.
+
+- **The replaced home starts alone.** It serves from what it has, but its name in Tailscale is still with the
+  machine that stood in. `address_back.take_back` swaps the names again and sets this home's generation two higher
+  (the other's is one higher than what this one had), so the other steps down when they meet. It runs in the guard
+  before the dashboard starts, from the wake page (without the new generation: that serves nothing), and in the
+  worker for when Tailscale couldn't be reached at the start; until then the apps aren't set up for the other
+  address. The name is taken only from one of Mu3Lab's machines, and only when that one is off by Tailscale's word
+  and silent on the home network, says it is an ordinary machine, or shows its wake page. A name an administrator
+  chose by hand stays. Without a key that may rename, 16.8 applies as before.
+- **Home moved, and the old home was turned off before the new one sent it a copy** (Turn off from the dashboard).
+  The old home now makes its own core that copy as Move home's last step (`make_home._dump`, `_keep_copy`), so it
+  can stand in at once. If its databases can't be saved, the move still finishes and it waits for a copy as before.
+  Its agent says `handing_over` until the step is done: the new home turns it off, and copies to it, only then
+  (after 30 minutes regardless).
+
+A computer turned off from the dashboard with no other one on still starts with the wake page: someone presses
+Turn on.
+
 ---
 
 ## 17. Later (not in this plan)

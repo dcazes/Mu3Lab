@@ -47,11 +47,14 @@ from ctl.machines import (
     drive_list,
     home_address,
     home_guard,
+    own_version,
     placement,
     registry,
+    turn_off,
 )
 from ctl.machines.registry import Machine
 from ctl.sharing import tailscale_share
+from ctl.store import records
 from ctl.store.secret_file import write_atomic
 from ctl.tasks.jobs import JobStore
 
@@ -753,14 +756,40 @@ def _ready_stand_in(paths: RuntimePaths) -> None:
         write_atomic(paths.root / HELPER / passphrase.FILE, (passphrase.hash_text(secret) + "\n").encode())
 
 
-def _keep_copy(paths: RuntimePaths) -> None:
+def _dump(paths: RuntimePaths, log: Log) -> bool:
+    """Save the stopped core's databases where standing in looks for them; False when that failed."""
+    try:
+        own_version.write_dumps(paths, log)
+    except Exception as exc:  # whatever it was: the new home serves already, so this one must finish
+        log(f"This machine can stand in only once it has a fresh copy: {exc}")
+        return False
+    return True
+
+
+def _keep_copy(paths: RuntimePaths, address: str, generation: int, log: Log) -> None:
     """The core this machine served until now is its standby copy: ``state.previous-home`` waits as Move home's
-    ``state.incoming`` does, and the core apps' folders stay where they are (plan 16.6)."""
+    ``state.incoming`` does, and the core apps' folders stay where they are (plan 16.6).
+
+    It can take over from it at once, as a copy of the new home at ``address``: this machine may be turned off
+    before that home sends one. With no ``address`` it isn't taken over from (its databases weren't saved).
+    """
+    from ctl.machines.agent import _PathsWithState
+
     previous, incoming = paths.root / PREVIOUS, paths.root / core_move.INCOMING
-    if previous.is_dir():
-        # A copy still there is older than the state this machine served with.
-        core_move.discard(incoming, lambda line: print(line, file=sys.stderr, flush=True))
-        previous.rename(incoming)
+    if not previous.is_dir():
+        return
+    if address:
+        try:
+            own_version.become_copy(paths, previous, address, generation)
+            # Home may have moved to turn this machine off: the new home does that, never this one later.
+            records.delete(*turn_off.PENDING, _PathsWithState(paths.root, previous))
+        except Exception as exc:  # half changed, it must not be taken over from; the new home has all of it
+            log(f"This machine can stand in only once it has a fresh copy: {exc}")
+            core_move.discard(previous, log)
+            return
+    # A copy still there is older than the state this machine served with.
+    core_move.discard(incoming, log)
+    previous.rename(incoming)
 
 
 def _old_facts(paths: RuntimePaths) -> dict[str, Any]:
@@ -875,7 +904,8 @@ class Effects:
     finish_here: Callable[[RuntimePaths, Log], None] = _finish_here
     next_generation: Callable[[RuntimePaths], int] = _next_generation
     ready_stand_in: Callable[[RuntimePaths], None] = _ready_stand_in
-    keep_copy: Callable[[RuntimePaths], None] = _keep_copy
+    dump: Callable[[RuntimePaths, Log], bool] = _dump
+    keep_copy: Callable[[RuntimePaths, str, int, Log], None] = _keep_copy
     sleep: Callable[[float], None] = time.sleep
     clock: Callable[[], float] = time.monotonic
 
@@ -1104,15 +1134,17 @@ def finish(job: Job) -> None:
     shutil.copy2(
         paths.state / RECORD, paths.root / HELPER / RECORD
     )  # the record goes on in the state that replaces this one
+    dumped = False
     if job.old_stands_in:
         # The two swap places: this one stands in for the new home now.
         fx.ready_stand_in(paths)
+        dumped = fx.dump(paths, job.log)
     fx.swap_state(paths)
     if job.generation:
         home_guard.write(paths.state, job.generation)
     fx.finish_here(paths, job.log)
     if job.old_stands_in:
-        fx.keep_copy(paths)
+        fx.keep_copy(paths, job.target.tailnet_ip if dumped else "", job.generation, job.log)
 
 
 def _sentence(exc: Exception) -> str:
