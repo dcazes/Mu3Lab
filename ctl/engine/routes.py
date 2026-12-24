@@ -83,10 +83,10 @@ def _generated_services(registry: Registry, root: Path, exclude: frozenset[str] 
         ):
             continue
         installed = state.installation(service.id) if state else None
-        live = service_status(service, tailnet_dns_name(), root)
-        if live["state"] in {"ready", "running", "starting", "stopped", "needs_setup"} or (
-            installed and installed["state"] in {"running", "stopped", "degraded"}
-        ):
+        # Its record first: asking takes seconds for each app on a machine that is off.
+        if (installed and installed["state"] in {"running", "stopped", "degraded"}) or service_status(
+            service, tailnet_dns_name(), root
+        )["state"] in {"ready", "running", "starting", "stopped", "needs_setup"}:
             enabled.append(service)
     return enabled
 
