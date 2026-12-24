@@ -258,13 +258,18 @@ def _record(paths: RuntimePaths) -> Path:
 def stop_core(log: Log, paths: RuntimePaths | None = None, *, services: Iterable[Service] | None = None) -> None:
     """Stop the core apps, then Mu3Lab's own dashboard and worker and the front door, in turning-off order.
 
-    Only the core: every other app keeps running. What was stopped is written down first, so
+    Only the core and its chat connectors: every other app keeps running. What was stopped is written down first, so
     ``start_core`` starts exactly that, even after a crash.
     """
     from ctl.catalog.registry import load
+    from ctl.chat.mcp_catalog import load as load_connectors
 
     paths = paths or RuntimePaths()
-    core = {f"{power.PREFIX}{service.id}" for service in core_services(services or load().services)}
+    apps = {service.id for service in core_services(services or load().services)}
+    core = {f"{power.PREFIX}{app}" for app in apps}
+    core |= {
+        f"{power.PREFIX}mcp-{connector.id}" for connector in load_connectors(load()) if connector.service_id in apps
+    }
     containers = [item for item in power.running_containers() if item["project"] in core]
     write_atomic(_record(paths), json.dumps({"containers": containers}).encode())
     log("Stopping the background worker")
@@ -309,7 +314,8 @@ def start_core(
     log("Starting sign-in and the core apps")
     power.start_levels(core, log)
     power.wait_core_healthy(core, by_name, log)
-    power.start_levels([item for item in containers if item["rank"] == power.APPS], log)
+    for rank in (power.APPS, power.CONNECTORS):
+        power.start_levels([item for item in containers if item["rank"] == rank], log)
     log("Starting the dashboard")
     power._systemctl("enable", *power.DASHBOARD_UNITS, log=log)
     power._systemctl("start", *power.DASHBOARD_UNITS, log=log)

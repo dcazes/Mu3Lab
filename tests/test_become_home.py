@@ -215,6 +215,42 @@ class StartTests(BecomeHomeCase):
         self.assertIn(vault, checked)
         self.assertNotIn(kopia, started + checked)
 
+    def verify_with(self, refused: str) -> tuple[dict[str, float], list[str]]:
+        """What each core app's sign-in check was given to wait, and the log, when ``refused``'s isn't ready."""
+        from ctl.lifecycle import health, signin_check
+
+        for app in (backup_service.service_id(), by_capability("password_store").id):
+            (self.paths.projects / app).mkdir(parents=True, exist_ok=True)
+            (self.paths.projects / app / "docker-compose.yml").write_text("services: {}")
+        waits: dict[str, float] = {}
+        lines: list[str] = []
+
+        def check(app: str, _host: str, _log: object, *, patience: float) -> str:
+            waits[app] = patience
+            if app == refused:
+                raise signin_check.SignInError("Authentik is not guarding this app's address yet (HTTP 404).")
+            return ""
+
+        with (
+            patch.object(health, "wait_healthy", lambda _service, **_k: (True, "")),
+            patch.object(signin_check, "verify_sign_in", check),
+            patch.object(become_home.power, "_answers", lambda _url: True),
+            patch("ctl.engine.service_state.tailnet_dns_name", lambda: "y"),
+            patch("ctl.install.tailscale._serve_port_check", lambda _port: {"status": "ok"}),
+        ):
+            become_home._verify(self.paths, lines.append)
+        return waits, lines
+
+    def test_the_backups_page_that_is_not_ready_never_undoes_a_new_home(self) -> None:
+        """Authentik takes minutes to guard it after a start: each takeover by the machine with Kopia was undone."""
+        waits, lines = self.verify_with(backup_service.service_id())
+        self.assertIn("not guarding", " ".join(lines))
+        self.assertGreater(waits[by_capability("password_store").id], 60)  # sign-in itself has just started, too
+
+    def test_a_vault_nobody_can_sign_in_to_does(self) -> None:
+        with self.assertRaisesRegex(BecomeHomeError, "Signing in to Vaultwarden"):
+            self.verify_with(by_capability("password_store").id)
+
     def test_sign_in_the_vault_and_the_dashboard_get_their_private_addresses_too(self) -> None:
         opened: list[tuple[int, int]] = []
 

@@ -15,7 +15,7 @@ from typing import Any
 from unittest.mock import patch
 
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import address_back, home_address, home_guard, readdress, registry, stand_in_page, upkeep
+from ctl.machines import address_back, become_home, home_address, home_guard, readdress, registry, stand_in_page, upkeep
 from ctl.sharing import tailscale_share
 from ctl.store import records
 from ctl.store.control_state import ControlState
@@ -150,6 +150,15 @@ class TakingBack(Case):
     def test_without_permission_to_rename_it_serves_where_it_is(self) -> None:
         self.may_rename(False)
         self.assertEqual(self.take(), "")
+
+    def test_a_takeover_that_is_starting_or_being_undone_is_left_alone(self) -> None:
+        """Its worker runs before it is certain: taking the name back then fought the undo (found live, 2026-12-24)."""
+        with patch.object(become_home, "starting", return_value=True):
+            self.assertEqual(self.take(), "wait")
+        (self.paths.state / become_home.COPY_DATABASE).write_text("x")  # cut off, and not undone yet
+        with patch.object(become_home, "starting", return_value=False):
+            self.assertEqual(self.take(), "wait")
+        self.assertEqual((self.names["nBig"], self.generation()), ("mu3lab", 4))
 
     def test_cut_off_at_any_rename_it_finishes_the_next_time(self) -> None:
         for done in range(3):

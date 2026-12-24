@@ -2788,6 +2788,11 @@ Two cases 16.16 left open, both when the computers never met after home changed 
   Its agent says `handing_over` until the step is done: the new home turns it off, and copies to it, only then
   (after 30 minutes regardless).
 
+**Found on the real machines (2026-12-24).** The takeover's last check asked once whether Authentik guards Kopia's
+page, a minute after Authentik had started; it takes minutes, so the machine with Kopia undid every takeover. That
+check now only says so. While it was being undone, the worker took the address back again: `take_back` now leaves
+the names alone until a takeover is certain. A core app's chat connectors stop and start with it.
+
 A computer turned off from the dashboard with no other one on still starts with the wake page: someone presses
 Turn on.
 
