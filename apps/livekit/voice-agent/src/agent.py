@@ -27,6 +27,7 @@ import asyncio
 import io
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -279,7 +280,7 @@ def _number(value: Any, default: float, low: float, high: float) -> float:
         number = float(value)
     except (TypeError, ValueError):
         return default
-    return min(max(number, low), high) if number == number else default
+    return default if math.isnan(number) else min(max(number, low), high)
 
 
 def _silence() -> bytes:

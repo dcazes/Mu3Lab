@@ -344,7 +344,7 @@ def docker_usage(
             program[name] += unique / len(runners)
             shared_by[name] += shared / len(runners)
     images_total = next((_size(row.get("Size")) for row in summary if row.get("Type") == "Images"), 0)
-    # Build cache is never needed to run an app, and "Free up space" clears all of it (ctl/drives/disk_cleanup.py).
+    # Build cache is never needed to run an app, and the daily clean-up clears all of it (ctl/drives/disk_cleanup.py).
     program[UNUSED] += next((_size(row.get("Size")) for row in summary if row.get("Type") == "Build Cache"), 0)
     shared_actual = max(0, images_total - unique_total)
     weight = sum(shared_by.values())
@@ -380,7 +380,7 @@ def folder_owners(registry, root: Path, paths: RuntimePaths, *, split_core: bool
             result[f"data/{folder.name}"] = name
         for media in service.manifest.media:
             result[f"media/{media.name}"] = name
-    # Downloads of features Mu3Lab no longer has: "Free up space" removes them without asking.
+    # Downloads of features Mu3Lab no longer has: the daily clean-up removes them.
     result.update({folder: REMOVED for folder in RETIRED if folder.startswith("data/")})
     try:
         # Kopia's repository is the backup app's data.
@@ -420,7 +420,9 @@ def measure_disk(registry, root: Path, paths: RuntimePaths, run=process.complete
     owner = owners(registry, root, paths, split_core=True)
     split: dict[str, dict[str, int]] = defaultdict(lambda: {"data": 0, "program": 0})
     mapping = folder_owners(registry, root, paths, split_core=True)
+    sizes_of: dict[str, int] = {}
     for name, size in folders(paths, _cleanup_image(root), run).items():
+        sizes_of[name] = size
         split[mapping.get(name, REMOVED if name.startswith("data/") else f"{CORE}/{OWN_PART}")]["data"] += size
     for name, sizes in docker_usage(owner, reclaimable(registry, root, paths), run).items():
         split[name]["data"] += sizes["data"]
@@ -437,7 +439,9 @@ def measure_disk(registry, root: Path, paths: RuntimePaths, run=process.complete
         "measured_at": datetime.now(UTC).isoformat(timespec="seconds"),
         "owners": used(usage),
         "core_parts": used(parts),
-        "removed_folders": [folder.name for folder in removed_data(registry, root, paths)],
+        "removed_sizes": {
+            folder.name: sizes_of.get(f"data/{folder.name}", 0) for folder in removed_data(registry, root, paths)
+        },
         "drives": _drive_usage(paths),
     }
 
@@ -484,18 +488,47 @@ def _drive_usage(paths: RuntimePaths) -> dict[str, dict[str, dict[str, int]]]:
 
 
 def stored_disk(paths: RuntimePaths | None = None) -> dict[str, Any] | None:
+    """The last measurement, with what will happen to each removed app's data as it stands now."""
+    from ctl.drives import disk_cleanup
     from ctl.store import records
 
-    value = records.get(*DISK_RECORD, paths or RuntimePaths())
-    return value or None
+    paths = paths or RuntimePaths()
+    value = records.get(*DISK_RECORD, paths)
+    if not value:
+        return None
+    sizes = value.get("removed_sizes") or {}
+    noted = records.get(*disk_cleanup.REMOVED, paths)
+    value["removed_data"] = [
+        {
+            "folder": name,
+            "bytes": sizes.get(name, 0),
+            "kept": item["kept"],
+            "backed_up": item["backed_up"],
+            "deleted_on": disk_cleanup.deleted_on(item).isoformat() if item["backed_up"] and not item["kept"] else "",
+        }
+        for name, item in sorted(noted.items())
+    ]
+    return value
+
+
+def _home_id(paths: RuntimePaths) -> str:
+    from ctl.machines import registry as machines
+
+    try:
+        return machines.home(paths).id
+    except LookupError:
+        return ""
 
 
 def start(stopping: threading.Event, root: Path, info: Callable[[str], None]) -> threading.Thread:
-    """Once a day, and soon after an app is added or removed: free what Mu3Lab may, then measure."""
+    """Once a day, soon after an app is added or removed, and when this machine has just become home:
+    free what Mu3Lab may, then measure.
+    """
 
     def loop() -> None:
         from ctl.catalog.registry import load
         from ctl.drives import disk_cleanup
+        from ctl.machines import old_copies
         from ctl.store import records
         from ctl.tasks.install_batches import InstallBatchStore
         from ctl.tasks.jobs import JobStore
@@ -503,7 +536,8 @@ def start(stopping: threading.Event, root: Path, info: Callable[[str], None]) ->
         paths = RuntimePaths()
         previous = stored_disk(paths)
         last = 0.0
-        if previous:
+        # The record moves with the home, so it may be about the machine that was home before.
+        if previous and previous.get("machine") == _home_id(paths):
             try:
                 age = time.time() - datetime.fromisoformat(previous["measured_at"]).timestamp()
                 last = time.monotonic() - max(0.0, age)
@@ -514,10 +548,15 @@ def start(stopping: threading.Event, root: Path, info: Callable[[str], None]) ->
                 disk_stale.clear()
                 try:
                     registry = load()
-                    # Removed apps' containers and old versions' images; data only when someone confirms.
-                    if not disk_cleanup.busy(JobStore.runtime(), InstallBatchStore.runtime()):
-                        disk_cleanup.free_up(registry, root, info, paths=paths)
-                    records.put(*DISK_RECORD, measure_disk(registry, root, paths), paths)
+                    store = JobStore.runtime()
+                    if store and not disk_cleanup.busy(store, InstallBatchStore.runtime()):
+                        disk_cleanup.clean(registry, root, info, paths=paths)
+                        for folder in disk_cleanup.review_removed(registry, root, paths):
+                            disk_cleanup.queue_removed(store, folder, "Mu3Lab")
+                            break  # one job at a time; it asks for another pass when it is done
+                        old_copies.queue(store, paths, info)
+                    measured = {**measure_disk(registry, root, paths), "machine": _home_id(paths)}
+                    records.put(*DISK_RECORD, measured, paths)
                 except Exception as exc:  # informational; the next pass tries again
                     info(f"Mu3Lab disk measurement deferred: {exc}")
                 last = time.monotonic()

@@ -1,5 +1,5 @@
-import { cleanup, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SystemResponse } from '../../api';
 import { driveTone, setDriveWarning } from '../../components/Viz';
 import { bytes } from '../../lib/format';
@@ -27,13 +27,16 @@ function system(drives = true): SystemResponse {
         core: { data: 0.5 * GB, program: 2.2 * GB },
       },
       core_parts: {},
-      removed_folders: [],
+      removed_data: [],
       drives: drives ? { '/mnt/storage': { 'kopia-ui': { data: 77.16 * GB, program: 0 } } } : {},
     },
   };
 }
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 describe('disk on two drives', () => {
   it('counts an app on every drive in the list, but each drive only in its own donut', () => {
@@ -89,5 +92,40 @@ describe('Home’s short list', () => {
     expect(rows.filter((name) => name?.startsWith('app'))).toHaveLength(5);
     expect(screen.getByRole('link', { name: '3 other apps' })).toHaveAttribute('href', '/settings/system');
     expect(rows).toContain('Mu3Lab core');
+  });
+});
+
+describe('data of apps Mu3Lab no longer offers', () => {
+  const withData = (extra: object) => {
+    const base = system(false);
+    base.disk_usage!.removed_data = [
+      { folder: 'old-app', bytes: 2 * GB, kept: false, backed_up: '2026-12-16T10:00:00Z', deleted_on: '', ...extra },
+    ];
+    return dashboardData([], { system: base });
+  };
+
+  it('says when it goes and keeps it on request, with no clean-up button', async () => {
+    const fetch = vi.fn(async (_url: RequestInfo | URL, _init?: RequestInit) =>
+      Response.json({ ok: true, csrf_token: 't' }),
+    );
+    vi.stubGlobal('fetch', fetch);
+    renderWithDashboard(<ResourceCharts />, withData({ deleted_on: '2027-01-20T12:00:00Z' }));
+    expect(screen.getByText(/unless you keep it/)).toHaveTextContent('2027');
+    expect(screen.queryByRole('button', { name: 'Free up space' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep old-app' }));
+    const sent = () => fetch.mock.calls.find(([url]) => String(url).endsWith('/api/v1/system/removed-data'));
+    await waitFor(() => expect(sent()).toBeDefined());
+    const init = sent()?.[1];
+    expect(JSON.parse(String(init?.body))).toEqual({ folder: 'old-app', choice: 'keep' });
+  });
+
+  it('deletes only after a confirmation that says no backup holds it', async () => {
+    const fetch = vi.fn(async () => Response.json({ ok: true }));
+    vi.stubGlobal('fetch', fetch);
+    renderWithDashboard(<ResourceCharts />, withData({ backed_up: '' }));
+    expect(screen.getByText(/stays until you delete it/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete old-app' }));
+    expect(await screen.findByRole('dialog', { name: 'Delete old-app?' })).toHaveTextContent('No backup holds it.');
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

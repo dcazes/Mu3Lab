@@ -169,6 +169,31 @@ def space(paths: RuntimePaths) -> list[Alert]:
     return found
 
 
+def removed_data(paths: RuntimePaths) -> list[Alert]:
+    """Data an app Mu3Lab no longer offers left behind: told well before it is deleted, so someone can keep it."""
+    from ctl.drives import disk_cleanup
+
+    found = []
+    for folder, item in records.get(*disk_cleanup.REMOVED, paths).items():
+        if item["kept"]:
+            continue
+        if item["backed_up"]:
+            title = f"Old data in {folder} will be deleted on {disk_cleanup.deleted_on(item):%-d %B}"
+            body = (
+                "Mu3Lab no longer offers the app it belongs to. "
+                f"The last backup of it is from {datetime.fromisoformat(item['backed_up']):%-d %B %Y}. "
+                "To keep it on this computer, choose Keep under Memory and disk."
+            )
+        else:
+            title = f"An app that is gone left data in {folder}"
+            body = (
+                "Mu3Lab no longer offers the app it belongs to. No backup holds it, so Mu3Lab won't delete it by "
+                "itself. Choose Keep or Delete under Memory and disk."
+            )
+        found.append(Alert(f"cleanup:{folder}", "storage", "info", title, body, "/settings/system"))
+    return found
+
+
 def updates(paths: RuntimePaths, root: Path = ROOT) -> list[Alert]:
     """New releases of installed apps, as Mu3Lab last saw them (nothing is fetched here)."""
     found = []
@@ -248,6 +273,7 @@ def server(paths: RuntimePaths | None = None) -> None:
         ("machine:backup-late:", lambda: machine_backups(paths)),
         ("backup-copy:", lambda: backup_copy(paths)),
         ("storage:", lambda: space(paths)),
+        ("cleanup:", lambda: removed_data(paths)),
         ("updates:", lambda: updates(paths)),
         ("network:", network),
     ]

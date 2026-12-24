@@ -31,7 +31,7 @@ mu3lab_ensure_uv() {
   archive="uv-$arch-unknown-linux-gnu.tar.gz"
   work="$(mktemp -d)"
   echo "Downloading uv $MU3LAB_UV_VERSION..."
-  if ! curl -fsSL "https://github.com/astral-sh/uv/releases/download/$MU3LAB_UV_VERSION/$archive" -o "$work/$archive"; then
+  if ! curl --proto '=https' -fsSL "https://github.com/astral-sh/uv/releases/download/$MU3LAB_UV_VERSION/$archive" -o "$work/$archive"; then
     rm -rf "$work"
     return 1
   fi
@@ -67,7 +67,7 @@ mu3lab_ensure_bw() {
   archive="bw-bit-linux-$MU3LAB_BW_VERSION.zip"
   [[ "$arch" != aarch64 ]] || archive="bw-bit-linux-arm64-$MU3LAB_BW_VERSION.zip"
   work="$(mktemp -d)"
-  if ! curl -fsSL "https://github.com/bitwarden/clients/releases/download/cli-v$MU3LAB_BW_VERSION/$archive" -o "$work/bw.zip"; then
+  if ! curl --proto '=https' -fsSL "https://github.com/bitwarden/clients/releases/download/cli-v$MU3LAB_BW_VERSION/$archive" -o "$work/bw.zip"; then
     rm -rf "$work"; return 1
   fi
   if [[ "$(sha256sum "$work/bw.zip" | cut -d' ' -f1)" != "$expected" ]]; then

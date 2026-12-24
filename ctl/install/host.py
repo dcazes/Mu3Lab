@@ -107,11 +107,10 @@ def fix_docker(check: dict, ctx: dict) -> dict:
             return common._propagate(res)
         slug = common._distro_slug()
         codename = common._repo_codename()
-        key_tmp = Path("/tmp/mu3lab-docker.asc")
-        res = actions.fetch_url(common.DOCKER_KEY_URL.format(slug=slug), key_tmp, log)
+        res = actions.fetch_url(common.DOCKER_KEY_URL.format(slug=slug), log)
         if not res["ok"]:
             return common._propagate(res)
-        res = actions.write_root_bytes("/etc/apt/keyrings/docker.asc", key_tmp.read_bytes(), log, mode="644")
+        res = actions.write_root_bytes("/etc/apt/keyrings/docker.asc", res["data"], log, mode="644")
         if not res["ok"]:
             return common._propagate(res)
         arch = "amd64" if platform.machine() == "x86_64" else "arm64"
@@ -357,12 +356,12 @@ def fix_nvidia_toolkit(check: dict, ctx: dict) -> dict:
     common._update_progress(
         ctx, "nvidia_toolkit", phase="installing", activity="Installing NVIDIA container support.", timeout_seconds=600
     )
-    key_tmp = Path("/tmp/mu3lab-nvidia-container-toolkit.asc")
-    res = actions.fetch_url(common.NVIDIA_KEY_URL, key_tmp, log)
+    res = actions.fetch_url(common.NVIDIA_KEY_URL, log)
     if not res["ok"]:
         return common._propagate(res)
+    key = res["data"]
     steps = (
-        lambda: actions.write_root_bytes(common.NVIDIA_KEYRING, key_tmp.read_bytes(), log, mode="644"),
+        lambda: actions.write_root_bytes(common.NVIDIA_KEYRING, key, log, mode="644"),
         lambda: actions.write_root_file(common.NVIDIA_LIST_PATH, common.NVIDIA_LIST, log),
         lambda: actions.apt_update(log),
         lambda: actions.apt_install(["nvidia-container-toolkit"], log),

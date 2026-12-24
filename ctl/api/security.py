@@ -31,7 +31,7 @@ OPERATOR_GROUPS = frozenset({"mu3lab-operators", "authentik Admins"})
 HOUSEHOLD_GROUP = "mu3lab-household"
 MEMBER_GROUPS = OPERATOR_GROUPS | {HOUSEHOLD_GROUP}
 DEACTIVATED = "This account has been deactivated."
-_EMAIL = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+_EMAIL = re.compile(r"^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$")
 
 
 class IdentityData(TypedDict):
@@ -254,15 +254,6 @@ def require_verified_account(identity: MemberMutation) -> IdentityData:
 
 
 VerifiedAccount = Annotated[IdentityData, Depends(require_verified_account)]
-
-
-def require_admin_verified_account(identity: VerifiedAccount) -> IdentityData:
-    if not identity.get("is_admin"):
-        raise ApiError(403, "Only a Mu3Lab administrator can do this.", code="admin_required")
-    return identity
-
-
-AdminVerifiedAccount = Annotated[IdentityData, Depends(require_admin_verified_account)]
 
 
 def job_identity(identity: IdentityData) -> JobIdentity:

@@ -4,12 +4,6 @@ export type Stage = Service['stage'];
 export type Group = Service['group'];
 export type Tone = 'green' | 'amber' | 'red' | 'gray' | 'blue';
 
-export const groupLabel: Record<Group, string> = {
-  apps: 'Personal apps',
-  ai: 'AI',
-  infrastructure: 'Infrastructure',
-};
-
 export const stateLabel: Record<Service['display_state'], string> = {
   running: 'Running',
   stopped: 'Stopped',
@@ -214,32 +208,6 @@ export function launchTarget(service: Service): LaunchTarget | null {
   if (identity?.mode === 'local') return routeUrl ? { url: routeUrl, label: 'Log in' } : null;
   if (identity?.mode === 'none' && !routeUrl) return null;
   return { url, label: ui?.launch_label || 'Open' };
-}
-
-export type CheckName = keyof NonNullable<Service['checks']>;
-
-export const checkLabel: Record<CheckName, string> = {
-  process: 'Health check',
-  route: 'Private address',
-  sign_in: 'Sign-in',
-};
-
-const checkTone: Record<string, Tone> = {
-  pass: 'green',
-  checking: 'blue',
-  pending: 'blue',
-  fail: 'red',
-  stale: 'amber',
-  not_required: 'gray',
-};
-
-/** The checks this app requires, in the order they gate "usable". */
-export function requiredChecks(service: Service) {
-  const checks = service.checks;
-  if (!checks) return [];
-  return (Object.keys(checkLabel) as CheckName[])
-    .filter((name) => checks[name].state !== 'not_required')
-    .map((name) => ({ name, label: checkLabel[name], tone: checkTone[checks[name].state] || 'gray', ...checks[name] }));
 }
 
 export const signInLabel: Record<string, string> = {

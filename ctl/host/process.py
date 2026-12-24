@@ -95,11 +95,6 @@ class Result:
     def ok(self) -> bool:
         return self.status == "ok"
 
-    @property
-    def outcome_unknown(self) -> bool:
-        """The command was stopped before it reported; its effect may be partial."""
-        return self.status == "timeout"
-
 
 class _Tail:
     """The newest lines of a command's output, within a byte budget."""

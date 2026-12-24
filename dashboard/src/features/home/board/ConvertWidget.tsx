@@ -143,10 +143,11 @@ export function ConvertWidget({ widget }: WidgetProps) {
     setTo(DEFAULTS[next][1]);
   };
   const value = Number(amount.replace(',', '.'));
-  let result = NaN;
+  let result = Number.NaN;
   if (Number.isFinite(value)) {
     if (kind === 'temperature') result = fromCelsius(toCelsius(value, from), to);
-    else if (kind === 'currency') result = from === to ? value : rates?.rates[to] ? value * rates.rates[to] : NaN;
+    else if (kind === 'currency')
+      result = from === to ? value : rates?.rates[to] ? value * rates.rates[to] : Number.NaN;
     else {
       const table = UNITS[kind];
       const a = table.find(([id]) => id === from)?.[2];

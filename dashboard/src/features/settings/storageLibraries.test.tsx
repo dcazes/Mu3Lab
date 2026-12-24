@@ -58,7 +58,7 @@ describe('LibrariesCard', () => {
     fireEvent.click(within(photos).getByRole('button', { name: 'Move' }));
     const dialog = screen.getByRole('dialog', { name: 'Move Immich: Photos and videos' });
     expect(within(dialog).getByRole('radio', { name: /Storage/ })).toBeChecked();
-    expect(dialog).toHaveTextContent('The old copy is kept until you delete it here');
+    expect(dialog).toHaveTextContent('The old copy is kept for two weeks');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Move' }));
     await waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith(

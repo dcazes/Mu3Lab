@@ -20,7 +20,7 @@ from ctl.api import models, runtime
 from ctl.api.contracts import ContractRoute
 from ctl.api.errors import ApiError
 from ctl.api.security import IdentityData, Member, MemberMutation, Operator, OperatorMutation
-from ctl.backup import backup_location, backup_service, platform_backup, second_copy
+from ctl.backup import backup_location, backup_service, media_choice, platform_backup, second_copy
 from ctl.backup.backups import readiness as backup_readiness
 from ctl.catalog.registry import RegistryError
 from ctl.catalog.registry import load as load_registry
@@ -336,39 +336,29 @@ def power_turn_off(payload: models.PowerChoices, operator: OperatorMutation) -> 
     return models.PowerPlan.model_validate(found.__dict__)
 
 
-@router.post("/system/cleanup", response_model=models.JobResponse, response_model_exclude_none=True)
-def free_up_space(payload: models.CleanupRequest, request: Request, operator: OperatorMutation) -> models.JobResponse:
-    """Remove removed apps' leftovers and old app versions; their data only when asked."""
-    store = runtime.job_store()
-    key = runtime.idempotency_key(request)
-    params = {"delete_data": "true" if payload.delete_data else "false"}
-    previous = store.by_idempotency_key(
-        key or "",
-        kind="lifecycle",
-        service_id=disk_cleanup.SERVICE_ID,
-        action="cleanup",
-        actor=operator["username"],
-        actor_subject=runtime.mutation_subject(operator),
-        namespace="system.cleanup",
-        request=params,
-    )
-    if previous:
-        return models.JobResponse.model_validate({"ok": True, "duplicate": True, "job": previous})
-    if store.active_jobs():
-        raise ApiError(409, "Wait for the running tasks to finish first.")
-    job = store.create(
-        kind="lifecycle",
-        service_id=disk_cleanup.SERVICE_ID,
-        action="cleanup",
-        actor=operator["username"],
-        actor_subject=runtime.mutation_subject(operator),
-        namespace="system.cleanup",
-        request=params,
-        params=params,
-        detail="Owner asked to free up space.",
-        idempotency_key=key,
-    )
-    return models.JobResponse.model_validate({"ok": True, "job": job})
+@router.post("/system/removed-data", response_model=models.RemovedDataResponse, response_model_exclude_none=True)
+def removed_data(
+    payload: models.RemovedDataRequest, request: Request, operator: OperatorMutation
+) -> models.RemovedDataResponse:
+    """What to do with data left by an app Mu3Lab no longer offers (only a folder on Mu3Lab's own list)."""
+    paths = RuntimePaths()
+    if payload.folder not in records.get(*disk_cleanup.REMOVED, paths):
+        raise ApiError(404, "That folder is not on Mu3Lab's list of old data.", code="unknown_folder")
+    if payload.choice != "delete":
+        disk_cleanup.keep_removed(payload.folder, payload.choice == "keep", paths)
+        return models.RemovedDataResponse(ok=True)
+    try:
+        job = disk_cleanup.queue_removed(
+            runtime.job_store(),
+            payload.folder,
+            str(operator["username"]),
+            actor_subject=runtime.mutation_subject(operator),
+            namespace="system.removed-data",
+            idempotency_key=runtime.idempotency_key(request),
+        )
+    except JobConflict as exc:
+        raise ApiError(409, "Mu3Lab is already deleting old data. Try again in a minute.", code="busy") from exc
+    return models.RemovedDataResponse.model_validate({"ok": True, "job": job})
 
 
 @router.get("/backups", response_model=models.BackupReadiness, response_model_exclude_none=True)
@@ -449,6 +439,27 @@ def _backup_copy() -> models.BackupCopy:
     return models.BackupCopy.model_validate(
         {"ok": True, **second_copy.status(paths), "choices": choices, "job": jobs[0] if jobs else None}
     )
+
+
+@router.get("/system/backups/libraries", response_model=models.BackupLibraries)
+def backup_libraries(_operator: Operator) -> models.BackupLibraries:
+    """The media libraries, and which of them are backed up."""
+    return models.BackupLibraries.model_validate({"libraries": media_choice.listed(RuntimePaths())})
+
+
+@router.put("/system/backups/libraries", response_model=models.BackupLibraries)
+def choose_backup_library(payload: models.BackupLibraryRequest, operator: OperatorMutation) -> models.BackupLibraries:
+    """Back a media library up from the next run on, or leave it out. Backups made before stay until they expire."""
+    try:
+        media_choice.choose(payload.name, payload.backed_up, RuntimePaths())
+    except LookupError as exc:
+        raise ApiError(404, "There is no such library.") from exc
+    runtime.job_store().record_audit(
+        actor=str(operator["username"]),
+        event="backup.library",
+        detail=f"{payload.name}: {'backed up' if payload.backed_up else 'left out of backups'}.",
+    )
+    return backup_libraries(operator)
 
 
 @router.get("/system/backups/copy", response_model=models.BackupCopy, response_model_exclude_none=True)

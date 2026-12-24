@@ -16,7 +16,7 @@ RUN git init -q . \
 
 WORKDIR /app
 RUN cp /src/pyproject.toml /src/poetry.lock ./ \
- && pip install --no-cache-dir poetry \
+ && pip install --no-cache-dir poetry==2.5.3 \
  && poetry config virtualenvs.create false \
  && poetry install --without dev --no-root --no-interaction --no-ansi \
  && cp -r /src/app ./app

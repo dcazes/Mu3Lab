@@ -7,6 +7,7 @@ The state database, the job store, the project folders and the order of the step
 from __future__ import annotations
 
 import json
+import subprocess
 import tempfile
 import unittest
 import unittest.mock
@@ -233,6 +234,28 @@ class TransferTests(Household):
             transfer.copy(source, target, no_log, final=False)
         self.assertEqual(self.commands[-1][0][:2], ["docker", "stop"])
 
+    def test_a_dropped_connection_is_tried_again_and_any_other_failure_is_not(self):
+        for codes, expected, runs in (
+            ((12, 30, 10, 0), 0, 4),  # dropped, silent, not back yet, done
+            ((10, 24), 24, 2),
+            ((23, 0), 23, 1),
+            ((12,) * 30, 12, 21),  # gives up in the end
+        ):
+            with self.subTest(codes=codes):
+                script = (
+                    f"sleep() {{ :; }}; set -- {' '.join(map(str, codes))}; "
+                    'send() { echo run; return "$1"; }; ' + transfer._retrying('send "$@"; rc=$?; shift; (exit "$rc")')
+                )
+                done = subprocess.run(["sh", "-c", script], capture_output=True, text=True, timeout=10, check=False)
+                self.assertEqual((done.returncode, done.stdout.count("run")), (expected, runs))
+
+    def test_only_a_copy_between_machines_keeps_half_sent_files(self):
+        here, there = Path("/srv/mu3lab/data/mealie"), Path("/x/b")
+        transfer.copy(transfer.Endpoint(self.home, here), transfer.Endpoint(self.power, here), no_log, final=False)
+        self.assertIn("--partial-dir=.rsync-partial --timeout=", self.commands[-2][0][-1])
+        transfer.copy(transfer.Endpoint(None, here), transfer.Endpoint(None, there), no_log, final=False)
+        self.assertNotIn("--partial-dir", " ".join(self.commands[-1][0]))
+
     def test_a_named_volume_is_made_on_the_target_with_the_same_name_and_mounted_on_both_sides(self):
         source = transfer.Endpoint(self.home, "mealie_data")
         target = transfer.Endpoint(self.power, "mealie_data")
@@ -412,7 +435,10 @@ class SuccessfulMove(MoveCase):
         # The apps are stopped before the last copy, which comes before the comparison.
         self.assertLess(self.calls.index("down radarr placed"), self.calls.index("copy final radarr"))
         self.assertLess(self.calls.index("copy final sonarr"), self.calls.index("compare radarr"))
-        self.assertEqual(done, "Radarr and Sonarr now run on Power PC. The old copy stays on Home until you delete it.")
+        self.assertEqual(
+            done,
+            "Radarr and Sonarr now run on Power PC. The old copy stays on Home for two weeks, or until you delete it.",
+        )
         self.assertTrue(radarr and sonarr)
 
     def test_each_app_is_placed_with_its_own_old_copy(self):

@@ -41,7 +41,7 @@ class RouteProbeTests(unittest.TestCase):
     def check(self, status: int) -> bool:
         service_state._route_probes.clear()
         self.server.status = status
-        return service_state.route_answers(self.server.url)
+        return service_state.route_probe(self.server.url)[0]
 
     def test_a_sign_in_redirect_or_login_page_counts_as_answering(self):
         for status in (200, 302, 401, 403):
@@ -54,14 +54,14 @@ class RouteProbeTests(unittest.TestCase):
                 self.assertFalse(self.check(status))
 
     def test_an_unreachable_address_does_not(self):
-        self.assertFalse(service_state.route_answers("http://127.0.0.1:9/"))
+        self.assertFalse(service_state.route_probe("http://127.0.0.1:9/")[0])
 
     def test_results_are_reused_for_a_minute(self):
         clock = [1000.0]
-        service_state.route_answers(self.server.url, now=lambda: clock[0])
-        service_state.route_answers(self.server.url, now=lambda: clock[0] + 30)
+        service_state.route_probe(self.server.url, now=lambda: clock[0])
+        service_state.route_probe(self.server.url, now=lambda: clock[0] + 30)
         self.assertEqual(self.server.hits, 1)
-        service_state.route_answers(self.server.url, now=lambda: clock[0] + 61)
+        service_state.route_probe(self.server.url, now=lambda: clock[0] + 61)
         self.assertEqual(self.server.hits, 2)
 
 

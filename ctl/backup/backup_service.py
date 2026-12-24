@@ -49,7 +49,7 @@ from typing import Any
 
 import yaml
 
-from ctl.backup import backups, database_dumps, platform_backup, remote
+from ctl.backup import backups, database_dumps, media_choice, platform_backup, remote
 from ctl.catalog.registry import RegistryError, load
 from ctl.drives import libraries
 from ctl.host import actions
@@ -238,9 +238,15 @@ def sources(root: Path, paths: RuntimePaths | None = None) -> dict[str, list[tup
         ]
         if folders:
             found[service.id] = [(folder.name, folder) for folder in folders]
-    # Every library under the media root, including one an uninstalled app left behind (its files are kept).
+    # Every library under the media root, including one an uninstalled app left behind (its files are kept),
+    # but not one an administrator left out.
+    skipped = media_choice.left_out(paths)
     media = (
-        sorted(folder for folder in paths.media.iterdir() if folder.is_dir() and not folder.is_symlink())
+        sorted(
+            folder
+            for folder in paths.media.iterdir()
+            if folder.is_dir() and not folder.is_symlink() and folder.name not in skipped
+        )
         if paths.media.is_dir()
         else []
     )

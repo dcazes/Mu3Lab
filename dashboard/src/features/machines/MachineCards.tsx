@@ -219,7 +219,7 @@ export function OldCopiesCard({ machine, onChange }: { machine: MachineDetail; o
   return (
     <Card
       title="Old copies"
-      description={`${copies.length} old ${copies.length === 1 ? 'copy' : 'copies'} · ${bytes(total)}`}
+      description={`${copies.length} old ${copies.length === 1 ? 'copy' : 'copies'} · ${bytes(total)}. Each goes by itself two weeks after its move, once its data is backed up again.`}
       collapsible
       defaultOpen={false}
     >

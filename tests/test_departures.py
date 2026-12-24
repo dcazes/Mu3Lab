@@ -3,9 +3,12 @@ them, and bringing someone back puts each app's part back once their account the
 
 from __future__ import annotations
 
+import ast
 import io
 import json
+import os
 import tempfile
+import time
 import unittest
 import zipfile
 from pathlib import Path
@@ -15,7 +18,7 @@ from unittest.mock import patch
 
 from ctl.engine.hooks import AppHooks, NotYet
 from ctl.host.runtime import RuntimePaths
-from ctl.household import departures
+from ctl.household import departures, people
 from ctl.store import records
 
 
@@ -150,6 +153,34 @@ class DepartureTests(unittest.TestCase):
     def test_an_export_id_is_never_a_path(self) -> None:
         with self.assertRaises(departures.DepartureError):
             departures.remove_export("../../etc", self.paths)
+
+
+class RommArchiveTests(unittest.TestCase):
+    def test_nothing_in_an_archive_lands_outside_the_persons_folder(self):
+        # The script runs inside RomM and imports it, so only this function is taken from it.
+        script = Path(__file__).resolve().parents[1] / "apps/romm/scripts/person-data.py"
+        tree = ast.parse(script.read_text(encoding="utf-8"))
+        tree.body = [node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name == "landing"]
+        found: dict = {"os": os}
+        exec(compile(tree, str(script), "exec"), found)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder).resolve() / "users" / "ab"
+            root.mkdir(parents=True)
+            (root / "out").symlink_to(folder)
+            self.assertEqual(found["landing"](str(root), "files/saves/a.sav"), str(root / "saves/a.sav"))
+            for name in ("files//etc/passwd", "files/../../x", "files/", "meta.json", "files/out/x"):
+                self.assertIsNone(found["landing"](str(root), name), name)
+
+
+class EmailTests(unittest.TestCase):
+    def test_addresses_are_recognised_and_a_hostile_one_is_refused_at_once(self):
+        for email in ("alex@example.com", "a.b+c@mail.example.co.uk", "mu3lab@x.invalid"):
+            self.assertTrue(people.valid_email(email), email)
+        for email in ("alex", "alex@example", "a@b@c.d", "a b@c.d", "a@b..c", "a@b.c."):
+            self.assertFalse(people.valid_email(email), email)
+        started = time.monotonic()
+        self.assertFalse(people.valid_email("a@" + "a." * 50_000 + "@"))
+        self.assertLess(time.monotonic() - started, 1)
 
 
 if __name__ == "__main__":

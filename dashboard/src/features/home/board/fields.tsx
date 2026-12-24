@@ -187,9 +187,6 @@ function Editor({
   }
 }
 
-/** Whether a kind has any settings to show. */
-export const hasFields = (kind?: HomeWidgetKind) => Boolean(kind?.fields?.length);
-
 export function FieldsForm({
   widget,
   kind,

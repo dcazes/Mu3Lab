@@ -5,8 +5,14 @@ Run with `make test` (or `python -m unittest discover -s tests -t .`); the
 """
 
 import os
+import sys
 import tempfile
 from pathlib import Path
+
+# A bare `python -m unittest` imports ctl's packages first, and their defaults then name the real
+# /srv/mu3lab: on 2026-12-24 that run changed a live install. Stop before any test can.
+if "ctl.host.runtime" in sys.modules:
+    raise SystemExit("Mu3Lab was loaded before its tests, so they could reach a live install. Use `make test`.")
 
 # Tests must never read or write the host's real /srv/mu3lab state. Point the
 # runtime root at a path that does not exist, matching a fresh CI machine.

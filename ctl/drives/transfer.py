@@ -46,9 +46,12 @@ SECRET_ENV = "MU3LAB_MOVE_SECRET"
 MODULE, USER = "move", "mu3lab"
 # rsync's itemized lines (">fc......... name", "*deleting name"): any at all is a difference.
 _DIFFERENCE = re.compile(r"^[<>ch.*][fdLDS]")
-# rsync's exit code for a socket error: the receiver is not listening yet.
-_NOT_LISTENING = 10
-_CONNECT_TRIES = 20
+# rsync's exit codes for a connection that isn't there: not listening yet (10), dropped (12), silent (30, 35).
+_CONNECTION_LOST = (10, 12, 30, 35)
+_RETRIES = 20  # each waits a second longer than the last: three and a half minutes in all
+# Half-sent files wait in their own folder, never under the file's real name, and are carried on from there.
+# The time limit is for a connection that went silent; reading one huge file in full is silent too, so it is long.
+_RESUMABLE = ("--partial-dir=.rsync-partial", "--timeout=1800")
 # rsync's exit code when a file was deleted while it copied, as apps that keep working do.
 _VANISHED = 24
 # How often a long copy reports how far it is, and notices a pause.
@@ -140,7 +143,7 @@ def mover(
         command.extend(["-c", arguments[0]] if shell else arguments)
         rc, output = actions.docker_cmd_stream(command, log, timeout=timeout, env=_values(env), context=context)
     if rc and rc != accept:
-        raise TransferError(f"A file step failed: {output.strip()[-400:]}")
+        raise TransferError(f"A file step failed (code {rc}): {output.strip()[-400:]}")
     return output
 
 
@@ -173,7 +176,7 @@ def _values(env: dict[str, str] | None) -> dict[str, str] | None:
 
 def _have_image(context: str | None, log: Log) -> None:
     """Make sure the file mover's image is on the machine: Compose pulls or builds it the first time."""
-    command = ["docker", "compose", "-f", str(MOVER), "run", "--rm", "--no-deps", "mover", "--version"]
+    command = ["docker", "compose", "-f", str(MOVER), "run", "--rm", "--no-deps", "--entrypoint", "true", "mover"]
     rc, output = actions.docker_cmd_stream(command, log, timeout=1800, context=context)
     if rc:
         raise TransferError(f"The file mover could not be prepared: {output.strip()[-400:]}")
@@ -461,7 +464,7 @@ def receiving(source: Machine | None, targets: Iterable[Endpoint], log: Log) -> 
             _open_door.reset(token)
 
 
-def _address(machine: Machine | None) -> str:
+def address(machine: Machine | None) -> str:
     """A machine's tailnet address, checked: it is written into a script that runs as root."""
     found = machine or registry.home()
     try:
@@ -475,7 +478,7 @@ def _address(machine: Machine | None) -> str:
 @contextmanager
 def _receiver(source: Machine | None, targets: list[Endpoint], log: Log) -> Iterator[_Door]:
     """An rsync server on the targets' machine for this copy only, with a module for each place."""
-    listen, allowed, secret = _address(targets[0].machine), _address(source), secrets.token_urlsafe(32)
+    listen, allowed, secret = address(targets[0].machine), address(source), secrets.token_urlsafe(32)
     folders = {f"{MODULE}{number or ''}": f"/to{number or ''}" for number in range(len(targets))}
     name = f"mu3lab-move-{secrets.token_hex(4)}"
     # rsync's default chroot stays on: without it the server rewrites every symlink it receives.
@@ -520,6 +523,17 @@ def _receiver(source: Machine | None, targets: list[Endpoint], log: Log) -> Iter
             actions.docker_cmd(["docker", "stop", "--time", "3", name], log, timeout=60, context=context)
 
 
+def _retrying(command: str) -> str:
+    """Shell that runs an rsync again while its connection is what failed, and ends with its exit code."""
+    lost = "|".join(map(str, _CONNECTION_LOST))
+    return (
+        f"n=0; while :; do {command}; rc=$?; "
+        f'case "$rc" in {lost}) ;; *) exit "$rc" ;; esac; '
+        f'[ "$n" -lt {_RETRIES} ] || exit "$rc"; '
+        'n=$((n+1)); sleep "$n"; done'
+    )
+
+
 def _send(
     source: Endpoint,
     flags: list[str],
@@ -532,24 +546,22 @@ def _send(
     first: str = "",
     accept: int = 0,
 ) -> str:
-    """Run ``first`` and then the sending rsync on the source machine, trying again while the receiver starts."""
+    """Run ``first`` and then the sending rsync on the source machine, trying again when the connection drops.
+
+    shortcut: only a copy sent from home survives a drop; another machine's sender is watched over the same
+    network, so losing that ends the step. Run it detached if moves back to home keep failing.
+    """
     rsync = shlex.join(
         [
             "rsync",
             *flags,
+            *_RESUMABLE,
             "--password-file=/tmp/rsync.pass",
             "/from/",
             f"rsync://{USER}@{door.address}:{RSYNC_PORT}/{module}/",
         ]
     )
-    script = (
-        f"umask 077; {first}"
-        f'printf "%s" "${SECRET_ENV}" > /tmp/rsync.pass; '
-        "n=0; while :; do "
-        f"{rsync}; rc=$?; "
-        f'[ "$rc" -eq {_NOT_LISTENING} ] && [ "$n" -lt {_CONNECT_TRIES} ] || exit "$rc"; '
-        "n=$((n+1)); sleep 1; done"
-    )
+    script = f'umask 077; {first}printf "%s" "${SECRET_ENV}" > /tmp/rsync.pass; {_retrying(rsync)}'
     return mover(
         [script],
         [(source.place, "/from", True)],

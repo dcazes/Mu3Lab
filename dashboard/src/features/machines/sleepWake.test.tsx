@@ -283,7 +283,7 @@ describe('a machine’s apps and old copies', () => {
     renderWithDashboard(<MachinePage id="power-pc" />, data());
     fireEvent.click(await screen.findByRole('button', { name: /Old copies/ }));
     expect(await screen.findByText(/^2\.0 GB · moved /)).toBeInTheDocument();
-    expect(screen.getByText('1 old copy · 2.0 GB')).toBeInTheDocument();
+    expect(screen.getByText(/^1 old copy · 2\.0 GB\. Each goes by itself/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Delete the old copy of nextcloud' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Delete old copy' }));
     await waitFor(() =>

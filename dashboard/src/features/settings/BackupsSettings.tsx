@@ -12,6 +12,7 @@ import { useDashboard } from '../../state/dashboard';
 import { useApi } from '../../lib/useApi';
 import { displayName } from '../machines/machineText';
 import { BackupCopySection, useBackupCopy } from './BackupCopy';
+import { BackupLibrariesSection, librariesText, useBackupLibraries } from './BackupLibraries';
 import { BackupLocationSection, useBackupLocation } from './BackupLocation';
 import { BackupScheduleSection, describe, formatWhen, SCHEDULE_PATH } from './BackupSchedule';
 import { RecoverySheetRow } from './RecoverySheet';
@@ -27,7 +28,7 @@ function protection(value: BackupProtection | null | undefined) {
   );
 }
 
-type Panel = 'schedule' | 'drive' | 'copy';
+type Panel = 'schedule' | 'drive' | 'copy' | 'libraries';
 
 /** "Mon 7 Dec": short enough to sit under a dot. */
 const shortDay = (value: string) =>
@@ -111,6 +112,7 @@ function BackupsAdmin() {
   const schedule = useApi<BackupSchedule>(SCHEDULE_PATH);
   const location = useBackupLocation();
   const copy = useBackupCopy();
+  const media = useBackupLibraries();
   const [panel, setPanel] = useState<Panel | null>(null);
   const browser = data.services.services.find((service) => service.id === BACKUP_APP_ID);
   const browserUrl = (browser && launchTarget(browser)?.url) || '';
@@ -225,6 +227,16 @@ function BackupsAdmin() {
         >
           <BackupCopySection source={copy} />
         </SettingRow>
+        {Boolean(media.data?.libraries.length) && (
+          <SettingRow
+            label="Media libraries"
+            hint="Leave out what you can download again."
+            value={librariesText(media.data?.libraries ?? [])}
+            {...fold('libraries')}
+          >
+            <BackupLibrariesSection source={media} />
+          </SettingRow>
+        )}
       </RowGroup>
       <RowGroup title="Checks">
         <SettingRow label="Settings & passwords" value={core.data ? protection(core.data.platform) : '—'} />

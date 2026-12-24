@@ -1,11 +1,11 @@
 import { Pause, Play, RotateCcw, X } from 'lucide-react';
 import { useState } from 'react';
-import { type Job, type JobDetailResponse, type JobResponse, postApi } from '../../api';
+import { type JobDetailResponse, type JobResponse, postApi } from '../../api';
 import { Button } from '../../components/Button';
 import { Dialog } from '../../components/Dialog';
 import { Collapsible } from '../../components/Layout';
 import { StateBadge } from '../../components/Status';
-import { humanize, relativeTime } from '../../lib/format';
+import { humanize } from '../../lib/format';
 import { useAction } from '../../lib/useAction';
 import { useApi } from '../../lib/useApi';
 import { useDashboard } from '../../state/dashboard';
@@ -27,20 +27,6 @@ export function useJobSubject() {
   };
 }
 
-export function JobRow({ job, onOpen, showService = true }: { job: Job; onOpen: () => void; showService?: boolean }) {
-  const subject = useJobSubject();
-  return (
-    <button type="button" className="row row-button" onClick={onOpen}>
-      <span className="row-text">
-        <b>{showService ? `${subject(job.service_id)} · ${humanize(job.action)}` : humanize(job.action)}</b>
-        <small>{job.detail || humanize(job.step_id)}</small>
-      </span>
-      <small className="row-time">{relativeTime(job.updated_at || job.created_at)}</small>
-      <StateBadge state={job.state} />
-    </button>
-  );
-}
-
 export function JobDialog({ jobId, onClose }: { jobId: string | null; onClose: () => void }) {
   // A resumed move is a new job: the dialog follows it.
   const [resumed, setResumed] = useState<{ from: string; id: string } | null>(null);
@@ -56,7 +42,7 @@ export function JobDialog({ jobId, onClose }: { jobId: string | null; onClose: (
   const events = detail.data?.events || [];
   const progress = events.filter((event) => event.event === 'progress').pop()?.detail;
   // A copy reports "… (77%) …": that figure fills the bar, as an install's steps do.
-  const percent = Number(/\((\d{1,3})%\)/.exec(progress || '')?.[1] ?? NaN);
+  const percent = Number(/\((\d{1,3})%\)/.exec(progress || '')?.[1] ?? Number.NaN);
   const act = async (action: 'retry' | 'cancel') => {
     if (!job) return;
     const done = await run(

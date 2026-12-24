@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 
 from fastapi import Request
 
@@ -69,24 +69,6 @@ def identity_for_job(identity: IdentityData) -> Callable[[str], None]:
             raise ApiError(503, "Encrypted account storage is unavailable; the job was not queued.") from exc
 
     return save
-
-
-def hand_identity_to_job(
-    store: JobStore, job: Mapping[str, object], identity: IdentityData, *, detail: str, error_code: str, step_id: str
-) -> None:
-    """Store the caller's identity encrypted for a job that provisions their account."""
-    try:
-        workflow_secrets.save_job_identity(str(job["id"]), **job_identity(identity))
-    except workflow_secrets.WorkflowSecretError as exc:
-        store.transition(
-            str(job["id"]),
-            "failed",
-            actor=str(identity["username"]),
-            detail=detail,
-            error_code=error_code,
-            step_id=step_id,
-        )
-        raise ApiError(503, str(exc)) from exc
 
 
 def mutation_subject(identity: IdentityData) -> str:

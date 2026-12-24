@@ -60,7 +60,3 @@ def set_apps(uid: str, apps: Iterable[str], paths: RuntimePaths | None = None) -
 def everyone(paths: RuntimePaths | None = None) -> dict[str, set[str]]:
     paths = paths or RuntimePaths()
     return {uid: apps_for(uid, paths) for uid in records.names(SCOPE, paths)}
-
-
-def may_change(uid: str, app_id: str, *, operator: bool, paths: RuntimePaths | None = None) -> bool:
-    return operator or app_id in apps_for(uid, paths)

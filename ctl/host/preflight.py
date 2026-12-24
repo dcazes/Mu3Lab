@@ -591,6 +591,15 @@ def _port_owner(port: int) -> dict | None:
     return {"pid": pid, "process": process, "ours": ours}
 
 
+def tcp_open(port: int) -> bool:
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.settimeout(2)
+    try:
+        return sock.connect_ex(("127.0.0.1", port)) == 0
+    finally:
+        sock.close()
+
+
 def check_ports(connect_fn=None) -> dict:
     """Probe that Step-0/1 ports are free (or already ours).
 
@@ -600,16 +609,7 @@ def check_ports(connect_fn=None) -> dict:
     (see _port_owner) so the dashboard can offer a Stop button for OUR
     service instead of a dead-end error.
     """
-    if connect_fn is None:
-
-        def connect_fn(port: int) -> bool:
-            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            sock.settimeout(1)
-            try:
-                return sock.connect_ex(("127.0.0.1", port)) == 0
-            finally:
-                sock.close()
-
+    connect_fn = connect_fn or tcp_open
     busy = [port for port in CHECK_PORTS if connect_fn(port)]
     if busy:
         owners = {str(port): _port_owner(port) for port in busy}

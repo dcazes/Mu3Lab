@@ -37,7 +37,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
-from ctl.backup import backups
+from ctl.backup import backups, media_choice
 from ctl.catalog.registry import Service, load
 from ctl.host import actions
 from ctl.host.runtime import RuntimePaths
@@ -416,7 +416,7 @@ def _sources(machine: registry.Machine, root: Path, paths: RuntimePaths, log: Lo
         ]
         if folders:
             found[service.id] = folders
-    places = libraries.locations(paths)
+    places, skipped = libraries.locations(paths), media_choice.left_out(paths)
     # ``current``: a library on that machine's main drive keeps the default folder, and its record no path.
     held = [
         (path.name, path)
@@ -425,6 +425,7 @@ def _sources(machine: registry.Machine, root: Path, paths: RuntimePaths, log: Lo
         and library.id in places
         and libraries.record_machine(places[library.id], paths) == machine.id
         and (path := libraries.current(library, paths)).name
+        and library.id.removeprefix("media-") not in skipped
     ]
     if held:
         found[backups.MEDIA_SOURCE] = held
@@ -607,11 +608,13 @@ def _client(
     key = client_key(machine.id)
     record = records.get(*key, paths)
     apps = sorted(service.id for service in _apps_on(machine, root, paths))
+    skipped = media_choice.left_out(paths)
+    held = [library for library in libraries_on(machine, paths) if library.removeprefix("media-") not in skipped]
     digest = _digest(
         apps,
         fingerprint,
         server_address(paths),
-        sorted(held := libraries_on(machine, paths)),
+        sorted(held),
         hashlib.sha256((password(machine.id, paths) + backup_service.hook_token(paths)).encode()).hexdigest(),
         record.get("stale", ""),
         # So a Mu3Lab update that changes the client's files reaches the machine too.

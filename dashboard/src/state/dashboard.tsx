@@ -189,16 +189,6 @@ function subscribeMachine(onChange: () => void) {
   };
 }
 
-// A page with unsaved work (Home's board being arranged) can ask first; false keeps the selection.
-let switchGuard: (() => Promise<boolean>) | null = null;
-
-export function guardMachineSwitch(guard: () => Promise<boolean>) {
-  switchGuard = guard;
-  return () => {
-    if (switchGuard === guard) switchGuard = null;
-  };
-}
-
 /** Whether an app runs on this machine; an app with no machine recorded runs on home. */
 export const runsOn = (service: Pick<Service, 'machine'>, machine: MachineSummary) =>
   service.machine ? service.machine === machine.id : machine.is_home;
@@ -211,7 +201,7 @@ export function useMachine() {
   const current = machines.find((machine) => machine.id === wanted) ?? home;
   const select = useCallback(
     async (id: string) => {
-      if (id === current.id || (switchGuard && !(await switchGuard()))) return;
+      if (id === current.id) return;
       try {
         localStorage.setItem(MACHINE_KEY, id);
       } catch {

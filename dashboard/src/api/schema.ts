@@ -3540,6 +3540,30 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/system/backups/libraries': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Backup Libraries
+     * @description The media libraries, and which of them are backed up.
+     */
+    get: operations['backup_libraries_api_v1_system_backups_libraries_get'];
+    /**
+     * Choose Backup Library
+     * @description Back a media library up from the next run on, or leave it out. Backups made before stay until they expire.
+     */
+    put: operations['choose_backup_library_api_v1_system_backups_libraries_put'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/system/backups/location': {
     parameters: {
       query?: never;
@@ -3649,26 +3673,6 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
-  '/api/v1/system/cleanup': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /**
-     * Free Up Space
-     * @description Remove removed apps' leftovers and old app versions; their data only when asked.
-     */
-    post: operations['free_up_space_api_v1_system_cleanup_post'];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
   '/api/v1/system/config': {
     parameters: {
       query?: never;
@@ -3681,6 +3685,26 @@ export interface paths {
     /** Update System Config */
     put: operations['update_system_config_api_v1_system_config_put'];
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/system/removed-data': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Removed Data
+     * @description What to do with data left by an app Mu3Lab no longer offers (only a folder on Mu3Lab's own list).
+     */
+    post: operations['removed_data_api_v1_system_removed_data_post'];
     delete?: never;
     options?: never;
     head?: never;
@@ -4689,6 +4713,40 @@ export interface components {
       /** Size Bytes */
       size_bytes: number;
     };
+    /** BackupLibraries */
+    BackupLibraries: {
+      /** Libraries */
+      libraries: components['schemas']['BackupLibrary'][];
+      /**
+       * Ok
+       * @default true
+       */
+      ok?: boolean;
+    };
+    /**
+     * BackupLibrary
+     * @description A media library and whether it is backed up (ctl/backup/media_choice.py).
+     */
+    BackupLibrary: {
+      /** Backed Up */
+      backed_up: boolean;
+      /**
+       * Bytes
+       * @default 0
+       */
+      bytes?: number;
+      /** Name */
+      name: string;
+      /** Title */
+      title: string;
+    };
+    /** BackupLibraryRequest */
+    BackupLibraryRequest: {
+      /** Backed Up */
+      backed_up: boolean;
+      /** Name */
+      name: string;
+    };
     /**
      * BackupLocation
      * @description Where the backups are, the drives they could move to, and the latest move.
@@ -5274,14 +5332,6 @@ export interface components {
       /** Device */
       device: string;
     };
-    /** CleanupRequest */
-    CleanupRequest: {
-      /**
-       * Delete Data
-       * @default false
-       */
-      delete_data?: boolean;
-    };
     /**
      * ClientErrorRequest
      * @description A dashboard page that failed to show, for the server log (the error screen sends it once).
@@ -5519,8 +5569,8 @@ export interface components {
       owners: {
         [key: string]: components['schemas']['DiskShare'];
       };
-      /** Removed Folders */
-      removed_folders?: string[];
+      /** Removed Data */
+      removed_data?: components['schemas']['RemovedData'][];
     };
     /** DismissRequest */
     DismissRequest: {
@@ -7131,7 +7181,7 @@ export interface components {
     };
     /**
      * MachineOldCopy
-     * @description Data a move left on a machine until an administrator deletes it.
+     * @description Data a move left on a machine (``ctl.machines.old_copies``).
      */
     MachineOldCopy: {
       /** App */
@@ -8570,6 +8620,53 @@ export interface components {
       opened_at: string;
       /** Opened By */
       opened_by: string;
+    };
+    /**
+     * RemovedData
+     * @description A data folder of an app Mu3Lab no longer offers (``ctl.drives.disk_cleanup``).
+     */
+    RemovedData: {
+      /**
+       * Backed Up
+       * @default
+       */
+      backed_up?: string;
+      /**
+       * Bytes
+       * @default 0
+       */
+      bytes?: number;
+      /**
+       * Deleted On
+       * @default
+       */
+      deleted_on?: string;
+      /** Folder */
+      folder: string;
+      /**
+       * Kept
+       * @default false
+       */
+      kept?: boolean;
+    };
+    /**
+     * RemovedDataRequest
+     * @description Keep a removed app's data, let it go after all, or delete it now.
+     */
+    RemovedDataRequest: {
+      /**
+       * Choice
+       * @enum {string}
+       */
+      choice: 'keep' | 'let_go' | 'delete';
+      /** Folder */
+      folder: string;
+    };
+    /** RemovedDataResponse */
+    RemovedDataResponse: {
+      job?: components['schemas']['QueuedJob'] | null;
+      /** Ok */
+      ok: boolean;
     };
     /** SearchModes */
     SearchModes: {
@@ -29167,6 +29264,176 @@ export interface operations {
       };
     };
   };
+  backup_libraries_api_v1_system_backups_libraries_get: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BackupLibraries'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  choose_backup_library_api_v1_system_backups_libraries_put: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BackupLibraryRequest'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BackupLibraries'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
   backup_location_status_api_v1_system_backups_location_get: {
     parameters: {
       query?: never;
@@ -29839,93 +30106,6 @@ export interface operations {
       };
     };
   };
-  free_up_space_api_v1_system_cleanup_post: {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        'application/json': components['schemas']['CleanupRequest'];
-      };
-    };
-    responses: {
-      /** @description Successful Response */
-      200: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['JobResponse'];
-        };
-      };
-      /** @description Bad Request */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-      /** @description Unauthorized */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-      /** @description Forbidden */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-      /** @description Conflict */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-      /** @description Unprocessable Content */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-      /** @description Internal Server Error */
-      500: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-      /** @description Service Unavailable */
-      503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['ApiErrorResponse'];
-        };
-      };
-    };
-  };
   system_config_api_v1_system_config_get: {
     parameters: {
       query?: never;
@@ -30029,6 +30209,93 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['SystemConfig'];
+        };
+      };
+      /** @description Bad Request */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unauthorized */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Forbidden */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Conflict */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Unprocessable Content */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Internal Server Error */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+      /** @description Service Unavailable */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ApiErrorResponse'];
+        };
+      };
+    };
+  };
+  removed_data_api_v1_system_removed_data_post: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RemovedDataRequest'];
+      };
+    };
+    responses: {
+      /** @description Successful Response */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['RemovedDataResponse'];
         };
       };
       /** @description Bad Request */

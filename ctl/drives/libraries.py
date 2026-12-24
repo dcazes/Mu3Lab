@@ -8,8 +8,8 @@ Jellyfin, qBittorrent, Nextcloud and the backup service see the same paths as be
 backups keep each library under the same name, so its history carries on.
 
 Moving copies the library and checks the copy byte for byte while its apps keep working, stops
-them to copy and check what changed meanwhile, and only then switches. The old copy stays until an administrator
-deletes it. Each moved library holds a marker file; the override binds with ``create_host_path``
+them to copy and check what changed meanwhile, and only then switches. The old copy stays for two weeks
+(``ctl.machines.old_copies``) or until an administrator deletes it. Each moved library holds a marker file; the override binds with ``create_host_path``
 off, so if its drive is missing Docker refuses to start the app instead of letting it write an
 empty library onto the main drive.
 
@@ -598,7 +598,7 @@ def relocate(
 
     The library's record names the target machine (none for home) and, when it isn't at its default
     place there, the folder, drive and marker. The folder it left becomes an old copy on the machine
-    it was on: kept until someone deletes it, like one left by a move between drives. An old copy
+    it was on: kept for two weeks, like one left by a move between drives. An old copy
     already on the target at the folder the library moved into is the library again, so it goes.
     """
     before = places.get(library.id, {})
@@ -838,7 +838,7 @@ def execute_claimed(store, job: dict, worker_id: str, root: Path) -> None:
     try:
         if action == "move":
             done = move(str(params.get("library") or ""), str(params.get("drive") or ""), root, log)
-            detail = f"{done['title']} is on {done['drive']} now. Its old copy is kept until you delete it."
+            detail = f"{done['title']} is on {done['drive']} now. Its old copy is kept for two weeks."
         elif action == "delete-old":
             delete_old(str(params.get("library") or ""), str(params.get("path") or ""), log)
             detail = "The old copy is deleted."

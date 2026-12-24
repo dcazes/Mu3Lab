@@ -9,7 +9,6 @@ import threading
 import time
 import webbrowser
 from collections.abc import Callable
-from pathlib import Path
 
 from ctl.catalog.platform_apps import by_capability
 from ctl.host import actions, privilege
@@ -35,11 +34,10 @@ def fix_tailscale_pkg(check: dict, ctx: dict) -> dict:
             return common._propagate(res)
         distro = common._distro_slug()
         codename = common._repo_codename() or "noble"
-        key_tmp = Path("/tmp/mu3lab-tailscale.gpg")
-        res = actions.fetch_url(common.tailscale_key_url(common._distro_slug(), codename), key_tmp, log)
+        res = actions.fetch_url(common.tailscale_key_url(common._distro_slug(), codename), log)
         if not res["ok"]:
             return common._propagate(res)
-        res = actions.write_root_bytes("/etc/apt/keyrings/tailscale.gpg", key_tmp.read_bytes(), log)
+        res = actions.write_root_bytes("/etc/apt/keyrings/tailscale.gpg", res["data"], log)
         if not res["ok"]:
             return common._propagate(res)
         repo = (

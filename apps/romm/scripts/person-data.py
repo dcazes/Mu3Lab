@@ -46,6 +46,13 @@ def safe(file_name):
     return os.path.join(PASSING, file_name)
 
 
+def landing(root, member):
+    """Where an archive's file goes in the person's folder; None when it isn't a file of theirs or would leave it."""
+    root = os.path.realpath(root)
+    target = os.path.realpath(os.path.join(root, member.removeprefix("files/")))
+    return target if member.startswith("files/") and target.startswith(root + os.sep) else None
+
+
 def plain(row):
     out = {}
     for key, value in dict(row).items():
@@ -135,11 +142,9 @@ with sync_engine.begin() as db:
         with tarfile.open(safe(name)) as tar:
             data = json.loads(tar.extractfile("meta.json").read())
             for member in tar.getmembers():
-                if not member.isfile() or not member.name.startswith("files/") or ".." in member.name.split("/"):
+                target = landing(os.path.join(ASSETS, mine), member.name) if member.isfile() else None
+                if target is None or os.path.exists(target):  # there already: put back by an earlier try
                     continue
-                target = os.path.join(ASSETS, mine, member.name[len("files/") :])
-                if os.path.exists(target):
-                    continue  # put back by an earlier try
                 os.makedirs(os.path.dirname(target), exist_ok=True)
                 with tar.extractfile(member) as source, open(target, "wb") as out:
                     shutil.copyfileobj(source, out)
