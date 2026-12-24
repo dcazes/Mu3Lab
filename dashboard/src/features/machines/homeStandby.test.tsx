@@ -148,7 +148,7 @@ describe('Home and standby', () => {
     expect(await screen.findByText('Big PC is back. Move home back to it?')).toBeInTheDocument();
     // Moving back pauses everyone's sign-in, so it asks first.
     fireEvent.click(screen.getByRole('button', { name: 'Move home back' }));
-    expect(await screen.findByText(/pause for about a minute/)).toBeInTheDocument();
+    expect(await screen.findByText(/pause for a few minutes/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(posts(fetchMock).map(([path]) => path)).not.toContain('/api/v1/machines/big/make-home');
     fireEvent.click(screen.getByRole('button', { name: 'Not now' }));

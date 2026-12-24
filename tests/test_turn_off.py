@@ -56,7 +56,7 @@ class Planning(Case):
     def test_home_moves_first_to_a_ready_machine_that_stays_on(self) -> None:
         found = self.plan({"big": "stop", "small": "keep", "box": "sleep"})
         self.assertEqual(found.move_to, "small")
-        self.assertEqual(found.steps[0], "Move home to Small first (about a minute)")
+        self.assertEqual(found.steps[0], "Move home to Small first (a few minutes)")
         self.assertEqual(found.steps[-1], "Stop Mu3Lab on Big (the computer stays on)")
 
     def test_ask_offers_the_move_and_never_moves_without_a_yes(self) -> None:

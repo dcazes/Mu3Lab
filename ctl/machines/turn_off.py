@@ -110,7 +110,7 @@ def plan(
         "shutdown": "Shut {name} down",
     }
     if found.move_to:
-        found.steps.append(f"Move home to {by_id[found.move_to].name} first (about a minute)")
+        found.steps.append(f"Move home to {by_id[found.move_to].name} first (a few minutes)")
     for machine in sorted(machines, key=lambda m: m.is_home):  # the home last
         choice = found.choices.get(machine.id, "keep")
         if choice != "keep":

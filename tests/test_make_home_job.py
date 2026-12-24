@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import tempfile
 import unittest
@@ -166,6 +167,7 @@ class Fakes(Effects):
         self.agent_record = self._record
         self.combine = lambda target, paths_, log: False
         self.copy_core = lambda items, target, log, final: self.note(f"copy_core final={final}")
+        self.receiving = lambda items, target, log: contextlib.nullcontext()
         self.compare_core = lambda *a: self.note("compare_core") or (["x differs"] if fail == "differs" else [])
         self.stop_core = lambda log, paths_: self.note("stop_core")
         self.start_core = lambda log, paths_, before_proxy=None: (
