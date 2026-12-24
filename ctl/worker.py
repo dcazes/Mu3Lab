@@ -366,6 +366,7 @@ class Upkeep:
         self.vault_sync_soon = 0.0
         self.vault_household_seen = 0.0  # the household change the last vault save already covered
         self.build_cache_due = False
+        self.stopping: Callable[[], bool] = lambda: False
 
     def due(self, task: str, fast: float, slow: float) -> bool:
         now = time.monotonic()
@@ -463,6 +464,8 @@ class Upkeep:
             ("the install list", self._batches, False),
             ("build cache clean-up", self._build_cache, True),
         ):
+            if self.stopping():
+                return
             if settled or not talks_to_apps:
                 self.attempt(what, partial(work, store))
 
@@ -607,6 +610,7 @@ def run() -> int:
         stopping = True
         signals.nudge()  # ends the idle sleep; a socket message is safe to send from a signal handler
 
+    upkeep.stopping = lambda: stopping
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
     downloads_stopping = threading.Event()

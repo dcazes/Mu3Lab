@@ -9,3 +9,4 @@ from ctl.machines import registry
 # package, so each sends an app's Compose commands to the machine the app is placed on. Installed
 # here rather than in ctl.host, which sits below ctl.machines (docs/multi-machine-plan.md, 7.7).
 actions.context_resolver = registry.context_for_project
+actions.machine_away = registry.away

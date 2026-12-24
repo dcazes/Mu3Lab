@@ -37,6 +37,9 @@ _HOME_CONTEXT = "default"
 # A hook rather than an import: ``ctl.host`` is the lowest shared layer and ``ctl.machines`` sits above
 # it (docs/architecture/workspace.dsl), so ``ctl.engine`` installs the machine registry's answer here.
 context_resolver: Callable[[Path], str] | None = None
+# Why a context's machine can't be asked now, or "": set the same way. A command for a machine that is off
+# fails at once then, instead of waiting for the network to give up.
+machine_away: Callable[[str], str] | None = None
 
 
 def _ok(log_lines: list[str], changed: bool = True, **extra) -> dict:
@@ -106,6 +109,11 @@ def _on_machine(argv: list[str], context: str | None) -> list[str]:
     return [argv[0], "--context", context, *argv[1:]]
 
 
+def _away(argv: list[str]) -> str:
+    """Why this command (after ``_on_machine``) can't reach its machine now; "" when it may."""
+    return machine_away(argv[2]) if machine_away and argv[1:2] == ["--context"] else ""
+
+
 def project_context(projdir: Path) -> str | None:
     """The Docker context of the machine a project folder's containers run on; None before the hook is set.
 
@@ -133,6 +141,8 @@ def docker_cmd(
     ``context`` names the machine whose Docker runs it; None is this computer.
     """
     argv = _on_machine(argv, context)
+    if why := _away(argv):
+        return 1, why
     log("$ docker " + " ".join(argv[1:] if argv[:1] == ["docker"] else argv))
     command_env = _docker_config_env()
     if env:
@@ -157,6 +167,8 @@ def docker_cmd_stdin(
     """Send private SQL/configuration over stdin without logging its contents."""
     job_guard.checkpoint()
     argv = _on_machine(argv, context)
+    if why := _away(argv):
+        return 1, why
     log("$ docker " + " ".join(argv[1:] if argv[:1] == ["docker"] else argv))
     command = _docker_invocation(argv)
     if command is None:
@@ -186,6 +198,8 @@ def docker_pipe(
     """
     job_guard.checkpoint()
     producer, consumer = _on_machine(producer, context), _on_machine(consumer, context)
+    if why := _away(producer) or _away(consumer):
+        return 1, why
     first, second = _docker_invocation(producer), _docker_invocation(consumer)
     if first is None or second is None:
         return 1, "docker unavailable: no live group and no DB membership"
@@ -268,6 +282,8 @@ def docker_cmd_stream(
     """
     job_guard.checkpoint()
     argv = _on_machine(argv, context)
+    if why := _away(argv):
+        return 1, why
     log("$ docker " + " ".join(argv[1:] if argv[:1] == ["docker"] else argv))
     command = _docker_invocation(argv)
     if command is None:
@@ -364,6 +380,8 @@ def docker_cmd_with_stdin(
     """
     job_guard.checkpoint()
     argv = _on_machine(argv, context)
+    if why := _away(argv):
+        return 1, why
     log("$ docker " + " ".join(argv[1:] if argv[:1] == ["docker"] else argv) + "  (private input supplied securely)")
     command = _docker_invocation(argv)
     if command is None:

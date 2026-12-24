@@ -261,6 +261,15 @@ def context_for_project(projdir: Path, paths: RuntimePaths = RuntimePaths()) -> 
     return Machine.from_row(placed).context if placed else HOME_CONTEXT
 
 
+def away(context: str, paths: RuntimePaths = RuntimePaths()) -> str:
+    """Why nothing can run in this Docker context now, as a sentence: its machine is off. "" when it may."""
+    if context == HOME_CONTEXT or not context.startswith(CONTEXT_PREFIX):
+        return ""
+    state = ControlState.runtime(paths)
+    row = state.machine(context.removeprefix(CONTEXT_PREFIX)) if state else None
+    return f"{row['name']} isn't on." if row and row["state"] in {"offline", "asleep"} else ""
+
+
 def per_machine_folder(folder: str) -> str | None:
     """The machine id a platform project folder belongs to (``mu3lab-link-<id>``), or None."""
     for prefix in PER_MACHINE_PREFIXES:
