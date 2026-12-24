@@ -290,7 +290,7 @@ def plan_move(
         *(_build_switched(layout.catalog.get(member), target, build, builds) for member, build in switches.items()),
         *_hidden_from_nextcloud(chosen, target, layout),
         *_reused_copies(group, old_copies or {}, target, layout),
-        f"Nothing on {layout.where(app_id).name} is deleted. The old copy stays until you delete it.",
+        f"Nothing on {layout.where(app_id).name} is deleted. The old copy stays for two weeks, or until you delete it.",
     ]
     return MovePlan(
         app_id=app_id,

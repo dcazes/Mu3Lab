@@ -10,7 +10,6 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
-import socket
 import subprocess
 import time
 import urllib.error
@@ -22,6 +21,7 @@ from urllib.parse import urlsplit
 from ctl.catalog.registry import Service
 from ctl.host import process
 from ctl.host.actions import docker_argv, project_context
+from ctl.host.preflight import tcp_open as _tcp_open
 from ctl.host.runtime import RuntimePaths
 from ctl.machines import LINK_UNREACHABLE_HEADER, PROBE_AGENT, versions
 from ctl.machines.registry import Machine
@@ -247,15 +247,6 @@ def public_url(service: Service, dns_name: str) -> str:
     return f"https://{dns_name}{suffix}{path}"
 
 
-def _tcp_open(port: int) -> bool:
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    sock.settimeout(2)
-    try:
-        return sock.connect_ex(("127.0.0.1", port)) == 0
-    finally:
-        sock.close()
-
-
 def _healthy(service: Service, machine: Machine | None = None) -> tuple[bool, str]:
     """Probe declared loopback health targets; never raises to the API.
 
@@ -323,10 +314,6 @@ def route_probe(url: str, now=time.monotonic, clock=time.time) -> tuple[bool, fl
     checked_at = clock()
     _route_probes[url] = (now(), answered, checked_at)
     return answered, checked_at
-
-
-def route_answers(url: str, now=time.monotonic) -> bool:
-    return route_probe(url, now=now)[0]
 
 
 def _tailnet_route_present(port: int) -> bool | None:

@@ -38,6 +38,10 @@ imports:
 placement:
   move_note: "Phones and computers syncing files keep the same address; Nextcloud only shows the media libraries on its own machine."
   shows_media: true
+backup:
+  # What people threw away. Nextcloud empties it by itself in time.
+  ignore:
+  - nextcloud/html/data/*/files_trashbin
 service:
   local_port: 8085
   health:

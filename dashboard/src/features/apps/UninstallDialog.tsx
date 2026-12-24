@@ -84,7 +84,7 @@ export function UninstallDialog({ service, open, onClose }: { service: Service; 
           <span>
             Type <strong>{service.name}</strong> to confirm
           </span>
-          <input autoComplete="off" autoFocus value={typed} onChange={(event) => setTyped(event.target.value)} />
+          <input autoComplete="off" value={typed} onChange={(event) => setTyped(event.target.value)} />
         </label>
       )}
     </Dialog>

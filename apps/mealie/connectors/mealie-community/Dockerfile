@@ -3,5 +3,6 @@ WORKDIR /opt/connector
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --ignore-scripts
 ENV PATH="/opt/connector/node_modules/.bin:$PATH"
+USER node
 ENTRYPOINT ["supergateway"]
 CMD ["--stdio", "mealie-mcp", "--outputTransport", "streamableHttp", "--port", "8000", "--healthEndpoint", "/healthz"]

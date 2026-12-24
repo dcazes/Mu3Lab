@@ -18,13 +18,10 @@ from cryptography.hazmat.primitives.kdf.hkdf import HKDFExpand
 
 KDF_PBKDF2 = 0
 KDF_ARGON2ID = 1
-LOGIN_ITEM = 1
-FIELD_TEXT = 0
 # Bitwarden UriMatchType. Host includes the port, which matters because every
 # Mu3Lab service shares one tailnet hostname on different ports.
 MATCH_HOST = 1
 CLIENT_ID = "cli"
-DEVICE_TYPE_LINUX_CLI = 25
 # Vaultwarden 1.38 refuses a password sign-in that does not name its client's version. Mu3Lab signs in as
 # the Bitwarden CLI it ships (tools/toolchain.sh).
 CLIENT_HEADERS = {"Bitwarden-Client-Name": CLIENT_ID, "Bitwarden-Client-Version": "2026.11.2"}

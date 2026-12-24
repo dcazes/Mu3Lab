@@ -502,7 +502,6 @@ html:has(.board.is-editing) {
   line-height: 1.4;
 }
 
-.board-panel .search-input,
 .widget-empty .search-input {
   width: 100%;
   margin: 0;

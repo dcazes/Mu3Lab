@@ -972,8 +972,8 @@ class ControlState:
     def place_app(self, app_id: str, machine_id: str, old_copy: dict[str, Any] | None) -> None:
         """Record that an app now runs on ``machine_id``.
 
-        ``old_copy`` describes the data a move left on the machine the app came from, kept until an
-        administrator deletes it; None means there is none.
+        ``old_copy`` describes the data a move left on the machine the app came from
+        (``ctl.machines.old_copies`` deletes it later); None means there is none.
         """
         with self._connect() as conn:
             conn.execute(

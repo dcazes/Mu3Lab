@@ -25,17 +25,17 @@ const SHOWN = 5;
 /** A few lines, then the rest behind "N more". */
 function ChangeList({ lines }: { lines: string[] }) {
   if (!lines.length) return <p className="muted">Nothing you would notice: fixes behind the scenes.</p>;
-  const item = (line: string, position: number) => <li key={`${position}-${line}`}>{line}</li>;
+  const items = (part: string[]) => part.map((line, position) => <li key={`${position}-${line}`}>{line}</li>);
   return (
     <>
-      <ul className="change-list">{lines.slice(0, SHOWN).map(item)}</ul>
+      <ul className="change-list">{items(lines.slice(0, SHOWN))}</ul>
       {lines.length > SHOWN && (
         <details className="collapsible">
           <summary>
             <ChevronRight />
             {lines.length - SHOWN} more
           </summary>
-          <ul className="change-list collapsible-body">{lines.slice(SHOWN).map(item)}</ul>
+          <ul className="change-list collapsible-body">{items(lines.slice(SHOWN))}</ul>
         </details>
       )}
     </>

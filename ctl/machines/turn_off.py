@@ -52,7 +52,7 @@ class Plan:
 
 def wakes_by(machine: registry.Machine) -> tuple[bool, bool]:
     """(by cable, by Wi-Fi): what the machine reported it can be woken with."""
-    facts = json.loads(machine.facts_json or "{}") if machine.facts_json else {}
+    facts = json.loads(machine.facts_json or "{}")
     facts = facts if isinstance(facts, dict) else {}
     return facts.get("wol") in {"supported", "enabled"}, facts.get("wowlan") in {"supported", "enabled"}
 

@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import socket
 import subprocess
 import time
 from collections.abc import Callable
 from pathlib import Path
 
 from ctl.host import actions, preflight, privilege
+from ctl.host.preflight import tcp_open as _tcp_open
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -81,15 +81,6 @@ def _distro_slug() -> str:
     return "ubuntu"
 
 
-def _tcp_open(port: int) -> bool:
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    sock.settimeout(2)
-    try:
-        return sock.connect_ex(("127.0.0.1", port)) == 0
-    finally:
-        sock.close()
-
-
 def _caddy_health_status() -> int:
     """Probe Caddy's own local health handler, not its upstream dashboard."""
     import urllib.error as _url_error
@@ -139,11 +130,10 @@ def _repair_managed_apt_keys(log: Callable[[str], None]) -> dict:
         present = [source for source in sources if source.is_file()]
         if not present:
             continue
-        tmp = Path("/tmp") / f"mu3lab-repair-{keyrings[0].name}"
-        res = actions.fetch_url(url, tmp, log)
+        res = actions.fetch_url(url, log)
         if not res["ok"]:
             return _propagate(res)
-        data = tmp.read_bytes()
+        data = res["data"]
         for keyring in keyrings:
             res = actions.write_root_bytes(str(keyring), data, log, mode="644")
             if not res["ok"]:

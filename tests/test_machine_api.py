@@ -495,7 +495,7 @@ class MoveRouteTests(MachineRoutesCase):
             target="box",
             group=("radarr",),
             blockers=(),
-            warnings=("Nothing on Home is deleted. The old copy stays until you delete it.",),
+            warnings=("Nothing on Home is deleted. The old copy stays for two weeks, or until you delete it.",),
             data=(placement.DataItem("radarr", "folder", "/srv/mu3lab/data/radarr", "Files in radarr", 7),),
             total_bytes=7,
             target_free_bytes=100,

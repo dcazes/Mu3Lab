@@ -4,7 +4,8 @@
 A move copies the data while the app keeps running, stops it for a last copy that is compared byte
 for byte with the original, and only then switches where the app runs. Until then nothing on the
 old machine is touched, and after the stop every failure puts the app back where it was and starts
-it there again. The old copy stays on the old machine until an administrator deletes it.
+it there again. The old copy stays on the old machine for two
+weeks (``ctl.machines.old_copies``) or until an administrator deletes it.
 
 An app's group (``placement.with_apps``) moves as one: its members share a private network or
 files. Apps that were stopped stay stopped; they only change machine.
@@ -644,7 +645,7 @@ def move_app(
     alert_checks.app_moved(app_id, names[app_id], target.name, plan.home_port_changes, paths)
     return (
         f"{_listed(names.values())} now {'runs' if len(names) == 1 else 'run'} on {target.name}. "
-        f"The old copy stays on {source.name} until you delete it."
+        f"The old copy stays on {source.name} for two weeks, or until you delete it."
     )
 
 

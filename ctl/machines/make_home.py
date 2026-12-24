@@ -63,14 +63,13 @@ Log = Callable[[str], None]
 BACKUP_MAX_AGE = timedelta(hours=24)
 HEADROOM = placement.HEADROOM
 BACKUP_CHOICES = ("copy", "new")
-ADDRESS_CHOICES = home_address.CHOICES
 _PAUSE_SECONDS = 300  # stopping, starting and the checks around the last copy
 _CHECK_BYTES_PER_SECOND = 300 * 1000**2  # the byte-for-byte check reads both copies at about this speed
 RECORD = "make-home.json"  # in state/; the wake page (ctl/power_wake.py) reads it too
 UNIT = "mu3lab-make-home"
 HANDOVER_UNIT = "mu3lab-agent-handover"  # the old home's agent while its own state/ is still home's
 HELPER = "state.helper"  # the old home's state as an ordinary machine: swapped in at the end
-PREVIOUS = PREVIOUS_HOME  # home's own state, kept until an administrator deletes it (the machine's Old copies card)
+PREVIOUS = PREVIOUS_HOME  # home's own state, kept for two weeks (ctl/machines/old_copies.py)
 AGENT_UNIT = "mu3lab-agent.service"
 WAKE_PAGE_WAIT = 60  # seconds the moving page gets to start answering
 PREPARE_WAIT = 60 * 60  # seconds the new home gets to get ready (a build and the downloads)

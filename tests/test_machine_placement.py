@@ -294,7 +294,7 @@ class PlacementRulesTests(unittest.TestCase):
                 "qBittorrent, Cleanuparr, Jellyfin, Prowlarr, Radarr and Seerr move with it.",
                 "Set the new address on each TV.",
                 "Jellyfin: http://192.168.1.20:8096 → http://192.168.1.50:8096",
-                "Nothing on Little Box is deleted. The old copy stays until you delete it.",
+                "Nothing on Little Box is deleted. The old copy stays for two weeks, or until you delete it.",
             ),
         )
 
@@ -309,7 +309,10 @@ class PlacementRulesTests(unittest.TestCase):
         layout = self.layout(placements={"notes": "power-pc"})
         plan = self.plan("notes", "box", layout)
         self.assertEqual(plan.group, ("notes",))
-        self.assertEqual(plan.warnings, ("Nothing on Power PC is deleted. The old copy stays until you delete it.",))
+        self.assertEqual(
+            plan.warnings,
+            ("Nothing on Power PC is deleted. The old copy stays for two weeks, or until you delete it.",),
+        )
 
     def test_a_gpu_build_without_a_matching_card_becomes_the_cpu_build(self):
         libraries = {"movies": "radeon", "shows": "radeon", "downloads": "radeon"}

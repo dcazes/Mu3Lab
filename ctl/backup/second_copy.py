@@ -1,9 +1,12 @@
 """A second copy of the backups, kept on another machine (Settings > Backups).
 
-WHAT: After backups run, Mu3Lab copies the whole Kopia repository from home's backup folder to a
+WHAT: After backups run, Kopia copies its whole repository from home's backup folder to a
       folder on another machine (``<drive>/mu3lab-backups-copy/kopia``; on that machine's main drive
-      ``/srv/mu3lab/backups-copy/kopia``), deleting there what Kopia deleted here, then opens the copy
-      there read-only to prove it holds the backups.
+      ``/srv/mu3lab/backups-copy/kopia``), and Mu3Lab opens the copy there read-only to prove it holds the
+      backups. The copying is Kopia's own (``kopia repository sync-to``); Mu3Lab decides when, and opens a
+      receiver there for as long as it takes: rclone, from Kopia's own image, on the machine's tailnet
+      address with a password for that one copy. Home's key there can only control Docker, so Kopia's
+      SFTP can't be used without loosening it.
 WHY:  The backups sit beside the data they protect: a home machine that dies, burns or is stolen takes
       them with it. With the copy, either computer can be lost and a full set of backups remains, and
       ``./install.sh --restore`` rebuilds from the copy's folder as it is.
@@ -17,6 +20,8 @@ for its own backups already, and the copy follows when it is next on. Home only.
 from __future__ import annotations
 
 import json
+import secrets
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -24,7 +29,7 @@ from typing import Any
 
 from ctl.backup import backup_location, backup_service, backups, remote
 from ctl.drives import transfer
-from ctl.host import actions
+from ctl.host import actions, job_guard
 from ctl.host.runtime import RuntimePaths
 from ctl.machines import drive_list, placement, registry
 from ctl.store import records
@@ -34,6 +39,8 @@ SERVICE_ID = "system:backup-copy"
 ACTION = "copy"
 RECORD = ("backup", "second-copy")
 FOLDER = "mu3lab-backups-copy"
+USER = "mu3lab"
+ATTEMPTS = 5  # each goes on where the last one stopped
 # An alert says the copy is behind once it is this much older than the newest backup.
 BEHIND = timedelta(days=8)
 
@@ -50,7 +57,7 @@ def settings(paths: RuntimePaths | None = None) -> dict[str, Any]:
 def place(drive: placement.Drive, paths: RuntimePaths) -> Path:
     """The copy's folder on that drive: beside Mu3Lab's own folders on the main drive, else at the drive's top."""
     if drive.id == placement.MAIN:
-        return paths.runtime / "backups-copy"
+        return paths.root / "backups-copy"  # never in state/, which is replaced when a machine becomes home
     return Path(drive.path) / FOLDER
 
 
@@ -106,6 +113,11 @@ def _uploading(paths: RuntimePaths) -> bool:
     return any(remote.client_state(machine.id, paths)[1] for machine in remote.others(paths))
 
 
+def _damaged(paths: RuntimePaths) -> bool:
+    """Whether the last check of the backups failed: copying them now would replace a good copy with a bad one."""
+    return records.get("backup", "repository", paths).get("ok") is False
+
+
 def due(paths: RuntimePaths | None = None) -> bool:
     """Whether to copy now: chosen, a backup finished since the last copy, nothing uploads, the machine is on."""
     paths = paths or RuntimePaths()
@@ -119,7 +131,7 @@ def due(paths: RuntimePaths | None = None) -> bool:
         machine = registry.get(str(chosen["machine"]), paths)
     except LookupError:
         return False
-    return machine.state == "on" and not _uploading(paths)
+    return machine.state == "on" and not machine.is_home and not _damaged(paths) and not _uploading(paths)
 
 
 def behind(paths: RuntimePaths | None = None) -> str:
@@ -188,6 +200,34 @@ def _verify(machine: registry.Machine, folder: Path, log: Log, paths: RuntimePat
     return len(listed)
 
 
+def _send(machine: registry.Machine, target: Path, log: Log, paths: RuntimePaths) -> None:
+    """Have Kopia bring the copy up to date, through a receiver on the machine that lives only as long as this."""
+    address = f"{transfer.address(machine)}:{transfer.RSYNC_PORT}"
+    name, secret = f"mu3lab-backup-copy-{secrets.token_hex(4)}", secrets.token_urlsafe(32)
+    receiver = ["docker", "run", "-d", "--rm", "--name", name, "--network", "host", "-e", "RCLONE_USER"]
+    receiver += ["-e", "RCLONE_PASS", "-v", f"{target}:/repo", "--entrypoint", "rclone", backups.KOPIA_IMAGE]
+    receiver += ["serve", "webdav", "/repo", "--addr", address]
+    try:
+        rc, output = actions.docker_cmd(
+            receiver, log, timeout=1800, env={"RCLONE_USER": USER, "RCLONE_PASS": secret}, context=machine.context
+        )
+        if rc:
+            raise CopyError(f"{machine.name} couldn't take the copy: {output.strip()[-300:]}")
+        # Everything new is there before anything old goes, so a copy that is cut off still opens.
+        for delete in (False, True):
+            for attempt in range(1, ATTEMPTS + 1):
+                time.sleep(attempt)  # the receiver takes a moment to start, and a lost connection to come back
+                rc, output = backups.sync_to(f"http://{address}", USER, secret, log, delete=delete, paths=paths)
+                if rc == 0:
+                    break
+            else:
+                raise CopyError(f"The copy to {machine.name} stopped: {output.strip()[-300:]}")
+    finally:
+        # Even a cancelled job must close the door it opened; Kopia's sending ends with it.
+        with job_guard.uncancellable():
+            actions.docker_cmd(["docker", "stop", "--time", "3", name], log, timeout=60, context=machine.context)
+
+
 def run(log: Log, paths: RuntimePaths | None = None) -> str:
     """Make the copy now and check it; returns a sentence. Raises CopyError (the last copy stays as it was)."""
     paths = paths or RuntimePaths()
@@ -195,8 +235,12 @@ def run(log: Log, paths: RuntimePaths | None = None) -> str:
     if not chosen.get("machine"):
         raise CopyError("No machine is chosen for the copy.")
     machine = registry.get(str(chosen["machine"]), paths)
+    if machine.is_home:
+        raise CopyError(f"{machine.name} is the home machine now, so the copy waits until another one is.")
     if machine.state != "on":
         raise CopyError(f"{machine.name} isn't on, so the copy waits for it.")
+    if _damaged(paths):
+        raise CopyError(f"The last check of your backups failed, so the copy on {machine.name} is left as it is.")
     source = backup_location.folder(paths) / "kopia"
     if not (source / backups.REPOSITORY_MARKER).is_file():
         raise CopyError("There are no backups to copy yet.")
@@ -204,7 +248,7 @@ def run(log: Log, paths: RuntimePaths | None = None) -> str:
     target = Path(str(chosen["path"])) / "kopia"
     log(f"Copying the backups to {machine.name} ({target}).")
     try:
-        transfer.copy(transfer.Endpoint(None, source), transfer.Endpoint(machine, target), log, final=False)
+        _send(machine, target, log, paths)
     except transfer.TransferError as exc:
         raise CopyError(f"The copy to {machine.name} stopped: {exc}") from exc
     count = _verify(machine, target, log, paths)

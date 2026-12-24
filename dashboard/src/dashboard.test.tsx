@@ -281,7 +281,7 @@ describe('App stacks', () => {
           immich: { data: 48 * GB, program: 2 * GB },
           unused: { data: 0, program: 4 * GB },
         },
-        removed_folders: [],
+        removed_data: [],
         core_parts: {},
       },
       memory: { total: 16 * GB, used: 10 * GB, percent: 62 },
@@ -311,10 +311,10 @@ describe('App stacks', () => {
     const row = (name: string) =>
       within(legend).getByRole('rowheader', { name }).closest('tr')!.textContent?.replace(/\s+/g, ' ');
     // Biggest memory first; what can be freed, the rest and free always come last.
-    expect(names()).toEqual(['Ollama', 'Mu3Lab core', 'Immich', 'Can be freed', 'Other (not Mu3Lab)', 'Free']);
+    expect(names()).toEqual(['Ollama', 'Mu3Lab core', 'Immich', 'Old versions and data', 'Other (not Mu3Lab)', 'Free']);
     expect(row('Ollama')).toBe('Ollama3.5 GB22.0 GB');
     expect(within(legend).getByRole('link', { name: 'Ollama' })).toHaveAttribute('href', '/apps/ollama');
-    expect(row('Can be freed')).toBe('Can be freed—4.0 GB');
+    expect(row('Old versions and data')).toBe('Old versions and data—4.0 GB');
     expect(row('Other (not Mu3Lab)')).toBe('Other (not Mu3Lab)5.0 GB20.0 GB');
     expect(row('Free')).toBe('Free6.0 GB4.0 GB');
 

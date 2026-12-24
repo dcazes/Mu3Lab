@@ -160,18 +160,6 @@ class SystemTests(unittest.TestCase):
         self.assertIn(["chown", "root:tester", "/srv/mu3lab"], seen)
         self.assertIn("/srv/mu3lab/state", seen[-1])
 
-    def test_remove_root_file_uses_exact_path(self):
-        seen: list[list[str]] = []
-
-        def fake(argv, log):
-            seen.append(argv)
-            return _privileged_ok(argv, log)
-
-        with patch.object(actions.privilege, "run_privileged", fake):
-            result = actions.remove_root_file("/etc/apt/sources.list.d/docker.list", _silent)
-        self.assertTrue(result["ok"])
-        self.assertEqual(seen[0], ["rm", "-f", "/etc/apt/sources.list.d/docker.list"])
-
 
 class DockerCmdTests(unittest.TestCase):
     """Selection contract for the docker choke point: live group → direct;

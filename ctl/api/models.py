@@ -795,7 +795,7 @@ class Service(ApiModel):
     machine: str = ""
     machine_state: str = ""
     machine_name: str = ""
-    # What a move left on the machine the app came from, until an administrator deletes it.
+    # What a move left on the machine the app came from (``ctl.machines.old_copies``).
     old_copy: ServiceOldCopy | None = None
 
     display_state: DisplayState
@@ -928,12 +928,24 @@ class DiskShare(ApiModel):
     program: float
 
 
+class RemovedData(ApiModel):
+    """A data folder of an app Mu3Lab no longer offers (``ctl.drives.disk_cleanup``)."""
+
+    folder: str
+    bytes: int = 0
+    kept: bool = False
+    # When its newest complete backup was made; "" when no backup holds it.
+    backed_up: str = ""
+    # When Mu3Lab deletes it; "" when it won't: someone keeps it, or no backup holds it.
+    deleted_on: str = ""
+
+
 class DiskUsage(ApiModel):
     measured_at: str
     # By owner: an app's id, "core", "removed" (apps no longer offered) or "unused" (images nothing runs).
     owners: dict[str, DiskShare]
-    # Data folders removed apps left behind; "Free up space" deletes them only when asked.
-    removed_folders: list[str] = Field(default_factory=list)
+    # What apps Mu3Lab no longer offers left behind, and when it goes.
+    removed_data: list[RemovedData] = Field(default_factory=list)
     # "core" part by part: platform app ids, "tailnet-relay" and "mu3lab" (Mu3Lab's own services).
     core_parts: dict[str, DiskShare] = Field(default_factory=dict)
     # What owners keep on other drives (SystemResponse.drives), by mount point; "owners" is the main drive only.
@@ -954,8 +966,11 @@ class Drive(ApiModel):
     free: float | None = None
 
 
-class CleanupRequest(ApiModel):
-    delete_data: bool = False
+class RemovedDataRequest(ApiModel):
+    """Keep a removed app's data, let it go after all, or delete it now."""
+
+    folder: str
+    choice: Literal["keep", "let_go", "delete"]
 
 
 class GpuMemory(ApiModel):
@@ -1449,6 +1464,20 @@ class BackupCopy(ApiModel):
     behind: bool = False
     choices: list[BackupCopyMachine] = Field(default_factory=list)
     job: Job | None = None
+
+
+class BackupLibrary(ApiModel):
+    """A media library and whether it is backed up (ctl/backup/media_choice.py)."""
+
+    name: str
+    title: str
+    bytes: int = 0
+    backed_up: bool
+
+
+class BackupLibraries(ApiModel):
+    ok: bool = True
+    libraries: list[BackupLibrary]
 
 
 StorageLevel = Literal["none", "view", "edit"]
@@ -2360,7 +2389,7 @@ class StorageLibrary(ApiModel):
     # 0 until measured.
     bytes: int
     apps: list[str]
-    # Copies left behind by moves, kept until an administrator deletes them.
+    # Copies left behind by moves (``ctl.machines.old_copies``).
     old: list[LibraryOldCopy]
     # A sentence when the library's machine was forgotten and it waits for a restore ("" otherwise).
     attention: str = ""
@@ -2452,6 +2481,11 @@ class BackupCopyRequest(RequestModel):
     # A machine's id, or "" to keep no copy; the drive is one of its drives ("main" when left out).
     machine: str = Field(default="", max_length=60)
     drive: str = Field(default="", max_length=4096)
+
+
+class BackupLibraryRequest(RequestModel):
+    name: str = Field(max_length=40)
+    backed_up: bool
 
 
 class BackupHookRequest(RequestModel):
@@ -2559,6 +2593,11 @@ class JobResponse(ApiModel):
     ok: bool
     job: QueuedJob
     duplicate: bool | None = None
+
+
+class RemovedDataResponse(ApiModel):
+    ok: bool
+    job: QueuedJob | None = None  # set when the data is being deleted
 
 
 class JobCancelResponse(ApiModel):
@@ -2716,7 +2755,7 @@ class MachineApp(ApiModel):
 
 
 class MachineOldCopy(ApiModel):
-    """Data a move left on a machine until an administrator deletes it."""
+    """Data a move left on a machine (``ctl.machines.old_copies``)."""
 
     # "app": an app's data after a move (``app`` names it). "home": Mu3Lab's own old settings, kept on
     # the old home machine after Make home (``app`` is empty); deleted through ``/previous-home/delete``.

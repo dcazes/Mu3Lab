@@ -2,7 +2,8 @@
 
 Each action is queued with the machine's id (``machine``) in its params. ``setup`` and
 ``remove`` (of a computer still joining, or a joined one: ``ctl.machines.leaving``), ``forget``, ``update-agent``
-(``ctl.machines.versions``), ``move-app``, ``delete-old-copy`` and ``delete-previous-home`` (``ctl.machines.moves``), ``wake``, ``sleep`` and
+(``ctl.machines.versions``), ``move-app``, ``delete-old-copy`` and ``delete-previous-home`` (``ctl.machines.moves``), ``clear-old-copies``
+(``ctl.machines.old_copies``), ``wake``, ``sleep`` and
 ``test-wake`` (``ctl.machines.power``) exist so far; ``make-home`` runs as its own unit, and a job named for a
 phase that isn't built fails with a clear sentence rather than being skipped.
 """
@@ -15,8 +16,9 @@ from typing import Any
 from ctl.alerts import checks as alert_checks
 from ctl.drives import transfer
 from ctl.host.runtime import RuntimePaths
-from ctl.machines import join, leaving, moves, power, readdress, registry, standby, turn_off, versions
+from ctl.machines import join, leaving, moves, old_copies, power, readdress, registry, standby, turn_off, versions
 from ctl.machines.agent_client import MachineUnreachable
+from ctl.status import resource_usage
 from ctl.tasks.jobs import JobStore, job_params, redact
 
 ACTIONS = frozenset(
@@ -28,6 +30,7 @@ ACTIONS = frozenset(
         "move-app",
         "delete-old-copy",
         "delete-previous-home",
+        old_copies.ACTION,
         "make-home",
         "remove",
         "forget",
@@ -66,7 +69,7 @@ def resources(job: dict[str, Any]) -> tuple[str, ...]:
     """The lock keys a machine job holds while it runs (plan 8.7)."""
     params = job_params(job)
     action = str(job.get("action") or "")
-    if action == "make-home":
+    if action in {"make-home", old_copies.ACTION}:
         return ("platform",)
     if action == "move-app":
         return (
@@ -84,6 +87,9 @@ def execute_claimed(store: JobStore, job: dict[str, Any], worker_id: str, root: 
     actor = str(job.get("actor") or worker_id)
     if action in {"move-app", "delete-old-copy", "delete-previous-home"}:
         moves.execute_claimed(store, job, worker_id, root)
+        return
+    if action == old_copies.ACTION:
+        _clear_old_copies(store, job_id, actor)
         return
     if action in {"wake", "sleep", "test-wake"}:
         _power(store, job, action, actor)
@@ -120,6 +126,18 @@ def execute_claimed(store: JobStore, job: dict[str, Any], worker_id: str, root: 
         store.transition(job_id, "failed", actor=actor, detail=detail, error_code=code)
         return
     done = "The computer was removed." if removing else "The computer is ready."
+    store.transition(job_id, "succeeded", actor=actor, detail=done, step_id="complete")
+
+
+def _clear_old_copies(store: JobStore, job_id: str, actor: str) -> None:
+    """Run the ``clear-old-copies`` job the daily clean-up queues (``ctl.machines.old_copies``)."""
+    store.transition(job_id, "running", actor=actor, detail="Clearing old copies.", step_id="delete_old_copy")
+    try:
+        done = old_copies.clear(lambda line: store.append_event(job_id, "log", redact(line)))
+    except (moves.MoveFailed, LookupError, OSError) as exc:
+        store.transition(job_id, "failed", actor=actor, detail=redact(str(exc)), error_code="old_copy_delete_failed")
+        return
+    resource_usage.disk_stale.set()  # only after a success: a failure waits for tomorrow's clean-up
     store.transition(job_id, "succeeded", actor=actor, detail=done, step_id="complete")
 
 

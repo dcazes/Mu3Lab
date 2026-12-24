@@ -95,16 +95,16 @@ class NvidiaTests(unittest.TestCase):
 
         ok = {"ok": True, "log": []}
         with (
-            patch.object(actions, "fetch_url", return_value=ok),
-            patch.object(actions, "write_root_bytes", return_value=ok),
+            patch.object(actions, "fetch_url", return_value=ok | {"data": b"key"}),
+            patch.object(actions, "write_root_bytes", return_value=ok) as write_key,
             patch.object(actions, "write_root_file", return_value=ok) as write_file,
             patch.object(actions, "apt_update", return_value=ok),
             patch.object(actions, "apt_install", return_value=ok) as apt_install,
             patch.object(actions.privilege, "run_privileged", side_effect=privileged),
-            patch.object(Path, "read_bytes", return_value=b"key"),
         ):
             result = install_host.fix_nvidia_toolkit({}, {"log_fn": lambda _s: lambda _l: None})
         self.assertTrue(result["ok"])
+        self.assertEqual(write_key.call_args.args[1], b"key")
         apt_install.assert_called_once_with(["nvidia-container-toolkit"], unittest.mock.ANY)
         self.assertIn("signed-by=/etc/apt/keyrings/nvidia-container-toolkit.asc", write_file.call_args.args[1])
         self.assertIn(["nvidia-ctk", "runtime", "configure", "--runtime=docker"], commands)
@@ -252,12 +252,12 @@ class HostBaseTests(unittest.TestCase):
         with (
             patch.object(install_common, "_dpkg_present", return_value=False),
             patch.object(install_common, "_repair_managed_apt_keys", return_value={"ok": True}),
-            patch.object(actions, "remove_root_file") as remove,
+            patch.object(privilege, "run_privileged", return_value={"ok": True}) as root,
             patch.object(actions, "apt_update", return_value=ok),
             patch.object(actions, "apt_install", return_value=ok),
         ):
             install_host.fix_host_base({}, {"log_fn": lambda _s: lambda _l: None})
-        remove.assert_not_called()
+        self.assertFalse([call for call in root.call_args_list if call.args[0][0] == "rm"])
 
 
 if __name__ == "__main__":

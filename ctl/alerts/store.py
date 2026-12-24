@@ -15,7 +15,7 @@ Severity = Literal["problem", "info"]
 CATEGORIES: dict[str, tuple[str, bool]] = {
     # kind: (what the switch says, administrators only)
     "backups": ("Backups that failed or fell behind", True),
-    "storage": ("A drive running out of space", True),
+    "storage": ("A drive running out of space, or old data about to be deleted", True),
     "apps": ("An app that stopped by itself", True),
     "updates": ("Updates ready to install", True),
     "network": ("The server's private network sign-in running out", True),

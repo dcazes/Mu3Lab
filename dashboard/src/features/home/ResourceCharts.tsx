@@ -1,12 +1,11 @@
-import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, Sparkles } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, ChevronRight } from 'lucide-react';
 import { useId, useState } from 'react';
-import type { Drive, JobResponse, Service, SystemResponse } from '../../api';
+import type { Drive, RemovedData, RemovedDataResponse, Service, SystemResponse } from '../../api';
 import { postJsonApi } from '../../api/client';
 import { Button } from '../../components/Button';
 import { useConfirm } from '../../components/Dialog';
 import { driveFree } from '../../components/Viz';
 import { bytes, duration, relativeTime } from '../../lib/format';
-import { jobActive } from '../../lib/jobs';
 import { Link, navigate } from '../../lib/router';
 import { useAction } from '../../lib/useAction';
 import { useDashboard, useIsAdmin } from '../../state/dashboard';
@@ -48,7 +47,7 @@ const PART_NAMES: Record<string, string> = {
 /**
  * Every app, ranked by its combined share of memory and disk so it keeps the same colour in both
  * donuts and on both pages (sixteen colours, repeating after that); then Mu3Lab core with its
- * parts, and the rows that always come last: what can be freed and what is not Mu3Lab's.
+ * parts, and the rows that always come last: what Mu3Lab clears by itself and what is not Mu3Lab's.
  */
 export function buildShares(system: SystemResponse, services: Service[]) {
   const ram = system.memory_by_owner || {};
@@ -123,7 +122,7 @@ export function buildShares(system: SystemResponse, services: Service[]) {
   if (freeable >= MIN_FREEABLE)
     last.push({
       key: 'freeable',
-      label: 'Can be freed',
+      label: 'Old versions and data',
       color: 'var(--chart-core)',
       ram: 0,
       disk: freeable,
@@ -151,7 +150,7 @@ export function buildShares(system: SystemResponse, services: Service[]) {
     // The desktop and other programs on the GPU.
     gpu: system.gpu ? Math.max(0, system.gpu.used - counted((share) => share.gpu || 0)) : 0,
   });
-  return { apps: [...apps, core], last, freeable, drives };
+  return { apps: [...apps, core], last, drives };
 }
 
 function Donut({
@@ -236,39 +235,74 @@ function Donut({
   );
 }
 
-function FreeUpSpace({ freeable, folders }: { freeable: number; folders: string[] }) {
+const day = (stamp: string) => new Date(stamp).toLocaleDateString([], { dateStyle: 'medium' });
+
+/** What an app Mu3Lab no longer offers left behind: when it goes by itself, and Keep or Delete for administrators. */
+function OldData({ item }: { item: RemovedData }) {
   const confirm = useConfirm();
   const { refresh } = useDashboard();
   const { pending, run } = useAction();
-  const free = async () => {
+  const choose = async (choice: 'keep' | 'let_go' | 'delete', done: string) => {
     if (
+      choice === 'delete' &&
       !(await confirm({
-        title: `Free up about ${bytes(freeable)}?`,
-        description:
-          'Mu3Lab removes old versions of your apps that nothing uses, the programs of apps it no longer offers, and files left over from building apps. Only the version each app runs now stays; an older one downloads again if it’s ever needed. Running apps aren’t affected.',
-        confirmLabel: 'Free up space',
+        title: `Delete ${item.folder}?`,
+        description: `${bytes(item.bytes ?? 0)} of data is deleted from this computer for good. ${
+          item.backed_up ? `Your backups still hold it as it was on ${day(item.backed_up)}.` : 'No backup holds it.'
+        }`,
+        confirmLabel: 'Delete data',
+        tone: 'danger',
       }))
     )
       return;
-    const deleteData =
-      folders.length > 0 &&
-      (await confirm({
-        title: 'Also delete data that removed apps left behind?',
-        description: `These folders belong to apps Mu3Lab no longer offers: ${folders.join(', ')}. Deleting them can’t be undone. Choose Cancel to keep them.`,
-        confirmLabel: 'Delete their data',
-        tone: 'danger',
-      }));
     await run(
-      'free',
-      () => postJsonApi<JobResponse>('/api/v1/system/cleanup', { delete_data: deleteData }),
-      'Freeing up space. The chart updates when it’s done.',
+      choice,
+      () => postJsonApi<RemovedDataResponse>('/api/v1/system/removed-data', { folder: item.folder, choice }),
+      done,
     );
     void refresh();
   };
+  const what = item.kept
+    ? 'Kept until you delete it.'
+    : item.deleted_on
+      ? `Deleted on ${day(item.deleted_on)} unless you keep it.`
+      : 'No backup holds it, so it stays until you delete it.';
   return (
-    <Button size="sm" icon={Sparkles} loading={pending === 'free'} onClick={() => void free()}>
-      Free up space
-    </Button>
+    <div className="resources-free">
+      <span>
+        <b>{item.folder}</b> ({bytes(item.bytes ?? 0)}) belongs to an app Mu3Lab no longer offers. {what}
+      </span>
+      <span className="inline">
+        {item.kept ? (
+          <Button
+            size="sm"
+            aria-label={`Stop keeping ${item.folder}`}
+            loading={pending === 'let_go'}
+            onClick={() => void choose('let_go', `${item.folder} is no longer kept.`)}
+          >
+            Stop keeping
+          </Button>
+        ) : (
+          <Button
+            size="sm"
+            aria-label={`Keep ${item.folder}`}
+            loading={pending === 'keep'}
+            onClick={() => void choose('keep', `${item.folder} stays.`)}
+          >
+            Keep
+          </Button>
+        )}
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label={`Delete ${item.folder}`}
+          loading={pending === 'delete'}
+          onClick={() => void choose('delete', `Deleting ${item.folder}.`)}
+        >
+          Delete
+        </Button>
+      </span>
+    </div>
   );
 }
 
@@ -393,10 +427,10 @@ export function ResourceCharts({
   const [coreOpen, setCoreOpen] = useState(false);
   // Another machine's figures when given; the apps' shares then name only what that machine reported.
   const system = shown ?? data.system;
-  // Freeing up space cleans the home machine only, so it isn't offered under another machine's figures.
+  // Data removed apps left is on the home machine, so it isn't listed under another machine's figures.
   const isHome = system === data.system;
   const hasGpu = Boolean(system.gpu);
-  const { apps: every, last, freeable, drives } = buildShares(system, data.services.services);
+  const { apps: every, last, drives } = buildShares(system, data.services.services);
   // Ranked biggest first, with Mu3Lab core last; core always keeps its own row.
   const rest = top === undefined ? [] : every.slice(top, -1);
   const apps = rest.length > 1 ? [...every.slice(0, top), every[every.length - 1], otherApps(rest)] : every;
@@ -406,8 +440,6 @@ export function ResourceCharts({
   const shares = [...apps, ...last];
   const measured = system.disk_usage?.measured_at;
   const cpu = Math.round(system.cpu_percent);
-  // Cleanup waits for running tasks; say so rather than offer a button that is turned away.
-  const busy = data.jobs.jobs.some((job) => jobActive(job.state));
   const sortBy = (key: SortKey) =>
     setSort((current) => ({ key, descending: current.key === key ? !current.descending : true }));
   const header = (key: SortKey, label: string) => {
@@ -564,22 +596,12 @@ export function ResourceCharts({
               </tr>
             </tbody>
           </table>
-          {isAdmin && isHome && freeable >= MIN_FREEABLE && (
-            <div className="resources-free">
-              <span>
-                <b>{bytes(freeable)}</b> can be freed: old app versions, leftover build files and apps Mu3Lab no longer
-                offers.
-              </span>
-              {busy ? (
-                <span className="resources-free-wait">Available once the running task finishes.</span>
-              ) : (
-                <FreeUpSpace freeable={freeable} folders={system.disk_usage?.removed_folders || []} />
-              )}
-            </div>
-          )}
+          {isAdmin &&
+            isHome &&
+            (system.disk_usage?.removed_data ?? []).map((item) => <OldData key={item.folder} item={item} />)}
           <p className="resources-caption">
             {measured
-              ? `Memory${hasGpu ? ', graphics memory' : ''} and CPU are live. Disk was measured ${relativeTime(measured)}.`
+              ? `Memory${hasGpu ? ', graphics memory' : ''} and CPU are live. Disk was measured ${relativeTime(measured)}. Mu3Lab clears old versions and leftovers by itself.`
               : 'Disk use per app is being measured; this takes a few minutes after setup.'}
             {system.uptime_seconds !== undefined && system.uptime_seconds !== null
               ? ` Up ${duration(system.uptime_seconds)}.`

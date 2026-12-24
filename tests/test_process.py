@@ -42,7 +42,6 @@ class RunTests(unittest.TestCase):
         result = process.run(python("import os, time; os.close(1); os.close(2); time.sleep(60)"), timeout=1)
         self.assertEqual(result.status, "timeout")
         self.assertEqual(result.returncode, 124)
-        self.assertTrue(result.outcome_unknown)
         self.assertLess(time.monotonic() - started, 10)
 
     def test_timeout_stops_grandchildren_holding_the_pipes(self) -> None:

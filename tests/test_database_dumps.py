@@ -51,7 +51,12 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(database_dumps.ignored(self.registry.get("surfsense"), ROOT, self.paths), [])
         self.assertEqual(database_dumps.ignored(self.registry.get("romm"), ROOT, self.paths), ["romm/db", "romm/redis"])
         self.assertEqual(
-            database_dumps.kopia_rules(self.registry.get("immich"), ROOT, self.paths), ["/immich/postgres/"]
+            database_dumps.kopia_rules(self.registry.get("immich"), ROOT, self.paths),
+            ["/immich/library/encoded-video/*/", "/immich/library/thumbs/*/", "/immich/postgres/"],
+        )
+        self.assertIn(
+            "/nextcloud/html/data/*/files_trashbin/",
+            database_dumps.kopia_rules(self.registry.get("nextcloud"), ROOT, self.paths),
         )
         self.assertFalse(self.registry.get("speaches").manifest.backup.include)  # its models download again
 

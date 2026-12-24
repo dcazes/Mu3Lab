@@ -53,6 +53,12 @@ imports:
   - Choose Next step, keep .zip, choose the largest file size offered, and Create export.
   - When Google emails you (hours or a day later), download every part.
   - Put the zip files in your Nextcloud (or upload them in the window that opens), then choose them here.
+backup:
+  # Immich makes its thumbnails and converted videos again from the originals. Only the folders inside are
+  # left out: Immich won't start without the .immich file it keeps in each.
+  ignore:
+  - immich/library/thumbs/*
+  - immich/library/encoded-video/*
 placement:
   move_note: "The Immich phone app keeps the same address."
 service:

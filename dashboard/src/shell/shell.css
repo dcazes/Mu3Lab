@@ -631,37 +631,6 @@ kbd {
   height: 16px;
 }
 
-.device-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  list-style: none;
-}
-
-.device-list li {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.device-list li > svg {
-  width: 16px;
-  height: 16px;
-  color: var(--text-3);
-}
-
-.device-list li > span {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.device-list small {
-  color: var(--text-3);
-  font-size: var(--text-2xs);
-}
-
 /* ---------- Machine switcher ---------- */
 .machine-switcher {
   margin-bottom: 8px;

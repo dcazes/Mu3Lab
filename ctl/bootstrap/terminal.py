@@ -58,7 +58,7 @@ NO_SKIP_NOTE = frozenset({"host_supported", "dashboard_src", "nvidia_toolkit", "
 LAST_QUESTION_STEP = "tailscale_join"
 # Shown only when rebuilding from backups (./install.sh --restore).
 RESTORE_STEP = "restore_backup"
-EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+EMAIL_RE = re.compile(r"^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$")
 
 BOLD, DIM, GREEN, RED, BLUE, RESET = "\033[1m", "\033[2m", "\033[32m", "\033[31m", "\033[34m", "\033[0m"
 SPINNER = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"

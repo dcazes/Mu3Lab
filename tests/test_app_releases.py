@@ -247,14 +247,6 @@ class LegacyRecordTests(_Machine):
 
 
 class RecordTests(_Machine):
-    def test_restore_previous_puts_back_exactly_what_was_there(self):
-        app_releases.restore_previous("mealie", None)
-        self.assertFalse((self.project / app_releases.RECORD).exists())
-        before = Release("v3.22.0", {"mealie": OLD})
-        app_releases.write("mealie", Release("v3.23.0", {"mealie": NEW}))
-        app_releases.restore_previous("mealie", before)
-        self.assertEqual(app_releases.installed(self.service, self.root), before)
-
     def test_keeping_data_on_uninstall_keeps_the_release_record_and_history(self):
         self.install()
         (self.project / ".env").write_text("A=1\n", encoding="utf-8")

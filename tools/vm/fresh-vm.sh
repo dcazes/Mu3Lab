@@ -44,7 +44,7 @@ up() {
   fi
   mkdir -p "$VM_DIR"
   if [[ ! -f "$BASE" ]]; then
-    curl -fSL -o "$BASE.part" "$BASE_URL"
+    curl --proto '=https' -fSL -o "$BASE.part" "$BASE_URL"
     mv "$BASE.part" "$BASE"
   fi
   [[ -f "$KEY" ]] || ssh-keygen -q -t ed25519 -N "" -f "$KEY"

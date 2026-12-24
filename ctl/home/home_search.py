@@ -138,7 +138,7 @@ def public_address(text: str) -> str:
 
 _IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
 _LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
-_MARKS = re.compile(r"^[ \t]{0,3}(#{1,6}\s+|>\s?|[-*+]\s+(?=\S))|(\*\*|__|`{1,3})", re.MULTILINE)
+_MARKS = re.compile(r"(?:^[ \t]{0,3}(#{1,6}\s+|>\s?|[-*+]\s+(?=\S)))|(\*\*|__|`{1,3})", re.MULTILINE)
 
 
 def plain(markdown: str) -> str:

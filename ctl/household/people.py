@@ -20,7 +20,7 @@ MEMBER_GROUP = "mu3lab-household"
 SUPERUSER_GROUP = "authentik Admins"
 ROLES = {"admin": ADMIN_GROUP, "member": MEMBER_GROUP}
 INVITE_HOURS = 24
-_EMAIL = re.compile(r"^[^\s@]+@[^\s@]+\.[^\s@]+$")
+_EMAIL = re.compile(r"^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$")
 
 
 class PeopleError(ValueError):

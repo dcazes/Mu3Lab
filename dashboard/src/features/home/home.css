@@ -1269,10 +1269,6 @@ button.status-chip:hover {
   color: var(--text-2);
 }
 
-.resources-free-wait {
-  color: var(--text-3);
-}
-
 .legend-gpu {
   display: none;
   color: var(--text-3);

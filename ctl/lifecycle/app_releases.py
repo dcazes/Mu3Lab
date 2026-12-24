@@ -361,14 +361,6 @@ def write(service_id: str, release: Release, paths: RuntimePaths | None = None, 
     write_atomic(project / RECORD, yaml.safe_dump(document, sort_keys=True).encode())
 
 
-def restore_previous(service_id: str, previous: Release | None, paths: RuntimePaths | None = None) -> None:
-    """Put back exactly the record that was there before an update attempt."""
-    if previous:
-        write(service_id, previous, paths)
-    else:
-        (_project(service_id, paths) / RECORD).unlink(missing_ok=True)
-
-
 def align(service: Service, root: Path, paths: RuntimePaths | None = None) -> None:
     """Fit an existing record to a freshly copied Compose file.
 

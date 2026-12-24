@@ -74,7 +74,8 @@ export function OldCopy({ service }: { service: Service }) {
   };
   return (
     <p className="muted inline wrap">
-      An old copy is still on {copy.machine_name} ({bytes(copy.bytes)}).
+      An old copy is still on {copy.machine_name} ({bytes(copy.bytes)}). It goes by itself two weeks after the move,
+      once the app is backed up again.
       {isAdmin && (
         <Button
           size="sm"

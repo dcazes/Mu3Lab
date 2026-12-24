@@ -1043,7 +1043,7 @@ Save name, icon and power with `PATCH` when leaving steps 3 and 4.
 - `_tcp_open(port)` is true for any link listener. For apps on another machine, `_healthy` must use
   the HTTP probe only and treat a 502 that carries `X-Mu3Lab-Link-Unreachable` as down with the
   detail "{Machine} isn't reachable". Pass the app's machine into `status()` from the reconciler.
-- `route_probe` and `route_answers` are unchanged (they go through ingress).
+- `route_probe` is unchanged (they go through ingress).
 
 ### 9.3 Rendering for a machine (`ctl/engine/project.py`)
 
@@ -1640,7 +1640,7 @@ dashboard in 10.3 and the step labels) are built.
   yet." until Phase 6 adds it to `execute_claimed`. `POST /machines/{id}/wake-requests` uses `ask_to_wake` and raises
   `machine:wake-request:<id>:<uid>` (category `machines`, link `/asleep/<id>?app=`). **Phase 6 must resolve these alerts**
   when the machine wakes (and build the `/asleep/<id>` page the link points at).
-- **Dashboard.** `useMachine()`, `runsOn`, `machineQuery` and `guardMachineSwitch` are in `state/dashboard.tsx`; the
+- **Dashboard.** `useMachine()`, `runsOn` and `machineQuery` are in `state/dashboard.tsx`; the
   switcher in `features/machines/MachineSwitcher.tsx`; waking in `features/machines/wake.tsx` (`WakeProvider` in
   `App.tsx`; after a wake the app is offered by a toast with Open, since a pop-up not started by a click is blocked);
   the banner in `MachineBanner.tsx` (uses `MachineSummary.wake_seconds`). The command palette has "Switch to

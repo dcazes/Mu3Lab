@@ -86,7 +86,10 @@ function MoveDialog({
             <li>Mu3Lab copies it while {library.apps.join(', ')} keep working. Large libraries take hours.</li>
             <li>Those apps stop for a few minutes while the last changes are copied.</li>
             <li>Every file is compared with the original, then the apps start again from the new drive.</li>
-            <li>The old copy is kept until you delete it here, so nothing is lost if something looks wrong.</li>
+            <li>
+              The old copy is kept for two weeks and until the library is backed up again, so nothing is lost if
+              something looks wrong.
+            </li>
           </ol>
         </div>
       )}
@@ -96,7 +99,7 @@ function MoveDialog({
 
 /**
  * Settings > Storage: the big libraries (photos, media, people's files), the drive each is on and
- * moving one to another drive (ctl/drives/libraries.py). Old copies stay until deleted here.
+ * moving one to another drive (ctl/drives/libraries.py). Old copies go by themselves after two weeks (ctl/machines/old_copies.py), or here.
  */
 export function useLibraries() {
   const machine = machineQuery(useMachine().current);

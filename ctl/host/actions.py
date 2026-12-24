@@ -772,12 +772,11 @@ def apt_install(packages: list[str], log: Callable[[str], None]) -> dict:
     return _ok(lines)
 
 
-def fetch_url(url: str, dest: Path, log: Callable[[str], None], mode: int = 0o644) -> dict:
-    """Download a repo GPG key with urllib (no curl dependency) as the USER.
+def fetch_url(url: str, log: Callable[[str], None]) -> dict:
+    """Download a repo GPG key with urllib (no curl dependency) as the USER; its bytes are ``data``.
 
-    Writes only under `dest`'s existing parent; keyring dirs (/etc/apt/...)
-    are created by write_root_file() below (privileged). Pure-Python fetch
-    keeps the bootstrap curl-free.
+    Never kept in a shared folder such as /tmp, where another account could swap the key before
+    it is trusted: write_root_bytes() below stages it privately.
     """
     lines: list[str] = []
     try:
@@ -785,13 +784,8 @@ def fetch_url(url: str, dest: Path, log: Callable[[str], None], mode: int = 0o64
             data = resp.read()
     except OSError as exc:
         return _fail([*lines, f"download failed: {url}: {exc}"])
-    try:
-        dest.write_bytes(data)
-        dest.chmod(mode)
-    except OSError as exc:
-        return _fail([*lines, f"cannot write {dest}: {exc}"])
-    lines.append(f"downloaded {len(data)} bytes: {url} -> {dest}")
-    return _ok(lines)
+    lines.append(f"downloaded {len(data)} bytes: {url}")
+    return {**_ok(lines), "data": data}
 
 
 def write_root_file(path: str, content: str, log: Callable[[str], None], mode: str = "644") -> dict:
@@ -856,20 +850,6 @@ def write_root_bytes(path: str, data: bytes, log: Callable[[str], None], mode: s
     if ch.get("need_terminal"):
         return _fail(lines, terminal_command=ch["terminal_command"])
     return _ok(lines)
-
-
-def remove_root_file(path: str, log: Callable[[str], None]) -> dict:
-    """Remove one installer-owned file through the normal privilege boundary.
-
-    This is intentionally narrower than cleaning an APT directory.  It lets
-    a fresh reinstall repair stale Mu3Lab repository definitions whose keys
-    were removed, without touching unrelated user repositories.
-    """
-    lines: list[str] = []
-    res = privilege.run_privileged(["rm", "-f", path], lines.append)
-    if res.get("need_terminal"):
-        return _fail(lines, terminal_command=res["terminal_command"])
-    return _ok(lines) if res["ok"] else _fail(lines)
 
 
 def systemctl_enable_now(unit: str, log: Callable[[str], None], user_scope: bool = False) -> dict:

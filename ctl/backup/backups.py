@@ -69,6 +69,7 @@ POLICY = [
     f"--keep-monthly={RETENTION['monthly']}",
     "--keep-annual=0",
 ]
+SYNC_TIMEOUT = 24 * 3600  # the first copy to another machine sends everything
 REASONS = frozenset({"pre-update"})
 # The Kopia source for Mu3Lab's own state (control database, key, deployments).
 PLATFORM_SOURCE = "mu3lab"
@@ -370,7 +371,10 @@ def _run_kopia(
     password: str = "",
     env: dict[str, str] | None = None,
     shell: str = "",
+    sending: bool = False,
 ) -> tuple[int, str]:
+    """``sending``: the command only reads the repository and sends it to another machine. It gets the network,
+    its progress is logged, and other backup steps don't wait for it (they take minutes, it can take hours)."""
     from ctl.backup import backup_location
 
     missing = backup_location.problem(paths)
@@ -391,10 +395,9 @@ def _run_kopia(
             *(["--entrypoint", "sh"] if shell else []),
             "--name",
             name,
-            "--label",
-            CONTAINER_LABEL,
+            *([] if sending else ["--label", CONTAINER_LABEL]),
             "--network",
-            "none",
+            "host" if sending else "none",
             "--hostname",
             HOST,
             "--env-file",
@@ -418,10 +421,32 @@ def _run_kopia(
             command.extend([KOPIA_IMAGE, "-c", shell, "sh", *args])
         else:
             command.extend([KOPIA_IMAGE, *args])
-        rc, output = actions.docker_cmd(command, log, timeout=timeout)
+        if sending:
+            rc, output = actions.docker_cmd_stream(command, log, timeout=timeout)
+        else:
+            rc, output = actions.docker_cmd(command, log, timeout=timeout)
         if rc == 124:
             _stop_container(name, log)
         return rc, output
+
+
+def sync_to(url: str, user: str, secret: str, log: Log, *, delete: bool, paths: RuntimePaths) -> tuple[int, str]:
+    """Kopia's own copy of the whole repository to a WebDAV address (``kopia repository sync-to``).
+
+    It sends only what is missing there and refuses a folder that holds another repository. ``delete``
+    also removes there what is gone here.
+    """
+    _connect(log, paths)
+    args = ["repository", "sync-to", "webdav", f"--url={url}", f"--webdav-username={user}", "--parallel=4"]
+    return _run_kopia(
+        [*args, *(["--delete"] if delete else [])],
+        log,
+        mounts=(),
+        paths=paths,
+        timeout=SYNC_TIMEOUT,
+        env={"KOPIA_WEBDAV_PASSWORD": secret},
+        sending=True,
+    )
 
 
 def _running_backups() -> list[str]:
