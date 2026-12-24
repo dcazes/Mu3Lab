@@ -350,14 +350,22 @@ def run_install(
 
 
 def running(app: App, paths: RuntimePaths) -> bool:
-    """Whether Mu3Lab last saw the app running (or running with a problem)."""
+    """Whether Mu3Lab last saw the app running (or running with a problem), on a machine that isn't off since."""
     state = ControlState.runtime(paths)
     installation = state.installation(app.id) if state else None
-    return bool(installation and installation["state"] in {"running", "degraded"})
+    if not installation or installation["state"] not in {"running", "degraded"}:
+        return False
+    return not machines.away(machines.machine_of(app.id, paths).context, paths)
 
 
 def run_periodic(
-    store: JobStore, root: Path, log: Callable[[str], None], *, rules: bool = True, app_upkeep: bool = True
+    store: JobStore,
+    root: Path,
+    log: Callable[[str], None],
+    *,
+    rules: bool = True,
+    app_upkeep: bool = True,
+    stopping: Callable[[], bool] = lambda: False,
 ) -> None:
     """Run declared maintenance rules for installed apps, isolating each app's failures.
 
@@ -371,6 +379,8 @@ def run_periodic(
     paths = RuntimePaths()
     facts = Facts(tailnet_dns_name(), paths, catalog)
     for app in catalog.apps:
+        if stopping():
+            return
         if not installed(app, paths):
             continue
         try:

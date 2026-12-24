@@ -482,7 +482,7 @@ class Upkeep:
     def _apps(self, store: JobStore) -> None:
         rules, app_upkeep = self.due("rules", 60, 900), self.event_due("app-upkeep")
         if rules or app_upkeep:
-            run_periodic(store, ROOT, log.info, rules=rules, app_upkeep=app_upkeep)
+            run_periodic(store, ROOT, log.info, rules=rules, app_upkeep=app_upkeep, stopping=self.stopping)
 
     def _vault(self, _store: JobStore) -> None:
         # Logins are saved after each job, when the household changes, and while someone's logins
