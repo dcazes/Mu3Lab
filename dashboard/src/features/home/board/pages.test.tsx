@@ -101,7 +101,7 @@ describe('Which computer a widget runs on', () => {
     const films = await screen.findByRole('article', { name: 'Library' });
     await waitFor(() => expect(films).toHaveTextContent('412'));
     expect(films).toHaveTextContent('Big PC');
-    expect(films).toHaveTextContent('5 h ago');
+    await waitFor(() => expect(films).toHaveTextContent('5 h ago')); // drawn a moment after the figures
     // One button for the computer, none on its widgets.
     expect(within(films).queryByRole('button', { name: /Wake/ })).not.toBeInTheDocument();
     const heading = screen.getByText('Big PC', { selector: 'strong' }).closest('article')!;
