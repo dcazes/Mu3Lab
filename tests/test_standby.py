@@ -220,6 +220,13 @@ class Tick(Case):
         self.assertEqual(standby.tick(self.paths, now=NOW, store=MagicMock(), skip={"box"}), [])
         self.assertEqual(self.run_tick(), ["box"])
 
+    def test_while_a_machine_job_runs_it_looks_again_right_after(self) -> None:
+        """A machine that came back is updated first: its changes then waited another 15 minutes to be combined."""
+        self.stand_in(standby_copy_at=iso(NOW - timedelta(days=2)), standby_copy_fingerprint="old")
+        with patch.object(standby.join, "machine_job_active", return_value=True):
+            self.assertEqual(self.run_tick(), [])
+        self.assertEqual(self.run_tick(at=NOW + timedelta(seconds=15)), ["box"])
+
     def test_nothing_is_copied_when_nothing_changed_and_the_look_waits_an_interval(self) -> None:
         self.state.set_home_settings("dak", copy_every="daily")
         self.stand_in(standby_copy_at=iso(NOW - timedelta(days=2)), standby_copy_fingerprint="same")
