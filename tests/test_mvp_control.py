@@ -82,8 +82,8 @@ class RegistryV3Tests(unittest.TestCase):
             with self.subTest(service=service.id):
                 self.assertTrue((service.compose_path(ROOT) / "docker-compose.yml").is_file())
                 # Apps people open get a private address; internal services (speech, maps) have none,
-                # and an app kept on the home network (Jellyfin) opens at its home address instead,
-                # unless it also has a tailnet address of its own (Seerr).
+                # and an app on the home network opens at its home address instead, unless it also has
+                # a tailnet address of its own (Jellyfin, Seerr).
                 at_home = service.manifest.service.home_port is not None
                 routed = service.manifest.ui.available and (not at_home or service.manifest.route is not None)
                 self.assertEqual(service.private_https_port is not None, routed)

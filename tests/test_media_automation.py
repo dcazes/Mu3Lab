@@ -9,7 +9,9 @@ from unittest import mock
 
 import yaml
 
+from ctl.catalog.registry import load
 from ctl.engine import servarr
+from ctl.engine.routes import render
 from ctl.host import preflight
 from tests.test_qbittorrent import _sorter
 
@@ -75,6 +77,45 @@ class CleanuparrSearchTests(unittest.TestCase):
             ):
                 self.hooks.Hooks().periodic(mock.Mock())
             self.assertEqual(seeker.call_args.kwargs, {"rules": rules})
+
+
+class DeletedTitleTests(unittest.TestCase):
+    """A deleted film or show stays deleted, and what it left downloading is cleared."""
+
+    def test_sonarr_and_radarr_stop_wanting_a_title_whose_file_is_gone(self):
+        for app, setting in (
+            ("sonarr", "autoUnmonitorPreviouslyDownloadedEpisodes"),
+            ("radarr", "autoUnmonitorPreviouslyDownloadedMovies"),
+        ):
+            hooks = _module(ROOT / f"apps/{app}/hooks.py")
+            with (
+                self.subTest(app=app),
+                mock.patch.object(hooks, "_api"),
+                mock.patch.object(hooks.servarr, "apply_quality_rules"),
+                mock.patch.multiple(
+                    hooks.servarr,
+                    ensure_root_folder=mock.DEFAULT,
+                    ensure_download_client=mock.DEFAULT,
+                    fail_dangerous_downloads=mock.DEFAULT,
+                ),
+                mock.patch.object(hooks.servarr, "set_config") as set_config,
+            ):
+                hooks.Hooks().after_healthy(mock.Mock())
+                sections = {call.args[1]: call.args[2] for call in set_config.call_args_list}
+                self.assertIs(sections["mediamanagement"][setting], True)
+
+    def test_cleanuparr_clears_downloads_of_removed_titles(self):
+        hooks = _module(ROOT / "apps/cleanuparr/hooks.py")
+        self.assertIs(hooks.QUEUE_CLEANER["processNoContentId"], True)
+
+
+class JellyfinAwayFromHomeTests(unittest.TestCase):
+    def test_the_tailnet_address_is_behind_the_household_sign_in(self):
+        jellyfin = load().get("jellyfin")
+        self.assertEqual(jellyfin.manifest.route.access, "gate")
+        self.assertEqual(jellyfin.manifest.route.audience, "household")
+        block = render("", [jellyfin])
+        self.assertLess(block.index("forward_auth"), block.index("reverse_proxy 127.0.0.1:8096"))
 
 
 class FinishedTorrentTests(unittest.TestCase):

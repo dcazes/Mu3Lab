@@ -10,6 +10,7 @@ and finishes its first-run setup. At every start it puts back what it owns:
 - The owner's rules (2026-11-18): every 15 minutes it checks Sonarr's and Radarr's downloads;
   one with no progress for a day (96 checks) is removed, that copy blocked in the app and
   another searched for; a magnet stuck fetching its details for an hour (4 checks) likewise.
+  One left by a show or film no longer in Sonarr or Radarr is removed the same way, with no search.
   Every half hour it searches for one monitored film or episode that has no file and is out
   (Radarr's own "released" rule), Sonarr and Radarr in turn. Upgrades are not searched for.
   Torrents added by hand, which no app tracks, are left alone.
@@ -65,6 +66,8 @@ QUEUE_CLEANER = {
     "useAdvancedScheduling": True,
     "cronExpression": f"0 0/{CHECK_MINUTES} * * * ?",
     "downloadingMetadataMaxStrikes": 60 // CHECK_MINUTES,
+    # Also downloads left behind by a show or film since removed from Sonarr or Radarr.
+    "processNoContentId": True,
 }
 SEEKER = {
     "searchEnabled": True,
