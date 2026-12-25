@@ -42,7 +42,8 @@ services:
       # Upstream's since 3.4: the revised models, which use less memory and run faster.
       MACHINE_LEARNING_MODEL_REVISION: v2
     volumes: [model-cache:/cache]
-    networks: [immich_internal]
+    # immich_models: it downloads its models on first use, and immich_internal has no way out.
+    networks: [immich_internal, immich_models]
     security_opt: [no-new-privileges:true]
     healthcheck:  # the image's own healthcheck.py
       start_period: 300s
@@ -89,3 +90,4 @@ networks:
   mu3lab_frontend: {external: true}
   mu3lab_backend: {external: true}
   immich_internal: {internal: true}
+  immich_models: {}

@@ -12,6 +12,7 @@ services:
               capabilities: [gpu, compute, video]
   immich-machine-learning:
     image: ghcr.io/immich-app/immich-machine-learning:v4.0.1-cuda@sha256:2706febbca9f005b4eddb8c0e4dac827f627e510a6c68d8212acb24775cfd92f
+    volumes: ["./mu3lab_ml_memory.py:/usr/src/sitecustomize.py:ro"]
     deploy:
       resources:
         reservations:
