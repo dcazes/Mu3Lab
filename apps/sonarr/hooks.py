@@ -61,6 +61,7 @@ class Hooks(AppHooks):
                 category_field="tvCategory",
                 category=CATEGORY,
                 naming=NAMING,
+                forget_deleted="autoUnmonitorPreviouslyDownloadedEpisodes",
             )
             servarr.apply_quality_rules(ctx.compose, "Sonarr", ctx.log)
         except (LoopbackError, ValueError) as exc:

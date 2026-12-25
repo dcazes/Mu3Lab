@@ -1,7 +1,7 @@
 # Jellyfin — see ctl/manifest/models.py for every field.
-# Films and TV for the household, at home only: Jellyfin listens on this server's home-network
-# address (http://<home address>:8096), never on the tailnet (the owner's choice, so TVs set up
-# simply and nothing is reachable outside the home). It checks each person's login itself.
+# Films and TV for the household: TVs, phones and browsers at home use this server's home-network
+# address (http://<home address>:8096), and a browser away from home uses the tailnet address behind
+# Authentik's gate (the owner's choice, 2026-12-25). Jellyfin checks each person's login at both.
 id: jellyfin
 capabilities: [videos, media_folders]
 name: Jellyfin
@@ -10,8 +10,8 @@ group: apps
 category: media
 stack: streaming
 tagline: Your own films and TV, like Netflix
-summary: Watch the household's films and shows on the TV, in the browser or on phones at home, with each
-  person's own watch history and Continue watching. Add films to the shared Movies folder in Nextcloud and
+summary: Watch the household's films and shows on the TV, in the browser or on phones at home, and in a browser
+  away from home on the tailnet, with each person's own watch history and Continue watching. Add films to the shared Movies folder in Nextcloud and
   series to Shows, or download them with qBittorrent; Jellyfin finds the posters and descriptions.
 widgets:
 - id: player
@@ -56,7 +56,8 @@ placement:
 service:
   uses_gpu: true
   local_port: 8096
-  # People reach Jellyfin here, on the home network only (the compose file binds ${MU3LAB_HOME_IP}).
+  # TVs and people at home reach Jellyfin here (the compose file binds ${MU3LAB_HOME_IP}); the tailnet
+  # route below proxies to the loopback port.
   extra_ports:
   - port: 8096
     purpose: home-network address for TVs, phones and browsers at home
@@ -64,15 +65,22 @@ service:
   health:
     path: /health
   start_timeout_seconds: 300
+# On the tailnet, Authentik admits the household first; Jellyfin's own login follows. Browsers only:
+# Jellyfin's TV and phone apps cannot pass Authentik's page, so they keep to the home address.
+route:
+  https_port: 8485
+  caddy_port: 19486
+  access: gate
+  audience: household
 sign_in:
   method: local
-  note: Jellyfin works at home only and has its own login. Mu3Lab made yours and saved it to your vault, so
-    Bitwarden fills it in. TVs sign in with Quick Connect.
+  note: Jellyfin has its own login, at home and on the tailnet (after Authentik there). Mu3Lab made yours and
+    saved it to your vault for both addresses, so Bitwarden fills it in. TVs sign in with Quick Connect.
 account:
   # Mu3Lab's own hidden Jellyfin administrator (mu3lab-service) runs the setup and creates each person's account.
   mode: api_bootstrap
   needs_owner: false
-  user_action: Open Jellyfin at home; Bitwarden fills in the Jellyfin login Mu3Lab saved to your vault.
+  user_action: Open Jellyfin; Bitwarden fills in the Jellyfin login Mu3Lab saved to your vault.
 secrets:
 - env: JELLYFIN_ADMIN_PASSWORD
   length: 32
@@ -170,11 +178,11 @@ mobile:
     install: {}
     homepage: https://jellyfin.org/
     setup: web
-    summary: Watch in any browser at home.
+    summary: Watch in any browser, at home or away from home on the tailnet.
     fallback: true
     steps:
-    - Connect to your home Wi-Fi.
-    - Open the home address shown on this page; Bitwarden fills in your Jellyfin login.
+    - Connect to your home Wi-Fi, or to the Mu3Lab tailnet when you are away.
+    - Open the address shown on this page (the home address at home); Bitwarden fills in your Jellyfin login.
 resource_guidance: Light while films play as they are. Converting video for a device that cannot play a file uses
   the graphics card (NVIDIA), or a lot of processor time without one. Films and shows are backed up, so allow
   backup space for them too.
@@ -191,7 +199,7 @@ chat:
     - "Which shows have new episodes?"
     instructions: Help with the household's Jellyfin films and shows. Search before answering, and use the titles the
       tools return. Watch history and Continue watching are the person's own. You cannot play, change or delete
-      anything; to watch, point them to Jellyfin on the TV or in the browser at home. Use only Jellyfin tools
+      anything; to watch, point them to Jellyfin on the TV or in the browser. Use only Jellyfin tools
       assigned to this agent.
     faq:
     - question: "What is Jellyfin for?"
@@ -200,8 +208,8 @@ chat:
       answer: "Put films in the shared Movies folder in Nextcloud, one folder per film named like \"Film Name (2010)\", and series in Shows, one folder per show with Season 01, Season 02 inside. An administrator can also download them with qBittorrent's movies and shows categories."
     - question: "How do I watch on the TV?"
       answer: "Install Jellyfin on the TV, add the home address from Jellyfin's page in Mu3Lab, choose Quick Connect, then type the code into Jellyfin on your phone under your profile, Quick Connect."
-    - question: "Why doesn't it work away from home?"
-      answer: "Jellyfin is kept on your home network on purpose, so nobody outside the home can reach it. Films downloaded in the phone app still play anywhere."
+    - question: "Can I watch away from home?"
+      answer: "Yes, in a browser: connect the computer or phone to the Mu3Lab tailnet and open Jellyfin from Mu3Lab. The Jellyfin apps for TVs and phones work on your home network only, but films downloaded in the phone app play anywhere."
     - question: "Who sees what I watch?"
       answer: "Your watch history and Continue watching are your own. The films and shows are shared with the household."
     - question: "A film shows the wrong title or no poster. How do I fix it?"

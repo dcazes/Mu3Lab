@@ -217,6 +217,7 @@ def configure_library(
     category_field: str,
     category: str,
     naming: dict[str, Any],
+    forget_deleted: str,
 ) -> list[str]:
     """Everything Mu3Lab owns in Sonarr or Radarr, put back at every start; returns what must wait.
 
@@ -224,6 +225,8 @@ def configure_library(
       its own network) as the download client, in the app's own category. qBittorrent stops each torrent the moment it finishes (no sharing); the app
       then moves the file into the library and removes the torrent.
     - Names Jellyfin reads, with subtitles kept beside the video.
+    - A film or episode whose file someone deletes, here or in the folder, is no longer wanted
+      (``forget_deleted``: the app's name for that setting); otherwise it is downloaded again.
     - Slow feed checks, and a download holding a program fails so another release is tried.
 
     The app will not add qBittorrent while qBittorrent is stopped; that one waits for the
@@ -245,6 +248,7 @@ def configure_library(
             "deleteEmptyFolders": True,
             "minimumFreeSpaceWhenImporting": FREE_SPACE_MB,
             "skipFreeSpaceCheckWhenImporting": False,
+            forget_deleted: True,
         },
     )
     set_config(api, "indexer", {"rssSyncInterval": FEED_CHECK_MINUTES})

@@ -58,6 +58,7 @@ class Hooks(AppHooks):
                 category_field="movieCategory",
                 category=CATEGORY,
                 naming=NAMING,
+                forget_deleted="autoUnmonitorPreviouslyDownloadedMovies",
             )
             servarr.apply_quality_rules(ctx.compose, "Radarr", ctx.log)
         except (LoopbackError, ValueError) as exc:

@@ -5,9 +5,9 @@ hidden administrator (``mu3lab-service``, a generated password), then:
 
 - adds the Movies and Shows libraries (and Music, read-only, when Navidrome is
   installed);
-- keeps Jellyfin to the home network: remote access off, and the only "local"
-  networks are the home network and Docker's (Mu3Lab's own checks and the chat
-  connector arrive from Docker's addresses);
+- keeps Jellyfin's own remote access off: the only "local" networks are the
+  home network and Docker's (Mu3Lab's own checks, the chat connector and the
+  tailnet route, which Authentik guards, arrive from Docker's addresses);
 - converts video on the NVIDIA card in the NVIDIA build.
 
 Every household member gets a Jellyfin account with a generated password saved
